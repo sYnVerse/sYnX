@@ -45,10 +45,12 @@ export function loadTaskSortPreferences(): Promise<void> {
   if (!loadPromise) {
     loadPromise = (async () => {
       try {
-        const [[, mode], [, overrides]] = await AsyncStorage.multiGet([
+        const stored = await AsyncStorage.getMany([
           STORAGE_KEY_TASK_SORT_MODE,
           STORAGE_KEY_TASK_SORT_OVERRIDES,
         ]);
+        const mode = stored[STORAGE_KEY_TASK_SORT_MODE];
+        const overrides = stored[STORAGE_KEY_TASK_SORT_OVERRIDES];
         emit({
           appDefault: isTaskSortMode(mode) ? mode : DEFAULT_TASK_SORT_MODE,
           overrides: parseOverrides(overrides),

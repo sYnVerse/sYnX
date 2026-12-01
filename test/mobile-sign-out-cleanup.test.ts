@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => {
       removeItem: async (k: string) => {
         storage.delete(k);
       },
-      multiRemove: async (keys: string[]) => {
+      removeMany: async (keys: string[]) => {
         for (const k of keys) storage.delete(k);
       },
     },

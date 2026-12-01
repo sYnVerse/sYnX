@@ -77,7 +77,7 @@ export async function setPinnedWidgetConfig(config: PinnedWidgetConfig | null): 
  */
 export async function clearWidgetPreferences(): Promise<void> {
   try {
-    await AsyncStorage.multiRemove([
+    await AsyncStorage.removeMany([
       STORAGE_KEY_LAST_ACTIVE_LIST_ID,
       STORAGE_KEY_PINNED_WIDGET_CONFIG,
     ]);

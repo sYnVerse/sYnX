@@ -424,8 +424,12 @@ const mocks = vi.hoisted(() => {
       removeItem: vi.fn(async (k: string) => {
         storage.delete(k);
       }),
-      multiGet: vi.fn(async (keys: string[]) => keys.map((k) => [k, storage.get(k) ?? null])),
-      multiRemove: vi.fn(async (keys: string[]) => {
+      getMany: vi.fn(async (keys: string[]) => {
+        const out: Record<string, string | null> = {};
+        for (const k of keys) out[k] = storage.get(k) ?? null;
+        return out;
+      }),
+      removeMany: vi.fn(async (keys: string[]) => {
         for (const k of keys) storage.delete(k);
       }),
     },
