@@ -1,0 +1,138 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // Renovate config for sYnX. Expo SDK upgrades stay manual (`npx expo install`).
+  // This file does not turn Dependabot off; see the PR that added it for the
+  // cutover options.
+  extends: ["config:recommended"],
+
+  timezone: "America/Los_Angeles",
+  // Weekly, Monday morning Pacific, in line with the current Dependabot cadence.
+  schedule: ["* 0-6 * * 1"],
+
+  minimumReleaseAge: "3 days",
+  prConcurrentLimit: 5,
+  dependencyDashboard: { enabled: true },
+  automerge: false,
+  lockFileMaintenance: { enabled: false },
+
+  // GitHub Dependabot security alerts stay on at the repo level. These settings
+  // let Renovate also open fix PRs from GitHub alerts and from OSV.
+  vulnerabilityAlerts: { enabled: true },
+  osvVulnerabilityAlerts: true,
+
+  // Prefer chore(...) titles, like the current Dependabot prefixes, instead of
+  // the recommended preset's fix(...) prefix for production dependencies.
+  semanticCommits: "enabled",
+  semanticCommitType: "chore",
+
+  packageRules: [
+    // --- Safety locks --------------------------------------------------------
+    {
+      description:
+        "Do not touch generated graphify-out output (not a package manifest path we want updated).",
+      matchFileNames: ["graphify-out/**"],
+      enabled: false,
+    },
+    {
+      description:
+        "Lock Expo SDK 58-managed packages in mobile/. Update these only during a manual SDK upgrade with `npx expo install`. Includes packages from this SDK's bundledNativeModules list plus expo / @expo / eslint-config-expo / jest-expo patterns. react-native-calendars and other non-bundled JS libraries stay eligible.",
+      matchFileNames: ["mobile/**"],
+      matchPackageNames: [
+        "expo",
+        "expo-*",
+        "@expo/**",
+        "eslint-config-expo",
+        "jest-expo",
+        "sentry-expo",
+        "unimodules-*",
+        "react",
+        "react-dom",
+        "react-native",
+        "react-server-dom-webpack",
+        "@react-native-async-storage/async-storage",
+        "@react-native-community/datetimepicker",
+        "@react-native-community/netinfo",
+        "@react-native-community/slider",
+        "@react-native-community/viewpager",
+        "@react-native-masked-view/masked-view",
+        "@react-native-picker/picker",
+        "@react-native-segmented-control/segmented-control",
+        "@sentry/react-native",
+        "@shopify/flash-list",
+        "@shopify/react-native-skia",
+        "@stripe/stripe-react-native",
+        "lottie-react-native",
+        "react-native-bootsplash",
+        "react-native-gesture-handler",
+        "react-native-keyboard-controller",
+        "react-native-maps",
+        "react-native-pager-view",
+        "react-native-reanimated",
+        "react-native-safe-area-context",
+        "react-native-screens",
+        "react-native-svg",
+        "react-native-view-shot",
+        "react-native-web",
+        "react-native-webview",
+        "react-native-worklets",
+      ],
+      enabled: false,
+    },
+    {
+      description:
+        "Keep React (and its type packages) pinned to the Expo SDK version across workspaces. Web already matches mobile's React 19.3.0 pin.",
+      matchPackageNames: ["react", "react-dom", "@types/react", "@types/react-dom"],
+      enabled: false,
+    },
+    {
+      description:
+        "Stay on TypeScript 6.x until typescript-eslint supports TypeScript 7.",
+      matchPackageNames: ["typescript"],
+      allowedVersions: "<7",
+    },
+
+    // --- Groups --------------------------------------------------------------
+    {
+      description:
+        "Group root tooling, web, and shared npm updates. Matches the current chore(web-deps) Dependabot prefix; backend is split out below.",
+      matchManagers: ["npm"],
+      matchFileNames: ["package.json", "web/**", "shared/**"],
+      groupName: "web dependencies",
+      semanticCommitScope: "web-deps",
+      addLabels: ["dependencies", "web"],
+    },
+    {
+      description: "Group backend npm updates separately from web.",
+      matchManagers: ["npm"],
+      matchFileNames: ["backend/**"],
+      groupName: "backend dependencies",
+      semanticCommitScope: "backend-deps",
+      addLabels: ["dependencies"],
+    },
+    {
+      description:
+        "Group remaining mobile npm updates (JS libraries Expo does not manage).",
+      matchManagers: ["npm"],
+      matchFileNames: ["mobile/**"],
+      groupName: "mobile dependencies",
+      semanticCommitScope: "mobile-deps",
+      addLabels: ["dependencies", "mobile"],
+    },
+    {
+      description:
+        "Bump packages that live in shared/ once across all workspaces, so valibot and chrono-node do not split into web, backend, and mobile PRs.",
+      matchManagers: ["npm"],
+      matchPackageNames: ["valibot", "chrono-node"],
+      groupName: "shared dependencies",
+      semanticCommitScope: "deps",
+      addLabels: ["dependencies"],
+    },
+    {
+      description: "Group GitHub Actions updates. Dependabot does not currently cover these.",
+      matchManagers: ["github-actions"],
+      groupName: "GitHub Actions",
+      semanticCommitScope: "ci",
+      addLabels: ["dependencies"],
+    },
+  ],
+}
