@@ -470,6 +470,10 @@ export function buildUpgradeRequiredBody(evaluation: NativeUpdateEvaluation): Up
 
 /** Paths that must keep returning 200 even when the client is outdated (3.9.0 compatibility). */
 export function isNativeUpdateExemptPath(pathname: string): boolean {
-  const path = pathname.replace(/\/+$/, "") || "/";
+  // Trim trailing slashes without a regex (avoids ReDoS on long "/.../" inputs).
+  let path = pathname || "/";
+  while (path.length > 1 && path.endsWith("/")) {
+    path = path.slice(0, -1);
+  }
   return path === "/api/v1/mobile/version" || path === "/download/android";
 }

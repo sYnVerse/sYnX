@@ -39,7 +39,8 @@ describe("update-android-download-url script", () => {
   it("updates the Worker secret when credentials and artifact URL are available", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("api.expo.dev/graphql")) {
+      const hostname = new URL(url).hostname;
+      if (hostname === "api.expo.dev") {
         return {
           ok: true,
           json: async () => ({
@@ -54,7 +55,7 @@ describe("update-android-download-url script", () => {
           text: async () => "",
         } as Response;
       }
-      if (url.includes("api.cloudflare.com")) {
+      if (hostname === "api.cloudflare.com") {
         return {
           ok: true,
           json: async () => ({ success: true }),
