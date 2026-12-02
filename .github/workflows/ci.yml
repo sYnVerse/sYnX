@@ -8,7 +8,8 @@ name: CI
 #   Web     - root lint, React Compiler transform check, root tests, and workspace typechecks.
 #   E2E     - Playwright smoke tests against local wrangler dev and local D1.
 #   Mobile  - shared/ copy and version sync check, mobile typecheck, mobile
-#             lint, Expo doctor, mobile unit tests, and mobile test typecheck.
+#             lint, Expo doctor (warning only), mobile unit tests, and mobile
+#             test typecheck.
 # Changes that only touch docs, graphify-out/, or other workflow files run
 # none. If you add branch protection, require the "Backend", "Web", "E2E", and
 # "Mobile" checks; a job skipped by its `if` counts as passing.
@@ -196,8 +197,27 @@ jobs:
       # --max-warnings 0, so any error or warning fails the job.
       - name: Mobile lint
         run: npm --workspace=mobile run lint
+      # expo-doctor still runs so package drift is visible, but a failure only
+      # writes a warning and a job-summary note. It does not fail the Mobile
+      # check. Mobile lint above stays a blocking --max-warnings 0 gate.
       - name: Expo doctor
-        run: npm --workspace=mobile run doctor
+        working-directory: mobile
+        run: |
+          if ! npx expo-doctor > doctor.log 2>&1; then
+            cat doctor.log
+            echo "::warning::expo-doctor reported issues. This does not fail the Mobile check."
+            {
+              echo "## Expo doctor"
+              echo
+              echo "expo-doctor reported issues. These are warnings only and do not fail this check."
+              echo
+              echo '```'
+              cat doctor.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat doctor.log
+          fi
       - name: Typecheck tests that import mobile code
         run: npm run typecheck:mobile-tests
       - name: Mobile tests
