@@ -5,7 +5,6 @@ import {
   buildProgressWidgetSnapshot,
   applyWidgetTaskCompletion,
   extractPendingWidgetOps,
-  extractReplayableWidgetOps,
   reconcileWidgetPendingOps,
   removeHandledWidgetOps,
   toNativeWidgetProps,
@@ -278,36 +277,6 @@ describe("Widget Snapshot & Replay Pure Functions", () => {
       const t1 = reconciled.find((o) => o.todoId === "t1");
       expect(t1?.completed).toBe(true);
       expect(t1?.at).toBe(200);
-    });
-
-    it("rebuilds replayable ops from pendingCompletedAt when the queue is missing", () => {
-      const queued = [
-        { todoId: "t1", listId: "l1", completed: true, at: 100 },
-      ];
-      expect(
-        extractReplayableWidgetOps({
-          listId: "l1",
-          pendingOps: queued,
-          tasks: [{ id: "t1", text: "A", completed: true, pendingCompletedAt: 100 }],
-        })
-      ).toEqual(queued);
-
-      expect(
-        extractReplayableWidgetOps({
-          listId: "l1",
-          pendingOps: [],
-          tasks: [
-            {
-              id: "t2",
-              text: "B",
-              completed: true,
-              priority: "none",
-              recurrence: "none",
-              pendingCompletedAt: 250,
-            },
-          ],
-        })
-      ).toEqual([{ todoId: "t2", listId: "l1", completed: true, at: 250 }]);
     });
   });
 
