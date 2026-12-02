@@ -36,7 +36,8 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await expect(taskRow).toContainText(/High/i);
     await expect(taskRow).toContainText("30m");
 
-    await taskRow.locator('[data-testid="task-timer-running"]').click();
+    // The timer started in the modal is still running; checking off records the time.
+    await expect(taskRow.locator('[data-testid="task-timer-running"]')).toBeVisible();
     await taskRow.locator('button[type="submit"]').first().click();
     await page.getByRole("button", { name: /^Completed tasks,/i }).click();
 
@@ -91,12 +92,14 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await addTask(page, "Rename via double click");
     const taskRow = page.locator("li", { hasText: "Rename via double click" });
     await taskRow.locator('[data-testid="task-title"]').dblclick();
-    const editInput = taskRow.locator("input[type='text']");
+    // While renaming, the text lives in the input's value, so find the row by its input.
+    const editInput = page.locator("li input[type='text']");
     await expect(editInput).toBeVisible();
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await editInput.fill("Renamed from double click");
-    await taskRow.getByRole("button", { name: "Save" }).click();
-    await expect(taskRow).toContainText("Renamed from double click");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator("li", { hasText: "Renamed from double click" })).toBeVisible();
+    await expect(page.getByRole("dialog")).not.toBeVisible();
   });
 
   test("unsaved edits ask before closing or switching to a subtask", async ({ page }) => {

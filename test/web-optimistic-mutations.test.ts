@@ -601,7 +601,7 @@ describe("web optimistic mutations (#170)", () => {
     const getEditButton = () =>
       findElements(currentTree, (el) => el.type === "button" && el.props["aria-label"] === "Edit task")[0];
     const getTitleSpan = () =>
-      findElements(currentTree, (el) => el.type === "span" && typeof el.props.title === "string")[0];
+      findElements(currentTree, (el) => el.props["data-testid"] === "task-title")[0];
 
     getEditButton().props.onClick();
     await flushMicrotasks();
