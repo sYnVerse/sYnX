@@ -61,7 +61,7 @@ import { ChangelogModal } from "../components/ChangelogModal";
 import { MOBILE_VERSION } from "../constants/changelog";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
 import { listOwnershipLabel, priorityColor } from "../utils/format";
-import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
+import { completeTaskFromRequest, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useStartTodo } from "../hooks/useStartTodo";
 import { useTaskMutations } from "../hooks/useTaskMutations";
 import { syncActiveList, syncPinnedList } from "../services/widgetSync";
@@ -75,8 +75,11 @@ export interface TasksScreenProps {
   newTaskRequestId?: number;
   /** Called once the request has been handled so it isn't replayed on the next list open. */
   onNewTaskRequestHandled?: () => void;
-  /** Set when a widget or deep link asked to open a specific task in this list. */
-  openTaskRequest?: { id: number; taskId: string };
+  /**
+   * Set when a widget or deep link asked to open a specific task in this list.
+   * With `complete`, the task is checked off instead (asking about open subtasks first).
+   */
+  openTaskRequest?: { id: number; taskId: string; complete?: boolean };
   /** Called once the open-task request has been handled so it isn't replayed later. */
   onOpenTaskRequestHandled?: () => void;
   onGoToMyLists?: () => void;
@@ -413,6 +416,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     !dismissedListIds.has(listId);
   if (
     openTaskRequest &&
+    !openTaskRequest.complete &&
     openTaskRequest.id !== handledOpenTaskId &&
     listMetaSettled &&
     (listMetaIsError || todosSettled)
@@ -446,6 +450,40 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [listId, hasListMeta, refetch]);
 
   const { setCompleted, isPendingId, isSlowPendingId } = useSetTodoCompleted(listId);
+
+  // A widget checkbox or reminder Complete on a task with open subtasks opens the
+  // app here: once the list has loaded, check the task off through the same path
+  // as the in-app checkbox, which asks Yes / No / Cancel if subtasks are still open.
+  const completeRequestId = openTaskRequest?.complete ? openTaskRequest.id : null;
+  const completeRequestTaskId = openTaskRequest?.complete ? openTaskRequest.taskId : null;
+  const handledCompleteRequestIdRef = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (completeRequestId === null || !completeRequestTaskId || !listId) return;
+    if (handledCompleteRequestIdRef.current === completeRequestId || !listMetaSettled) return;
+    handledCompleteRequestIdRef.current = completeRequestId;
+    if (!listMeta || !canEdit) {
+      onOpenTaskRequestHandled?.();
+      return;
+    }
+    void completeTaskFromRequest({
+      queryClient,
+      listId,
+      taskId: completeRequestTaskId,
+      refetch,
+      setCompleted,
+    }).finally(() => onOpenTaskRequestHandled?.());
+  }, [
+    completeRequestId,
+    completeRequestTaskId,
+    listId,
+    listMetaSettled,
+    listMeta,
+    canEdit,
+    queryClient,
+    refetch,
+    setCompleted,
+    onOpenTaskRequestHandled,
+  ]);
   const {
     toggleStartTodo,
     isPendingId: isStartPendingId,

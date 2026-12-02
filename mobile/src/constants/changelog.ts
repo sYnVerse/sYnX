@@ -38,6 +38,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "View activity is now available for all of your lists, including private lists.",
       },
       {
+        type: "IMPR",
+        text: "Checking off a task that has open subtasks from a home screen widget or a reminder notification now opens the app and asks whether to complete the subtasks too, keep them open, or cancel. Other tasks still check off right away. If your phone can't check a task's subtasks (for example, you're offline), you get a follow-up notification to finish it in the app instead.",
+      },
+      {
         type: "FIX",
         text: "Fixed home screen list widgets so only tapping the checkbox completes a task (tapping the task opens it), checked tasks stay in place with an Undo button for about 10 seconds without shifting other rows, and accidental quick double taps are ignored.",
       },

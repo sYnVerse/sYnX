@@ -235,8 +235,17 @@ export function applySetCompletedWithSubtasksLocal<
 ): T[] | undefined {
   if (!todos) return todos;
 
+  // Recurring parents reschedule and stay open — only touch subtasks when the
+  // parent actually becomes completed (matches nested-subtask handling below).
+  const parentRow = todos.find((item) => item.id === id);
+  const parentBecameCompleted = Boolean(
+    completed &&
+      parentRow &&
+      applySetCompletedLocal(parentRow, completed, timeZone).todo.completed
+  );
+
   const promotedIds = new Set<string>();
-  if (completed && subtaskAction === "promote") {
+  if (parentBecameCompleted && subtaskAction === "promote") {
     for (const item of todos) {
       if (item.parentId === id && !item.completed && !item.pendingDelete) {
         promotedIds.add(item.id);
@@ -263,16 +272,11 @@ export function applySetCompletedWithSubtasksLocal<
       let nextSubtasks = item.subtasks;
       const promotedFromNested: T[] = [];
 
-      if (completed && updatedParent.completed && subtaskAction === "complete" && item.subtasks) {
+      if (parentBecameCompleted && subtaskAction === "complete" && item.subtasks) {
         nextSubtasks = item.subtasks.map((st) =>
           !st.completed && !st.pendingDelete ? applySetCompletedLocal(st, true, timeZone).todo : st
         );
-      } else if (
-        completed &&
-        updatedParent.completed &&
-        subtaskAction === "promote" &&
-        item.subtasks
-      ) {
+      } else if (parentBecameCompleted && subtaskAction === "promote" && item.subtasks) {
         const kept: T[] = [];
         for (const st of item.subtasks) {
           if (!st.completed && !st.pendingDelete) {
@@ -289,7 +293,7 @@ export function applySetCompletedWithSubtasksLocal<
       nextList.push(
         nextSubtasks !== undefined ? { ...updatedParent, subtasks: nextSubtasks } : updatedParent
       );
-      if (completed && updatedParent.completed && subtaskAction === "promote") {
+      if (parentBecameCompleted && subtaskAction === "promote") {
         nextList.push(...promotedFromFlat, ...promotedFromNested);
       }
       continue;
@@ -297,7 +301,7 @@ export function applySetCompletedWithSubtasksLocal<
 
     if (
       item.parentId === id &&
-      completed &&
+      parentBecameCompleted &&
       subtaskAction === "complete" &&
       !item.completed &&
       !item.pendingDelete
