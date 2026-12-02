@@ -466,26 +466,79 @@ async function findTodoLocally(
   );
 }
 
+/** How long a reminder Complete waits for the server before it stops and asks. */
+const SERVER_LOOKUP_TIMEOUT_MS = 5000;
+
+type ServerLookupResult =
+  | { status: "found"; lookup: LocalTodoLookup }
+  | { status: "missing" }
+  | { status: "failed" };
+
 /**
- * Reminder Complete on a one-time task that still has open subtasks: don't check
- * it off from the notification. If the app is in front, go straight to the
- * Yes / No / Cancel question; otherwise show a follow-up notification whose tap
- * opens the app to that question.
+ * The task isn't saved on this phone, so ask the server for its list (the
+ * task and its subtasks come back together). Gives up after a few seconds.
+ * "failed" covers offline, errors, timeouts and a reminder with no list.
+ */
+async function fetchTodoFromServer(
+  listId: string | undefined,
+  todoId: string
+): Promise<ServerLookupResult> {
+  if (!listId) return { status: "failed" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller?.abort();
+        reject(new Error("Timed out"));
+      }, SERVER_LOOKUP_TIMEOUT_MS);
+    });
+    const res = await Promise.race([
+      apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+        timeout: SERVER_LOOKUP_TIMEOUT_MS,
+        ...(controller ? { signal: controller.signal } : {}),
+      }),
+      timeout,
+    ]);
+    const todos = res?.data?.todos;
+    if (!Array.isArray(todos)) return { status: "failed" };
+    const todo = findTodoInList(todos as TodoItem[], todoId);
+    return todo ? { status: "found", lookup: { todo, listTodos: todos as TodoItem[] } } : { status: "missing" };
+  } catch {
+    return { status: "failed" };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Reminder Complete on a one-time task that still has open subtasks (or that
+ * couldn't be checked): don't check it off from the notification. If the app is
+ * in front, go straight to the Yes / No / Cancel question; otherwise show a
+ * follow-up notification whose tap opens the app to that question.
+ *
+ * `local` is the task as found on this phone or the server. When it is missing
+ * (the server couldn't be reached) the follow-up is always posted, because the
+ * app can't be relied on to know the task yet.
  */
 async function askAboutOpenSubtasks(
   payload: { todoId: string; listId?: string; notificationId: string; title?: string },
-  local: LocalTodoLookup
+  local: LocalTodoLookup | undefined
 ): Promise<void> {
   if (payload.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
     await Notifications.dismissNotificationAsync(payload.notificationId).catch(() => {});
   }
-  const listId = payload.listId ?? local.todo.listId;
-  if (AppState.currentState === "active" && listId) {
+  const listId = payload.listId ?? local?.todo.listId;
+  if (local && AppState.currentState === "active" && listId) {
     requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, payload.todoId));
     return;
   }
-  const openCount = getIncompleteSubtasks(local.todo, local.listTodos).length;
-  const copy = formatSubtaskPromptNotification(local.todo.text || payload.title, openCount);
+  const openCount = local ? getIncompleteSubtasks(local.todo, local.listTodos).length : undefined;
+  const copy = formatSubtaskPromptNotification(
+    // The reminder's title may be the list name, so only name the task when it's known.
+    local ? local.todo.text || payload.title : undefined,
+    openCount
+  );
   await Notifications.scheduleNotificationAsync({
     identifier: subtaskPromptNotificationIdentifier(payload.todoId),
     content: {
@@ -645,9 +698,19 @@ export async function handleReminderNotificationAction(
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
     // Never complete subtasks without asking: a one-time task with open subtasks
-    // goes to the in-app question instead (decided from the data on this device).
-    // If the task isn't cached here, it's checked off alone, as before.
-    const local = await findTodoLocally(queryClient, payload.listId, payload.todoId);
+    // goes to the in-app question instead. The decision uses this phone's data;
+    // if the task isn't saved here, the server is asked first. If the server
+    // can't be reached (offline, error, or too slow) nothing is checked off, and
+    // the follow-up notification lets the user decide in the app.
+    let local = await findTodoLocally(queryClient, payload.listId, payload.todoId);
+    if (!local) {
+      const fromServer = await fetchTodoFromServer(payload.listId, payload.todoId);
+      if (fromServer.status === "failed") {
+        await askAboutOpenSubtasks(payload, undefined);
+        return true;
+      }
+      if (fromServer.status === "found") local = fromServer.lookup;
+    }
     if (local && shouldPromptSubtaskCompletion(local.todo, true, local.listTodos)) {
       await askAboutOpenSubtasks(payload, local);
       return true;

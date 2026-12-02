@@ -285,13 +285,21 @@ export function subtaskPromptNotificationIdentifier(todoId: string): string {
 /** Copy for the follow-up notification. */
 export function formatSubtaskPromptNotification(
   taskTitle: string | undefined,
-  openSubtaskCount: number
+  openSubtaskCount?: number
 ): { title: string; body: string } {
   const name = taskTitle?.trim();
+  const title = name ? `Finish "${name}"?` : "Finish this task?";
+  // The count is unknown when the task couldn't be checked (offline or slow).
+  if (openSubtaskCount === undefined) {
+    return {
+      title,
+      body: "We couldn't check its subtasks. Tap to finish it in the app.",
+    };
+  }
   const count =
     openSubtaskCount === 1 ? "1 open subtask" : `${openSubtaskCount} open subtasks`;
   return {
-    title: name ? `Finish "${name}"?` : "Finish this task?",
+    title,
     body: `It still has ${count}. Tap to choose whether to complete them too.`,
   };
 }
