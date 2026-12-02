@@ -14,11 +14,13 @@ import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import { useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
+import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { PushPromptProvider } from "../context/PushPromptContext";
 import { typography } from "../theme/theme";
 import { parseDeepLinkUrl, type TodoList } from "../shared";
 import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
 import { syncActiveList } from "../services/widgetSync";
+import { markWelcomeCompleted, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
   const res = await apiClient.get("/api/v1/lists");
@@ -380,6 +382,25 @@ const MainAppContent: React.FC = () => {
     }
   }, [queryClient, setPendingDeepLinkListId]);
 
+  // First launch on a fresh install: show the welcome tour over the signed-out screen,
+  // before sign-in. Once it is skipped or finished it is settled for good, so it does not
+  // come back after sign-in, after sign-out, or for upgrades that already saw What's New.
+  const [showSignedOutWelcome, setShowSignedOutWelcome] = useState(false);
+  useEffect(() => {
+    if (isLoading || token) return;
+    let cancelled = false;
+    void shouldShowWelcomeTutorial().then((show) => {
+      if (!cancelled && show) setShowSignedOutWelcome(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, token]);
+  const handleCompleteSignedOutWelcome = useCallback(async () => {
+    await markWelcomeCompleted();
+    setShowSignedOutWelcome(false);
+  }, []);
+
   const handleTestLogin = async () => {
     if (!DEV_TEST_AUTH_ENABLED) return;
     setTestLoginError(null);
@@ -434,6 +455,10 @@ const MainAppContent: React.FC = () => {
             ) : null}
           </>
         ) : null}
+        <WelcomeTutorialModal
+          visible={showSignedOutWelcome}
+          onComplete={handleCompleteSignedOutWelcome}
+        />
       </SafeAreaView>
     );
   }

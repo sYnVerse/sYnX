@@ -1,0 +1,76 @@
+appId: io.christran.synx
+---
+# Welcome tour (issue 197): shows on the first launch before sign-in, is not shown
+# again after sign-in or relaunch once dismissed, and can be reopened from Settings
+# without bringing back What's New.
+- launchApp:
+    clearState: true
+
+# First launch, signed out: the tour appears before the sign-in screen.
+- extendedWaitUntil:
+    visible: "Welcome to sYnX"
+    timeout: 30000
+- assertVisible: "Skip"
+- tapOn: "Next"
+- extendedWaitUntil:
+    visible: "Smart Quick Add"
+    timeout: 10000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    notVisible: "Welcome to sYnX"
+    timeout: 10000
+
+- extendedWaitUntil:
+    visible: "Test Sign In"
+    timeout: 30000
+- tapOn: "Test Sign In"
+
+# After sign-in, What's New shows; the tour does not come back.
+- extendedWaitUntil:
+    visible: "Got it!"
+    timeout: 30000
+- assertNotVisible: "Welcome to sYnX"
+- tapOn: "Got it!"
+
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    text: "Not now"
+    optional: true
+- tapOn:
+    text: "Not now"
+    optional: true
+
+- extendedWaitUntil:
+    visible: "Lists"
+    timeout: 20000
+
+# Relaunch without clearing state: still signed in, and neither the tour nor What's New returns.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Lists"
+    timeout: 30000
+- assertNotVisible: "Welcome to sYnX"
+- assertNotVisible: "Got it!"
+- tapOn:
+    text: "Not now"
+    optional: true
+
+# Reopen the tour from Settings.
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element:
+      text: "Welcome tour"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Welcome tour"
+- extendedWaitUntil:
+    visible: "Welcome to sYnX"
+    timeout: 10000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    notVisible: "Welcome to sYnX"
+    timeout: 10000
+# Reopening the tour does not reset What's New.
+- assertNotVisible: "Got it!"

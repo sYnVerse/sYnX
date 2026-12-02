@@ -9,6 +9,7 @@ adb reverse tcp:8787 tcp:8787
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 maestro test .maestro/smoke.yaml --debug-output /tmp/maestro-debug
+maestro test .maestro/welcome-tour.yaml --debug-output /tmp/maestro-debug/welcome-tour
 maestro test .maestro/widget-checkoff-seed.yaml --debug-output /tmp/maestro-debug/widget-seed
 
 SEED_OUTPUT="$(node -e '

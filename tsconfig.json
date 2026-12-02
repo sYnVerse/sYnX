@@ -36,6 +36,7 @@
     "test/mobile-widget-sync-replay.test.ts",
     "test/mobile-list-archives.test.ts",
     "test/mobile-snooze-preferences.test.ts",
+    "test/mobile-welcome-tutorial.test.ts",
     "test/widget-pinned-toggle.test.ts"
   ],
   "compilerOptions": {

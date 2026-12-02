@@ -6,16 +6,18 @@ appId: io.christran.synx
 - launchApp:
     clearState: true
 
+# Fresh installs show the welcome tour on the signed-out screen first.
+- extendedWaitUntil:
+    visible: "Welcome to sYnX"
+    timeout: 30000
+- tapOn: "Skip"
+
 - extendedWaitUntil:
     visible: "Test Sign In"
     timeout: 30000
 - tapOn: "Test Sign In"
 
-# Fresh installs show the welcome tutorial first, then What's New.
-- extendedWaitUntil:
-    visible: "Skip"
-    timeout: 30000
-- tapOn: "Skip"
+# After sign-in, What's New shows (the tour does not come back).
 - extendedWaitUntil:
     visible: "Got it!"
     timeout: 30000

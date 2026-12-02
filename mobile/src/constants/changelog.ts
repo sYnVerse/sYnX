@@ -35,7 +35,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "NEW",
-        text: "A skippable first-launch welcome tutorial highlights Smart Quick Add, time tracking, list archiving, and custom sort, then hands off to What's New and permission prompts.",
+        text: "A short, skippable welcome tour shows what's new in sYnX 4 the first time you open the app, and you can reopen it anytime from Settings.",
       },
       {
         type: "IMPR",

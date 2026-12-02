@@ -102,6 +102,7 @@ import {
 import { CalendarPickerModal } from "../components/CalendarPickerModal";
 import { PhoneCarrierPickerModal } from "../components/PhoneCarrierPickerModal";
 import { ChangelogModal } from "../components/ChangelogModal";
+import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MOBILE_APP_VERSION, MOBILE_VERSION } from "../constants/changelog";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -166,6 +167,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [smsEnabled, setSmsEnabled] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  /** Reopens the welcome tour on demand; does not touch What's New or soft-ask state. */
+  const [showWelcomeTour, setShowWelcomeTour] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [phoneCarrier, setPhoneCarrier] = useState("");
   // Unknown saved values (none today) show as-is so saving never drops them.
@@ -1602,6 +1605,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
 
         <View style={[styles.aboutDivider, { backgroundColor: theme.cardBorder }]} />
 
+        <TouchableOpacity
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingVertical: 4,
+            minHeight: MIN_TOUCH_TARGET,
+          }}
+          onPress={() => {
+            triggerImpact();
+            setShowWelcomeTour(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Open welcome tour"
+        >
+          <Text style={[styles.label, { color: theme.textPrimary, fontWeight: "700" }]}>
+            Welcome tour
+          </Text>
+          <Text style={{ color: theme.accent, fontSize: typography.sm, fontWeight: "700" }}>View</Text>
+        </TouchableOpacity>
+
+        <View style={[styles.aboutDivider, { backgroundColor: theme.cardBorder }]} />
+
         {updateState.isEmergencyLaunch && (
           <View
             style={[
@@ -1799,6 +1825,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
       />
 
       <ChangelogModal visible={showChangelog} onClose={() => setShowChangelog(false)} />
+      <WelcomeTutorialModal visible={showWelcomeTour} onComplete={() => setShowWelcomeTour(false)} />
 
       <TouchableOpacity
         style={[styles.logoutBtn, { backgroundColor: theme.danger }]}
