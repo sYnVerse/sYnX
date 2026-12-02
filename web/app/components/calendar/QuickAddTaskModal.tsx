@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 import { GuestContext } from "~/guest-context";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
@@ -67,22 +67,23 @@ export function QuickAddTaskModal({
     onClose();
   };
 
+  const handleEscapeKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== "Escape" || showDiscardPrompt) return;
+    if (quickState.chips.length > 0) {
+      e.preventDefault();
+      const lastChip = quickState.chips[quickState.chips.length - 1];
+      setDismissedTokens((prev) =>
+        prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
+      );
+      return;
+    }
+    requestClose();
+  });
+
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || showDiscardPrompt) return;
-      if (quickState.chips.length > 0) {
-        e.preventDefault();
-        const lastChip = quickState.chips[quickState.chips.length - 1];
-        setDismissedTokens((prev) =>
-          prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
-        );
-        return;
-      }
-      requestClose();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [quickState.chips, isDirty, showDiscardPrompt]);
+    window.addEventListener("keydown", handleEscapeKey);
+    return () => window.removeEventListener("keydown", handleEscapeKey);
+  }, [handleEscapeKey]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

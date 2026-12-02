@@ -73,8 +73,10 @@ test.describe("Web smart quick add (#101)", () => {
       await expect(page.getByRole("heading", { name: "Quick Add Task" })).toBeVisible();
     }
 
-    // Pressing Escape with 0 chips closes the modal
+    // Escape with 0 chips asks before discarding unsaved input, then Discard closes
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Unsaved changes" })).toBeVisible();
+    await page.getByRole("button", { name: "Discard" }).click();
     await expect(page.getByRole("heading", { name: "Quick Add Task" })).not.toBeVisible();
 
     // Reopen, fill without dismissing, and submit

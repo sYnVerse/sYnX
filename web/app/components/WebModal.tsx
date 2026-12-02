@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode, type MouseEvent } from "react";
+import { useEffect, type ReactNode } from "react";
 
 export type WebModalVariant = "list" | "calendar";
 export type WebModalLayout = "center" | "scroll";
@@ -73,28 +73,24 @@ export function WebModal({
     layout === "scroll"
       ? "flex justify-center overflow-y-auto"
       : "flex items-center justify-center";
-  const dismissibleClass = dismissible ? "cursor-pointer" : "";
-
-  const handleOverlayClick = () => {
-    if (dismissible) onRequestClose();
-  };
-
-  const handlePanelClick = (e: MouseEvent) => {
-    e.stopPropagation();
-  };
 
   return (
     <div
       role={role}
       aria-modal={ariaModal}
       aria-labelledby={ariaLabelledBy}
-      onClick={handleOverlayClick}
-      className={`fixed inset-0 ${VARIANT_SCRIM[variant]} ${blurClass} ${zIndexClassName} ${layoutClass} p-4 transition-all duration-300 ${dismissibleClass}`}
+      className={`fixed inset-0 ${VARIANT_SCRIM[variant]} ${blurClass} ${zIndexClassName} ${layoutClass} p-4 transition-all duration-300`}
     >
+      {dismissible ? (
+        <button
+          type="button"
+          aria-label="Dismiss"
+          onClick={onRequestClose}
+          className="absolute inset-0 cursor-pointer"
+        />
+      ) : null}
       <div
-        role="presentation"
-        onClick={handlePanelClick}
-        className={`bg-slate-900 border border-white/10 rounded-2xl shadow-2xl relative overflow-hidden cursor-default ${
+        className={`relative z-10 bg-slate-900 border border-white/10 rounded-2xl shadow-2xl overflow-hidden ${
           layout === "scroll" ? "my-auto" : ""
         } ${panelClassName}`}
       >
