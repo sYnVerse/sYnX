@@ -63,6 +63,9 @@ export function resetWidgetsLoggedOut(): void {
   }
 }
 
+// True while startup waits for the native widget snapshots to become readable.
+let awaitingNativeSnapshot = false;
+
 function readWidgetSnapshot(widget: ListWidgetHandle): Record<string, any> | null {
   if (Platform.OS !== 'android') return null;
   try {
@@ -84,7 +87,9 @@ function writeListWidgetSnapshot(
   const prevSnap = readWidgetSnapshot(widget);
   // Cold start can briefly return null from getSnapshot(). Writing over that
   // would clobber SharedPreferences rows that still hold pending check-offs.
-  if (Platform.OS === "android" && prevSnap == null) {
+  // Only skip while the launch wait is still running; the sync that follows it
+  // rewrites the widget, and a widget that is still empty afterwards is new.
+  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshot) {
     console.warn("[widgetSync] Skipping widget write; native snapshot unreadable");
     return;
   }
@@ -571,11 +576,16 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
     void (async () => {
       // After a process death, getSnapshot() can be briefly unreadable even though
       // SharedPreferences already hold pendingCompletedAt from the BroadcastReceiver.
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const pinned = readWidgetSnapshot(pinnedListWidget);
-        const current = readWidgetSnapshot(currentListWidget);
-        if (pinned != null || current != null) break;
-        await new Promise((resolve) => setTimeout(resolve, 100));
+      awaitingNativeSnapshot = true;
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const pinned = readWidgetSnapshot(pinnedListWidget);
+          const current = readWidgetSnapshot(currentListWidget);
+          if (pinned != null || current != null) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      } finally {
+        awaitingNativeSnapshot = false;
       }
       await drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true });
       await syncAllWidgets(queryClient, { flushPendingUndo: true });
