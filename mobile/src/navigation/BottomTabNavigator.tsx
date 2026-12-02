@@ -459,7 +459,7 @@ const MainAppContent: React.FC = () => {
   }
 
   // Soft-ask / silent token refresh only once the authenticated main shell is up
-  // (not over login or list-loading), and PushPromptProvider itself waits for What's New.
+  // (not over login or list-loading). PushPromptProvider waits for welcome + What's New.
   return (
     <PushPromptProvider enabled>
       <View style={[styles.container, { backgroundColor: theme.bg, paddingTop: insets.top }]}>

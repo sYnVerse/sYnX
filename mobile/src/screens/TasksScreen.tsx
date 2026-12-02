@@ -58,7 +58,12 @@ import { useTheme } from "../context/ThemeContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
+import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MOBILE_VERSION } from "../constants/changelog";
+import {
+  markWelcomeCompleted,
+  shouldShowWelcomeTutorial,
+} from "../services/welcomeTutorial";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
 import { listOwnershipLabel, priorityColor } from "../utils/format";
 import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
@@ -138,6 +143,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
+  const [showWelcome, setShowWelcome] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
@@ -154,19 +160,38 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const taskSortPrefs = useTaskSortPreferences();
   const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
 
+  const openChangelogIfNeeded = React.useCallback(async () => {
+    try {
+      const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
+      if (lastSeen !== MOBILE_VERSION) {
+        setShowChangelog(true);
+      }
+    } catch (e) {
+      console.error("Failed to read changelog version", e);
+    }
+  }, []);
+
   React.useEffect(() => {
-    async function checkChangelogVersion() {
+    async function checkFirstRunModals() {
       try {
-        const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
-        if (lastSeen !== MOBILE_VERSION) {
-          setShowChangelog(true);
+        // Welcome before What's New so soft-asks stay queued behind both.
+        if (await shouldShowWelcomeTutorial()) {
+          setShowWelcome(true);
+          return;
         }
+        await openChangelogIfNeeded();
       } catch (e) {
-        console.error("Failed to read changelog version", e);
+        console.error("Failed to check first-run modals", e);
       }
     }
-    checkChangelogVersion();
-  }, []);
+    checkFirstRunModals();
+  }, [openChangelogIfNeeded]);
+
+  const handleCompleteWelcome = async () => {
+    await markWelcomeCompleted();
+    setShowWelcome(false);
+    await openChangelogIfNeeded();
+  };
 
   const handleDismissChangelog = async () => {
     try {
@@ -1305,6 +1330,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onClose={() => setShowShareListModal(false)}
       />
 
+      <WelcomeTutorialModal visible={showWelcome} onComplete={handleCompleteWelcome} />
       <ChangelogModal visible={showChangelog} onClose={handleDismissChangelog} />
 
       <Modal

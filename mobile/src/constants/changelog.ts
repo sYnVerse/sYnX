@@ -34,6 +34,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "Configure your default reminder snooze duration in Settings (5, 10, 15, 30, or 60 minutes, or a custom duration from 1 to 1,440 minutes), synced to your account and applied directly from notification Snooze actions.",
       },
       {
+        type: "NEW",
+        text: "A skippable first-launch welcome tutorial highlights Smart Quick Add, time tracking, list archiving, and custom sort, then hands off to What's New and permission prompts.",
+      },
+      {
         type: "IMPR",
         text: "View activity is now available for all of your lists, including private lists.",
       },
