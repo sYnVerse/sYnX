@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => {
     scheduleNotificationAsync: vi.fn(async () => "notif-id"),
     cancelScheduledNotificationAsync: vi.fn(async () => {}),
     dismissNotificationAsync: vi.fn(async () => {}),
+    getLastNotificationResponse: vi.fn((): unknown => null),
+    clearLastNotificationResponse: vi.fn(),
     registerTaskAsync: vi.fn(async () => null),
     addNotificationResponseReceivedListener: vi.fn((cb: (r: any) => void) => {
       responseListeners.push(cb);
@@ -856,6 +858,29 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
     // The same tap delivered twice (listener + launch response) only opens once.
     await handleReminderNotificationAction(tap);
     expect(opened).toHaveLength(1);
+    unsubscribe();
+  });
+
+  it("opens the question for a follow-up tap that launched the app before the listener existed", async () => {
+    const opened: string[] = [];
+    const unsubscribe = subscribeToTaskCompleteRequests((url) => opened.push(url));
+    mocks.notifications.getLastNotificationResponse.mockReturnValueOnce({
+      actionIdentifier: mocks.notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: {
+        date: 1_700_100_001_500,
+        request: {
+          identifier: subtaskPromptNotificationIdentifier("parent-1"),
+          content: { data: { kind: SUBTASK_PROMPT_NOTIFICATION_KIND, todoId: "parent-1", listId: "list-1" } },
+        },
+      },
+    });
+
+    const stop = startNotificationResponseService(new QueryClient());
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+
+    expect(opened[0]).toBe(buildCompleteTaskDeepLink("list-1", "parent-1"));
+    expect(mocks.notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+    stop();
     unsubscribe();
   });
 

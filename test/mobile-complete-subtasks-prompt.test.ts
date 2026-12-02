@@ -360,8 +360,11 @@ describe("check-off requests from widgets and reminders (#225)", () => {
     return mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
   }
 
-  async function runRequest(serverList: TodoItem[], taskId = "p-1") {
-    const { setCompleted } = useSetTodoCompleted("list-1");
+  async function runRequest(
+    setCompleted: (todo: TodoItem, completed?: boolean) => void,
+    serverList: TodoItem[],
+    taskId = "p-1"
+  ) {
     const refetch = vi.fn(async () => {
       // The app refreshes the list before deciding.
       mocks.queryClient.setQueryData(["todos", "list-1"], serverList);
@@ -379,7 +382,8 @@ describe("check-off requests from widgets and reminders (#225)", () => {
 
   it("shows the Yes / No / Cancel question, and Cancel leaves the task unchecked", async () => {
     mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub, doneSub]);
-    const outcome = await runRequest([parent, openSub, doneSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    const outcome = await runRequest(setCompleted, [parent, openSub, doneSub]);
 
     expect(outcome).toBe("prompted");
     expect(mocks.alertCalls).toHaveLength(1);
@@ -400,7 +404,8 @@ describe("check-off requests from widgets and reminders (#225)", () => {
 
   it("Yes completes the task and its open subtasks", async () => {
     mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub, doneSub]);
-    await runRequest([parent, openSub, doneSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    await runRequest(setCompleted, [parent, openSub, doneSub]);
     mocks.apiPost.mockResolvedValueOnce({
       data: {
         todo: { ...parent, completed: true },
@@ -421,7 +426,8 @@ describe("check-off requests from widgets and reminders (#225)", () => {
 
   it("No completes the task and keeps its open subtasks as top-level tasks", async () => {
     mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub, doneSub]);
-    await runRequest([parent, openSub, doneSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    await runRequest(setCompleted, [parent, openSub, doneSub]);
     mocks.apiPost.mockResolvedValueOnce({
       data: {
         todo: { ...parent, completed: true },
@@ -448,7 +454,8 @@ describe("check-off requests from widgets and reminders (#225)", () => {
     mocks.apiPost.mockResolvedValueOnce({
       data: { todo: { ...parent, completed: true }, rescheduled: false, updatedSubtasks: [] },
     });
-    const outcome = await runRequest([parent, { ...openSub, completed: true }]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    const outcome = await runRequest(setCompleted, [parent, { ...openSub, completed: true }]);
     await mocks.lastMutationPromise;
 
     expect(outcome).toBe("completed");
@@ -459,8 +466,9 @@ describe("check-off requests from widgets and reminders (#225)", () => {
 
   it("leaves a task alone if it is already done or gone", async () => {
     mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub]);
-    expect(await runRequest([{ ...parent, completed: true }, openSub])).toBe("already-done");
-    expect(await runRequest([openSub], "missing")).toBe("not-found");
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    expect(await runRequest(setCompleted, [{ ...parent, completed: true }, openSub])).toBe("already-done");
+    expect(await runRequest(setCompleted, [openSub], "missing")).toBe("not-found");
     expect(mocks.alertCalls).toHaveLength(0);
     expect(mocks.apiPost).not.toHaveBeenCalled();
   });
