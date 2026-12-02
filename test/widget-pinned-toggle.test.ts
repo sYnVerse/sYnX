@@ -597,6 +597,64 @@ describe("pinned list widget queue & cache reconciliation", () => {
     expect(next.find((t) => t.id === "p-flat-open")?.completed).toBe(true);
   });
 
+  it("leaves open subtasks alone when replaying a repeating parent check-off (#225)", () => {
+    const reminderAt = baseNow;
+    const openSub = todo("p-daily-sub", pinnedList.id, {
+      parentId: "p-daily",
+      text: "Notes",
+    });
+    const flatOpen = todo("p-daily-flat", pinnedList.id, {
+      parentId: "p-daily",
+      text: "Flat notes",
+    });
+    const parent = todo("p-daily", pinnedList.id, {
+      text: "Daily",
+      recurrence: "daily",
+      reminderAt,
+      subtasks: [openSub],
+    });
+    const op = { todoId: "p-daily", listId: "list-pinned", completed: true, at: baseNow };
+    const rescheduled = {
+      ...parent,
+      completed: false,
+      reminderAt: reminderAt + 86_400_000,
+      reminderSent: false,
+    };
+    const next = applyReplayedWidgetOpsToTodos(
+      [parent, flatOpen],
+      [{ op, status: "applied", todo: rescheduled }]
+    )!;
+    expect(next.find((t) => t.id === "p-daily")?.completed).toBe(false);
+    expect(next.find((t) => t.id === "p-daily")?.subtasks?.[0].completed).toBe(false);
+    expect(next.find((t) => t.id === "p-daily-flat")?.completed).toBe(false);
+  });
+
+  it("does not reopen or change subtasks when undoing a widget check-off (#225)", () => {
+    const openSub = todo("p-undo-sub", pinnedList.id, {
+      parentId: "p-undo",
+      text: "Still open",
+      completed: true,
+    });
+    const flatDone = todo("p-undo-flat", pinnedList.id, {
+      parentId: "p-undo",
+      text: "Flat done",
+      completed: true,
+    });
+    const parent = todo("p-undo", pinnedList.id, {
+      text: "Parent",
+      completed: true,
+      subtasks: [openSub],
+    });
+    const op = { todoId: "p-undo", listId: "list-pinned", completed: false, at: baseNow };
+    const next = applyReplayedWidgetOpsToTodos(
+      [parent, flatDone],
+      [{ op, status: "applied", todo: { ...parent, completed: false } }]
+    )!;
+    expect(next.find((t) => t.id === "p-undo")?.completed).toBe(false);
+    expect(next.find((t) => t.id === "p-undo")?.subtasks?.[0].completed).toBe(true);
+    expect(next.find((t) => t.id === "p-undo-flat")?.completed).toBe(true);
+  });
+
   it("keeps ops that fail for a temporary reason and only clears handled ones", () => {
     expect(classifyWidgetReplayError(undefined)).toBe("retry");
     expect(classifyWidgetReplayError(500)).toBe("retry");

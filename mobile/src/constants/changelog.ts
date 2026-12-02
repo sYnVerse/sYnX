@@ -39,7 +39,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "IMPR",
-        text: "Checking off a parent task from a home screen widget or reminder notification now also completes its open subtasks when the in-app prompt cannot be shown.",
+        text: "Checking off a task from a home screen widget or reminder notification now also checks off its open subtasks.",
       },
       {
         type: "FIX",

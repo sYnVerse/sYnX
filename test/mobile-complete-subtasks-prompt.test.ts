@@ -219,6 +219,29 @@ describe("complete subtasks prompt (#204)", () => {
     expect(promoted.find((t) => t.id === "s-3")?.completed).toBe(true);
   });
 
+  it("leaves open subtasks alone when completing a repeating parent (#225)", () => {
+    const reminderAt = 1_700_000_000_000;
+    const parent = makeTodo({
+      id: "p-repeat",
+      text: "Daily standup",
+      recurrence: "daily",
+      reminderAt,
+    });
+    const nestedOpen = makeTodo({ id: "s-nested", parentId: "p-repeat", text: "Nested open" });
+    const flatOpen = makeTodo({ id: "s-flat", parentId: "p-repeat", text: "Flat open" });
+    const withNested = [
+      { ...parent, subtasks: [nestedOpen] },
+      flatOpen,
+    ];
+
+    const next = applySetCompletedWithSubtasksLocal(withNested, "p-repeat", true, "complete")!;
+    const nextParent = next.find((t) => t.id === "p-repeat");
+    expect(nextParent?.completed).toBe(false);
+    expect(nextParent?.reminderAt).toBeGreaterThan(reminderAt);
+    expect(nextParent?.subtasks?.[0].completed).toBe(false);
+    expect(next.find((t) => t.id === "s-flat")?.completed).toBe(false);
+  });
+
   it("handles Yes, No, Cancel, and no-prompt flows inside useSetTodoCompleted", async () => {
     const parent = makeTodo({ id: "p-1", text: "Errands" });
     const openSub = makeTodo({ id: "s-1", parentId: "p-1", text: "Buy milk" });
