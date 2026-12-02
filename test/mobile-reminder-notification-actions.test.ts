@@ -81,7 +81,7 @@ const mocks = vi.hoisted(() => {
     apiClient: {
       // A task that isn't saved on the phone is looked up in its list first.
       // By default the server's list has no such task.
-      get: vi.fn(async (..._args: unknown[]): Promise<any> => ({ data: { todos: [] } })),
+      get: vi.fn(async (): Promise<any> => ({ data: { todos: [] } })),
       post: vi.fn(),
       put: vi.fn(),
       delete: vi.fn(),
