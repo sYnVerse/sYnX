@@ -4,7 +4,9 @@ import {
   applySetCompletedWithSubtasksLocal,
   formatSubtaskCompletionPrompt,
   getIncompleteSubtasks,
+  NON_INTERACTIVE_SUBTASK_ACTION,
   shouldPromptSubtaskCompletion,
+  subtaskActionForNonInteractiveComplete,
   type TodoItem,
 } from "../shared";
 
@@ -158,6 +160,12 @@ describe("complete subtasks prompt (#204)", () => {
     mocks.showSuccess.mockReset();
     mocks.syncCalendar.mockClear();
     mocks.reactNativeMod.Alert.alert.mockClear();
+  });
+
+  it("defaults non-interactive surfaces to complete open subtasks (#225)", () => {
+    expect(NON_INTERACTIVE_SUBTASK_ACTION).toBe("complete");
+    expect(subtaskActionForNonInteractiveComplete(true)).toBe("complete");
+    expect(subtaskActionForNonInteractiveComplete(false)).toBeUndefined();
   });
 
   it("prompts only when checking off a non-recurring parent with incomplete subtasks", () => {

@@ -21,7 +21,10 @@ import {
   removeHandledNotificationOps,
   classifyWidgetReplayError,
   applySetCompletedLocal,
+  applySetCompletedWithSubtasksLocal,
   isRepeatingTaskRecurrence,
+  NON_INTERACTIVE_SUBTASK_ACTION,
+  subtaskActionForNonInteractiveComplete,
   type PushPermissionStatus,
   type PendingNotificationOp,
   type TodoItem,
@@ -414,6 +417,58 @@ function patchTodoInQueryCaches(
   queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
 }
 
+/** Optimistically completes a task and its open subtasks in list caches. */
+function applyNonInteractiveCompleteToCaches(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todoId: string
+): void {
+  if (!queryClient || !listId) return;
+  const patchList = (old: TodoItem[] | undefined): TodoItem[] | undefined =>
+    applySetCompletedWithSubtasksLocal(old, todoId, true, NON_INTERACTIVE_SUBTASK_ACTION);
+  queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
+  queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
+}
+
+/** Merges a completed parent (and any server-returned subtasks) into list caches. */
+function mergeCompletedTodoIntoCaches(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todo: TodoItem,
+  updatedSubtasks: TodoItem[] = []
+): void {
+  if (!queryClient || !listId) return;
+  const subtaskMap = new Map(updatedSubtasks.map((st) => [st.id, st]));
+  const patchList = (old: TodoItem[] | undefined): TodoItem[] | undefined => {
+    if (!old) return old;
+    return old.map((item) => {
+      const updatedSub = subtaskMap.get(item.id);
+      if (updatedSub) {
+        return { ...updatedSub, subtasks: item.subtasks };
+      }
+      if (item.id === todo.id) {
+        return {
+          ...item,
+          ...todo,
+          subtasks: item.subtasks?.map((s) => subtaskMap.get(s.id) ?? s),
+        };
+      }
+      if (item.subtasks?.some((s) => s.id === todo.id || subtaskMap.has(s.id))) {
+        return {
+          ...item,
+          subtasks: item.subtasks.map((s) => {
+            if (s.id === todo.id) return { ...s, ...todo };
+            return subtaskMap.get(s.id) ?? s;
+          }),
+        };
+      }
+      return item;
+    });
+  };
+  queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
+  queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
+}
+
 function invalidateTodoCaches(queryClient: QueryClient | undefined, listId: string | undefined): void {
   if (!queryClient) return;
   if (listId) {
@@ -463,15 +518,20 @@ async function dismissReminderUiAndScheduled(todoId: string, notificationId?: st
 async function applySyncedTodoSideEffects(
   todo: TodoItem | undefined,
   fallbackListId: string | undefined,
-  queryClient: QueryClient | undefined
+  queryClient: QueryClient | undefined,
+  updatedSubtasks?: TodoItem[]
 ): Promise<void> {
   const effectiveListId = todo?.listId ?? fallbackListId;
   if (queryClient && todo && effectiveListId) {
-    patchTodoInQueryCaches(queryClient, effectiveListId, todo.id, (item) => ({
-      ...item,
-      ...todo,
-      subtasks: item.subtasks,
-    }));
+    if (updatedSubtasks && updatedSubtasks.length > 0) {
+      mergeCompletedTodoIntoCaches(queryClient, effectiveListId, todo, updatedSubtasks);
+    } else {
+      patchTodoInQueryCaches(queryClient, effectiveListId, todo.id, (item) => ({
+        ...item,
+        ...todo,
+        subtasks: item.subtasks,
+      }));
+    }
   }
   invalidateTodoCaches(queryClient, effectiveListId);
   if (todo) {
@@ -507,16 +567,28 @@ export async function handleReminderNotificationAction(
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
     await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
-    patchTodoInQueryCaches(queryClient, payload.listId, payload.todoId, (item) =>
-      applySetCompletedLocal(item, true).todo
-    );
+    if (payload.listId) {
+      applyNonInteractiveCompleteToCaches(queryClient, payload.listId, payload.todoId);
+    } else {
+      patchTodoInQueryCaches(queryClient, payload.listId, payload.todoId, (item) =>
+        applySetCompletedLocal(item, true).todo
+      );
+    }
 
+    const subtaskAction = subtaskActionForNonInteractiveComplete(true);
     try {
       const res = await apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, {
         completed: true,
+        ...(subtaskAction ? { subtaskAction } : {}),
       });
       const updatedTodo = res.data?.todo as TodoItem | undefined;
-      await applySyncedTodoSideEffects(updatedTodo, payload.listId, queryClient);
+      const updatedSubtasks = (res.data?.updatedSubtasks ?? []) as TodoItem[];
+      await applySyncedTodoSideEffects(
+        updatedTodo,
+        payload.listId,
+        queryClient,
+        updatedSubtasks
+      );
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (classifyWidgetReplayError(status) === "retry") {
@@ -594,15 +666,23 @@ type ReplayOutcome = {
   op: PendingNotificationOp;
   status: "applied" | "rejected" | "retry";
   todo?: TodoItem;
+  updatedSubtasks?: TodoItem[];
 };
 
 async function replayPendingNotificationOp(op: PendingNotificationOp): Promise<ReplayOutcome> {
   try {
     if (op.kind === "complete") {
+      const subtaskAction = subtaskActionForNonInteractiveComplete(true);
       const res = await apiClient.post(`/api/v1/todos/${op.todoId}/completed`, {
         completed: true,
+        ...(subtaskAction ? { subtaskAction } : {}),
       });
-      return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
+      return {
+        op,
+        status: "applied",
+        todo: res.data?.todo as TodoItem | undefined,
+        updatedSubtasks: (res.data?.updatedSubtasks ?? []) as TodoItem[],
+      };
     }
 
     const res = await apiClient.put(`/api/v1/todos/${op.todoId}`, {
@@ -669,13 +749,27 @@ export async function drainAndReplayPendingNotificationOps(
         if (outcome.status !== "applied") continue;
         const listId = outcome.todo?.listId ?? outcome.op.listId;
         if (listId) touchedListIds.add(listId);
-        if (outcome.todo) {
-          appliedTodos.push(outcome.todo);
+        if (outcome.op.kind === "complete" && listId) {
+          // Mark open subtasks done locally first (covers older queued ops and
+          // responses that omit updatedSubtasks), then overlay the server todo.
+          applyNonInteractiveCompleteToCaches(queryClient, listId, outcome.op.todoId);
+          if (outcome.todo) {
+            mergeCompletedTodoIntoCaches(
+              queryClient,
+              listId,
+              outcome.todo,
+              outcome.updatedSubtasks ?? []
+            );
+          }
+        } else if (outcome.todo) {
           patchTodoInQueryCaches(queryClient, listId, outcome.todo.id, (item) => ({
             ...item,
             ...outcome.todo,
             subtasks: item.subtasks,
           }));
+        }
+        if (outcome.todo) {
+          appliedTodos.push(outcome.todo);
         }
       }
 

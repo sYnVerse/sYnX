@@ -284,6 +284,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
     expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith("reminder_todo-1");
     expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/todo-1/completed", {
       completed: true,
+      subtaskAction: "complete",
     });
     expect(qc.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0].completed).toBe(true);
     expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalledWith(updatedTodo, {
@@ -337,7 +338,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
 
     expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(
       "/api/v1/todos/todo-offline/completed",
-      { completed: true }
+      { completed: true, subtaskAction: "complete" }
     );
     expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
     expect(mocks.calendar.reconcileTasksWithNativeCalendar).toHaveBeenCalledWith(
@@ -555,6 +556,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
 
     expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/todo-repeat/completed", {
       completed: true,
+      subtaskAction: "complete",
     });
     expect(qc.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0]?.reminderAt).toBe(nextDayNineAm);
 

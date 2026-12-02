@@ -567,6 +567,36 @@ describe("pinned list widget queue & cache reconciliation", () => {
     expect(next[0].completed).toBe(false);
   });
 
+  it("completes open subtasks when a parent is checked off from a widget (#225)", () => {
+    const openSub = todo("p-open-sub", pinnedList.id, { parentId: "p-parent", text: "Open" });
+    const doneSub = todo("p-done-sub", pinnedList.id, {
+      parentId: "p-parent",
+      text: "Done",
+      completed: true,
+    });
+    const parent = todo("p-parent", pinnedList.id, {
+      text: "Parent",
+      subtasks: [openSub, doneSub],
+    });
+    const flatOpen = todo("p-flat-open", pinnedList.id, {
+      parentId: "p-parent",
+      text: "Flat open",
+    });
+    const op = { todoId: "p-parent", listId: "list-pinned", completed: true, at: baseNow };
+    const next = applyReplayedWidgetOpsToTodos(
+      [parent, flatOpen],
+      [{ op, status: "applied", todo: { ...parent, completed: true } }]
+    )!;
+    expect(next.find((t) => t.id === "p-parent")?.completed).toBe(true);
+    expect(next.find((t) => t.id === "p-parent")?.subtasks?.find((s) => s.id === "p-open-sub")?.completed).toBe(
+      true
+    );
+    expect(next.find((t) => t.id === "p-parent")?.subtasks?.find((s) => s.id === "p-done-sub")?.completed).toBe(
+      true
+    );
+    expect(next.find((t) => t.id === "p-flat-open")?.completed).toBe(true);
+  });
+
   it("keeps ops that fail for a temporary reason and only clears handled ones", () => {
     expect(classifyWidgetReplayError(undefined)).toBe("retry");
     expect(classifyWidgetReplayError(500)).toBe("retry");

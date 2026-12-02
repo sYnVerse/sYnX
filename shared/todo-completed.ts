@@ -194,6 +194,23 @@ export function shouldPromptSubtaskCompletion<
   return getIncompleteSubtasks(parent, allTodos).length > 0;
 }
 
+/**
+ * Default subtask handling when a Yes / No / Cancel prompt cannot be shown
+ * (home-screen widgets, reminder notification Complete). Completing a parent
+ * also completes its open subtasks — the same outcome as in-app
+ * "Yes, complete all". Recurring tasks are unaffected because the server
+ * reschedules them before applying `subtaskAction`.
+ */
+export const NON_INTERACTIVE_SUBTASK_ACTION =
+  "complete" as const satisfies SubtaskCompletionAction;
+
+/** Returns `subtaskAction` for non-interactive complete posts; omit on undo. */
+export function subtaskActionForNonInteractiveComplete(
+  completed: boolean
+): SubtaskCompletionAction | undefined {
+  return completed ? NON_INTERACTIVE_SUBTASK_ACTION : undefined;
+}
+
 /** Formats alert copy for completing or promoting incomplete subtasks. */
 export function formatSubtaskCompletionPrompt(incompleteCount: number): {
   title: string;
