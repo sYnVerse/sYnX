@@ -29,6 +29,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Custom Manual task sort mode and in-list reordering with Move Up and Move Down controls for tasks and subtasks, synced across web and mobile (plus tied-group reordering within sorted views).",
       },
       {
+        type: "NEW",
+        text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
+      },
+      {
         type: "IMPR",
         text: "Activity log is now available for all of your lists, including private lists.",
       },

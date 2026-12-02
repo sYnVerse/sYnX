@@ -41,6 +41,7 @@ import { useWebMcpTools } from "./hooks/useWebMcpTools";
 import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
 
 import { CalendarView } from "~/components/calendar-view";
+import { EditTaskModal } from "~/components/calendar/EditTaskModal";
 import {
   CompletedSectionToggle,
   Confetti,
@@ -209,6 +210,7 @@ export default function TodoPage({
   const sharePopoverRef = useRef<HTMLDivElement>(null);
 
   const [showActivityModal, setShowActivityModal] = useState(false);
+  const [detailsTodoId, setDetailsTodoId] = useState<string | null>(null);
 
   // Apply the saved theme to the page once it is read from localStorage.
   // Skip while routes/_index is transiently redirecting to /$id so tests wait for the settled route.
@@ -561,6 +563,16 @@ export default function TodoPage({
   } = useVisibleTodos({ todos: todosWithOptimisticReorder, filter, searchQuery, sortBy });
 
   const completedSectionOpen = completedOpenListId === effectiveActiveListId;
+
+  const detailsTodo = detailsTodoId
+    ? optimisticTodos.find((t) => t.id === detailsTodoId) ?? null
+    : null;
+  const detailsSubtasks = detailsTodo
+    ? detailsTodo.parentId
+      ? []
+      : subtasksMap[detailsTodo.id] ||
+        optimisticTodos.filter((t) => t.parentId === detailsTodo.id)
+    : [];
 
   const [timerNow, setTimerNow] = useState(0);
   const hasRunningTimer = optimisticTodos.some(
@@ -1252,6 +1264,7 @@ export default function TodoPage({
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onTaskCompleted={handleTaskCompletedFeedback}
+                      onOpenDetails={(t) => setDetailsTodoId(t.id)}
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
@@ -1289,6 +1302,7 @@ export default function TodoPage({
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onTaskCompleted={handleTaskCompletedFeedback}
+                      onOpenDetails={(t) => setDetailsTodoId(t.id)}
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
@@ -1442,6 +1456,20 @@ export default function TodoPage({
           onCancel={cancelSubtaskCompletion}
         />
 
+        {detailsTodo && (
+          <EditTaskModal
+            todo={detailsTodo}
+            canEdit={canEdit}
+            subtasks={detailsSubtasks}
+            completionStats={completionStatsByTodoId?.[detailsTodo.id]}
+            timerNow={timerNow}
+            onTimerTick={setTimerNow}
+            onNotify={showToast}
+            onOpenTodo={(id) => setDetailsTodoId(id)}
+            onClose={() => setDetailsTodoId(null)}
+          />
+        )}
+
         {isSubtaskCompletionSlowPending && (
           <div
             role="status"
@@ -1453,7 +1481,7 @@ export default function TodoPage({
         )}
 
         {/* One-time display name offer outside Profile (Profile shows it inline). */}
-        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && (
+        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && !detailsTodo && (
           <div
             role="status"
             className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left"

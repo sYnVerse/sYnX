@@ -3,6 +3,7 @@ import { env } from "cloudflare:test";
 import {
   applySetCompletedLocal,
   applyStartTodoLocal,
+  formatCompletionDurationLabel,
   formatElapsedTimerLabel,
   formatTaskCompletionStatsLine,
   type TaskCompletionStats,
@@ -48,6 +49,16 @@ describe("time tracking shared helpers (#102)", () => {
     expect(formatElapsedTimerLabel(start, start + 60 * 60_000)).toBe("⏱ 1h");
     expect(formatElapsedTimerLabel(start, start + 95 * 60_000)).toBe("⏱ 1h 35m");
     expect(formatElapsedTimerLabel(start, start - 5_000)).toBe("⏱ <1m");
+  });
+
+  it("formats completion history duration labels", () => {
+    expect(formatCompletionDurationLabel(null)).toBe("No time logged");
+    expect(formatCompletionDurationLabel(undefined)).toBe("No time logged");
+    expect(formatCompletionDurationLabel(12)).toBe("<1 min");
+    expect(formatCompletionDurationLabel(60)).toBe("1 min");
+    expect(formatCompletionDurationLabel(12 * 60)).toBe("12 min");
+    expect(formatCompletionDurationLabel(60 * 60)).toBe("1h");
+    expect(formatCompletionDurationLabel(65 * 60)).toBe("1h 5m");
   });
 
   it("formats completion stats lines for repeating and one-time tasks", () => {
