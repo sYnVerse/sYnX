@@ -10,18 +10,39 @@
   schedule: ["* 0-6 * * 1"],
 
   minimumReleaseAge: "3 days",
+  // Do not open a branch or PR, and so do not request auto-merge, until the
+  // 3-day release-age check has passed. (This is also Renovate's current default.)
+  internalChecksFilter: "strict",
   prConcurrentLimit: 5,
   dependencyDashboard: { enabled: true },
+
+  // Automerge is off by default and enabled only in the low-risk rules below.
   automerge: false,
-  lockFileMaintenance: { enabled: false },
+  platformAutomerge: true,
+  automergeType: "pr",
+  automergeStrategy: "squash",
+  // Commit through the GitHub API as the Renovate app so commits are verified
+  // and can satisfy the main branch required-signatures rule.
+  platformCommit: "enabled",
+
+  // Lock-file maintenance stays off. If it is turned on later, low-risk
+  // lockfile-only refreshes can automerge after checks pass.
+  lockFileMaintenance: {
+    enabled: false,
+    automerge: true,
+    automergeType: "pr",
+    platformAutomerge: true,
+  },
 
   // GitHub Dependabot security alerts stay on at the repo level. These settings
   // let Renovate also open fix PRs from GitHub alerts and from OSV.
-  vulnerabilityAlerts: { enabled: true },
+  // Security PRs always stay manual.
+  vulnerabilityAlerts: { enabled: true, automerge: false },
   osvVulnerabilityAlerts: true,
 
   // Prefer chore(...) titles, like the current Dependabot prefixes, instead of
   // the recommended preset's fix(...) prefix for production dependencies.
+  // Squash-merge uses the commit or PR title, so these stay Conventional.
   semanticCommits: "enabled",
   semanticCommitType: "chore",
 
@@ -91,10 +112,10 @@
       allowedVersions: "<7",
     },
 
-    // --- Groups --------------------------------------------------------------
+    // --- Groups (manual by default) -----------------------------------------
     {
       description:
-        "Group root tooling, web, and shared npm updates. Matches the current chore(web-deps) Dependabot prefix; backend is split out below.",
+        "Group root tooling, web, and shared npm updates. Matches the current chore(web-deps) Dependabot prefix; backend is split out below. Low-risk devDependency updates are split into an automerge group later.",
       matchManagers: ["npm"],
       matchFileNames: ["package.json", "web/**", "shared/**"],
       groupName: "web dependencies",
@@ -120,19 +141,80 @@
     },
     {
       description:
-        "Bump packages that live in shared/ once across all workspaces, so valibot and chrono-node do not split into web, backend, and mobile PRs.",
+        "Bump packages that live in shared/ once across all workspaces, so valibot and chrono-node do not split into web, backend, and mobile PRs. These are runtime dependencies and stay manual.",
       matchManagers: ["npm"],
       matchPackageNames: ["valibot", "chrono-node"],
       groupName: "shared dependencies",
       semanticCommitScope: "deps",
       addLabels: ["dependencies"],
     },
+
+    // --- Low-risk automerge (separate groups so they are not mixed with manual updates)
     {
-      description: "Group GitHub Actions updates. Dependabot does not currently cover these.",
+      description:
+        "Automerge patch and minor updates of stable (>=1.0) devDependencies in root, web, and shared. Majors, 0.x minors, and runtime dependencies stay manual.",
+      matchManagers: ["npm"],
+      matchDepTypes: ["devDependencies"],
+      matchUpdateTypes: ["patch", "minor"],
+      matchCurrentVersion: "!/^0/",
+      matchFileNames: ["package.json", "web/**", "shared/**"],
+      groupName: "web devDependencies",
+      semanticCommitScope: "web-deps",
+      addLabels: ["dependencies", "web"],
+      automerge: true,
+      automergeType: "pr",
+      platformAutomerge: true,
+    },
+    {
+      description:
+        "Automerge patch and minor updates of stable (>=1.0) backend devDependencies.",
+      matchManagers: ["npm"],
+      matchDepTypes: ["devDependencies"],
+      matchUpdateTypes: ["patch", "minor"],
+      matchCurrentVersion: "!/^0/",
+      matchFileNames: ["backend/**"],
+      groupName: "backend devDependencies",
+      semanticCommitScope: "backend-deps",
+      addLabels: ["dependencies"],
+      automerge: true,
+      automergeType: "pr",
+      platformAutomerge: true,
+    },
+    {
+      description:
+        "Automerge patch and minor updates of stable (>=1.0) mobile devDependencies that Expo does not manage.",
+      matchManagers: ["npm"],
+      matchDepTypes: ["devDependencies"],
+      matchUpdateTypes: ["patch", "minor"],
+      matchCurrentVersion: "!/^0/",
+      matchFileNames: ["mobile/**"],
+      groupName: "mobile devDependencies",
+      semanticCommitScope: "mobile-deps",
+      addLabels: ["dependencies", "mobile"],
+      automerge: true,
+      automergeType: "pr",
+      platformAutomerge: true,
+    },
+    {
+      description:
+        "Automerge GitHub Actions digest, pin, patch, and minor updates. Majors stay manual in a separate group.",
       matchManagers: ["github-actions"],
+      matchUpdateTypes: ["digest", "pin", "patch", "minor"],
       groupName: "GitHub Actions",
       semanticCommitScope: "ci",
       addLabels: ["dependencies"],
+      automerge: true,
+      automergeType: "pr",
+      platformAutomerge: true,
+    },
+    {
+      description: "Keep GitHub Actions major updates manual.",
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["major"],
+      groupName: "GitHub Actions majors",
+      semanticCommitScope: "ci",
+      addLabels: ["dependencies"],
+      automerge: false,
     },
   ],
 }
