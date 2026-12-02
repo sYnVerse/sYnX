@@ -1,0 +1,161 @@
+/**
+ * After a successful Android preview APK build, point the Worker
+ * `/download/android` redirect at that APK by updating the
+ * `ANDROID_DOWNLOAD_URL` Worker secret.
+ *
+ * Required env (when updating Cloudflare):
+ *   - BUILD_ID (EAS build id)
+ *   - EXPO_TOKEN (or EXPO_ACCESS_TOKEN) to resolve the APK artifact URL
+ *   - CLOUDFLARE_API_TOKEN
+ *   - CLOUDFLARE_ACCOUNT_ID
+ *
+ * Optional:
+ *   - CLOUDFLARE_WORKER_NAME (default: synx)
+ *   - ANDROID_DOWNLOAD_URL (skip Expo lookup when already known)
+ *
+ * Skips without failing when credentials are missing.
+ */
+
+const EXPO_GRAPHQL = "https://api.expo.dev/graphql";
+const DEFAULT_WORKER_NAME = "synx";
+
+async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl = globalThis.fetch) {
+  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
+  if (!token) {
+    throw new Error("EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve the APK URL");
+  }
+
+  const query = `
+    query NativeUpdatePreviewArtifact($buildId: ID!) {
+      builds {
+        byId(buildId: $buildId) {
+          id
+          platform
+          status
+          artifacts {
+            buildUrl
+          }
+        }
+      }
+    }
+  `;
+
+  const res = await fetchImpl(EXPO_GRAPHQL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ query, variables: { buildId } }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Expo GraphQL HTTP ${res.status}: ${await res.text()}`);
+  }
+
+  const payload = await res.json();
+  if (payload.errors?.length) {
+    throw new Error(`Expo GraphQL errors: ${JSON.stringify(payload.errors)}`);
+  }
+
+  const buildUrl = payload?.data?.builds?.byId?.artifacts?.buildUrl;
+  if (!buildUrl || typeof buildUrl !== "string") {
+    throw new Error(`No artifacts.buildUrl for build ${buildId}`);
+  }
+  return buildUrl;
+}
+
+async function updateCloudflareAndroidDownloadUrl(
+  downloadUrl,
+  env = process.env,
+  fetchImpl = globalThis.fetch
+) {
+  const token = (env.CLOUDFLARE_API_TOKEN || "").trim();
+  const accountId = (env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const workerName = (env.CLOUDFLARE_WORKER_NAME || DEFAULT_WORKER_NAME).trim();
+
+  if (!token || !accountId) {
+    throw new Error("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required");
+  }
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}/secrets`;
+  const res = await fetchImpl(endpoint, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "ANDROID_DOWNLOAD_URL",
+      text: downloadUrl,
+      type: "secret_text",
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Cloudflare secrets API HTTP ${res.status}: ${await res.text()}`);
+  }
+
+  return res.json();
+}
+
+function hasCloudflareCredentials(env = process.env) {
+  return Boolean((env.CLOUDFLARE_API_TOKEN || "").trim() && (env.CLOUDFLARE_ACCOUNT_ID || "").trim());
+}
+
+async function resolveDownloadUrl(env = process.env, fetchImpl = globalThis.fetch) {
+  const direct = (env.ANDROID_DOWNLOAD_URL || "").trim();
+  if (direct && !direct.includes("/download/android")) {
+    return direct;
+  }
+
+  const buildId = (env.BUILD_ID || "").trim();
+  if (!buildId) {
+    throw new Error("BUILD_ID is required when ANDROID_DOWNLOAD_URL is not set to a concrete APK URL");
+  }
+
+  return fetchExpoBuildArtifactUrl(buildId, env, fetchImpl);
+}
+
+async function main(env = process.env, fetchImpl = globalThis.fetch) {
+  const buildStatus = (env.BUILD_STATUS || "").trim();
+  const buildId = (env.BUILD_ID || "").trim();
+
+  if (buildStatus && buildStatus !== "success") {
+    console.warn(`Skipping ANDROID_DOWNLOAD_URL update because BUILD_STATUS=${buildStatus}`);
+    return { skipped: true, reason: "build_not_success" };
+  }
+
+  if (!buildId && !(env.ANDROID_DOWNLOAD_URL || "").trim()) {
+    console.warn("No BUILD_ID / ANDROID_DOWNLOAD_URL; skipping Worker download URL update.");
+    return { skipped: true, reason: "missing_build_id" };
+  }
+
+  if (!hasCloudflareCredentials(env)) {
+    console.warn(
+      "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping ANDROID_DOWNLOAD_URL update."
+    );
+    return { skipped: true, reason: "missing_cloudflare_credentials" };
+  }
+
+  const downloadUrl = await resolveDownloadUrl(env, fetchImpl);
+  await updateCloudflareAndroidDownloadUrl(downloadUrl, env, fetchImpl);
+  console.log(`Updated ANDROID_DOWNLOAD_URL for Worker to ${downloadUrl}`);
+  return { skipped: false, downloadUrl };
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err);
+    // Do not fail the whole preview workflow if secret update is misconfigured.
+    process.exitCode = 0;
+  });
+}
+
+module.exports = {
+  main,
+  fetchExpoBuildArtifactUrl,
+  updateCloudflareAndroidDownloadUrl,
+  resolveDownloadUrl,
+  hasCloudflareCredentials,
+};

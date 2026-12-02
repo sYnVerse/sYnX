@@ -1,12 +1,13 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform } from "react-native";
-import { AlertTriangle, Download, X } from "lucide-react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform, Alert } from "react-native";
+import { AlertTriangle, X } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "../context/ThemeContext";
 import {
   getUpdateState,
   subscribeUpdateState,
   dismissNativeUpdatePrompt,
+  getNativeUpdateOpenAction,
   type UpdateState,
 } from "../services/updates";
 import { typography, spacing } from "../theme/theme";
@@ -16,6 +17,10 @@ interface NativeUpdateBannerProps {
   testUpdateState?: UpdateState;
 }
 
+/**
+ * Dismissible banner for optional native updates (at/above the minimum floor but
+ * behind the latest build). Hard blocks use NativeUpdateGate instead.
+ */
 export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpdateState }) => {
   const { theme, hapticsEnabled } = useTheme();
   const [liveState, setLiveState] = React.useState<UpdateState>(getUpdateState());
@@ -28,23 +33,40 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
   const updateState = testUpdateState || liveState;
   const native = updateState.nativeUpdate;
 
-  if (!native.isUpdateRequired) {
+  // Blocking updates are handled by the full-screen gate.
+  if (!native.isUpdateRequired || native.isBlocking) {
     return null;
   }
 
-  // If dismissed and not blocking, hide the banner
-  if (native.isDismissed && !native.isBlocking) {
+  if (native.isDismissed) {
     return null;
   }
 
-  const handleOpenDownload = () => {
+  const handleOpenDownload = async () => {
     if (hapticsEnabled && Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
-    const url = native.downloadUrl || "https://synx.christran.io/download/android";
-    Linking.openURL(url).catch((err) => {
-      console.warn("[updates] Could not open download URL:", err);
+
+    const action = getNativeUpdateOpenAction(native, {
+      platform: Platform.OS,
+      channel: updateState.channel,
     });
+
+    if (action.type === "message") {
+      Alert.alert("Update available", action.message);
+      return;
+    }
+
+    for (const url of action.urls) {
+      try {
+        const canOpen = Platform.OS === "web" ? true : await Linking.canOpenURL(url);
+        if (!canOpen) continue;
+        await Linking.openURL(url);
+        return;
+      } catch (err) {
+        console.warn("[updates] Could not open download URL:", url, err);
+      }
+    }
   };
 
   const handleDismiss = () => {
@@ -58,39 +80,6 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
   const warningBg = "rgba(217, 119, 6, 0.12)";
   const warningBorder = "rgba(217, 119, 6, 0.35)";
 
-  if (native.isBlocking) {
-    return (
-      <View
-        style={[
-          styles.blockingContainer,
-          { backgroundColor: theme.surface, borderColor: warningBorder },
-        ]}
-        accessibilityRole="alert"
-        accessibilityLabel="Native update required"
-      >
-        <View style={[styles.blockingIconWrap, { backgroundColor: warningBg }]}>
-          <AlertTriangle size={32} color={warningColor} />
-        </View>
-        <Text style={[styles.blockingTitle, { color: theme.textPrimary }]}>
-          Native App Update Required
-        </Text>
-        <Text style={[styles.blockingMessage, { color: theme.textSecondary }]}>
-          {native.message ||
-            "A native app update is required. Over-The-Air updates are no longer supported on this build."}
-        </Text>
-        <TouchableOpacity
-          style={[styles.blockingButton, { backgroundColor: warningColor }]}
-          onPress={handleOpenDownload}
-          accessibilityRole="button"
-          accessibilityLabel="Install native update"
-        >
-          <Download size={18} color="#FFFFFF" />
-          <Text style={styles.blockingButtonText}>Install Native Update</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
   return (
     <View
       style={[
@@ -102,13 +91,12 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
       ]}
       accessibilityRole="alert"
       accessibilityLabel="Native update required"
+      testID="native-update-banner"
     >
       <View style={styles.contentWrap}>
         <AlertTriangle size={18} color={warningColor} style={styles.icon} />
         <View style={styles.textWrap}>
-          <Text style={[styles.bannerTitle, { color: warningColor }]}>
-            Native Update Required
-          </Text>
+          <Text style={[styles.bannerTitle, { color: warningColor }]}>Native Update Required</Text>
           <Text style={[styles.bannerMessage, { color: theme.textPrimary }]} numberOfLines={2}>
             {native.message ||
               "Over-The-Air updates no longer support this build. Install the new native release to stay up to date."}
@@ -118,9 +106,12 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
       <View style={styles.actionsWrap}>
         <TouchableOpacity
           style={[styles.actionBtn, { backgroundColor: warningColor }]}
-          onPress={handleOpenDownload}
+          onPress={() => {
+            void handleOpenDownload();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Update now"
+          testID="native-update-banner-update"
         >
           <Text style={styles.actionBtnText}>Update</Text>
         </TouchableOpacity>
@@ -129,6 +120,7 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
           onPress={handleDismiss}
           accessibilityRole="button"
           accessibilityLabel="Dismiss update notification"
+          testID="native-update-banner-dismiss"
         >
           <X size={14} color={theme.textMuted} />
         </TouchableOpacity>
@@ -197,45 +189,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: "center",
     alignItems: "center",
-  },
-  blockingContainer: {
-    margin: spacing.lg,
-    padding: spacing.xl,
-    borderRadius: 20,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  blockingIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: spacing.md,
-  },
-  blockingTitle: {
-    fontSize: typography.lg,
-    fontWeight: "700",
-    textAlign: "center",
-    marginBottom: spacing.sm,
-  },
-  blockingMessage: {
-    fontSize: typography.sm,
-    textAlign: "center",
-    lineHeight: 20,
-    marginBottom: spacing.lg,
-  },
-  blockingButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderRadius: 12,
-  },
-  blockingButtonText: {
-    color: "#FFFFFF",
-    fontSize: typography.sm,
-    fontWeight: "700",
   },
 });

@@ -42,13 +42,13 @@ const mocks = vi.hoisted(() => {
       }),
     },
     application: {
-      nativeApplicationVersion: "3.8.0" as string | null,
+      nativeApplicationVersion: "4.0.0" as string | null,
       nativeBuildVersion: "42" as string | null,
     },
     constants: {
-      nativeAppVersion: "3.8.0",
+      nativeAppVersion: "4.0.0",
       nativeBuildVersion: "42",
-      expoConfig: { version: "3.8.0", android: { versionCode: 42 } },
+      expoConfig: { version: "4.0.0", android: { versionCode: 42 } },
     },
     apiClient: {
       get: vi.fn<(...args: any[]) => any>(async () => ({ data: { updateRequired: false } })),
@@ -105,9 +105,9 @@ describe("mobile updates service", () => {
     mocks.updates.isEmergencyLaunch = false;
     mocks.updates.isEmbeddedLaunch = true;
     mocks.updates.latestContext = null;
-    mocks.application.nativeApplicationVersion = "3.8.0";
+    mocks.application.nativeApplicationVersion = "4.0.0";
     mocks.application.nativeBuildVersion = "42";
-    mocks.constants.nativeAppVersion = "3.8.0";
+    mocks.constants.nativeAppVersion = "4.0.0";
     mocks.constants.nativeBuildVersion = "42";
     mocks.updates.runtimeVersion = "9b83facafc79485ba4e7649aadf56dd10c617724";
     mocks.apiClient.get.mockRejectedValue(new Error("Offline default in tests"));
@@ -148,7 +148,7 @@ describe("mobile updates service", () => {
       expect(state).toHaveProperty("isUpdateAvailable");
       expect(state).toHaveProperty("isUpdatePending");
       expect(state).toHaveProperty("isRollBackToEmbedded", false);
-      expect(state).toHaveProperty("nativeAppVersion", "3.8.0");
+      expect(state).toHaveProperty("nativeAppVersion", "4.0.0");
       expect(state).toHaveProperty("nativeBuildVersion", "42");
     });
 
@@ -157,15 +157,15 @@ describe("mobile updates service", () => {
       mocks.application.nativeBuildVersion = null;
       mocks.constants.nativeAppVersion = undefined as any;
       mocks.constants.nativeBuildVersion = undefined as any;
-      mocks.constants.expoConfig = { version: "3.8.0", android: { versionCode: 42 } };
+      mocks.constants.expoConfig = { version: "4.0.0", android: { versionCode: 42 } };
 
       resetUpdateStateForTesting();
       const state = getUpdateState();
-      expect(state.nativeAppVersion).toBe("3.8.0");
+      expect(state.nativeAppVersion).toBe("4.0.0");
       expect(state.nativeBuildVersion).toBe("42");
 
       // Restore defaults for subsequent tests
-      mocks.application.nativeApplicationVersion = "3.8.0";
+      mocks.application.nativeApplicationVersion = "4.0.0";
       mocks.application.nativeBuildVersion = "42";
       resetUpdateStateForTesting();
     });
@@ -511,8 +511,8 @@ describe("mobile updates service", () => {
     });
 
     it("evaluates native update required when native build version is below minimum", async () => {
-      mocks.application.nativeApplicationVersion = "3.8.0";
-      mocks.constants.nativeAppVersion = "3.8.0";
+      mocks.application.nativeApplicationVersion = "4.0.0";
+      mocks.constants.nativeAppVersion = "4.0.0";
       mocks.application.nativeBuildVersion = "10";
       mocks.constants.nativeBuildVersion = "10";
       resetUpdateStateForTesting();
@@ -558,7 +558,7 @@ describe("mobile updates service", () => {
       expect(res.latestVersion).toBe("3.9.0");
     });
 
-    it("falls back to local evaluation when remote /api/v1/mobile/version fails (offline)", async () => {
+    it("falls back to soft local evaluation when remote /api/v1/mobile/version fails (offline, never hard-blocks)", async () => {
       mocks.application.nativeApplicationVersion = "3.8.0";
       mocks.constants.nativeAppVersion = "3.8.0";
       mocks.application.nativeBuildVersion = "28";
@@ -568,7 +568,9 @@ describe("mobile updates service", () => {
 
       const res = await checkNativeAppUpdate();
       expect(res.isUpdateRequired).toBe(true);
-      expect(res.reason).toBe("build_below_minimum");
+      expect(res.reason).toBe("version_below_minimum");
+      expect(res.isBlocking).toBe(false);
+      expect(res.fromServer).toBe(false);
     });
 
     it("records dismissal timestamp in AsyncStorage and updates isDismissed", async () => {

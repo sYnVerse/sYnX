@@ -29,6 +29,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
   const rawBuild =
     url.searchParams.get("build") ||
     url.searchParams.get("binaryVersion") ||
+    request.headers.get("X-App-Build") ||
     request.headers.get("X-sYnX-Build-Number") ||
     request.headers.get("X-sYnX-Binary-Version") ||
     null;
@@ -58,6 +59,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
     headers["X-sYnX-Native-Update-Url"] = evaluation.downloadUrl;
   }
 
+  // Always 200 for 3.9.0 compatibility — outdated clients still get headers + JSON.
   return Response.json(
     {
       ...evaluation,
@@ -66,7 +68,19 @@ export async function loader({ request, context }: ApiRouteArgs) {
         buildVersion,
         runtimeVersion,
       },
-      latest: effectiveConfig,
+      latest: {
+        latestVersion: effectiveConfig.latestVersion,
+        minVersion: effectiveConfig.minVersion,
+        latestBuildVersion: effectiveConfig.latestBuildVersion,
+        minBuildVersion: effectiveConfig.minBuildVersion,
+        latestRuntimeVersion: effectiveConfig.latestRuntimeVersion,
+        downloadUrl: effectiveConfig.downloadUrl,
+        playStoreUrl: effectiveConfig.playStoreUrl ?? null,
+        appStoreId: effectiveConfig.appStoreId ?? null,
+        iosDownloadUrl: effectiveConfig.iosDownloadUrl ?? null,
+        androidPackageId: effectiveConfig.androidPackageId ?? null,
+        isBlocking: effectiveConfig.isBlocking ?? false,
+      },
     },
     { headers }
   );
