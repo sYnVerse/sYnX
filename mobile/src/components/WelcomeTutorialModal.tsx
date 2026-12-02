@@ -9,6 +9,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  type ScrollViewInstance,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -81,7 +82,7 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
   onComplete,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [pageWidth, setPageWidth] = useState(0);
   const [index, setIndex] = useState(0);
 

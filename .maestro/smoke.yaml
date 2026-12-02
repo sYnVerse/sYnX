@@ -11,7 +11,11 @@ appId: io.christran.synx
     timeout: 30000
 - tapOn: "Test Sign In"
 
-# Fresh installs show the What's New dialog first.
+# Fresh installs show the welcome tutorial first, then What's New.
+- extendedWaitUntil:
+    visible: "Skip"
+    timeout: 30000
+- tapOn: "Skip"
 - extendedWaitUntil:
     visible: "Got it!"
     timeout: 30000
