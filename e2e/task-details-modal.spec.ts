@@ -12,7 +12,6 @@ test.describe("Web task/subtask details modal (#105)", () => {
     const user = createTestUser("web_task_details");
     await signInAs(page, user);
 
-    // Avoid smart-quick-add duration parsing in addTask's wait-for-text helper.
     await addTask(page, "Polish details modal");
     const taskRow = page.locator("li", { hasText: "Polish details modal" });
     await expect(taskRow).toBeVisible();
@@ -22,7 +21,7 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await expect(dialog.getByRole("heading", { name: "Edit Task Details" })).toBeVisible();
     await expect(dialog.locator("#edit-task-text")).toHaveValue("Polish details modal");
     await expect(dialog.getByText("Estimated Duration")).toBeVisible();
-    await dialog.getByRole("button", { name: "25m", exact: true }).click();
+    await dialog.getByRole("button", { name: "30m", exact: true }).click();
     await expect(dialog.locator('[data-testid="edit-modal-timer-start"]')).toBeVisible();
     await expect(dialog.locator('[data-testid="edit-modal-completion-history"]')).toContainText(
       "No completions logged yet"
@@ -35,7 +34,7 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
     await expect(taskRow).toContainText(/High/i);
-    await expect(taskRow).toContainText("25m");
+    await expect(taskRow).toContainText("30m");
 
     await taskRow.locator('[data-testid="task-timer-running"]').click();
     await taskRow.locator('button[type="submit"]').first().click();
@@ -43,7 +42,7 @@ test.describe("Web task/subtask details modal (#105)", () => {
 
     const completedRow = page.locator("li", { hasText: "Polish details modal" });
     await expect(completedRow.locator('[data-testid="task-completion-stats"]')).toContainText(
-      "Took <1 min • est 25"
+      "Took <1 min • est 30"
     );
 
     await completedRow.locator('[data-testid="task-title"]').click();
@@ -51,7 +50,7 @@ test.describe("Web task/subtask details modal (#105)", () => {
       page.getByRole("dialog").getByRole("heading", { name: "Edit Task Details" })
     ).toBeVisible();
     await expect(page.locator('[data-testid="edit-modal-completion-stats"]')).toContainText(
-      "Took <1 min • est 25"
+      "Took <1 min • est 30"
     );
     await expect(page.locator('[data-testid="edit-modal-completion-history"]')).toContainText(
       /<1 min|No time logged/
@@ -80,7 +79,23 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await expect(dialog.getByRole("heading", { name: "Edit Subtask Details" })).toBeVisible();
     await expect(dialog.locator("#edit-task-text")).toHaveValue("Nested detail item");
     await expect(dialog.getByText("Due / Reminder Date & Time")).not.toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Back to parent task" })).toBeVisible();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).not.toBeVisible();
+  });
+
+  test("double-click still renames inline without leaving the modal open", async ({ page }) => {
+    const user = createTestUser("web_details_dblclick");
+    await signInAs(page, user);
+
+    await addTask(page, "Rename via double click");
+    const taskRow = page.locator("li", { hasText: "Rename via double click" });
+    await taskRow.locator('[data-testid="task-title"]').dblclick();
+    const editInput = taskRow.locator("input[type='text']");
+    await expect(editInput).toBeVisible();
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+    await editInput.fill("Renamed from double click");
+    await taskRow.getByRole("button", { name: "Save" }).click();
+    await expect(taskRow).toContainText("Renamed from double click");
   });
 });

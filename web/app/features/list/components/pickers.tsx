@@ -156,6 +156,9 @@ export function RecurrencePicker({
   );
 }
 
+/** Shared estimated-duration quick picks for list rows and the details modal. */
+export const TASK_DURATION_PRESETS = [5, 15, 30, 45, 60] as const;
+
 export function DurationPicker({
   currentDurationMinutes,
   todoId,
@@ -225,7 +228,7 @@ export function DurationPicker({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {[5, 15, 30, 45, 60].map((mins) => (
+          {TASK_DURATION_PRESETS.map((mins) => (
             <button
               key={mins}
               type="button"

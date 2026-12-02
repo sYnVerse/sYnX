@@ -420,12 +420,12 @@ export function TodoItem({
           </form>
         ) : (
           <div className="flex-1 min-w-0 flex flex-col">
-            <span
-              role={onOpenDetails ? "button" : undefined}
-              tabIndex={onOpenDetails ? 0 : undefined}
+            <button
+              type="button"
               data-testid="task-title"
               aria-label={onOpenDetails ? `Open details for ${optimisticText}` : undefined}
-              className={`min-w-0 break-words lg:truncate transition-all duration-200 ${
+              disabled={!onOpenDetails && !canEditText}
+              className={`min-w-0 max-w-full text-left bg-transparent border-0 p-0 break-words lg:truncate transition-all duration-200 ${
                 onOpenDetails || canEditText ? "cursor-pointer hover:text-white" : "cursor-default"
               } ${isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"} ${
                 optimisticCompleted
@@ -452,13 +452,6 @@ export function TodoItem({
                   onOpenDetails(todo);
                 }, 250);
               }}
-              onKeyDown={(e) => {
-                if (!onOpenDetails) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onOpenDetails(todo);
-                }
-              }}
               onDoubleClick={() => {
                 if (openDetailsClickTimerRef.current != null) {
                   window.clearTimeout(openDetailsClickTimerRef.current);
@@ -471,7 +464,7 @@ export function TodoItem({
               }}
             >
               {renderHighlightedText(optimisticText, searchQuery)}
-            </span>
+            </button>
             {statsLine && (
               <span
                 data-testid="task-completion-stats"

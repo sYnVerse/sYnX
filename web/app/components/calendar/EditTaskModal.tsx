@@ -5,6 +5,7 @@ import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import { formatActivityWhen, priorityConfig } from "~/features/list/format";
+import { TASK_DURATION_PRESETS } from "~/features/list/components/pickers";
 import { useOptimisticField } from "~/features/list/hooks/useOptimisticField";
 import {
   formatCompletionDurationLabel,
@@ -28,7 +29,6 @@ export interface EditTaskModalProps {
   onOpenTodo?: (todoId: string) => void;
 }
 
-const DURATION_PRESETS = [5, 15, 30, 45, 60] as const;
 const RECURRENCE_OPTIONS = ["none", "daily", "weekly", "monthly"] as const;
 
 /**
@@ -36,15 +36,23 @@ const RECURRENCE_OPTIONS = ["none", "daily", "weekly", "monthly"] as const;
  * guests never hit the completions API, and so loading state starts as true
  * without a synchronous setState inside an effect.
  */
-function TaskCompletionHistoryPanel({ todoId }: { todoId: string }) {
+function TaskCompletionHistoryPanel({
+  todoId,
+  refreshKey,
+}: {
+  todoId: string;
+  /** Bumps when stats or completion state change so history reloads. */
+  refreshKey: string;
+}) {
   const [entries, setEntries] = useState<TaskCompletionEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadedTodoId, setLoadedTodoId] = useState(todoId);
+  const [loadedKey, setLoadedKey] = useState(`${todoId}:${refreshKey}`);
+  const requestKey = `${todoId}:${refreshKey}`;
 
-  // Reset while rendering when the modal switches to another task.
-  if (todoId !== loadedTodoId) {
-    setLoadedTodoId(todoId);
+  // Reset while rendering when the modal switches task or stats refresh.
+  if (requestKey !== loadedKey) {
+    setLoadedKey(requestKey);
     setEntries(null);
     setError(null);
     setLoading(true);
@@ -81,7 +89,7 @@ function TaskCompletionHistoryPanel({ todoId }: { todoId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [todoId]);
+  }, [todoId, refreshKey]);
 
   return (
     <div className="flex flex-col gap-2" data-testid="edit-modal-completion-history">
@@ -131,7 +139,12 @@ export function EditTaskModal({
   onNotify,
   onOpenTodo,
 }: EditTaskModalProps) {
-  const fetcher = useFetcher();
+  const textFetcher = useFetcher();
+  const priorityFetcher = useFetcher();
+  const reminderFetcher = useFetcher();
+  const recurrenceFetcher = useFetcher();
+  const durationFetcher = useFetcher();
+  const deleteFetcher = useFetcher();
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } =
     useContext(GuestContext);
   const startField = useOptimisticField<
@@ -227,22 +240,52 @@ export function EditTaskModal({
     return () => window.removeEventListener("keydown", handleEscape);
   }, [onClose, todo.id]);
 
+  const currentReminderVal = todo.reminderAt ? getDatetimeInputValue(todo.reminderAt) : "";
+  const currentRecurrence = todo.recurrence || "none";
+  const currentDuration = todo.durationMinutes ?? null;
+  const isDirty =
+    text.trim() !== todo.text ||
+    priority !== (todo.priority || "none") ||
+    durationMinutes !== currentDuration ||
+    (!isSubtask && dateTime !== currentReminderVal) ||
+    (!isSubtask && recurrence !== currentRecurrence);
+
+  const historyRefreshKey = [
+    todo.completed ? "1" : "0",
+    String(completionStats?.timedCount ?? 0),
+    String(completionStats?.lastDurationSeconds ?? ""),
+    String(completionStats?.count ?? 0),
+  ].join(":");
+
+  const requestOpenTodo = (nextId: string) => {
+    if (!onOpenTodo) return;
+    if (isDirty && !window.confirm("Discard unsaved changes to this task?")) {
+      return;
+    }
+    onOpenTodo(nextId);
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit || !text.trim()) return;
 
     if (canEditText && text.trim() !== todo.text) {
       if (!isLoggedIn) onGuestAction("updateText", { id: todo.id, text: text.trim() });
-      fetcher.submit({ intent: "updateText", id: todo.id, text: text.trim() }, { method: "post" });
+      textFetcher.submit(
+        { intent: "updateText", id: todo.id, text: text.trim() },
+        { method: "post" }
+      );
     }
 
     if (priority !== (todo.priority || "none")) {
       if (!isLoggedIn) onGuestAction("updatePriority", { id: todo.id, priority });
-      fetcher.submit({ intent: "updatePriority", id: todo.id, priority }, { method: "post" });
+      priorityFetcher.submit(
+        { intent: "updatePriority", id: todo.id, priority },
+        { method: "post" }
+      );
     }
 
     if (!isSubtask) {
-      const currentReminderVal = todo.reminderAt ? getDatetimeInputValue(todo.reminderAt) : "";
       if (canSetReminders && dateTime !== currentReminderVal) {
         const targetTime = dateTime ? new Date(dateTime).getTime().toString() : "";
         if (!isLoggedIn) {
@@ -251,28 +294,26 @@ export function EditTaskModal({
             reminderAt: dateTime ? Number(targetTime) : undefined,
           });
         }
-        fetcher.submit(
+        reminderFetcher.submit(
           { intent: "updateReminder", id: todo.id, reminderAt: targetTime },
           { method: "post" }
         );
       }
 
-      const currentRecurrence = todo.recurrence || "none";
       if (canSetReminders && recurrence !== currentRecurrence) {
         if (!isLoggedIn) onGuestAction("updateRecurrence", { id: todo.id, recurrence });
-        fetcher.submit(
+        recurrenceFetcher.submit(
           { intent: "updateRecurrence", id: todo.id, recurrence },
           { method: "post" }
         );
       }
     }
 
-    const currentDuration = todo.durationMinutes ?? null;
     if (durationMinutes !== currentDuration) {
       if (!isLoggedIn) {
         onGuestAction("updateDuration", { id: todo.id, durationMinutes });
       }
-      fetcher.submit(
+      durationFetcher.submit(
         {
           intent: "updateDuration",
           id: todo.id,
@@ -289,7 +330,7 @@ export function EditTaskModal({
     if (!canEdit) return;
     if (confirm(isSubtask ? "Delete this subtask?" : "Are you sure you want to delete this task?")) {
       if (!isLoggedIn) onGuestAction("delete", { id: todo.id });
-      fetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
+      deleteFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
       onClose();
     }
   };
@@ -395,7 +436,7 @@ export function EditTaskModal({
               Estimated Duration
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {DURATION_PRESETS.map((mins) => {
+              {TASK_DURATION_PRESETS.map((mins) => {
                 const isSelected = durationMinutes === mins;
                 return (
                   <button
@@ -540,7 +581,7 @@ export function EditTaskModal({
           )}
 
           {isLoggedIn ? (
-            <TaskCompletionHistoryPanel todoId={todo.id} />
+            <TaskCompletionHistoryPanel todoId={todo.id} refreshKey={historyRefreshKey} />
           ) : (
             <div className="flex flex-col gap-2" data-testid="edit-modal-completion-history">
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -550,6 +591,16 @@ export function EditTaskModal({
                 Sign in to see this task&apos;s completion history and timing log in the app.
               </p>
             </div>
+          )}
+
+          {isSubtask && todo.parentId && onOpenTodo && (
+            <button
+              type="button"
+              onClick={() => requestOpenTodo(todo.parentId as string)}
+              className="self-start text-[11px] font-semibold text-themeAccentText hover:underline cursor-pointer"
+            >
+              ← Back to parent task
+            </button>
           )}
 
           {!isSubtask && subtasks.length > 0 && (
@@ -563,7 +614,7 @@ export function EditTaskModal({
                   <li key={sub.id}>
                     <button
                       type="button"
-                      onClick={() => onOpenTodo?.(sub.id)}
+                      onClick={() => requestOpenTodo(sub.id)}
                       disabled={!onOpenTodo}
                       className={`w-full text-left text-xs px-3 py-2 rounded-lg border border-white/[0.05] bg-white/[0.02] flex items-center gap-2 transition
                         ${onOpenTodo ? "hover:bg-white/[0.04] cursor-pointer" : "cursor-default"}
