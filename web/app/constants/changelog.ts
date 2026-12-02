@@ -1,19 +1,8 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.1.0";
+export const WEB_VERSION = "v6.0.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
-  {
-    version: "v6.1.0",
-    date: "2026-12-01",
-    title: "What's new?",
-    changes: [
-      {
-        type: "FIX",
-        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
-      },
-    ],
-  },
   {
     version: "v6.0.0",
     date: "2026-12-01",
@@ -46,6 +35,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
       {
         type: "FIX",
         text: "Checking off a repeating task now logs \"Completed a task\" instead of \"Marked a task incomplete\" in the shared-list activity log.",
+      },
+      {
+        type: "FIX",
+        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },
     ],
   },
