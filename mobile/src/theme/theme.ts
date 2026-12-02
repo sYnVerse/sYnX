@@ -11,6 +11,8 @@ export interface ThemeColors {
   textMuted: string;
   accent: string;
   accentLight: string;
+  /** Text and icons drawn on a solid `accent` fill (primary buttons). */
+  onAccent: string;
   tabBarBg: string;
   tabBarBorder: string;
   inputBg: string;
@@ -62,6 +64,7 @@ export const darkTheme: ThemeColors = {
   textMuted: "#94A3B8",
   accent: "#6366F1",
   accentLight: "rgba(99, 102, 241, 0.15)",
+  onAccent: "#FFFFFF",
   tabBarBg: "rgba(15, 23, 42, 0.85)",
   tabBarBorder: "rgba(255, 255, 255, 0.12)",
   inputBg: "#1E293B",
@@ -87,6 +90,7 @@ export const lightTheme: ThemeColors = {
   textMuted: "#5B6B7C",
   accent: "#4F46E5",
   accentLight: "rgba(79, 70, 229, 0.1)",
+  onAccent: "#FFFFFF",
   tabBarBg: "rgba(255, 255, 255, 0.9)",
   tabBarBorder: "rgba(0, 0, 0, 0.08)",
   inputBg: "#F1F5F9",

@@ -217,7 +217,7 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel={isLast ? "Get started" : "Next slide"}
             >
-              <Text style={styles.primaryText}>{isLast ? "Get started" : "Next"}</Text>
+              <Text style={[styles.primaryText, { color: theme.onAccent }]}>{isLast ? "Get started" : "Next"}</Text>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -319,7 +319,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   primaryText: {
-    color: "#FFFFFF",
     fontWeight: "700",
     fontSize: typography.md,
   },

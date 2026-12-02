@@ -173,16 +173,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   React.useEffect(() => {
     async function checkFirstRunModals() {
-      try {
-        // Welcome before What's New so soft-asks stay queued behind both.
-        if (await shouldShowWelcomeTutorial()) {
-          setShowWelcome(true);
-          return;
-        }
-        await openChangelogIfNeeded();
-      } catch (e) {
-        console.error("Failed to check first-run modals", e);
+      // The welcome tour normally runs on the signed-out screen. This is a fallback for
+      // installs that reach the main app without seeing it (for example, a restored session),
+      // and it keeps the tour ahead of What's New so soft-asks stay queued behind both.
+      // Both helpers handle their own storage errors.
+      if (await shouldShowWelcomeTutorial()) {
+        setShowWelcome(true);
+        return;
       }
+      await openChangelogIfNeeded();
     }
     checkFirstRunModals();
   }, [openChangelogIfNeeded]);
