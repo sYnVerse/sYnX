@@ -59,11 +59,15 @@ appId: io.christran.synx
 
 # Reopen the tour from Settings.
 - tapOn: "Settings"
+# Center the row so the floating tab bar does not cover it when tapping.
 - scrollUntilVisible:
     element:
       text: "Welcome tour"
     direction: DOWN
     timeout: 20000
+    centerElement: true
+- waitForAnimationToEnd:
+    timeout: 2000
 - tapOn: "Welcome tour"
 - extendedWaitUntil:
     visible: "Welcome to sYnX"
