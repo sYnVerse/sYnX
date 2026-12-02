@@ -225,8 +225,17 @@ export function TodoItem({
     isRecurring,
     estimatedMinutes: todo.durationMinutes ?? null,
   });
+  const openDetailsClickTimerRef = useRef<number | null>(null);
 
   const { active: activeSubtasks, completed: completedSubtasks } = splitCompletedTasks(subtasks);
+
+  useEffect(() => {
+    return () => {
+      if (openDetailsClickTimerRef.current != null) {
+        window.clearTimeout(openDetailsClickTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (showAddSubtask && subtaskInputRef.current) {
@@ -415,6 +424,7 @@ export function TodoItem({
               role={onOpenDetails ? "button" : undefined}
               tabIndex={onOpenDetails ? 0 : undefined}
               data-testid="task-title"
+              aria-label={onOpenDetails ? `Open details for ${optimisticText}` : undefined}
               className={`min-w-0 break-words lg:truncate transition-all duration-200 ${
                 onOpenDetails || canEditText ? "cursor-pointer hover:text-white" : "cursor-default"
               } ${isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"} ${
@@ -424,13 +434,23 @@ export function TodoItem({
               }`}
               title={
                 onOpenDetails
-                  ? "Open details"
+                  ? canEditText
+                    ? "Click for details · double-click to rename"
+                    : "Open details"
                   : canEditText
                     ? "Double-click to rename"
                     : optimisticText
               }
               onClick={() => {
-                if (onOpenDetails) onOpenDetails(todo);
+                if (!onOpenDetails) return;
+                // Delay so a double-click rename can cancel opening the modal.
+                if (openDetailsClickTimerRef.current != null) {
+                  window.clearTimeout(openDetailsClickTimerRef.current);
+                }
+                openDetailsClickTimerRef.current = window.setTimeout(() => {
+                  openDetailsClickTimerRef.current = null;
+                  onOpenDetails(todo);
+                }, 250);
               }}
               onKeyDown={(e) => {
                 if (!onOpenDetails) return;
@@ -440,9 +460,10 @@ export function TodoItem({
                 }
               }}
               onDoubleClick={() => {
-                // When details-on-click is wired, rename via the pencil button
-                // so a double-click does not fight the modal open.
-                if (onOpenDetails) return;
+                if (openDetailsClickTimerRef.current != null) {
+                  window.clearTimeout(openDetailsClickTimerRef.current);
+                  openDetailsClickTimerRef.current = null;
+                }
                 if (!optimisticCompleted && canEditText) {
                   setEditText(optimisticText);
                   setIsEditing(true);

@@ -31,6 +31,95 @@ export interface EditTaskModalProps {
 const DURATION_PRESETS = [5, 15, 30, 45, 60] as const;
 const RECURRENCE_OPTIONS = ["none", "daily", "weekly", "monthly"] as const;
 
+/**
+ * Signed-in completion history for one task. Mounted only when signed in so
+ * guests never hit the completions API, and so loading state starts as true
+ * without a synchronous setState inside an effect.
+ */
+function TaskCompletionHistoryPanel({ todoId }: { todoId: string }) {
+  const [entries, setEntries] = useState<TaskCompletionEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadedTodoId, setLoadedTodoId] = useState(todoId);
+
+  // Reset while rendering when the modal switches to another task.
+  if (todoId !== loadedTodoId) {
+    setLoadedTodoId(todoId);
+    setEntries(null);
+    setError(null);
+    setLoading(true);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/completions?limit=20`, {
+      credentials: "same-origin",
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error("Couldn't load completion history");
+        }
+        const data = (await res.json()) as {
+          success?: boolean;
+          stats?: TaskCompletionStats;
+          error?: string;
+        };
+        if (cancelled) return;
+        setEntries(data.stats?.entries ?? []);
+        setError(null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setError("Couldn't load completion history");
+        setEntries(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [todoId]);
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="edit-modal-completion-history">
+      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+        Completion History
+      </span>
+      {loading ? (
+        <p className="text-[11px] text-slate-500 px-1">Loading history…</p>
+      ) : error ? (
+        <p className="text-[11px] text-rose-400/90 px-1">{error}</p>
+      ) : !entries || entries.length === 0 ? (
+        <p className="text-[11px] text-slate-500 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2">
+          No completions logged yet for this task.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1 scrollbar-thin">
+          {entries.map((entry) => (
+            <li
+              key={entry.id}
+              className="flex items-center justify-between gap-3 text-[11px] rounded-lg bg-white/[0.02] border border-white/[0.05] px-3 py-2"
+            >
+              <span className="text-slate-400 shrink-0">
+                {formatActivityWhen(entry.completedAt)}
+              </span>
+              <span className="text-slate-200 font-medium text-right">
+                {formatCompletionDurationLabel(entry.durationSeconds)}
+                {entry.estimatedMinutes != null && entry.estimatedMinutes > 0
+                  ? ` • est ${entry.estimatedMinutes}m`
+                  : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function EditTaskModal({
   todo,
   onClose,
@@ -102,9 +191,6 @@ export function EditTaskModal({
   const [durationMinutes, setDurationMinutes] = useState<number | null>(
     todo.durationMinutes ?? null
   );
-  const [historyEntries, setHistoryEntries] = useState<TaskCompletionEntry[] | null>(null);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
 
   // Format local string for input datetime-local
   const getDatetimeInputValue = (timestamp?: number) => {
@@ -129,8 +215,6 @@ export function EditTaskModal({
     setRecurrence(todo.recurrence || "none");
     setDurationMinutes(todo.durationMinutes ?? null);
     setDateTime(getDatetimeInputValue(todo.reminderAt));
-    setHistoryEntries(null);
-    setHistoryError(null);
   }
 
   useEffect(() => {
@@ -142,47 +226,6 @@ export function EditTaskModal({
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, [onClose, todo.id]);
-
-  useEffect(() => {
-    if (!isLoggedIn) {
-      setHistoryEntries(null);
-      setHistoryError(null);
-      setHistoryLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setHistoryLoading(true);
-    setHistoryError(null);
-
-    void fetch(`/api/v1/todos/${encodeURIComponent(todo.id)}/completions?limit=20`, {
-      credentials: "same-origin",
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error("Couldn't load completion history");
-        }
-        const data = (await res.json()) as {
-          success?: boolean;
-          stats?: TaskCompletionStats;
-          error?: string;
-        };
-        if (cancelled) return;
-        setHistoryEntries(data.stats?.entries ?? []);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setHistoryError("Couldn't load completion history");
-        setHistoryEntries(null);
-      })
-      .finally(() => {
-        if (!cancelled) setHistoryLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoggedIn, todo.id]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -282,7 +325,7 @@ export function EditTaskModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label="Dismiss details"
             className="text-slate-500 hover:text-white p-1 hover:bg-white/[0.04] rounded-lg transition cursor-pointer flex items-center justify-center"
           >
             ✕
@@ -496,43 +539,18 @@ export function EditTaskModal({
             </div>
           )}
 
-          <div className="flex flex-col gap-2" data-testid="edit-modal-completion-history">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-              Completion History
-            </span>
-            {!isLoggedIn ? (
+          {isLoggedIn ? (
+            <TaskCompletionHistoryPanel todoId={todo.id} />
+          ) : (
+            <div className="flex flex-col gap-2" data-testid="edit-modal-completion-history">
+              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                Completion History
+              </span>
               <p className="text-[11px] text-slate-500 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2">
                 Sign in to see this task&apos;s completion history and timing log in the app.
               </p>
-            ) : historyLoading ? (
-              <p className="text-[11px] text-slate-500 px-1">Loading history…</p>
-            ) : historyError ? (
-              <p className="text-[11px] text-rose-400/90 px-1">{historyError}</p>
-            ) : !historyEntries || historyEntries.length === 0 ? (
-              <p className="text-[11px] text-slate-500 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2">
-                No completions logged yet for this task.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1 scrollbar-thin">
-                {historyEntries.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="flex items-center justify-between gap-3 text-[11px] rounded-lg bg-white/[0.02] border border-white/[0.05] px-3 py-2"
-                  >
-                    <span className="text-slate-400 shrink-0">
-                      {formatActivityWhen(entry.completedAt)}
-                    </span>
-                    <span className="text-slate-200 font-medium text-right">
-                      {formatCompletionDurationLabel(entry.durationSeconds)}
-                      {entry.estimatedMinutes != null && entry.estimatedMinutes > 0
-                        ? ` • est ${entry.estimatedMinutes}m`
-                        : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+            </div>
+          )}
 
           {!isSubtask && subtasks.length > 0 && (
             <div className="flex flex-col gap-2" data-testid="edit-modal-subtasks">

@@ -12,17 +12,17 @@ test.describe("Web task/subtask details modal (#105)", () => {
     const user = createTestUser("web_task_details");
     await signInAs(page, user);
 
-    await addTask(page, "Polish details modal for 25m");
+    // Avoid smart-quick-add duration parsing in addTask's wait-for-text helper.
+    await addTask(page, "Polish details modal");
     const taskRow = page.locator("li", { hasText: "Polish details modal" });
     await expect(taskRow).toBeVisible();
-    await expect(taskRow).toContainText("25m");
 
     await taskRow.locator('[data-testid="task-title"]').click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Edit Task Details" })).toBeVisible();
-    await expect(dialog.locator("#edit-task-text")).toHaveValue(/Polish details modal/);
+    await expect(dialog.locator("#edit-task-text")).toHaveValue("Polish details modal");
     await expect(dialog.getByText("Estimated Duration")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "25m", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "25m", exact: true }).click();
     await expect(dialog.locator('[data-testid="edit-modal-timer-start"]')).toBeVisible();
     await expect(dialog.locator('[data-testid="edit-modal-completion-history"]')).toContainText(
       "No completions logged yet"
@@ -35,6 +35,7 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
     await expect(taskRow).toContainText(/High/i);
+    await expect(taskRow).toContainText("25m");
 
     await taskRow.locator('[data-testid="task-timer-running"]').click();
     await taskRow.locator('button[type="submit"]').first().click();
@@ -46,7 +47,9 @@ test.describe("Web task/subtask details modal (#105)", () => {
     );
 
     await completedRow.locator('[data-testid="task-title"]').click();
-    await expect(page.getByRole("dialog").getByRole("heading", { name: "Edit Task Details" })).toBeVisible();
+    await expect(
+      page.getByRole("dialog").getByRole("heading", { name: "Edit Task Details" })
+    ).toBeVisible();
     await expect(page.locator('[data-testid="edit-modal-completion-stats"]')).toContainText(
       "Took <1 min • est 25"
     );
