@@ -98,4 +98,46 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await taskRow.getByRole("button", { name: "Save" }).click();
     await expect(taskRow).toContainText("Renamed from double click");
   });
+
+  test("unsaved edits ask before closing or switching to a subtask", async ({ page }) => {
+    const user = createTestUser("web_details_unsaved");
+    await signInAs(page, user);
+
+    await addTask(page, "Guarded parent");
+    const parentRow = page.locator("li", { hasText: "Guarded parent" }).first();
+    await parentRow.getByTitle("Add Subtask").click();
+    const subtaskInput = page.getByPlaceholder("New subtask name...");
+    await subtaskInput.fill("Guarded child");
+    await subtaskInput.press("Enter");
+    await expect(page.locator("li", { hasText: "Guarded child" })).toBeVisible();
+
+    await parentRow.locator('[data-testid="task-title"]').click();
+    const details = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "Edit Task Details" }),
+    });
+    await expect(details).toBeVisible();
+    const prompt = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "Unsaved changes" }),
+    });
+
+    // Changing the estimate makes the form dirty; an outside click now asks first.
+    await details.getByRole("button", { name: "30m", exact: true }).click();
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click({ position: { x: 4, y: 4 } });
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: "Cancel" }).click();
+    await expect(prompt).not.toBeVisible();
+    await expect(details).toBeVisible();
+
+    // Switching to the subtask asks as well; Discard opens the subtask's details.
+    await details.getByRole("button", { name: /Guarded child/ }).click();
+    await expect(prompt).toBeVisible();
+    await prompt.getByRole("button", { name: "Discard" }).click();
+    await expect(
+      page.getByRole("dialog").getByRole("heading", { name: "Edit Subtask Details" })
+    ).toBeVisible();
+
+    // The subtask form is clean, so Close needs no prompt.
+    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+  });
 });
