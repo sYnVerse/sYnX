@@ -6,10 +6,25 @@ export const WELCOME_COMPLETED_KEY = "synx_welcome_completed";
 /** Same key What's New uses — presence means this install already ran an older version. */
 const CHANGELOG_KEY = "last_seen_changelog_version";
 
+/**
+ * Welcome is settled once completed/skipped, or for upgrades that already saw What's New.
+ * Soft-asks use this so they do not depend on TasksScreen having run the show check first.
+ */
 export async function isWelcomeSettled(): Promise<boolean> {
   try {
     const value = await AsyncStorage.getItem(WELCOME_COMPLETED_KEY);
-    return value === "1";
+    if (value === "1") {
+      return true;
+    }
+
+    // Existing installs that already saw What's New never need the tour.
+    const lastSeenChangelog = await AsyncStorage.getItem(CHANGELOG_KEY);
+    if (lastSeenChangelog != null) {
+      await markWelcomeCompleted();
+      return true;
+    }
+
+    return false;
   } catch {
     // Fail open so soft-asks are not blocked forever.
     return true;
@@ -30,17 +45,7 @@ export async function markWelcomeCompleted(): Promise<void> {
  */
 export async function shouldShowWelcomeTutorial(): Promise<boolean> {
   try {
-    if (await isWelcomeSettled()) {
-      return false;
-    }
-
-    const lastSeenChangelog = await AsyncStorage.getItem(CHANGELOG_KEY);
-    if (lastSeenChangelog != null) {
-      await markWelcomeCompleted();
-      return false;
-    }
-
-    return true;
+    return !(await isWelcomeSettled());
   } catch {
     return false;
   }

@@ -616,18 +616,19 @@ describe("PushPromptProvider + CalendarAccessSoftAsk (#134)", () => {
 
   it("does not show on foreground while What's New is unsettled, then shows once settled", async () => {
     mocks.storage.delete("last_seen_changelog_version");
+    mocks.storage.delete("synx_welcome_completed");
     expect(await isChangelogSettled()).toBe(false);
 
     mountProvider(true);
     await flushAsync(4);
 
-    // Returning from background while What's New is still unsettled must not open the prompt.
+    // Returning from background while welcome / What's New are still unsettled must not open the prompt.
     mocks.triggerAppState("background");
     mocks.triggerAppState("active");
     await flushAsync(4);
     expect(isModalVisible()).toBe(false);
 
-    // Mark What's New as settled and foreground again.
+    // Mark What's New as settled (also settles welcome for upgrades) and foreground again.
     mocks.storage.set("last_seen_changelog_version", MOBILE_VERSION);
     expect(await isChangelogSettled()).toBe(true);
     mocks.triggerAppState("inactive");
