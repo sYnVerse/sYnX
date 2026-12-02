@@ -633,17 +633,17 @@ function isRecurringWidgetTask(task: WidgetTaskItem): boolean {
  * also completes its open subtasks (same non-interactive default as the API
  * payload). Nested subtasks checked off directly are patched too.
  */
-export function applyReplayedWidgetOpsToTodos<T extends TodoItem>(
-  todos: T[] | undefined,
+export function applyReplayedWidgetOpsToTodos(
+  todos: TodoItem[] | undefined,
   outcomes: WidgetReplayOutcome[]
-): T[] | undefined {
+): TodoItem[] | undefined {
   if (!todos) return todos;
   const applied = outcomes.filter(
     (o): o is Extract<WidgetReplayOutcome, { status: "applied" }> => o.status === "applied"
   );
   if (!applied.length) return todos;
 
-  let next: T[] | undefined = todos;
+  let next: TodoItem[] | undefined = todos;
   for (const outcome of applied) {
     if (outcome.op.completed) {
       next = applySetCompletedWithSubtasksLocal(
@@ -651,29 +651,25 @@ export function applyReplayedWidgetOpsToTodos<T extends TodoItem>(
         outcome.op.todoId,
         true,
         NON_INTERACTIVE_SUBTASK_ACTION
-      ) as T[] | undefined;
+      );
     } else {
-      next = applySetCompletedWithSubtasksLocal(
-        next,
-        outcome.op.todoId,
-        false
-      ) as T[] | undefined;
+      next = applySetCompletedWithSubtasksLocal(next, outcome.op.todoId, false);
     }
     if (outcome.todo && next) {
       const serverTodo = outcome.todo;
       next = next.map((item) => {
         if (item.id === outcome.op.todoId) {
-          return { ...item, ...serverTodo, subtasks: item.subtasks } as T;
+          return { ...item, ...serverTodo, subtasks: item.subtasks };
         }
         if (item.subtasks?.some((s) => s.id === outcome.op.todoId)) {
           return {
             ...item,
             subtasks: item.subtasks.map((s) =>
               s.id === outcome.op.todoId
-                ? ({ ...s, ...serverTodo, subtasks: s.subtasks } as typeof s)
+                ? { ...s, ...serverTodo, subtasks: s.subtasks }
                 : s
             ),
-          } as T;
+          };
         }
         return item;
       });
