@@ -439,7 +439,6 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
           completed: true,
           completedAt: baseTime + 500,
           source: "widget",
-          subtaskAction: "complete",
         })
       );
 

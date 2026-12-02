@@ -25,8 +25,6 @@ import {
   type WidgetTaskItem,
   type TodoItem,
   type TodoList,
-  type SubtaskCompletionAction,
-  subtaskActionForNonInteractiveComplete,
 } from '../shared';
 import { apiClient, secureSessionStore } from '../api/client';
 import { reconcileTasksWithNativeCalendar } from './calendar';
@@ -165,16 +163,10 @@ export function buildWidgetReplayPayload(op: WidgetPendingOp): {
   completedAt: number;
   source: 'widget';
   opId?: string;
-  subtaskAction?: SubtaskCompletionAction;
 } {
-  const subtaskAction = subtaskActionForNonInteractiveComplete(op.completed);
-  return {
-    completed: op.completed,
-    completedAt: op.at,
-    source: 'widget',
-    ...(op.opId ? { opId: op.opId } : {}),
-    ...(subtaskAction ? { subtaskAction } : {}),
-  };
+  return op.opId
+    ? { completed: op.completed, completedAt: op.at, source: 'widget', opId: op.opId }
+    : { completed: op.completed, completedAt: op.at, source: 'widget' };
 }
 
 /**

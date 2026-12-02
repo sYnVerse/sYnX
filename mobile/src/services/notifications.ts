@@ -21,10 +21,14 @@ import {
   removeHandledNotificationOps,
   classifyWidgetReplayError,
   applySetCompletedLocal,
-  applySetCompletedWithSubtasksLocal,
   isRepeatingTaskRecurrence,
-  NON_INTERACTIVE_SUBTASK_ACTION,
-  subtaskActionForNonInteractiveComplete,
+  shouldPromptSubtaskCompletion,
+  getIncompleteSubtasks,
+  buildCompleteTaskDeepLink,
+  SUBTASK_PROMPT_NOTIFICATION_KIND,
+  subtaskPromptNotificationIdentifier,
+  formatSubtaskPromptNotification,
+  extractSubtaskPromptNotificationTap,
   type PushPermissionStatus,
   type PendingNotificationOp,
   type TodoItem,
@@ -33,6 +37,8 @@ import { reconcileTasksWithNativeCalendar, syncTaskToNativeCalendar } from "./ca
 import { getCachedListName } from "./listNames";
 import { readSnoozeMinutesForNotification } from "./snoozePreferences";
 import { syncAllWidgets } from "./widgetSync";
+import { QUERY_CACHE_STORAGE_KEY } from "./storage";
+import { requestTaskCompletePrompt } from "./taskCompleteRequests";
 
 export { SOFT_ASK_REASK_MS };
 export type { PushPermissionStatus };
@@ -393,6 +399,127 @@ function findTodoInQueryCaches(
   return undefined;
 }
 
+type LocalTodoLookup = { todo: TodoItem; listTodos: TodoItem[] };
+
+function findTodoWithListInQueryCaches(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todoId: string
+): LocalTodoLookup | undefined {
+  if (!queryClient) return undefined;
+  const lists: (TodoItem[] | undefined)[] = [];
+  if (listId) lists.push(queryClient.getQueryData<TodoItem[]>(["todos", listId]));
+  for (const [, data] of queryClient.getQueriesData<TodoItem[]>({ queryKey: ["todos"] })) {
+    lists.push(data);
+  }
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    const todo = findTodoInList(list, todoId);
+    if (todo) return { todo, listTodos: list };
+  }
+  return undefined;
+}
+
+/**
+ * Reads a task and its list from the app's saved query cache on disk. Used when
+ * a notification action runs without the app open (no in-memory cache yet).
+ */
+async function findTodoInPersistedCache(
+  listId: string | undefined,
+  todoId: string
+): Promise<LocalTodoLookup | undefined> {
+  try {
+    const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as {
+      clientState?: { queries?: { queryKey?: unknown; state?: { data?: unknown } }[] };
+    };
+    const queries = parsed?.clientState?.queries ?? [];
+    const todoLists = queries
+      .filter((q) => Array.isArray(q.queryKey) && q.queryKey[0] === "todos")
+      .sort((a, b) => {
+        // Prefer the reminder's own list.
+        const aOwn = Array.isArray(a.queryKey) && a.queryKey[1] === listId ? 0 : 1;
+        const bOwn = Array.isArray(b.queryKey) && b.queryKey[1] === listId ? 0 : 1;
+        return aOwn - bOwn;
+      });
+    for (const q of todoLists) {
+      const list = q.state?.data;
+      if (!Array.isArray(list)) continue;
+      const todo = findTodoInList(list as TodoItem[], todoId);
+      if (todo) return { todo, listTodos: list as TodoItem[] };
+    }
+  } catch {
+    // Missing or unreadable cache: treat the task as unknown.
+  }
+  return undefined;
+}
+
+async function findTodoLocally(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todoId: string
+): Promise<LocalTodoLookup | undefined> {
+  return (
+    findTodoWithListInQueryCaches(queryClient, listId, todoId) ??
+    (await findTodoInPersistedCache(listId, todoId))
+  );
+}
+
+/**
+ * Reminder Complete on a one-time task that still has open subtasks: don't check
+ * it off from the notification. If the app is in front, go straight to the
+ * Yes / No / Cancel question; otherwise show a follow-up notification whose tap
+ * opens the app to that question.
+ */
+async function askAboutOpenSubtasks(
+  payload: { todoId: string; listId?: string; notificationId: string; title?: string },
+  local: LocalTodoLookup
+): Promise<void> {
+  if (payload.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
+    await Notifications.dismissNotificationAsync(payload.notificationId).catch(() => {});
+  }
+  const listId = payload.listId ?? local.todo.listId;
+  if (AppState.currentState === "active" && listId) {
+    requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, payload.todoId));
+    return;
+  }
+  const openCount = getIncompleteSubtasks(local.todo, local.listTodos).length;
+  const copy = formatSubtaskPromptNotification(local.todo.text || payload.title, openCount);
+  await Notifications.scheduleNotificationAsync({
+    identifier: subtaskPromptNotificationIdentifier(payload.todoId),
+    content: {
+      title: copy.title,
+      body: copy.body,
+      sound: false,
+      data: {
+        kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
+        todoId: payload.todoId,
+        ...(listId ? { listId } : {}),
+      },
+    },
+    trigger: Platform.OS === "android" ? { channelId: "task_reminders" } : null,
+  }).catch(() => {});
+}
+
+/**
+ * The user tapped the follow-up subtask notification: open the task's list and
+ * ask Yes / No / Cancel (the app re-checks the subtasks first).
+ */
+async function handleSubtaskPromptTap(
+  tap: { todoId: string; listId?: string; notificationId: string },
+  queryClient: QueryClient | undefined
+): Promise<void> {
+  if (tap.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
+    await Notifications.dismissNotificationAsync(tap.notificationId).catch(() => {});
+  }
+  const listId =
+    tap.listId ?? (await findTodoLocally(queryClient, undefined, tap.todoId))?.todo.listId;
+  if (listId) {
+    requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, tap.todoId));
+  }
+}
+
 function patchTodoInQueryCaches(
   queryClient: QueryClient | undefined,
   listId: string | undefined,
@@ -411,58 +538,6 @@ function patchTodoInQueryCaches(
         };
       }
       return t;
-    });
-  };
-  queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
-  queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
-}
-
-/** Optimistically completes a task and its open subtasks in list caches. */
-function applyNonInteractiveCompleteToCaches(
-  queryClient: QueryClient | undefined,
-  listId: string | undefined,
-  todoId: string
-): void {
-  if (!queryClient || !listId) return;
-  const patchList = (old: TodoItem[] | undefined): TodoItem[] | undefined =>
-    applySetCompletedWithSubtasksLocal(old, todoId, true, NON_INTERACTIVE_SUBTASK_ACTION);
-  queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
-  queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
-}
-
-/** Merges a completed parent (and any server-returned subtasks) into list caches. */
-function mergeCompletedTodoIntoCaches(
-  queryClient: QueryClient | undefined,
-  listId: string | undefined,
-  todo: TodoItem,
-  updatedSubtasks: TodoItem[] = []
-): void {
-  if (!queryClient || !listId) return;
-  const subtaskMap = new Map(updatedSubtasks.map((st) => [st.id, st]));
-  const patchList = (old: TodoItem[] | undefined): TodoItem[] | undefined => {
-    if (!old) return old;
-    return old.map((item) => {
-      const updatedSub = subtaskMap.get(item.id);
-      if (updatedSub) {
-        return { ...updatedSub, subtasks: item.subtasks };
-      }
-      if (item.id === todo.id) {
-        return {
-          ...item,
-          ...todo,
-          subtasks: item.subtasks?.map((s) => subtaskMap.get(s.id) ?? s),
-        };
-      }
-      if (item.subtasks?.some((s) => s.id === todo.id || subtaskMap.has(s.id))) {
-        return {
-          ...item,
-          subtasks: item.subtasks.map((s) => {
-            if (s.id === todo.id) return { ...s, ...todo };
-            return subtaskMap.get(s.id) ?? s;
-          }),
-        };
-      }
-      return item;
     });
   };
   queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
@@ -518,20 +593,15 @@ async function dismissReminderUiAndScheduled(todoId: string, notificationId?: st
 async function applySyncedTodoSideEffects(
   todo: TodoItem | undefined,
   fallbackListId: string | undefined,
-  queryClient: QueryClient | undefined,
-  updatedSubtasks?: TodoItem[]
+  queryClient: QueryClient | undefined
 ): Promise<void> {
   const effectiveListId = todo?.listId ?? fallbackListId;
   if (queryClient && todo && effectiveListId) {
-    if (updatedSubtasks && updatedSubtasks.length > 0) {
-      mergeCompletedTodoIntoCaches(queryClient, effectiveListId, todo, updatedSubtasks);
-    } else {
-      patchTodoInQueryCaches(queryClient, effectiveListId, todo.id, (item) => ({
-        ...item,
-        ...todo,
-        subtasks: item.subtasks,
-      }));
-    }
+    patchTodoInQueryCaches(queryClient, effectiveListId, todo.id, (item) => ({
+      ...item,
+      ...todo,
+      subtasks: item.subtasks,
+    }));
   }
   invalidateTodoCaches(queryClient, effectiveListId);
   if (todo) {
@@ -551,6 +621,14 @@ export async function handleReminderNotificationAction(
   rawEvent: unknown,
   queryClient?: QueryClient
 ): Promise<boolean> {
+  const promptTap = extractSubtaskPromptNotificationTap(rawEvent);
+  if (promptTap) {
+    const tapKey = getActionDedupKey(rawEvent, promptTap.notificationId, promptTap.todoId, "tap");
+    if (shouldDeduplicateAction(tapKey, Date.now())) return false;
+    await handleSubtaskPromptTap(promptTap, queryClient);
+    return true;
+  }
+
   const payload = extractReminderNotificationActionPayload(rawEvent);
   if (!payload) return false;
 
@@ -566,29 +644,26 @@ export async function handleReminderNotificationAction(
   }
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
-    await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
-    if (payload.listId) {
-      applyNonInteractiveCompleteToCaches(queryClient, payload.listId, payload.todoId);
-    } else {
-      patchTodoInQueryCaches(queryClient, payload.listId, payload.todoId, (item) =>
-        applySetCompletedLocal(item, true).todo
-      );
+    // Never complete subtasks without asking: a one-time task with open subtasks
+    // goes to the in-app question instead (decided from the data on this device).
+    // If the task isn't cached here, it's checked off alone, as before.
+    const local = await findTodoLocally(queryClient, payload.listId, payload.todoId);
+    if (local && shouldPromptSubtaskCompletion(local.todo, true, local.listTodos)) {
+      await askAboutOpenSubtasks(payload, local);
+      return true;
     }
 
-    const subtaskAction = subtaskActionForNonInteractiveComplete(true);
+    await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
+    patchTodoInQueryCaches(queryClient, payload.listId, payload.todoId, (item) =>
+      applySetCompletedLocal(item, true).todo
+    );
+
     try {
       const res = await apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, {
         completed: true,
-        ...(subtaskAction ? { subtaskAction } : {}),
       });
       const updatedTodo = res.data?.todo as TodoItem | undefined;
-      const updatedSubtasks = (res.data?.updatedSubtasks ?? []) as TodoItem[];
-      await applySyncedTodoSideEffects(
-        updatedTodo,
-        payload.listId,
-        queryClient,
-        updatedSubtasks
-      );
+      await applySyncedTodoSideEffects(updatedTodo, payload.listId, queryClient);
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (classifyWidgetReplayError(status) === "retry") {
@@ -666,23 +741,15 @@ type ReplayOutcome = {
   op: PendingNotificationOp;
   status: "applied" | "rejected" | "retry";
   todo?: TodoItem;
-  updatedSubtasks?: TodoItem[];
 };
 
 async function replayPendingNotificationOp(op: PendingNotificationOp): Promise<ReplayOutcome> {
   try {
     if (op.kind === "complete") {
-      const subtaskAction = subtaskActionForNonInteractiveComplete(true);
       const res = await apiClient.post(`/api/v1/todos/${op.todoId}/completed`, {
         completed: true,
-        ...(subtaskAction ? { subtaskAction } : {}),
       });
-      return {
-        op,
-        status: "applied",
-        todo: res.data?.todo as TodoItem | undefined,
-        updatedSubtasks: (res.data?.updatedSubtasks ?? []) as TodoItem[],
-      };
+      return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
     }
 
     const res = await apiClient.put(`/api/v1/todos/${op.todoId}`, {
@@ -749,27 +816,13 @@ export async function drainAndReplayPendingNotificationOps(
         if (outcome.status !== "applied") continue;
         const listId = outcome.todo?.listId ?? outcome.op.listId;
         if (listId) touchedListIds.add(listId);
-        if (outcome.op.kind === "complete" && listId) {
-          // Mark open subtasks done locally first (covers older queued ops and
-          // responses that omit updatedSubtasks), then overlay the server todo.
-          applyNonInteractiveCompleteToCaches(queryClient, listId, outcome.op.todoId);
-          if (outcome.todo) {
-            mergeCompletedTodoIntoCaches(
-              queryClient,
-              listId,
-              outcome.todo,
-              outcome.updatedSubtasks ?? []
-            );
-          }
-        } else if (outcome.todo) {
+        if (outcome.todo) {
+          appliedTodos.push(outcome.todo);
           patchTodoInQueryCaches(queryClient, listId, outcome.todo.id, (item) => ({
             ...item,
             ...outcome.todo,
             subtasks: item.subtasks,
           }));
-        }
-        if (outcome.todo) {
-          appliedTodos.push(outcome.todo);
         }
       }
 
@@ -831,6 +884,19 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
           void handleReminderNotificationAction(response, queryClient);
         })
       : null;
+
+  // A tap on the follow-up subtask notification that launched the app may have
+  // landed before the listener above existed.
+  const launchResponse =
+    typeof Notifications.getLastNotificationResponse === "function"
+      ? Notifications.getLastNotificationResponse()
+      : null;
+  if (launchResponse && extractSubtaskPromptNotificationTap(launchResponse)) {
+    if (typeof Notifications.clearLastNotificationResponse === "function") {
+      Notifications.clearLastNotificationResponse();
+    }
+    void handleReminderNotificationAction(launchResponse, queryClient);
+  }
 
   const appStateSub = AppState.addEventListener("change", (nextState) => {
     if (nextState === "active") {

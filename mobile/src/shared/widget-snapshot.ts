@@ -4,11 +4,7 @@ import {
   listOwnershipLabel,
   stripLeadingCategoryEmoji,
 } from "./mobile-ux";
-import {
-  applySetCompletedLocal,
-  applySetCompletedWithSubtasksLocal,
-  NON_INTERACTIVE_SUBTASK_ACTION,
-} from "./todo-completed";
+import { applySetCompletedLocal } from "./todo-completed";
 import { DEFAULT_TASK_SORT_MODE, sortTasks, type TaskSortMode } from "./task-sort";
 import { countTaskProgress } from "./task-progress";
 import { getCategoryEmoji } from "./categories";
@@ -29,6 +25,11 @@ export interface WidgetTaskItem {
   isOverdue?: boolean;
   isRunning?: boolean;
   subtaskProgress?: string;
+  /**
+   * True when the task has open subtasks. The widget's checkbox then opens the
+   * app to ask what to do with them instead of checking the task off directly.
+   */
+  hasOpenSubtasks?: boolean;
   /** Set while checked off on the widget and held in place for the undo window. */
   pendingCompletedAt?: number;
 }
@@ -161,6 +162,7 @@ export function buildListWidgetSnapshot(
       isOverdue,
       isRunning: t.startedAt ? true : undefined,
       subtaskProgress,
+      hasOpenSubtasks: hasOpenWidgetSubtasks(t, subtasks),
     };
   });
 
@@ -182,6 +184,12 @@ export function buildListWidgetSnapshot(
     isLoggedIn: true,
     lastUpdated: now,
   };
+}
+
+/** Open (not done, not pending delete) subtasks from the flat list or nested on the task. */
+function hasOpenWidgetSubtasks(task: TodoItem, flatSubtasks: readonly TodoItem[]): true | undefined {
+  const isOpen = (s: TodoItem) => !s.completed && !s.pendingDelete;
+  return flatSubtasks.some(isOpen) || (task.subtasks ?? []).some(isOpen) ? true : undefined;
 }
 
 /**
@@ -217,6 +225,10 @@ export function buildUpNextWidgetSnapshot(
           : undefined,
         isOverdue,
         isRunning: t.startedAt ? true : undefined,
+        hasOpenSubtasks: hasOpenWidgetSubtasks(
+          t,
+          (todos || []).filter((s) => s.parentId === t.id)
+        ),
       };
     });
 
@@ -629,51 +641,33 @@ function isRecurringWidgetTask(task: WidgetTaskItem): boolean {
  * Applies successfully replayed widget checkoffs to a cached todo list so the
  * app (and the next widget rebuild) shows the same state the server now has.
  * Uses the server's returned todo when available (recurring tasks come back
- * rescheduled), otherwise applies the done state locally. Completing a parent
- * also completes its open subtasks (same non-interactive default as the API
- * payload). Nested subtasks checked off directly are patched too.
+ * rescheduled), otherwise applies the done state locally. Subtasks nested under
+ * a parent are patched too.
  */
-export function applyReplayedWidgetOpsToTodos(
-  todos: TodoItem[] | undefined,
+export function applyReplayedWidgetOpsToTodos<T extends TodoItem>(
+  todos: T[] | undefined,
   outcomes: WidgetReplayOutcome[]
-): TodoItem[] | undefined {
+): T[] | undefined {
   if (!todos) return todos;
   const applied = outcomes.filter(
     (o): o is Extract<WidgetReplayOutcome, { status: "applied" }> => o.status === "applied"
   );
   if (!applied.length) return todos;
 
-  let next: TodoItem[] | undefined = todos;
-  for (const outcome of applied) {
-    if (outcome.op.completed) {
-      next = applySetCompletedWithSubtasksLocal(
-        next,
-        outcome.op.todoId,
-        true,
-        NON_INTERACTIVE_SUBTASK_ACTION
-      );
-    } else {
-      next = applySetCompletedWithSubtasksLocal(next, outcome.op.todoId, false);
+  const patch = (item: T): T => {
+    const outcome = applied.find((o) => o.op.todoId === item.id);
+    if (!outcome) return item;
+    if (outcome.todo) {
+      return { ...item, ...outcome.todo, subtasks: item.subtasks } as T;
     }
-    if (outcome.todo && next) {
-      const serverTodo = outcome.todo;
-      next = next.map((item) => {
-        if (item.id === outcome.op.todoId) {
-          return { ...item, ...serverTodo, subtasks: item.subtasks };
-        }
-        if (item.subtasks?.some((s) => s.id === outcome.op.todoId)) {
-          return {
-            ...item,
-            subtasks: item.subtasks.map((s) =>
-              s.id === outcome.op.todoId
-                ? { ...s, ...serverTodo, subtasks: s.subtasks }
-                : s
-            ),
-          };
-        }
-        return item;
-      });
+    return applySetCompletedLocal(item, outcome.op.completed).todo;
+  };
+
+  return todos.map((t) => {
+    const next = patch(t);
+    if (next.subtasks?.length) {
+      return { ...next, subtasks: next.subtasks.map((s) => patch(s as T)) } as T;
     }
-  }
-  return next;
+    return next;
+  });
 }

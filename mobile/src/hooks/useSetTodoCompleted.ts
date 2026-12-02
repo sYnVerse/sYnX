@@ -581,3 +581,38 @@ export function useSetTodoCompleted(listId: string | undefined) {
     undoRepeat,
   };
 }
+
+/** What happened to a `completeTask` request from a widget or reminder. */
+export type CompleteTaskRequestOutcome = "prompted" | "completed" | "already-done" | "not-found";
+
+/**
+ * Handles a "check off this task" request that came from a home screen widget
+ * or a reminder notification on a task that had open subtasks.
+ *
+ * The subtasks may have changed since the widget or notification was shown, so
+ * this refreshes the list first (falling back to the cached list when offline)
+ * and re-checks: if open subtasks remain, `setCompleted` shows the in-app
+ * Yes / No / Cancel question; if none remain the task is checked off directly.
+ * A task that is already done or no longer in the list is left alone.
+ */
+export async function completeTaskFromRequest(options: {
+  queryClient: QueryClient;
+  listId: string;
+  taskId: string;
+  refetch: () => Promise<unknown>;
+  setCompleted: (todo: TodoItem, completed?: boolean) => void;
+}): Promise<CompleteTaskRequestOutcome> {
+  const { queryClient, listId, taskId, refetch, setCompleted } = options;
+  try {
+    await refetch();
+  } catch {
+    // Offline or failed refresh: decide from the cached list.
+  }
+  const todos = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+  const task = todos?.find((t) => t.id === taskId);
+  if (!task) return "not-found";
+  if (task.completed) return "already-done";
+  const willPrompt = shouldPromptSubtaskCompletion(task, true, todos);
+  setCompleted(task, true);
+  return willPrompt ? "prompted" : "completed";
+}

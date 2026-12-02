@@ -15,7 +15,7 @@ import {
   type ListWidgetSnapshot,
   type WidgetReplayOutcome,
 } from "../shared/widget-snapshot";
-import type { TodoItem, TodoList } from "../shared";
+import { buildCompleteTaskDeepLink, parseDeepLinkUrl, type TodoItem, type TodoList } from "../shared";
 
 const uiMocks = vi.hoisted(() => {
   const makePrimitive =
@@ -567,94 +567,6 @@ describe("pinned list widget queue & cache reconciliation", () => {
     expect(next[0].completed).toBe(false);
   });
 
-  it("completes open subtasks when a parent is checked off from a widget (#225)", () => {
-    const openSub = todo("p-open-sub", pinnedList.id, { parentId: "p-parent", text: "Open" });
-    const doneSub = todo("p-done-sub", pinnedList.id, {
-      parentId: "p-parent",
-      text: "Done",
-      completed: true,
-    });
-    const parent = todo("p-parent", pinnedList.id, {
-      text: "Parent",
-      subtasks: [openSub, doneSub],
-    });
-    const flatOpen = todo("p-flat-open", pinnedList.id, {
-      parentId: "p-parent",
-      text: "Flat open",
-    });
-    const op = { todoId: "p-parent", listId: "list-pinned", completed: true, at: baseNow };
-    const next = applyReplayedWidgetOpsToTodos(
-      [parent, flatOpen],
-      [{ op, status: "applied", todo: { ...parent, completed: true } }]
-    )!;
-    expect(next.find((t) => t.id === "p-parent")?.completed).toBe(true);
-    expect(next.find((t) => t.id === "p-parent")?.subtasks?.find((s) => s.id === "p-open-sub")?.completed).toBe(
-      true
-    );
-    expect(next.find((t) => t.id === "p-parent")?.subtasks?.find((s) => s.id === "p-done-sub")?.completed).toBe(
-      true
-    );
-    expect(next.find((t) => t.id === "p-flat-open")?.completed).toBe(true);
-  });
-
-  it("leaves open subtasks alone when replaying a repeating parent check-off (#225)", () => {
-    const reminderAt = baseNow;
-    const openSub = todo("p-daily-sub", pinnedList.id, {
-      parentId: "p-daily",
-      text: "Notes",
-    });
-    const flatOpen = todo("p-daily-flat", pinnedList.id, {
-      parentId: "p-daily",
-      text: "Flat notes",
-    });
-    const parent = todo("p-daily", pinnedList.id, {
-      text: "Daily",
-      recurrence: "daily",
-      reminderAt,
-      subtasks: [openSub],
-    });
-    const op = { todoId: "p-daily", listId: "list-pinned", completed: true, at: baseNow };
-    const rescheduled = {
-      ...parent,
-      completed: false,
-      reminderAt: reminderAt + 86_400_000,
-      reminderSent: false,
-    };
-    const next = applyReplayedWidgetOpsToTodos(
-      [parent, flatOpen],
-      [{ op, status: "applied", todo: rescheduled }]
-    )!;
-    expect(next.find((t) => t.id === "p-daily")?.completed).toBe(false);
-    expect(next.find((t) => t.id === "p-daily")?.subtasks?.[0].completed).toBe(false);
-    expect(next.find((t) => t.id === "p-daily-flat")?.completed).toBe(false);
-  });
-
-  it("does not reopen or change subtasks when undoing a widget check-off (#225)", () => {
-    const openSub = todo("p-undo-sub", pinnedList.id, {
-      parentId: "p-undo",
-      text: "Still open",
-      completed: true,
-    });
-    const flatDone = todo("p-undo-flat", pinnedList.id, {
-      parentId: "p-undo",
-      text: "Flat done",
-      completed: true,
-    });
-    const parent = todo("p-undo", pinnedList.id, {
-      text: "Parent",
-      completed: true,
-      subtasks: [openSub],
-    });
-    const op = { todoId: "p-undo", listId: "list-pinned", completed: false, at: baseNow };
-    const next = applyReplayedWidgetOpsToTodos(
-      [parent, flatDone],
-      [{ op, status: "applied", todo: { ...parent, completed: false } }]
-    )!;
-    expect(next.find((t) => t.id === "p-undo")?.completed).toBe(false);
-    expect(next.find((t) => t.id === "p-undo")?.subtasks?.[0].completed).toBe(true);
-    expect(next.find((t) => t.id === "p-undo-flat")?.completed).toBe(true);
-  });
-
   it("keeps ops that fail for a temporary reason and only clears handled ones", () => {
     expect(classifyWidgetReplayError(undefined)).toBe("retry");
     expect(classifyWidgetReplayError(500)).toBe("retry");
@@ -702,10 +614,138 @@ describe("list widget rows structural checks", () => {
     const pinnedWidgetSource = (await import("../mobile/src/widgets/PinnedListWidget.tsx?raw")).default;
     for (const source of [currentWidgetSource, pinnedWidgetSource]) {
       expect(source).not.toMatch(/<Checkbox\b/);
-      expect(source).toContain("target={`complete:${task.id}`}");
+      expect(source).toContain(": `complete:${task.id}`");
+      expect(source).toContain(
+        "? `open:synx://list/${props.listId}?task=${task.id}&action=completeTask`"
+      );
       expect(source).toContain("target={`undo:${task.id}`}");
       expect(source).toContain("target={`open:synx://list/${props.listId}?task=${task.id}`}");
       expect(source).toContain("listId: props.listId");
     }
+  });
+});
+
+describe("widget check-off on a task with open subtasks opens the app to ask (#225)", () => {
+  const parentTodos = [
+    todo("p-parent", pinnedList.id, { text: "Pack", createdAt: 4000 }),
+    todo("p-open-sub", pinnedList.id, { parentId: "p-parent", text: "Socks" }),
+    todo("p-done-sub", pinnedList.id, { parentId: "p-parent", text: "Passport", completed: true }),
+    todo("p-plain", pinnedList.id, { text: "Plain", createdAt: 3000 }),
+    todo("p-finished-parent", pinnedList.id, { text: "Finished subtasks", createdAt: 2000 }),
+    todo("p-finished-sub", pinnedList.id, { parentId: "p-finished-parent", completed: true }),
+    todo("p-daily", pinnedList.id, {
+      text: "Daily",
+      recurrence: "daily",
+      reminderAt: baseNow + 3_600_000,
+      createdAt: 1000,
+    }),
+    todo("p-daily-sub", pinnedList.id, { parentId: "p-daily", text: "Notes" }),
+    todo("p-deleting-parent", pinnedList.id, { text: "Deleting sub", createdAt: 500 }),
+    todo("p-deleting-sub", pinnedList.id, { parentId: "p-deleting-parent", pendingDelete: true }),
+  ];
+
+  it("flags only tasks that still have open subtasks in the snapshot", () => {
+    const snap = buildListWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });
+    const byId = new Map(snap.tasks.map((t) => [t.id, t]));
+    expect(byId.get("p-parent")?.hasOpenSubtasks).toBe(true);
+    expect(byId.get("p-parent")?.subtaskProgress).toBe("1/2");
+    expect(byId.get("p-daily")?.hasOpenSubtasks).toBe(true);
+    expect(byId.get("p-plain")?.hasOpenSubtasks).toBeUndefined();
+    expect(byId.get("p-finished-parent")?.hasOpenSubtasks).toBeUndefined();
+    expect(byId.get("p-deleting-parent")?.hasOpenSubtasks).toBeUndefined();
+    // Survives the native bridge (no undefined fields) and the Up Next view.
+    expect(toNativeWidgetProps(snap).tasks.find((t) => t.id === "p-parent")?.hasOpenSubtasks).toBe(true);
+    const upNext = buildUpNextWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });
+    expect(upNext.tasks.find((t) => t.id === "p-daily")?.hasOpenSubtasks).toBe(true);
+  });
+
+  it("builds a deep link the app reads as a check-off request", () => {
+    const url = buildCompleteTaskDeepLink("list-pinned", "p-parent");
+    expect(url).toBe("synx://list/list-pinned?task=p-parent&action=completeTask");
+    expect(parseDeepLinkUrl(url)).toEqual({
+      listId: "list-pinned",
+      taskId: "p-parent",
+      action: "completeTask",
+    });
+    // Plain task links still just open the task.
+    expect(parseDeepLinkUrl("synx://list/list-pinned?task=p-parent")).toEqual({
+      listId: "list-pinned",
+      taskId: "p-parent",
+      action: null,
+    });
+  });
+
+  describe.each([
+    ["PinnedListWidget", PinnedListWidget],
+    ["CurrentListWidget", CurrentListWidget],
+  ] as const)("%s", (_name, WidgetFn) => {
+    it("the checkbox on a one-time parent with open subtasks opens the app instead of queuing a check-off", () => {
+      const snap = buildListWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });
+      const tree = renderRealWidget(WidgetFn, snap);
+      const checkboxTargets = collectNodes(
+        tree,
+        (el) =>
+          el.type === "Button" &&
+          typeof el.props.target === "string" &&
+          (el.props.target.startsWith("complete:") || el.props.target.includes("action=completeTask"))
+      );
+      const parentCheckbox = checkboxTargets.find((b) => b.props.target?.includes("p-parent"));
+      expect(parentCheckbox?.props.target).toBe(
+        `open:${buildCompleteTaskDeepLink(pinnedList.id, "p-parent")}`
+      );
+      expect(parentCheckbox?.props.onButtonPressed).toBeUndefined();
+      // Still drawn as an empty checkbox, never task text.
+      expect(extractTextContent(parentCheckbox?.props.children).trim()).toBe("");
+      expect(checkboxTargets.map((b) => b.props.target)).toEqual(
+        expect.arrayContaining(["complete:p-plain", "complete:p-finished-parent", "complete:p-daily"])
+      );
+      expect(tree && collectNodes(tree, (el) => el.props.target === "complete:p-parent")).toEqual([]);
+
+      // Tapping it doesn't change the widget: no queued op, the row stays open and in place.
+      const afterTap = pressWidgetTarget(WidgetFn, snap, "complete:p-parent", baseNow + 100, {
+        allowMissingTarget: true,
+      });
+      expect(extractPendingWidgetOps(afterTap)).toEqual([]);
+      expect(afterTap.doneCount).toBe(snap.doneCount);
+      const row = afterTap.tasks.find((t) => t.id === "p-parent");
+      expect(row?.completed).toBe(false);
+      expect(row?.pendingCompletedAt).toBeUndefined();
+      expect(afterTap.tasks.map((t) => t.id)).toEqual(snap.tasks.map((t) => t.id));
+      const rendered = renderRealWidget(WidgetFn, afterTap);
+      expect(collectNodes(rendered, (el) => el.props.target === "undo:p-parent")).toEqual([]);
+    });
+
+    it("plain tasks and repeating parents still check off right on the widget", () => {
+      const snap = buildListWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });
+      const afterPlain = pressWidgetTarget(WidgetFn, snap, "complete:p-plain", baseNow + 100);
+      expect(extractPendingWidgetOps(afterPlain)).toMatchObject([
+        { todoId: "p-plain", completed: true, at: baseNow + 100 },
+      ]);
+      expect(afterPlain.tasks.find((t) => t.id === "p-plain")?.pendingCompletedAt).toBe(baseNow + 100);
+
+      const afterDaily = pressWidgetTarget(WidgetFn, snap, "complete:p-daily", baseNow + 2000);
+      expect(extractPendingWidgetOps(afterDaily)).toMatchObject([
+        { todoId: "p-daily", completed: true, at: baseNow + 2000 },
+      ]);
+      // The queued op carries no subtask choice, so the server leaves subtasks alone.
+      expect(Object.keys(extractPendingWidgetOps(afterDaily)[0]).sort()).toEqual(
+        ["at", "completed", "listId", "opId", "todoId"]
+      );
+    });
+
+    it("keeps the open-subtasks flag when a checked row is undone", () => {
+      const snap = buildListWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });
+      const checked = {
+        ...snap,
+        tasks: snap.tasks.map((t) =>
+          t.id === "p-parent" ? { ...t, completed: true, pendingCompletedAt: baseNow } : t
+        ),
+      };
+      const undone = pressWidgetTarget(WidgetFn, checked, "undo:p-parent", baseNow + 500);
+      expect(undone.tasks.find((t) => t.id === "p-parent")).toMatchObject({
+        completed: false,
+        hasOpenSubtasks: true,
+      });
+    });
   });
 });

@@ -39,7 +39,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "IMPR",
-        text: "Checking off a task from a home screen widget or reminder notification now also checks off its open subtasks.",
+        text: "Checking off a task that has open subtasks from a home screen widget or a reminder notification now opens the app and asks whether to complete the subtasks too, keep them open, or cancel. Other tasks still check off right away.",
       },
       {
         type: "FIX",

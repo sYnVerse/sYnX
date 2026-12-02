@@ -64,7 +64,7 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
 import { buildWidgetReplayPayload } from "../mobile/src/services/widgetSync";
 
 describe("mobile timer & widget check-off ops (#102)", () => {
-  it("builds widget replay payload with completedAt tap timestamp, widget source, opId, and subtaskAction on complete", () => {
+  it("builds widget replay payload with completedAt tap timestamp, widget source, and opId", () => {
     expect(
       buildWidgetReplayPayload({
         todoId: "t-1",
@@ -78,7 +78,6 @@ describe("mobile timer & widget check-off ops (#102)", () => {
       completedAt: 1_795_100_000_000,
       source: "widget",
       opId: "w_t-1_1795100000000_abc",
-      subtaskAction: "complete",
     });
 
     expect(
@@ -92,22 +91,6 @@ describe("mobile timer & widget check-off ops (#102)", () => {
       completed: true,
       completedAt: 1_795_100_001_000,
       source: "widget",
-      subtaskAction: "complete",
-    });
-
-    expect(
-      buildWidgetReplayPayload({
-        todoId: "t-3",
-        listId: "l-1",
-        completed: false,
-        at: 1_795_100_002_000,
-        opId: "w_t-3_undo",
-      })
-    ).toEqual({
-      completed: false,
-      completedAt: 1_795_100_002_000,
-      source: "widget",
-      opId: "w_t-3_undo",
     });
   });
 
