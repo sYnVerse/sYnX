@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
@@ -8,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +28,8 @@ import { setListTaskSortOverride } from "../services/taskSortPreferences";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { stripLeadingCategoryEmoji } from "../utils/format";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
+import { MobileModal } from "./MobileModal";
 
 export interface EditListModalProps {
   visible: boolean;
@@ -54,16 +54,26 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
   const matchingCat = list.category ? PRESET_CATEGORIES.find((c) => c.name === list.category) : null;
   const initialCategory = matchingCat || (list.category ? PRESET_CATEGORIES.find((c) => c.name === "Custom") : null);
 
-  const [editName, setEditName] = useState(() =>
-    stripLeadingCategoryEmoji(list.name, matchingCat?.emoji || "")
-  );
+  const initialName = stripLeadingCategoryEmoji(list.name, matchingCat?.emoji || "");
+  const initialCustomCategoryText = matchingCat || !list.category ? "" : list.category;
+  const initialSortOverride: TaskSortOverride = taskSortPrefs.overrides[list.id] ?? "app_default";
+
+  const [editName, setEditName] = useState(initialName);
   const [editCategory, setEditCategory] = useState<CategoryOption | null>(initialCategory ?? null);
-  const [editCustomCategoryText, setEditCustomCategoryText] = useState(
-    matchingCat || !list.category ? "" : list.category
-  );
-  const [editSortOverride, setEditSortOverride] = useState<TaskSortOverride>(
-    () => taskSortPrefs.overrides[list.id] ?? "app_default"
-  );
+  const [editCustomCategoryText, setEditCustomCategoryText] = useState(initialCustomCategoryText);
+  const [editSortOverride, setEditSortOverride] = useState<TaskSortOverride>(initialSortOverride);
+  const [initialSnapshot] = useState(() => ({
+    name: initialName,
+    categoryName: initialCategory?.name ?? null,
+    customCategoryText: initialCustomCategoryText,
+    sortOverride: initialSortOverride,
+  }));
+
+  const isDirty =
+    editName !== initialSnapshot.name ||
+    (editCategory?.name ?? null) !== initialSnapshot.categoryName ||
+    editCustomCategoryText !== initialSnapshot.customCategoryText ||
+    editSortOverride !== initialSnapshot.sortOverride;
 
   const appSortLabel =
     TASK_SORT_OPTIONS.find((o) => o.value === taskSortPrefs.appDefault)?.label ?? "Reminder Time";
@@ -125,22 +135,24 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
     });
   };
 
+  const requestClose = () => {
+    if (updateListMutation.isPending) return;
+    confirmDiscardIfNeeded(isDirty, onClose);
+  };
+
   return (
-    <KeyboardAvoidingView
-      style={styles.sheetOverlay}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    <MobileModal
+      visible
+      onRequestClose={requestClose}
+      contentStyle={[
+        styles.sheetContent,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
     >
-      <TouchableOpacity style={styles.sheetDismiss} activeOpacity={1} onPress={onClose} />
-      <View
-        style={[
-          styles.sheetContent,
-          {
-            backgroundColor: theme.surface,
-            borderColor: theme.cardBorder,
-            paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-          },
-        ]}
-      >
         <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Edit List Details</Text>
 
         <Text style={[styles.label, { color: theme.textMuted }]}>Category Tag</Text>
@@ -278,7 +290,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
         </ScrollView>
 
         <View style={styles.modalActions}>
-          <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
+          <TouchableOpacity style={styles.cancelBtn} onPress={requestClose}>
             <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Cancel</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -297,8 +309,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
             )}
           </TouchableOpacity>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+    </MobileModal>
   );
 };
 
@@ -310,22 +321,10 @@ export const EditListModal: React.FC<EditListModalProps> = ({
 }) => {
   if (!visible || !list) return null;
 
-  return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <EditListContent key={list.id} list={list} onClose={onClose} onSuccess={onSuccess} />
-    </Modal>
-  );
+  return <EditListContent key={list.id} list={list} onClose={onClose} onSuccess={onSuccess} />;
 };
 
 const styles = StyleSheet.create({
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
-  sheetDismiss: {
-    flex: 1,
-  },
   sheetContent: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
