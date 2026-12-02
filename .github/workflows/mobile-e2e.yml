@@ -133,9 +133,9 @@ jobs:
 
       - name: Start local Wrangler backend
         run: |
-          # Keep min and latest at 1 so the debug APK (versionCode 1) is current —
-          # not optional-behind-latest — so the smoke flow is never hard-gated.
-          npx wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state --ip 127.0.0.1 --port 8787 --var ALLOW_DEV_TEST_AUTH:true --var MOBILE_MIN_BUILD_VERSION:1 --var MOBILE_LATEST_BUILD_VERSION:1 > /tmp/wrangler.log 2>&1 &
+          # Keep floors at 1 so the debug APK (versionCode 1) is current — not
+          # optional-behind-latest or SemVer-blocked — so smoke is never hard-gated.
+          npx wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state --ip 127.0.0.1 --port 8787 --var ALLOW_DEV_TEST_AUTH:true --var MOBILE_MIN_APP_VERSION:1.0.0 --var MOBILE_MIN_BUILD_VERSION:1 --var MOBILE_LATEST_BUILD_VERSION:1 > /tmp/wrangler.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8787/api/v1/mobile/version >/dev/null 2>&1; then
               echo "Local Wrangler backend ready"
