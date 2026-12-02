@@ -60,6 +60,8 @@ export interface TodoItemProps {
     rescheduled: boolean;
     completion?: CompletionSummary | null;
   }) => void;
+  /** Opens the shared task/subtask details modal (list page). */
+  onOpenDetails?: (todo: Todo) => void;
   completionStatsByTodoId?: Record<string, TaskCompletionStats>;
   timerNow?: number;
   onTimerTick?: (now: number) => void;
@@ -80,6 +82,7 @@ export function TodoItem({
   onNotify,
   onBeforeSetCompleted,
   onTaskCompleted,
+  onOpenDetails,
   completionStatsByTodoId,
   timerNow = 0,
   onTimerTick,
@@ -409,15 +412,37 @@ export function TodoItem({
         ) : (
           <div className="flex-1 min-w-0 flex flex-col">
             <span
-              className={`min-w-0 break-words lg:truncate transition-all duration-200 ${canEditText ? "cursor-pointer hover:text-white" : "cursor-default"} ${
-                isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"
-              } ${
+              role={onOpenDetails ? "button" : undefined}
+              tabIndex={onOpenDetails ? 0 : undefined}
+              data-testid="task-title"
+              className={`min-w-0 break-words lg:truncate transition-all duration-200 ${
+                onOpenDetails || canEditText ? "cursor-pointer hover:text-white" : "cursor-default"
+              } ${isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"} ${
                 optimisticCompleted
                   ? "line-through text-slate-500 italic opacity-50"
                   : ""
               }`}
-              title={optimisticText}
+              title={
+                onOpenDetails
+                  ? "Open details"
+                  : canEditText
+                    ? "Double-click to rename"
+                    : optimisticText
+              }
+              onClick={() => {
+                if (onOpenDetails) onOpenDetails(todo);
+              }}
+              onKeyDown={(e) => {
+                if (!onOpenDetails) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpenDetails(todo);
+                }
+              }}
               onDoubleClick={() => {
+                // When details-on-click is wired, rename via the pencil button
+                // so a double-click does not fight the modal open.
+                if (onOpenDetails) return;
                 if (!optimisticCompleted && canEditText) {
                   setEditText(optimisticText);
                   setIsEditing(true);
@@ -648,6 +673,7 @@ export function TodoItem({
                 canEdit={canEdit}
                 onNotify={onNotify}
                 onTaskCompleted={onTaskCompleted}
+                onOpenDetails={onOpenDetails}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
@@ -688,6 +714,7 @@ export function TodoItem({
                 canEdit={canEdit}
                 onNotify={onNotify}
                 onTaskCompleted={onTaskCompleted}
+                onOpenDetails={onOpenDetails}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}

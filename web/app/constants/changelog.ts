@@ -1,8 +1,19 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.0.0";
+export const WEB_VERSION = "v6.1.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v6.1.0",
+    date: "2026-12-01",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
+      },
+    ],
+  },
   {
     version: "v6.0.0",
     date: "2026-12-01",
