@@ -343,11 +343,11 @@ describe("shared/native-update", () => {
       expect(android.downloadUrl).toContain("/download/android");
     });
 
-    it("defines ios configuration targeting version 4.0.0 with blocking enabled", () => {
+    it("defines ios configuration targeting version 4.0.0 without hard-blocking until a store link exists", () => {
       const ios = DEFAULT_NATIVE_UPDATE_CONFIG.ios;
       expect(ios.latestVersion).toBe("4.0.0");
       expect(ios.minVersion).toBe("4.0.0");
-      expect(ios.isBlocking).toBe(true);
+      expect(ios.isBlocking).toBe(false);
     });
   });
 });

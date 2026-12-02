@@ -588,6 +588,52 @@ describe("mobile updates service", () => {
       const state = getUpdateState();
       expect(state.nativeUpdate.isUpdateRequired).toBe(true);
       expect(state.nativeUpdate.downloadUrl).toBe("https://synx.christran.io/download/android");
+      expect(state.nativeUpdate.isBlocking).toBe(false);
+    });
+
+    it("does not escalate an optional update into a hard block when the Required header arrives without isBlocking", async () => {
+      resetUpdateStateForTesting();
+      mocks.apiClient.get.mockResolvedValueOnce({
+        data: {
+          updateRequired: true,
+          isBlocking: false,
+          reason: "build_behind_latest",
+          message: "A newer native build is available.",
+          downloadUrl: "https://synx.christran.io/download/android",
+          latest: {
+            latestVersion: "4.0.0",
+            latestBuildVersion: 40,
+          },
+        },
+      });
+
+      const soft = await checkNativeAppUpdate();
+      expect(soft.isUpdateRequired).toBe(true);
+      expect(soft.isBlocking).toBe(false);
+      expect(soft.fromServer).toBe(true);
+
+      // Passive Required header (should no longer be sent for optional updates,
+      // but if it is, must not flip the soft prompt into the full-screen gate).
+      markNativeUpdateRequired({
+        downloadUrl: "https://synx.christran.io/download/android",
+      });
+      const state = getUpdateState().nativeUpdate;
+      expect(state.isUpdateRequired).toBe(true);
+      expect(state.isBlocking).toBe(false);
+      expect(state.fromServer).toBe(true);
+    });
+
+    it("hard-blocks when a 426 path passes isBlocking: true", () => {
+      resetUpdateStateForTesting();
+      markNativeUpdateRequired({
+        downloadUrl: "https://synx.christran.io/download/android",
+        isBlocking: true,
+        message: "Please update the app to continue.",
+      });
+      const state = getUpdateState().nativeUpdate;
+      expect(state.isUpdateRequired).toBe(true);
+      expect(state.isBlocking).toBe(true);
+      expect(state.fromServer).toBe(true);
     });
 
     it("clears header-triggered update flag when checkNativeAppUpdate authoritatively determines no update is needed", async () => {

@@ -80,4 +80,48 @@ describe("update-android-download-url script", () => {
     expect(result.downloadUrl).toBe("https://expo.dev/artifacts/eas/from-graphql.apk");
     expect(fetchImpl).toHaveBeenCalled();
   });
+
+  it("throws when Cloudflare secret write fails so the job can exit non-zero", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const hostname = new URL(url).hostname;
+      if (hostname === "api.expo.dev") {
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              builds: {
+                byId: {
+                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
+                },
+              },
+            },
+          }),
+          text: async () => "",
+        } as Response;
+      }
+      if (hostname === "api.cloudflare.com") {
+        return {
+          ok: false,
+          status: 500,
+          json: async () => ({ success: false }),
+          text: async () => "internal error",
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    await expect(
+      main(
+        {
+          BUILD_ID: "build-abc",
+          BUILD_STATUS: "success",
+          EXPO_TOKEN: "expo-token",
+          CLOUDFLARE_API_TOKEN: "cf-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-1",
+        },
+        fetchImpl as any
+      )
+    ).rejects.toThrow(/Cloudflare secrets API HTTP 500/);
+  });
 });

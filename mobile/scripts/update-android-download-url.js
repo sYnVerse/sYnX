@@ -145,11 +145,21 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
 }
 
 if (require.main === module) {
-  main().catch((err) => {
-    console.error(err);
-    // Do not fail the whole preview workflow if secret update is misconfigured.
-    process.exitCode = 0;
-  });
+  main()
+    .then((result) => {
+      if (result?.skipped) {
+        // Missing credentials / no new APK is a soft skip so preview comments still run.
+        process.exitCode = 0;
+        return;
+      }
+      process.exitCode = 0;
+    })
+    .catch((err) => {
+      console.error(err);
+      // Hard failures (Expo artifact lookup or Cloudflare secret write) must fail
+      // the job so a stale ANDROID_DOWNLOAD_URL is not left unnoticed.
+      process.exitCode = 1;
+    });
 }
 
 module.exports = {

@@ -54,7 +54,9 @@ export async function loader({ request, context }: ApiRouteArgs) {
   const headers: Record<string, string> = {
     "Cache-Control": "private, no-cache, no-store",
   };
-  if (evaluation.updateRequired) {
+  // Only set the required header for hard blocks. Optional updates are
+  // communicated in the JSON body so clients do not escalate a soft prompt.
+  if (evaluation.updateRequired && evaluation.isBlocking) {
     headers["X-sYnX-Native-Update-Required"] = "1";
     headers["X-sYnX-Native-Update-Url"] = evaluation.downloadUrl;
   }

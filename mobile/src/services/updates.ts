@@ -204,22 +204,22 @@ export function markNativeUpdateRequired(options?: {
     return;
   }
 
+  // Header path must never escalate an optional update into a hard block.
+  // Only an explicit options.isBlocking (426 / blocking version response) or the
+  // current authoritative blocking state may keep isBlocking true.
   const next = applyNativeUpdateClientPolicy(
     {
       ...currentState.nativeUpdate,
       isUpdateRequired: true,
-      isBlocking:
-        options?.isBlocking != null
-          ? Boolean(options.isBlocking)
-          : currentState.nativeUpdate.isBlocking || currentState.nativeUpdate.fromServer,
+      isBlocking: options?.isBlocking ?? currentState.nativeUpdate.isBlocking,
       downloadUrl: options?.downloadUrl || currentState.nativeUpdate.downloadUrl,
       message:
         options?.message ||
         currentState.nativeUpdate.message ||
         "A native app update is required. Over-The-Air updates are no longer supported on this build.",
-      fromServer: true,
+      fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer,
     },
-    { fromServer: true }
+    { fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer }
   );
 
   updateState({ nativeUpdate: next });

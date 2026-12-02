@@ -96,7 +96,9 @@ export const DEFAULT_NATIVE_UPDATE_CONFIG: Record<string, NativePlatformConfig> 
     latestVersion: NATIVE_UPDATE_FLOOR_VERSION,
     minVersion: NATIVE_UPDATE_FLOOR_VERSION,
     downloadUrl: "https://synx.christran.io",
-    isBlocking: true,
+    // Soft prompt until APP_STORE_ID / IOS_DOWNLOAD_URL are configured; turn on
+    // hard blocking with MOBILE_BLOCK_OUTDATED_BUILDS=true once a real iOS link exists.
+    isBlocking: false,
   },
 };
 
