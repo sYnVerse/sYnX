@@ -308,6 +308,44 @@ export function extractPendingWidgetOps(rawProps: { pendingOps?: unknown } | Rec
 }
 
 /**
+ * Prefer the explicit pendingOps queue. If that queue is missing/empty after a
+ * process death or prefs round-trip, rebuild complete ops from tasks that still
+ * carry `pendingCompletedAt` so cold-start drain can finish the check-off.
+ */
+export function extractReplayableWidgetOps(
+  rawProps:
+    | { pendingOps?: unknown; listId?: unknown; tasks?: unknown }
+    | Record<string, unknown>
+    | null
+    | undefined
+): WidgetPendingOp[] {
+  const queued = extractPendingWidgetOps(rawProps);
+  if (queued.length > 0) return queued;
+  if (!rawProps || typeof rawProps.listId !== "string" || !Array.isArray(rawProps.tasks)) {
+    return [];
+  }
+  const listId = rawProps.listId;
+  const ops: WidgetPendingOp[] = [];
+  for (const rawTask of rawProps.tasks) {
+    const task = rawTask as WidgetTaskItem | null | undefined;
+    if (
+      task &&
+      typeof task.id === "string" &&
+      typeof task.pendingCompletedAt === "number" &&
+      Number.isFinite(task.pendingCompletedAt)
+    ) {
+      ops.push({
+        todoId: task.id,
+        listId,
+        completed: true,
+        at: task.pendingCompletedAt,
+      });
+    }
+  }
+  return ops;
+}
+
+/**
  * Deduplicates pending ops by todoId, preserving the latest action.
  */
 export function reconcileWidgetPendingOps(ops: WidgetPendingOp[]): WidgetPendingOp[] {

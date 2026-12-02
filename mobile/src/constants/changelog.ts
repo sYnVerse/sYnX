@@ -41,6 +41,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Fixed home screen list widgets so only tapping the checkbox completes a task (tapping the task opens it), checked tasks stay in place with an Undo button for about 10 seconds without shifting other rows, and accidental quick double taps are ignored.",
       },
+      {
+        type: "FIX",
+        text: "Fixed home screen widget check-offs made while the app was closed so they are no longer lost or undone when the app starts back up.",
+      },
     ],
   },
   {
