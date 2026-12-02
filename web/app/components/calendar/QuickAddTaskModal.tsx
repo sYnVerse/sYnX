@@ -83,7 +83,7 @@ export function QuickAddTaskModal({
   useEffect(() => {
     window.addEventListener("keydown", handleEscapeKey);
     return () => window.removeEventListener("keydown", handleEscapeKey);
-  }, [handleEscapeKey]);
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
