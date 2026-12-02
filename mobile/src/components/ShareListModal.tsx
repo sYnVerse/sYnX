@@ -1,13 +1,11 @@
 import React from "react";
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Share,
   Alert,
-  KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +24,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { MobileModal } from "./MobileModal";
 
 export interface ShareListModalProps {
   visible: boolean;
@@ -165,22 +164,18 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   if (!visible || !list) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.sheetOverlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <TouchableOpacity style={styles.sheetDismiss} activeOpacity={1} onPress={onClose} />
-        <View
-          style={[
-            styles.sheetContent,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
+    <MobileModal
+      visible={visible}
+      onRequestClose={onClose}
+      contentStyle={[
+        styles.sheetContent,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
           <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Share List Access</Text>
           <Text style={[styles.label, { color: theme.textMuted }]}>{list.name}</Text>
 
@@ -292,21 +287,11 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
           <TouchableOpacity style={[styles.cancelBtn, { marginTop: 8, alignSelf: "center" }]} onPress={onClose}>
             <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Close</Text>
           </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
-  sheetDismiss: {
-    flex: 1,
-  },
   sheetContent: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

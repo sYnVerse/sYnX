@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Modal,
   View,
   Text,
   StyleSheet,
@@ -13,6 +12,7 @@ import { useTheme } from "../context/ThemeContext";
 import type { AvailableCalendar } from "../services/calendar";
 import { SYNX_CALENDAR_TITLE } from "../services/calendar";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
+import { MobileModal } from "./MobileModal";
 
 interface CalendarPickerModalProps {
   visible: boolean;
@@ -38,8 +38,12 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
   );
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+    <MobileModal
+      visible={visible}
+      onRequestClose={onClose}
+      presentation="center"
+      contentStyle={styles.centerContent}
+    >
         <SafeAreaView style={styles.safeContainer}>
           <View
             style={[
@@ -223,25 +227,21 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
             </View>
           </View>
         </SafeAreaView>
-      </View>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.md,
-  },
-  safeContainer: {
-    width: "100%",
+  centerContent: {
     maxWidth: 440,
     maxHeight: "85%",
   },
+  safeContainer: {
+    width: "100%",
+    flexShrink: 1,
+  },
   modalCard: {
+    flexShrink: 1,
     borderRadius: 20,
     borderWidth: 1,
     overflow: "hidden",

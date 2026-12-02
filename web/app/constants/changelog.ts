@@ -1,8 +1,19 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.0.0";
+export const WEB_VERSION = "v6.1.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v6.1.0",
+    date: "2026-12-01",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
+      },
+    ],
+  },
   {
     version: "v6.0.0",
     date: "2026-12-01",

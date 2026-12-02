@@ -11,6 +11,8 @@ import {
   formatTaskCompletionStatsLine,
   type TaskCompletionStats,
 } from "@synx/shared";
+import { WebModal } from "~/components/WebModal";
+import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
 
 export interface EditTaskModalProps {
   todo: Todo;
@@ -92,17 +94,25 @@ export function EditTaskModal({
   };
 
   const [dateTime, setDateTime] = useState(() => getDatetimeInputValue(todo.reminderAt));
+  const [showDiscardPrompt, setShowDiscardPrompt] = useState(false);
+
+  const initialDateTime = getDatetimeInputValue(todo.reminderAt);
+  const isDirty =
+    text !== todo.text ||
+    priority !== (todo.priority || "none") ||
+    dateTime !== initialDateTime;
+
+  const requestClose = () => {
+    if (isDirty) {
+      setShowDiscardPrompt(true);
+      return;
+    }
+    onClose();
+  };
 
   useEffect(() => {
     inputRef.current?.focus();
-    
-    // Close modal on escape
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose]);
+  }, []);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,15 +164,18 @@ export function EditTaskModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      {/* Click outside to close */}
-      <div role="presentation" className="absolute inset-0 cursor-default" onClick={onClose} />
-      
-      <div className="relative w-full max-w-md bg-slate-900 border border-white/10 rounded-2xl p-5 shadow-2xl z-10 flex flex-col gap-4 animate-fade-in animate-scale-up">
+    <>
+    <WebModal
+      open
+      onRequestClose={requestClose}
+      variant="calendar"
+      closeOnEscape={!showDiscardPrompt}
+      panelClassName="relative w-full max-w-md p-5 z-10 flex flex-col gap-4 animate-fade-in animate-scale-up"
+    >
         <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
           <h3 className="font-display font-extrabold text-sm text-slate-50">Edit Task Details</h3>
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="text-slate-500 hover:text-white p-1 hover:bg-white/[0.04] rounded-lg transition cursor-pointer flex items-center justify-center"
           >
             ✕
@@ -293,7 +306,7 @@ export function EditTaskModal({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 className="text-xs font-semibold text-slate-500 hover:text-slate-350 px-4 py-2.5 rounded-xl transition cursor-pointer"
               >
                 Close
@@ -307,7 +320,17 @@ export function EditTaskModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </WebModal>
+    <UnsavedChangesModal
+      open={showDiscardPrompt}
+      title="Unsaved changes"
+      message="You have unsaved task edits. Discard them?"
+      onCancel={() => setShowDiscardPrompt(false)}
+      onDiscard={() => {
+        setShowDiscardPrompt(false);
+        onClose();
+      }}
+    />
+    </>
   );
 }

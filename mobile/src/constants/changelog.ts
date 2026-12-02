@@ -41,6 +41,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Fixed home screen list widgets so only tapping the checkbox completes a task (tapping the task opens it), checked tasks stay in place with an Undo button for about 10 seconds without shifting other rows, and accidental quick double taps are ignored.",
       },
+      {
+        type: "FIX",
+        text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
+      },
     ],
   },
   {
