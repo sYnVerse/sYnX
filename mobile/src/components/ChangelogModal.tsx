@@ -17,15 +17,17 @@ import { MobileModal } from "./MobileModal";
 interface ChangelogModalProps {
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
 }
 
-export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose }) => {
+export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose, onDismiss }) => {
   const { theme } = useTheme();
 
   return (
     <MobileModal
       visible={visible}
       onRequestClose={onClose}
+      onDismiss={onDismiss}
       presentation="center"
       overlayColor="rgba(15, 23, 42, 0.75)"
       contentStyle={styles.centerContent}

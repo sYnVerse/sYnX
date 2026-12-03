@@ -1,11 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { MOBILE_VERSION } from "../constants/changelog";
+import { CHANGELOG_KEY, markChangelogSeen } from "./changelogSeen";
 
 /** Device-local flag: welcome / mini tutorial completed or skipped. */
 export const WELCOME_COMPLETED_KEY = "synx_welcome_completed";
-
-/** Same key What's New uses — presence means this install already ran an older version. */
-const CHANGELOG_KEY = "last_seen_changelog_version";
 
 type WelcomeSettledListener = () => void;
 const settledListeners = new Set<WelcomeSettledListener>();
@@ -72,11 +69,8 @@ export async function markWelcomeCompleted(): Promise<void> {
  * What's New because they never see the automatic tour.
  */
 export async function completeWelcomeForNewInstall(): Promise<void> {
-  try {
-    await AsyncStorage.setItem(CHANGELOG_KEY, MOBILE_VERSION);
-  } catch {
-    // Best effort; worst case What's New also shows once.
-  }
+  // Also marks the current What's New as seen (and notifies waiters) so it does not follow the tour.
+  await markChangelogSeen();
   await markWelcomeCompleted();
 }
 

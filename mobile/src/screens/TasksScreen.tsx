@@ -55,12 +55,11 @@ import { ListOptionsModal } from "../components/ListOptionsModal";
 import { EditListModal } from "../components/EditListModal";
 import { ShareListModal } from "../components/ShareListModal";
 import { useTheme } from "../context/ThemeContext";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MobileModal } from "../components/MobileModal";
-import { MOBILE_VERSION } from "../constants/changelog";
+import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
 import {
   completeWelcomeForNewInstall,
   shouldShowWelcomeTutorial,
@@ -149,6 +148,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
   const [showWelcome, setShowWelcome] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const pendingChangelogSeenRef = React.useRef(false);
+  const pendingWelcomeCompleteRef = React.useRef(false);
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
   const [dragPreviewLabel, setDragPreviewLabel] = useState<string | null>(null);
@@ -165,13 +166,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
 
   const openChangelogIfNeeded = React.useCallback(async () => {
-    try {
-      const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
-      if (lastSeen !== MOBILE_VERSION) {
-        setShowChangelog(true);
-      }
-    } catch (e) {
-      console.error("Failed to read changelog version", e);
+    if (!(await isChangelogSettled())) {
+      setShowChangelog(true);
     }
   }, []);
 
@@ -190,19 +186,52 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     checkFirstRunModals();
   }, [openChangelogIfNeeded]);
 
+  React.useEffect(() => {
+    return () => {
+      if (pendingChangelogSeenRef.current) {
+        pendingChangelogSeenRef.current = false;
+        void markChangelogSeen();
+      }
+      if (pendingWelcomeCompleteRef.current) {
+        pendingWelcomeCompleteRef.current = false;
+        void completeWelcomeForNewInstall();
+      }
+    };
+  }, []);
+
   const handleCompleteWelcome = async () => {
+    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
+    // collide with the dismissing modal transition.
+    setShowWelcome(false);
+    if (Platform.OS === "ios") {
+      pendingWelcomeCompleteRef.current = true;
+      return;
+    }
     // Marks the current What's New as seen too, so it does not follow the tour.
     await completeWelcomeForNewInstall();
-    setShowWelcome(false);
+  };
+
+  const handleWelcomeDismissed = () => {
+    if (!pendingWelcomeCompleteRef.current) return;
+    pendingWelcomeCompleteRef.current = false;
+    void completeWelcomeForNewInstall();
   };
 
   const handleDismissChangelog = async () => {
-    try {
-      await AsyncStorage.setItem("last_seen_changelog_version", MOBILE_VERSION);
-    } catch {
-      // Best effort; the dialog still closes.
-    }
+    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
+    // collide with the dismissing modal transition.
     setShowChangelog(false);
+    if (Platform.OS === "ios") {
+      pendingChangelogSeenRef.current = true;
+      return;
+    }
+    await markChangelogSeen();
+  };
+
+  const handleChangelogDismissed = () => {
+    if (!pendingChangelogSeenRef.current) return;
+    pendingChangelogSeenRef.current = false;
+    void markChangelogSeen();
   };
 
   const {
@@ -1374,8 +1403,16 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onClose={() => setShowShareListModal(false)}
       />
 
-      <WelcomeTutorialModal visible={showWelcome} onComplete={handleCompleteWelcome} />
-      <ChangelogModal visible={showChangelog} onClose={handleDismissChangelog} />
+      <WelcomeTutorialModal
+        visible={showWelcome}
+        onComplete={handleCompleteWelcome}
+        onDismiss={handleWelcomeDismissed}
+      />
+      <ChangelogModal
+        visible={showChangelog}
+        onClose={handleDismissChangelog}
+        onDismiss={handleChangelogDismissed}
+      />
 
       <MobileModal
         visible={showActivity}

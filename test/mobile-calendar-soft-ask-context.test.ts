@@ -518,6 +518,7 @@ vi.mock("../mobile/src/services/calendar", () => mocks.calendarService);
 import { QueryClient, QueryClientProvider } from "../node_modules/@tanstack/react-query/build/modern/index.js";
 import { ThemeProvider } from "../mobile/src/context/ThemeContext";
 import { PushPromptProvider, isChangelogSettled } from "../mobile/src/context/PushPromptContext";
+import { markChangelogSeen } from "../mobile/src/services/changelogSeen";
 import { MOBILE_VERSION } from "../mobile/src/constants/changelog";
 import type { TodoItem } from "../shared";
 
@@ -628,11 +629,27 @@ describe("PushPromptProvider + CalendarAccessSoftAsk (#134)", () => {
     await flushAsync(4);
     expect(isModalVisible()).toBe(false);
 
-    // Mark What's New as settled (also settles welcome for upgrades) and foreground again.
-    mocks.storage.set("last_seen_changelog_version", MOBILE_VERSION);
+    // Mark What's New as settled through the public API so waiters are notified.
+    // Seeing a prior What's New version also settles the welcome tour for upgrades.
+    await markChangelogSeen();
     expect(await isChangelogSettled()).toBe(true);
     mocks.triggerAppState("inactive");
     mocks.triggerAppState("active");
+    await flushAsync();
+    expect(isModalVisible()).toBe(true);
+  });
+
+  it("launch wait opens the soft-ask immediately on markChangelogSeen without an AppState bounce", async () => {
+    // Prior version settles the welcome tour (upgrade), leaving only What's New unsettled.
+    mocks.storage.set("last_seen_changelog_version", "v4.0.1");
+    mocks.storage.delete("synx_welcome_completed");
+    expect(await isChangelogSettled()).toBe(false);
+
+    mountProvider(true);
+    await flushAsync(4);
+    expect(isModalVisible()).toBe(false);
+
+    await markChangelogSeen();
     await flushAsync();
     expect(isModalVisible()).toBe(true);
   });

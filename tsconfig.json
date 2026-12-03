@@ -39,6 +39,7 @@
     "test/mobile-list-archives.test.ts",
     "test/mobile-snooze-preferences.test.ts",
     "test/mobile-welcome-tutorial.test.ts",
+    "test/mobile-changelog-seen.test.ts",
     "test/widget-pinned-toggle.test.ts"
   ],
   "compilerOptions": {
