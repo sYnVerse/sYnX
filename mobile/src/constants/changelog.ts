@@ -29,6 +29,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "The six-dot drag handle on a task now reorders it when you drag it, instead of scrolling the list. The handle also shows on every task, not just some of them; if the list's sort order fixes where a task goes, dragging it tells you to switch to Manual.",
       },
+      {
+        type: "FIX",
+        text: "Completing a task from a reminder notification or home screen widget now checks the server first when online, so newly added open subtasks or already-finished tasks are respected.",
+      },
     ],
   },
   {

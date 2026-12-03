@@ -174,6 +174,10 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
     mocks.appStateListeners.length = 0;
     resetNotificationActionDedupForTests();
     vi.clearAllMocks();
+    mocks.client.apiClient.get.mockReset();
+    mocks.client.apiClient.get.mockImplementation(async () => ({ data: { todos: [] } }));
+    mocks.client.apiClient.post.mockReset();
+    mocks.client.apiClient.put.mockReset();
   });
 
   afterEach(() => {
@@ -275,6 +279,9 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
     const updatedTodo: TodoItem = { ...initialTodo, completed: true };
     qc.setQueryData(["todos", "list-1"], [initialTodo]);
 
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [initialTodo] },
+    });
     mocks.client.apiClient.post.mockResolvedValueOnce({
       data: { success: true, todo: updatedTodo, rescheduled: false },
     });
@@ -313,6 +320,19 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
   });
 
   it("queues offline Complete actions and replays them when reconnected", async () => {
+    const qcOffline = new QueryClient();
+    const offlineTodo: TodoItem = {
+      id: "todo-offline",
+      listId: "list-1",
+      text: "Offline task",
+      completed: false,
+      createdAt: 1000,
+      priority: "none",
+      reminderSent: true,
+      recurrence: "none",
+    };
+    qcOffline.setQueryData(["todos", "list-1"], [offlineTodo]);
+    mocks.client.apiClient.get.mockRejectedValueOnce(new Error("Network Error"));
     mocks.client.apiClient.post.mockRejectedValueOnce(new Error("Network Error"));
 
     const handled = await handleReminderNotificationAction({
@@ -328,7 +348,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
           },
         },
       },
-    });
+    }, qcOffline);
 
     expect(handled).toBe(true);
     const queuedRaw = mocks.storage.get(SYNX_PENDING_NOTIFICATION_OPS_KEY);
@@ -347,6 +367,9 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
       reminderSent: true,
       recurrence: "none",
     };
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [{ ...serverTodo, completed: false }] },
+    });
     mocks.client.apiClient.post.mockResolvedValueOnce({
       data: { success: true, todo: serverTodo, rescheduled: false },
     });
@@ -546,6 +569,9 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
       reminderAt: nextDayNineAm,
       reminderSent: false,
     };
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [initialRepeatTodo] },
+    });
     mocks.client.apiClient.post.mockImplementationOnce(async () => {
       const optimisticTodos = qc.getQueryData<TodoItem[]>(["todos", "list-1"]);
       expect(optimisticTodos?.[0]?.reminderAt).toBe(nextDayNineAm);
@@ -779,6 +805,10 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
     resetNotificationActionDedupForTests();
     resetTaskCompleteRequestsForTests();
     vi.clearAllMocks();
+    mocks.client.apiClient.get.mockReset();
+    mocks.client.apiClient.get.mockImplementation(async () => ({ data: { todos: [] } }));
+    mocks.client.apiClient.post.mockReset();
+    mocks.client.apiClient.put.mockReset();
     appState.currentState = "background";
   });
 
@@ -789,6 +819,9 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
   it("does not post or check anything off; shows a follow-up notification that opens the question", async () => {
     const qc = new QueryClient();
     qc.setQueryData(["todos", "list-1"], [parent, openSub, openSub2, doneSub]);
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [parent, openSub, openSub2, doneSub] },
+    });
 
     const handled = await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_000_000), qc);
 
@@ -893,6 +926,9 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
     const unsubscribe = subscribeToTaskCompleteRequests((url) => opened.push(url));
     const qc = new QueryClient();
     qc.setQueryData(["todos", "list-1"], [parent, openSub]);
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [parent, openSub] },
+    });
 
     await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_002_000), qc);
 
@@ -915,6 +951,7 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
         },
       })
     );
+    mocks.client.apiClient.get.mockRejectedValueOnce(new Error("Network Error"));
 
     await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_003_000));
 
@@ -931,6 +968,9 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
     const repeating = makeTodo({ id: "daily", recurrence: "daily", reminderAt: 1_700_000_000_000 });
     const repeatingSub = makeTodo({ id: "daily-sub", parentId: "daily" });
     qc.setQueryData(["todos", "list-1"], [solo, allDoneParent, allDoneSub, repeating, repeatingSub]);
+    mocks.client.apiClient.get.mockResolvedValue({
+      data: { todos: [solo, allDoneParent, allDoneSub, repeating, repeatingSub] },
+    });
     mocks.client.apiClient.post.mockImplementation(async (url: string) => {
       const id = url.split("/")[4];
       return { data: { todo: { ...makeTodo({ id }), completed: id !== "daily" } } };
@@ -1018,17 +1058,68 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
       expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith("reminder_parent-1");
     });
 
-    it("does not ask the server when the task is saved on the phone", async () => {
+    it("checks the server first even when the task is cached locally, catching newly added open subtasks (#285)", async () => {
       const qc = new QueryClient();
-      qc.setQueryData(["todos", "list-1"], [makeTodo({ id: "solo" })]);
-      mocks.client.apiClient.post.mockResolvedValueOnce({
-        data: { todo: { ...makeTodo({ id: "solo" }), completed: true } },
+      const staleParent = makeTodo({ id: "parent-1" });
+      qc.setQueryData(["todos", "list-1"], [staleParent]);
+      mocks.client.apiClient.get.mockResolvedValueOnce({
+        data: { todos: [parent, openSub] },
       });
 
-      await handleReminderNotificationAction(completeEvent("solo", 1_700_100_023_000), qc);
+      const handled = await handleReminderNotificationAction(
+        completeEvent("parent-1", 1_700_100_023_000),
+        qc
+      );
 
-      expect(mocks.client.apiClient.get).not.toHaveBeenCalled();
+      expect(handled).toBe(true);
+      expect(mocks.client.apiClient.get).toHaveBeenCalledTimes(1);
+      expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+      expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+      const scheduled = (mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[])[0] as {
+        identifier: string;
+      };
+      expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier("parent-1"));
+    });
+
+    it("falls back to a clean local copy when offline if the server lookup fails (#285)", async () => {
+      const qc = new QueryClient();
+      const solo = makeTodo({ id: "solo" });
+      qc.setQueryData(["todos", "list-1"], [solo]);
+      mocks.client.apiClient.get.mockRejectedValueOnce(new Error("Network Error"));
+      mocks.client.apiClient.post.mockRejectedValueOnce(new Error("Network Error"));
+
+      const handled = await handleReminderNotificationAction(completeEvent("solo", 1_700_100_023_500), qc);
+
+      expect(handled).toBe(true);
+      expect(mocks.client.apiClient.get).toHaveBeenCalledTimes(1);
       expect(mocks.client.apiClient.post).toHaveBeenCalledTimes(1);
+      expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(true);
+    });
+
+    it("handles 409 open_subtasks when completing or replaying by dropping any queued op and prompting (#285)", async () => {
+      mocks.storage.set(
+        SYNX_PENDING_NOTIFICATION_OPS_KEY,
+        JSON.stringify([
+          { kind: "complete", todoId: "parent-1", listId: "list-1", completed: true, at: 1_700_000_000_000 },
+        ])
+      );
+      mocks.client.apiClient.get.mockResolvedValueOnce({
+        data: { todos: [parent] },
+      });
+      mocks.client.apiClient.post.mockRejectedValueOnce({
+        response: {
+          status: 409,
+          data: { code: "open_subtasks", openSubtaskCount: 2 },
+        },
+      });
+
+      const qc = new QueryClient();
+      const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+      await drainAndReplayPendingNotificationOps(qc);
+
+      expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
+      expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["todos", "list-1"] }));
+      expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
     });
 
     it("does not check it off and shows the follow-up when the server can't be reached", async () => {
@@ -1095,6 +1186,9 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
         { kind: "complete", todoId: "parent-1", listId: "list-1", completed: true, at: 1_700_000_000_000 },
       ])
     );
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [parent] },
+    });
     mocks.client.apiClient.post.mockResolvedValueOnce({
       data: { todo: { ...parent, completed: true } },
     });
