@@ -571,6 +571,7 @@ describe("pinned list widget queue & cache reconciliation", () => {
     expect(classifyWidgetReplayError(undefined)).toBe("retry");
     expect(classifyWidgetReplayError(500)).toBe("retry");
     expect(classifyWidgetReplayError(401)).toBe("retry");
+    expect(classifyWidgetReplayError(426)).toBe("retry");
     expect(classifyWidgetReplayError(429)).toBe("retry");
     expect(classifyWidgetReplayError(403)).toBe("rejected");
     expect(classifyWidgetReplayError(404)).toBe("rejected");

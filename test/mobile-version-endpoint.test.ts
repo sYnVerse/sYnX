@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { loader as versionLoader } from "../backend/api/v1/mobile.version";
 import { loader as downloadLoader } from "../web/app/routes/download.android";
-import { finalizeWorkerResponse } from "../backend/services/worker-response.server";
+import {
+  finalizeWorkerResponse,
+  maybeNativeUpgradeRequiredResponse,
+} from "../backend/services/worker-response.server";
 
 function createMockContext(env: Record<string, string | undefined> = {}) {
   return {
@@ -16,7 +19,7 @@ describe("mobile version API and download routes", () => {
   describe("GET /api/v1/mobile/version", () => {
     it("returns updateRequired: false when client meets floor requirements", async () => {
       const request = new Request(
-        "https://synx.christran.io/api/v1/mobile/version?platform=android&version=3.9.0&build=30"
+        "https://synx.christran.io/api/v1/mobile/version?platform=android&version=4.0.0&build=31"
       );
       const response = await versionLoader({
         request,
@@ -32,12 +35,13 @@ describe("mobile version API and download routes", () => {
       expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
     });
 
-    it("detects build below minimum from headers and returns update headers (Issue #202)", async () => {
+    it("detects build below minimum from headers and returns update headers while staying 200", async () => {
       const request = new Request("https://synx.christran.io/api/v1/mobile/version", {
         headers: {
           "X-sYnX-Platform": "android",
-          "X-sYnX-Client-Version": "3.8.0",
-          "X-sYnX-Binary-Version": "3.8.0 (29)", // build 29 is below new floor 30
+          "X-sYnX-Client-Version": "3.9.0",
+          "X-sYnX-Binary-Version": "3.9.0 (30)",
+          "X-App-Build": "30",
         },
       });
       const response = await versionLoader({
@@ -49,8 +53,8 @@ describe("mobile version API and download routes", () => {
       expect(response.status).toBe(200);
       const data = (await response.json()) as any;
       expect(data.updateRequired).toBe(true);
-      expect(data.reason).toBe("build_below_minimum");
-      expect(data.message).toMatch(/newer native build/i);
+      expect(data.isBlocking).toBe(true);
+      expect(data.reason).toBe("version_below_minimum");
       expect(response.headers.get("X-sYnX-Native-Update-Required")).toBe("1");
       expect(response.headers.get("X-sYnX-Native-Update-Url")).toContain("/download/android");
     });
@@ -59,8 +63,8 @@ describe("mobile version API and download routes", () => {
       const request = new Request("https://synx.christran.io/api/v1/mobile/version", {
         headers: {
           "X-sYnX-Platform": "android",
-          "X-sYnX-Client-Version": "3.9.0",
-          "X-sYnX-Build-Number": "30",
+          "X-sYnX-Client-Version": "4.0.0",
+          "X-sYnX-Build-Number": "31",
           "X-sYnX-Runtime-Version": "deprecated-fingerprint-hash",
         },
       });
@@ -73,6 +77,7 @@ describe("mobile version API and download routes", () => {
         params: {},
       } as any);
 
+      expect(response.status).toBe(200);
       const data = (await response.json()) as any;
       expect(data.updateRequired).toBe(true);
       expect(data.reason).toBe("runtime_mismatch");
@@ -84,7 +89,7 @@ describe("mobile version API and download routes", () => {
         "https://synx.christran.io/api/v1/mobile/version?platform=android&version=3.7.2&build=29"
       );
       const context = createMockContext({
-        MOBILE_MIN_APP_VERSION: "3.9.0",
+        MOBILE_MIN_APP_VERSION: "4.0.0",
         MOBILE_DOWNLOAD_URL: "https://custom.synx.io/apk",
         MOBILE_BLOCK_OUTDATED_BUILDS: "true",
       });
@@ -99,6 +104,29 @@ describe("mobile version API and download routes", () => {
       expect(data.isBlocking).toBe(true);
       expect(data.downloadUrl).toBe("https://custom.synx.io/apk");
       expect(data.reason).toBe("version_below_minimum");
+    });
+
+    it("reports optional behind-latest updates without the Required header", async () => {
+      const request = new Request(
+        "https://synx.christran.io/api/v1/mobile/version?platform=android&version=4.0.0&build=31"
+      );
+      const context = createMockContext({
+        MOBILE_MIN_BUILD_VERSION: "31",
+        MOBILE_LATEST_BUILD_VERSION: "40",
+      });
+      const response = await versionLoader({
+        request,
+        context,
+        params: {},
+      } as any);
+
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as any;
+      expect(data.updateRequired).toBe(true);
+      expect(data.isBlocking).toBe(false);
+      expect(data.reason).toBe("build_behind_latest");
+      expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
+      expect(response.headers.get("X-sYnX-Native-Update-Url")).toBeNull();
     });
   });
 
@@ -115,10 +143,10 @@ describe("mobile version API and download routes", () => {
       expect(response.headers.get("Location")).toContain("expo.dev");
     });
 
-    it("redirects to custom ANDROID_DOWNLOAD_URL when configured", async () => {
+    it("redirects to the configured latest APK URL when ANDROID_DOWNLOAD_URL is set", async () => {
       const request = new Request("https://synx.christran.io/download/android");
       const context = createMockContext({
-        ANDROID_DOWNLOAD_URL: "https://play.google.com/store/apps/details?id=io.christran.synx",
+        ANDROID_DOWNLOAD_URL: "https://expo.dev/artifacts/eas/latest-preview.apk",
       });
       const response = await downloadLoader({
         request,
@@ -128,18 +156,19 @@ describe("mobile version API and download routes", () => {
 
       expect(response.status).toBe(302);
       expect(response.headers.get("Location")).toBe(
-        "https://play.google.com/store/apps/details?id=io.christran.synx"
+        "https://expo.dev/artifacts/eas/latest-preview.apk"
       );
     });
   });
 
-  describe("worker response middleware header propagation", () => {
-    it("attaches update required header to worker responses when Android client is below floor", () => {
+  describe("worker response middleware header propagation and 426", () => {
+    it("returns 426 JSON plus update headers for outdated Android API clients", () => {
       const request = new Request("https://synx.christran.io/api/v1/todos", {
         headers: {
           "X-sYnX-Platform": "android",
-          "X-sYnX-Client-Version": "3.7.2",
-          "X-sYnX-Binary-Version": "3.7.2 (28)", // build 28 is below floor 29
+          "X-sYnX-Client-Version": "3.9.0",
+          "X-sYnX-Binary-Version": "3.9.0 (30)",
+          "X-App-Build": "30",
         },
       });
       const baseResponse = new Response(JSON.stringify({ ok: true }), {
@@ -148,16 +177,35 @@ describe("mobile version API and download routes", () => {
       });
 
       const response = finalizeWorkerResponse(request, baseResponse);
+      expect(response.status).toBe(426);
       expect(response.headers.get("X-sYnX-Native-Update-Required")).toBe("1");
       expect(response.headers.get("X-sYnX-Native-Update-Url")).toContain("/download/android");
     });
 
-    it("honors Cloudflare env overrides in finalizeWorkerResponse", () => {
-      const request = new Request("https://synx.christran.io/api/v1/todos", {
+    it("keeps the version endpoint at 200 even for outdated clients", async () => {
+      const request = new Request("https://synx.christran.io/api/v1/mobile/version", {
         headers: {
           "X-sYnX-Platform": "android",
-          "X-sYnX-Client-Version": "3.8.0",
-          "X-sYnX-Binary-Version": "3.8.0 (29)",
+          "X-sYnX-Client-Version": "3.9.0",
+          "X-sYnX-Build-Number": "30",
+        },
+      });
+      const versionResponse = await versionLoader({
+        request,
+        context: createMockContext(),
+        params: {},
+      } as any);
+      const finalized = finalizeWorkerResponse(request, versionResponse);
+      expect(finalized.status).toBe(200);
+      expect(finalized.headers.get("X-sYnX-Native-Update-Required")).toBe("1");
+    });
+
+    it("soft-prompts outdated iOS clients without 426 until a store link / hard-block flag is configured", () => {
+      const request = new Request("https://synx.christran.io/api/v1/lists", {
+        headers: {
+          "X-sYnX-Platform": "ios",
+          "X-sYnX-Client-Version": "3.9.0",
+          "X-App-Build": "10",
         },
       });
       const baseResponse = new Response(JSON.stringify({ ok: true }), {
@@ -165,17 +213,84 @@ describe("mobile version API and download routes", () => {
         headers: { "Content-Type": "application/json" },
       });
 
-      // Env raises min build to 35
+      const response = finalizeWorkerResponse(request, baseResponse);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
+    });
+
+    it("does not send the Required header or 426 for optional behind-latest updates", () => {
+      const request = new Request("https://synx.christran.io/api/v1/todos", {
+        headers: {
+          "X-sYnX-Platform": "android",
+          "X-sYnX-Client-Version": "4.0.0",
+          "X-App-Build": "31",
+        },
+      });
+      const baseResponse = new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+      const env = {
+        MOBILE_MIN_BUILD_VERSION: "31",
+        MOBILE_LATEST_BUILD_VERSION: "40",
+      };
+      const response = finalizeWorkerResponse(request, baseResponse, env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
+    });
+
+    it("short-circuits with 426 before handlers for blocking outdated clients", () => {
+      const request = new Request("https://synx.christran.io/api/v1/todos", {
+        method: "POST",
+        headers: {
+          "X-sYnX-Platform": "android",
+          "X-sYnX-Client-Version": "3.9.0",
+          "X-App-Build": "30",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: "should not be saved" }),
+      });
+      const response = maybeNativeUpgradeRequiredResponse(request);
+      expect(response).not.toBeNull();
+      expect(response!.status).toBe(426);
+      expect(response!.headers.get("X-sYnX-Native-Update-Required")).toBe("1");
+    });
+
+    it("does not short-circuit the version endpoint for outdated clients", () => {
+      const request = new Request("https://synx.christran.io/api/v1/mobile/version", {
+        headers: {
+          "X-sYnX-Platform": "android",
+          "X-sYnX-Client-Version": "3.9.0",
+          "X-App-Build": "30",
+        },
+      });
+      expect(maybeNativeUpgradeRequiredResponse(request)).toBeNull();
+    });
+
+    it("honors Cloudflare env overrides in finalizeWorkerResponse", () => {
+      const request = new Request("https://synx.christran.io/api/v1/todos", {
+        headers: {
+          "X-sYnX-Platform": "android",
+          "X-sYnX-Client-Version": "4.0.0",
+          "X-sYnX-Binary-Version": "4.0.0 (31)",
+          "X-App-Build": "31",
+        },
+      });
+      const baseResponse = new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+
       const env = { MOBILE_MIN_BUILD_VERSION: "35", MOBILE_DOWNLOAD_URL: "https://custom.apk" };
       const response = finalizeWorkerResponse(request, baseResponse, env);
-      expect(response.headers.get("X-sYnX-Native-Update-Required")).toBe("1");
+      expect(response.status).toBe(426);
       expect(response.headers.get("X-sYnX-Native-Update-Url")).toBe("https://custom.apk");
     });
 
-    it("skips native update header when platform is not android (e.g. iOS or web)", () => {
+    it("skips native update handling when platform is web or unspecified", () => {
       const request = new Request("https://synx.christran.io/api/v1/todos", {
         headers: {
-          "X-sYnX-Platform": "ios",
+          "X-sYnX-Platform": "web",
           "X-sYnX-Client-Version": "3.7.0",
         },
       });
@@ -185,6 +300,7 @@ describe("mobile version API and download routes", () => {
       });
 
       const response = finalizeWorkerResponse(request, baseResponse);
+      expect(response.status).toBe(200);
       expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
     });
 
@@ -192,8 +308,9 @@ describe("mobile version API and download routes", () => {
       const request = new Request("https://synx.christran.io/api/v1/todos", {
         headers: {
           "X-sYnX-Platform": "android",
-          "X-sYnX-Client-Version": "3.9.0",
-          "X-sYnX-Binary-Version": "3.9.0 (30)",
+          "X-sYnX-Client-Version": "4.0.0",
+          "X-sYnX-Binary-Version": "4.0.0 (31)",
+          "X-App-Build": "31",
           "X-sYnX-Runtime-Version": "any-newer-hash",
         },
       });
@@ -203,6 +320,7 @@ describe("mobile version API and download routes", () => {
       });
 
       const response = finalizeWorkerResponse(request, baseResponse);
+      expect(response.status).toBe(200);
       expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
     });
   });
