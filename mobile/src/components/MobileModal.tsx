@@ -20,6 +20,8 @@ export interface MobileModalProps {
    * should pass a no-op, or map Android back to an explicit choice (e.g. Not now).
    */
   onRequestClose: () => void;
+  /** Called after the native Modal finishes dismissing (iOS). */
+  onDismiss?: () => void;
   /**
    * Ordinary modals: true (outside tap dismisses).
    * Confirmations / permission prompts: false.
@@ -49,6 +51,7 @@ const DEFAULT_OVERLAY: Record<MobileModalPresentation, string> = {
 export function MobileModal({
   visible,
   onRequestClose,
+  onDismiss,
   dismissible = true,
   presentation = "sheet",
   overlayColor,
@@ -91,6 +94,7 @@ export function MobileModal({
       transparent
       statusBarTranslucent={statusBarTranslucent}
       onRequestClose={onRequestClose}
+      onDismiss={onDismiss}
     >
       {keyboardAvoiding ? (
         <KeyboardAvoidingView

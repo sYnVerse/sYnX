@@ -65,6 +65,7 @@ import EditListModalSource from "../mobile/src/components/EditListModal.tsx?raw"
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import TasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import ChangelogModalSource from "../mobile/src/components/ChangelogModal.tsx?raw";
+import WelcomeTutorialModalSource from "../mobile/src/components/WelcomeTutorialModal.tsx?raw";
 
 const { Modal, View, TouchableOpacity, KeyboardAvoidingView, Alert } = mocks.reactNative;
 
@@ -289,6 +290,7 @@ describe("mobile modal wiring", () => {
       SubtaskEditModalSource,
       EditListModalSource,
       ChangelogModalSource,
+      WelcomeTutorialModalSource,
       TasksScreenSource,
       ListsScreenSource,
     ]) {

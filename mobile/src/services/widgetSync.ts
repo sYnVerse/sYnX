@@ -4,7 +4,12 @@ import { addUserInteractionListener } from 'expo-widgets';
 import currentListWidget, { initialSnapshot as initialCurrentSnapshot } from '../widgets/CurrentListWidget';
 import pinnedListWidget, { initialSnapshot as initialPinnedSnapshot } from '../widgets/PinnedListWidget';
 import listProgressWidget, { initialProgressSnapshot } from '../widgets/ListProgressWidget';
-import { getLastActiveListId, getPinnedWidgetConfig, setPinnedWidgetConfig } from './widgetPreferences';
+import {
+  getLastActiveListId,
+  getPinnedWidgetConfig,
+  getPinnedWidgetConfigState,
+  setPinnedWidgetConfig,
+} from './widgetPreferences';
 import {
   WIDGET_UNDO_WINDOW_MS,
   buildListWidgetSnapshot,
@@ -522,23 +527,41 @@ export async function syncAllWidgets(
   options?: WidgetSyncOptions
 ): Promise<void> {
   try {
-    const pinnedConfig = await getPinnedWidgetConfig();
+    const pinnedState =
+      typeof getPinnedWidgetConfigState === "function"
+        ? await getPinnedWidgetConfigState()
+        : null;
     const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
     const snapListId =
       typeof pinnedSnap?.listId === "string" && pinnedSnap.listId.trim().length > 0
         ? pinnedSnap.listId
         : null;
-    // Prefer AsyncStorage config. If it is momentarily missing on cold start but
-    // the native snapshot is still pinned, sync that list — never pass null and
-    // wipe pending check-offs that were written while the JS process was dead.
-    const pinnedListId = pinnedConfig?.listId ?? snapListId;
-    await Promise.allSettled([
-      syncActiveList(undefined, undefined, undefined, queryClient, options),
-      pinnedListId
+
+    let pinnedSync: Promise<void>;
+    if (pinnedState) {
+      if (pinnedState.status === "pinned") {
+        pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options);
+      } else if (pinnedState.status === "unpinned") {
+        pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options);
+      } else {
+        // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
+        pinnedSync = snapListId
+          ? syncPinnedList(snapListId, undefined, undefined, queryClient, options)
+          : syncPinnedList(null, undefined, undefined, queryClient, options);
+      }
+    } else {
+      const pinnedConfig = await getPinnedWidgetConfig();
+      const pinnedListId = pinnedConfig?.listId ?? snapListId;
+      pinnedSync = pinnedListId
         ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options)
         : pinnedConfig === null && !snapListId
           ? syncPinnedList(null, undefined, undefined, queryClient, options)
-          : Promise.resolve(),
+          : Promise.resolve();
+    }
+
+    await Promise.allSettled([
+      syncActiveList(undefined, undefined, undefined, queryClient, options),
+      pinnedSync,
     ]);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);

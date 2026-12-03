@@ -44,8 +44,12 @@ import {
   queryClient,
 } from "../mobile/src/services/storage";
 import {
+  PINNED_WIDGET_UNPINNED_SENTINEL,
   STORAGE_KEY_LAST_ACTIVE_LIST_ID,
   STORAGE_KEY_PINNED_WIDGET_CONFIG,
+  getPinnedWidgetConfig,
+  getPinnedWidgetConfigState,
+  setPinnedWidgetConfig,
 } from "../mobile/src/services/widgetPreferences";
 import { STORAGE_KEY_SNOOZE_MINUTES } from "../mobile/src/services/snoozePreferences";
 
@@ -125,5 +129,23 @@ describe("mobile sign-out cleanup", () => {
     };
     expect(body("logout")).toContain("await clearSignedOutDeviceData();");
     expect(body("clearLocalSessionState")).toContain("await clearSignedOutDeviceData();");
+  });
+
+  it("persists an explicit unpinned sentinel on setPinnedWidgetConfig(null) while keeping cold-start misses distinct", async () => {
+    expect(await getPinnedWidgetConfigState()).toEqual({ status: "missing" });
+    expect(await getPinnedWidgetConfig()).toBeNull();
+
+    await setPinnedWidgetConfig({ mode: "list", listId: "list-1" });
+    expect(await getPinnedWidgetConfigState()).toEqual({
+      status: "pinned",
+      config: { mode: "list", listId: "list-1" },
+    });
+
+    await setPinnedWidgetConfig(null);
+    expect(mocks.storage.get(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(
+      PINNED_WIDGET_UNPINNED_SENTINEL
+    );
+    expect(await getPinnedWidgetConfigState()).toEqual({ status: "unpinned" });
+    expect(await getPinnedWidgetConfig()).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ export const WEB_VERSION = "v6.1.0";
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: "v6.1.0",
-    date: "2026-12-02",
+    date: "2026-12-03",
     title: "What's new?",
     changes: [
       {

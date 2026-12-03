@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -12,6 +11,7 @@ import {
   type ScrollViewInstance,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MobileModal } from "./MobileModal";
 import {
   Archive,
   CheckSquare,
@@ -75,11 +75,13 @@ const SLIDES: WelcomeSlide[] = [
 interface WelcomeTutorialModalProps {
   visible: boolean;
   onComplete: () => void;
+  onDismiss?: () => void;
 }
 
 export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
   visible,
   onComplete,
+  onDismiss,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -136,119 +138,118 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
   const isLast = index >= SLIDES.length - 1;
 
   return (
-    <Modal
+    <MobileModal
       visible={visible}
-      animationType="fade"
-      transparent
       onRequestClose={handleSkip}
+      onDismiss={onDismiss}
+      presentation="center"
+      overlayColor="rgba(15, 23, 42, 0.72)"
+      contentStyle={styles.centerContent}
+      dismissAccessibilityLabel="Dismiss welcome tutorial"
     >
-      <View style={styles.overlay} accessibilityViewIsModal>
-        <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-          <View
-            style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}
-            onLayout={(e) => {
-              const width = e.nativeEvent.layout.width;
-              if (width > 0 && Math.abs(width - pageWidth) > 1) {
-                setPageWidth(width);
-              }
-            }}
-            accessibilityRole="summary"
-            accessibilityLabel="Welcome tutorial"
-          >
-            <View style={styles.topBar}>
-              <Text style={[styles.brand, { color: theme.accent }]} maxFontSizeMultiplier={1.3}>
-                sYnX
-              </Text>
-              <TouchableOpacity
-                onPress={handleSkip}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                style={styles.skipBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Skip welcome tutorial"
-              >
-                <Text style={[styles.skipText, { color: theme.textMuted }]}>Skip</Text>
-              </TouchableOpacity>
-            </View>
-
-            {pageWidth > 0 ? (
-              <ScrollView
-                ref={scrollRef}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                onMomentumScrollEnd={onMomentumScrollEnd}
-                keyboardShouldPersistTaps="handled"
-                accessibilityLabel={`Welcome slide ${index + 1} of ${SLIDES.length}`}
-              >
-                {SLIDES.map((slide) => {
-                  const Icon = slide.Icon;
-                  return (
-                    <View key={slide.key} style={[styles.slide, { width: pageWidth }]}>
-                      <View style={[styles.iconWrap, { backgroundColor: theme.accentLight }]}>
-                        <Icon size={32} color={theme.accent} />
-                      </View>
-                      <Text
-                        style={[styles.title, { color: theme.textPrimary }]}
-                        maxFontSizeMultiplier={1.35}
-                      >
-                        {slide.title}
-                      </Text>
-                      <Text
-                        style={[styles.body, { color: theme.textMuted }]}
-                        maxFontSizeMultiplier={1.4}
-                      >
-                        {slide.body}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            ) : (
-              <View style={styles.slidePlaceholder} />
-            )}
-
-            <View style={styles.dots} accessibilityRole="adjustable" accessibilityLabel="Slide progress">
-              {SLIDES.map((slide, i) => (
-                <View
-                  key={slide.key}
-                  style={[
-                    styles.dot,
-                    {
-                      backgroundColor: i === index ? theme.accent : theme.cardBorder,
-                      width: i === index ? 18 : 8,
-                    },
-                  ]}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-              ))}
-            </View>
-
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+        <View
+          style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}
+          onLayout={(e) => {
+            const width = e.nativeEvent.layout.width;
+            if (width > 0 && Math.abs(width - pageWidth) > 1) {
+              setPageWidth(width);
+            }
+          }}
+          accessibilityRole="summary"
+          accessibilityLabel="Welcome tutorial"
+        >
+          <View style={styles.topBar}>
+            <Text style={[styles.brand, { color: theme.accent }]} maxFontSizeMultiplier={1.3}>
+              sYnX
+            </Text>
             <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
-              onPress={handlePrimary}
+              onPress={handleSkip}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.skipBtn}
               accessibilityRole="button"
-              accessibilityLabel={isLast ? "Get started" : "Next slide"}
+              accessibilityLabel="Skip welcome tutorial"
             >
-              <Text style={[styles.primaryText, { color: theme.onAccent }]}>{isLast ? "Get started" : "Next"}</Text>
+              <Text style={[styles.skipText, { color: theme.textMuted }]}>Skip</Text>
             </TouchableOpacity>
           </View>
-        </SafeAreaView>
-      </View>
-    </Modal>
+
+          {pageWidth > 0 ? (
+            <ScrollView
+              ref={scrollRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={onMomentumScrollEnd}
+              keyboardShouldPersistTaps="handled"
+              accessibilityLabel={`Welcome slide ${index + 1} of ${SLIDES.length}`}
+            >
+              {SLIDES.map((slide) => {
+                const Icon = slide.Icon;
+                return (
+                  <View key={slide.key} style={[styles.slide, { width: pageWidth }]}>
+                    <View style={[styles.iconWrap, { backgroundColor: theme.accentLight }]}>
+                      <Icon size={32} color={theme.accent} />
+                    </View>
+                    <Text
+                      style={[styles.title, { color: theme.textPrimary }]}
+                      maxFontSizeMultiplier={1.35}
+                    >
+                      {slide.title}
+                    </Text>
+                    <Text
+                      style={[styles.body, { color: theme.textMuted }]}
+                      maxFontSizeMultiplier={1.4}
+                    >
+                      {slide.body}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          ) : (
+            <View style={styles.slidePlaceholder} />
+          )}
+
+          <View style={styles.dots} accessibilityRole="adjustable" accessibilityLabel="Slide progress">
+            {SLIDES.map((slide, i) => (
+              <View
+                key={slide.key}
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor: i === index ? theme.accent : theme.cardBorder,
+                    width: i === index ? 18 : 8,
+                  },
+                ]}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+            ))}
+          </View>
+
+          <TouchableOpacity
+            style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
+            onPress={handlePrimary}
+            accessibilityRole="button"
+            accessibilityLabel={isLast ? "Get started" : "Next slide"}
+          >
+            <Text style={[styles.primaryText, { color: theme.onAccent }]}>{isLast ? "Get started" : "Next"}</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.72)",
-    justifyContent: "center",
-    padding: spacing.md,
+  centerContent: {
+    maxWidth: 440,
+    maxHeight: "85%",
   },
   safe: {
-    flex: 1,
-    justifyContent: "center",
+    width: "100%",
+    flexShrink: 1,
   },
   card: {
     width: "100%",

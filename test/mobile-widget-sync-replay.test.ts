@@ -124,6 +124,16 @@ const mocks = vi.hoisted(() => {
     getPinnedWidgetConfig: vi.fn<() => Promise<{ mode: "list" | "reminders"; listId: string } | null>>(
       async () => ({ mode: "list", listId: "list-pinned" })
     ),
+    getPinnedWidgetConfigState: vi.fn<
+      () => Promise<
+        | { status: "pinned"; config: { mode: "list" | "reminders"; listId: string } }
+        | { status: "unpinned" }
+        | { status: "missing" }
+      >
+    >(async () => ({
+      status: "pinned",
+      config: { mode: "list", listId: "list-pinned" },
+    })),
     getAccessToken: vi.fn<() => Promise<string | null>>(async () => "mock-token"),
   };
 });
@@ -163,6 +173,7 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
 vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getLastActiveListId: mocks.getLastActiveListId,
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
+  getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
 }));
 
 import pinnedListWidgetHandle, { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
@@ -170,6 +181,7 @@ import currentListWidgetHandle from "../mobile/src/widgets/CurrentListWidget";
 import {
   drainAndReplayPendingWidgetOps,
   startWidgetSyncService,
+  syncAllWidgets,
 } from "../mobile/src/services/widgetSync";
 
 interface WidgetElementNode {
@@ -479,5 +491,20 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     } finally {
       stop();
     }
+  });
+
+  it("clears the pinned widget when explicitly unpinned, while still preserving snapListId when storage is missing", async () => {
+    const { qc } = createFakeQueryClient(sampleList, sampleTodos);
+    pinnedListWidgetHandle.updateSnapshot(
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+    );
+
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "missing" });
+    await syncAllWidgets(qc);
+    expect(getPinnedSnapshot().listId).toBe("list-pinned");
+
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
+    await syncAllWidgets(qc);
+    expect(getPinnedSnapshot().listId).toBe("");
   });
 });
