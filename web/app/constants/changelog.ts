@@ -4,6 +4,21 @@ export const WEB_VERSION = "v6.0.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
+    version: "v6.1.0",
+    date: "2026-12-02",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
+      },
+      {
+        type: "FIX",
+        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
+      },
+    ],
+  },
+  {
     version: "v6.0.0",
     date: "2026-12-01",
     title: "What's new?",
@@ -29,20 +44,12 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Custom Manual task sort mode and in-list reordering with Move Up and Move Down controls for tasks and subtasks, synced across web and mobile (plus tied-group reordering within sorted views).",
       },
       {
-        type: "NEW",
-        text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
-      },
-      {
         type: "IMPR",
         text: "Activity log is now available for all of your lists, including private lists.",
       },
       {
         type: "FIX",
         text: "Checking off a repeating task now logs \"Completed a task\" instead of \"Marked a task incomplete\" in the shared-list activity log.",
-      },
-      {
-        type: "FIX",
-        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },
     ],
   },

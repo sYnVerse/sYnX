@@ -5,6 +5,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
+    version: "v4.1.0",
+    date: "2026-12-02",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
+      },
+    ],
+  },
+  {
     version: MOBILE_VERSION,
     date: "2026-12-01",
     title: "What's new?",
@@ -44,10 +55,6 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "FIX",
         text: "Fixed home screen list widgets so only tapping the checkbox completes a task (tapping the task opens it), checked tasks stay in place with an Undo button for about 10 seconds without shifting other rows, and accidental quick double taps are ignored.",
-      },
-      {
-        type: "FIX",
-        text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
       },
     ],
   },
