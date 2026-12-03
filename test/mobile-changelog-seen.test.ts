@@ -36,6 +36,8 @@ import {
 } from "../mobile/src/services/changelogSeen";
 
 describe("What's New settlement (direct event)", () => {
+  // Completing What's New is an event: waiters are notified, never polled.
+
   beforeEach(() => {
     mocks.storage.clear();
     mocks.state.failReads = false;
