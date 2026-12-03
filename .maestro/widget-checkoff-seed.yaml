@@ -16,11 +16,7 @@ appId: io.christran.synx
     timeout: 30000
 - tapOn: "Test Sign In"
 
-# After sign-in, What's New shows (the tour does not come back).
-- extendedWaitUntil:
-    visible: "Got it!"
-    timeout: 30000
-- tapOn: "Got it!"
+# New installs see only the tour: no What's New after sign-in.
 
 - waitForAnimationToEnd:
     timeout: 2000

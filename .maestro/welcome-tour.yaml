@@ -1,8 +1,8 @@
 appId: io.christran.synx
 ---
 # Welcome tour (issue 197): shows on the first launch before sign-in, is not shown
-# again after sign-in or relaunch once dismissed, and can be reopened from Settings
-# without bringing back What's New.
+# again after sign-in or relaunch once dismissed, replaces What's New for new installs,
+# and can be reopened from Settings without bringing back What's New.
 - launchApp:
     clearState: true
 
@@ -25,13 +25,6 @@ appId: io.christran.synx
     timeout: 30000
 - tapOn: "Test Sign In"
 
-# After sign-in, What's New shows; the tour does not come back.
-- extendedWaitUntil:
-    visible: "Got it!"
-    timeout: 30000
-- assertNotVisible: "Welcome to sYnX"
-- tapOn: "Got it!"
-
 - waitForAnimationToEnd:
     timeout: 2000
 - tapOn:
@@ -41,9 +34,12 @@ appId: io.christran.synx
     text: "Not now"
     optional: true
 
+# After sign-in, neither the tour nor What's New shows: new installs see only the tour.
 - extendedWaitUntil:
     visible: "Lists"
-    timeout: 20000
+    timeout: 30000
+- assertNotVisible: "Welcome to sYnX"
+- assertNotVisible: "Got it!"
 
 # Relaunch without clearing state: still signed in, and neither the tour nor What's New returns.
 - stopApp

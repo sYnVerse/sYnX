@@ -3,6 +3,8 @@ import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw
 import settingsSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
 import tasksSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import modalSource from "../mobile/src/components/WelcomeTutorialModal.tsx?raw";
+import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
+import serviceSource from "../mobile/src/services/welcomeTutorial.ts?raw";
 
 const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -27,10 +29,13 @@ const mocks = vi.hoisted(() => {
 vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 
+import { MOBILE_VERSION } from "../mobile/src/constants/changelog";
 import {
   WELCOME_COMPLETED_KEY,
+  completeWelcomeForNewInstall,
   isWelcomeSettled,
   markWelcomeCompleted,
+  subscribeWelcomeSettled,
   shouldShowWelcomeTutorial,
   waitUntilWelcomeSettled,
 } from "../mobile/src/services/welcomeTutorial";
@@ -71,9 +76,24 @@ describe("welcome tour storage (issue 197)", () => {
     expect(mocks.storage.get(WELCOME_COMPLETED_KEY)).toBe("1");
   });
 
-  it("completing the tour does not touch the What's New version", async () => {
+  it("marking the tour done on its own does not touch the What's New version", async () => {
     await markWelcomeCompleted();
     expect(mocks.storage.has(CHANGELOG_KEY)).toBe(false);
+  });
+
+  it("a new install that finishes the tour does not also get What's New for this version", async () => {
+    expect(await shouldShowWelcomeTutorial()).toBe(true);
+    await completeWelcomeForNewInstall();
+    expect(mocks.storage.get(WELCOME_COMPLETED_KEY)).toBe("1");
+    expect(mocks.storage.get(CHANGELOG_KEY)).toBe(MOBILE_VERSION);
+    expect(await shouldShowWelcomeTutorial()).toBe(false);
+  });
+
+  it("an upgrade never gets the automatic tour and keeps its older What's New version, so What's New still shows", async () => {
+    mocks.storage.set(CHANGELOG_KEY, "v4.0.1");
+    expect(await shouldShowWelcomeTutorial()).toBe(false);
+    expect(mocks.storage.get(CHANGELOG_KEY)).toBe("v4.0.1");
+    expect(mocks.storage.get(CHANGELOG_KEY)).not.toBe(MOBILE_VERSION);
   });
 
   it("fails open when storage cannot be read, so the tour never blocks the app", async () => {
@@ -82,22 +102,49 @@ describe("welcome tour storage (issue 197)", () => {
     expect(await shouldShowWelcomeTutorial()).toBe(false);
   });
 
-  it("waitUntilWelcomeSettled resolves once the tour is completed", async () => {
+  it("notifies subscribers when the tour is marked done, and stops after unsubscribe", async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeWelcomeSettled(listener);
+    await markWelcomeCompleted();
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    await completeWelcomeForNewInstall();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("waitUntilWelcomeSettled resolves on the completion event, without polling", async () => {
     vi.useFakeTimers();
     try {
       let resolved = false;
-      const waiting = waitUntilWelcomeSettled(10_000).then(() => {
+      const wait = waitUntilWelcomeSettled();
+      void wait.settled.then(() => {
         resolved = true;
       });
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(5_000);
       expect(resolved).toBe(false);
-      await markWelcomeCompleted();
-      await vi.advanceTimersByTimeAsync(1_000);
-      await waiting;
+      // No timers are scheduled while waiting: it only reacts to the event.
+      expect(vi.getTimerCount()).toBe(0);
+      const readsBefore = mocks.asyncStorage.default.getItem.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.asyncStorage.default.getItem.mock.calls.length).toBe(readsBefore);
+
+      await completeWelcomeForNewInstall();
+      await wait.settled;
       expect(resolved).toBe(true);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("waitUntilWelcomeSettled resolves right away when the tour is already done", async () => {
+    mocks.storage.set(WELCOME_COMPLETED_KEY, "1");
+    await expect(waitUntilWelcomeSettled().settled).resolves.toBeUndefined();
+  });
+
+  it("cancel stops waiting and drops the listener", async () => {
+    const wait = waitUntilWelcomeSettled();
+    wait.cancel();
+    await expect(wait.settled).resolves.toBeUndefined();
   });
 });
 
@@ -117,17 +164,29 @@ describe("welcome tour placement", () => {
       navigatorSource.indexOf("const handleCompleteSignedOutWelcome"),
       navigatorSource.indexOf("const handleTestLogin"),
     );
-    expect(handler).toContain("await markWelcomeCompleted();");
+    expect(handler).toContain("await completeWelcomeForNewInstall();");
     expect(handler).toContain("setShowSignedOutWelcome(false);");
     // After sign-in, TasksScreen only shows the tour if it is still unsettled.
     expect(tasksSource).toContain("if (await shouldShowWelcomeTutorial())");
   });
 
-  it("keeps the order welcome tour, then What's New", () => {
+  it("shows either the tour (new installs) or What's New (upgrades) after sign-in, never both", () => {
     const check = tasksSource.slice(tasksSource.indexOf("async function checkFirstRunModals"));
     expect(check.indexOf("shouldShowWelcomeTutorial()")).toBeLessThan(check.indexOf("openChangelogIfNeeded()"));
-    const complete = tasksSource.slice(tasksSource.indexOf("const handleCompleteWelcome"));
-    expect(complete.indexOf("markWelcomeCompleted()")).toBeLessThan(complete.indexOf("openChangelogIfNeeded()"));
+    const complete = tasksSource.slice(
+      tasksSource.indexOf("const handleCompleteWelcome"),
+      tasksSource.indexOf("const handleDismissChangelog"),
+    );
+    expect(complete).toContain("await completeWelcomeForNewInstall();");
+    expect(complete).not.toContain("openChangelogIfNeeded");
+  });
+
+  it("soft-asks wait on the completion event instead of polling", () => {
+    expect(pushPromptSource).toContain("const welcomeWait = waitUntilWelcomeSettled();");
+    expect(pushPromptSource).toContain("await welcomeWait.settled;");
+    expect(pushPromptSource).toContain("welcomeWait.cancel();");
+    expect(serviceSource).not.toContain("setTimeout");
+    expect(serviceSource).not.toContain("setInterval");
   });
 
   it("can be reopened from Settings without resetting What's New or soft-asks", () => {

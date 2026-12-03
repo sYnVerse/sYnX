@@ -123,9 +123,11 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
     ranLaunchRef.current = true;
 
     let cancelled = false;
+    const welcomeWait = waitUntilWelcomeSettled();
     (async () => {
       // Never overlay login; wait until welcome + What's New are dismissed (or already seen).
-      await waitUntilWelcomeSettled();
+      // The welcome wait resolves on the tour's completion event, not by polling.
+      await welcomeWait.settled;
       if (cancelled) return;
       await waitUntilChangelogSettled();
       if (cancelled) return;
@@ -155,6 +157,7 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
 
     return () => {
       cancelled = true;
+      welcomeWait.cancel();
     };
   }, [enabled]);
 

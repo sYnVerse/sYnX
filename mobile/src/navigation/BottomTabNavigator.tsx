@@ -20,7 +20,7 @@ import { typography } from "../theme/theme";
 import { parseDeepLinkUrl, type TodoList } from "../shared";
 import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
 import { syncActiveList } from "../services/widgetSync";
-import { markWelcomeCompleted, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
+import { completeWelcomeForNewInstall, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
 import { subscribeToTaskCompleteRequests } from "../services/taskCompleteRequests";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
@@ -411,7 +411,8 @@ const MainAppContent: React.FC = () => {
     };
   }, [isLoading, token]);
   const handleCompleteSignedOutWelcome = useCallback(async () => {
-    await markWelcomeCompleted();
+    // New installs see only the tour, so this also marks the current What's New as seen.
+    await completeWelcomeForNewInstall();
     setShowSignedOutWelcome(false);
   }, []);
 

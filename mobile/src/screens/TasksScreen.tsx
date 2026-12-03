@@ -61,7 +61,7 @@ import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MobileModal } from "../components/MobileModal";
 import { MOBILE_VERSION } from "../constants/changelog";
 import {
-  markWelcomeCompleted,
+  completeWelcomeForNewInstall,
   shouldShowWelcomeTutorial,
 } from "../services/welcomeTutorial";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
@@ -177,8 +177,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   React.useEffect(() => {
     async function checkFirstRunModals() {
       // The welcome tour normally runs on the signed-out screen. This is a fallback for
-      // installs that reach the main app without seeing it (for example, a restored session),
-      // and it keeps the tour ahead of What's New so soft-asks stay queued behind both.
+      // new installs that reach the main app without seeing it (for example, a restored
+      // session). New installs see only the tour; upgrades see only What's New.
       // Both helpers handle their own storage errors.
       if (await shouldShowWelcomeTutorial()) {
         setShowWelcome(true);
@@ -190,9 +190,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [openChangelogIfNeeded]);
 
   const handleCompleteWelcome = async () => {
-    await markWelcomeCompleted();
+    // Marks the current What's New as seen too, so it does not follow the tour.
+    await completeWelcomeForNewInstall();
     setShowWelcome(false);
-    await openChangelogIfNeeded();
   };
 
   const handleDismissChangelog = async () => {
