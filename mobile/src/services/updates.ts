@@ -197,6 +197,7 @@ export function markNativeUpdateRequired(options?: {
 }): void {
   const now = Date.now();
   if (
+    options?.isBlocking !== true &&
     authoritativeUpdateRequired === false &&
     lastAuthoritativeCheckAt != null &&
     now - lastAuthoritativeCheckAt < 5 * 60 * 1000
@@ -223,6 +224,10 @@ export function markNativeUpdateRequired(options?: {
   );
 
   updateState({ nativeUpdate: next });
+  if (options?.isBlocking === true) {
+    authoritativeUpdateRequired = next.isUpdateRequired;
+    lastAuthoritativeCheckAt = now;
+  }
 
   if (lastAuthoritativeCheckAt == null || now - lastAuthoritativeCheckAt >= 5 * 60 * 1000) {
     checkNativeAppUpdate().catch(() => {});

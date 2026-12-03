@@ -5,6 +5,7 @@ import {
   type DragHandleHandlers,
 } from "../mobile/src/utils/dragHandleGesture";
 import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
+import breakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 
 function makeHandlers(): DragHandleHandlers {
   return { onStart: vi.fn(), onMove: vi.fn(), onEnd: vi.fn(), onCancel: vi.fn() };
@@ -100,5 +101,14 @@ describe("task row drag handle gesture", () => {
     expect(taskRowSource).toContain("createDragHandleGesture");
     expect(taskRowSource).toMatch(/useState\(\(\) => PanResponder\.create\(dragGesture\.config\)\)/);
     expect(taskRowSource).not.toContain("onMoveShouldSetPanResponderCapture");
+  });
+
+  it("wires TaskBreakdownModal's subtask handle through this gesture and canDragTaskToReorder", () => {
+    expect(breakdownModalSource).toContain("createDragHandleGesture");
+    expect(breakdownModalSource).toContain("canDragTaskToReorder");
+    expect(breakdownModalSource).toMatch(
+      /useState\(\(\) => PanResponder\.create\(dragGesture\.config\)\)/
+    );
+    expect(breakdownModalSource).not.toContain("onStartShouldSetPanResponder: () => false");
   });
 });

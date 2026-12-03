@@ -336,20 +336,22 @@ export function extractReplayableWidgetOps(
     | undefined
 ): WidgetPendingOp[] {
   const queued = extractPendingWidgetOps(rawProps);
-  if (queued.length > 0) return queued;
+  const ops = [...queued];
   if (!rawProps || typeof rawProps.listId !== "string" || !Array.isArray(rawProps.tasks)) {
-    return [];
+    return ops;
   }
+  const seenIds = new Set(queued.map((op) => op.todoId));
   const listId = rawProps.listId;
-  const ops: WidgetPendingOp[] = [];
   for (const rawTask of rawProps.tasks) {
     const task = rawTask as WidgetTaskItem | null | undefined;
     if (
       task &&
       typeof task.id === "string" &&
+      !seenIds.has(task.id) &&
       typeof task.pendingCompletedAt === "number" &&
       Number.isFinite(task.pendingCompletedAt)
     ) {
+      seenIds.add(task.id);
       ops.push({
         todoId: task.id,
         listId,

@@ -58,12 +58,20 @@ export function evaluateNativeUpdateHeaders(
 
   const effectiveConfig = resolveNativeUpdateConfig(platform, env);
   const evalResult = checkNativeUpdateRequired(client, effectiveConfig);
+  const channel = (
+    request.headers.get("X-sYnX-Channel") ||
+    new URL(request.url).searchParams.get("channel") ||
+    ""
+  ).toLowerCase();
+  const isBlocking = channel === "development" ? false : evalResult.isBlocking;
+  const evaluation: NativeUpdateEvaluation =
+    isBlocking === evalResult.isBlocking ? evalResult : { ...evalResult, isBlocking };
 
   return {
-    required: evalResult.updateRequired,
-    isBlocking: evalResult.isBlocking,
-    downloadUrl: evalResult.downloadUrl,
-    evaluation: evalResult,
+    required: evaluation.updateRequired,
+    isBlocking,
+    downloadUrl: evaluation.downloadUrl,
+    evaluation,
   };
 }
 

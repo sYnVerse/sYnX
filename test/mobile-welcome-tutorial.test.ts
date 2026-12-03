@@ -202,4 +202,9 @@ describe("welcome tour placement", () => {
     expect(modalSource).toContain("color: theme.onAccent");
     expect(modalSource).not.toContain('"#FFFFFF"');
   });
+
+  it("resets back to the first slide when reopened", () => {
+    expect(modalSource).toContain("setIndex(0)");
+    expect(modalSource).toContain("scrollRef.current?.scrollTo({ x: 0, animated: false })");
+  });
 });

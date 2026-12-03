@@ -21,6 +21,7 @@ describe("native update prompt UI integration (Issue #256)", () => {
       expect(gateSource).toContain('accessibilityLabel="Native update required"');
       expect(gateSource).toContain("Install update");
       expect(gateSource).toContain("native.isBlocking");
+      expect(gateSource).not.toContain("Linking.canOpenURL");
       expect(gateSource).not.toContain("dismissNativeUpdatePrompt");
       expect(gateSource).not.toContain("handleDismiss");
       expect(gateSource).not.toContain("Later");
@@ -37,8 +38,10 @@ describe("native update prompt UI integration (Issue #256)", () => {
   describe("NativeUpdateBanner optional dismissible contract", () => {
     it("renders alert role with title, message, Update and Dismiss buttons", () => {
       expect(bannerSource).toContain('accessibilityRole="alert"');
-      expect(bannerSource).toContain("Native Update Required");
+      expect(bannerSource).toContain("Update Available");
       expect(bannerSource).toContain("Linking.openURL");
+      expect(bannerSource).not.toContain("Linking.canOpenURL");
+      expect(bannerSource).toContain("Alert.alert");
       expect(bannerSource).toContain("dismissNativeUpdatePrompt");
       expect(bannerSource).toContain("handleDismiss");
       expect(bannerSource).toContain("handleOpenDownload");

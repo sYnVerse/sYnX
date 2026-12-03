@@ -60,6 +60,7 @@ import CalendarAccessSoftAskSource from "../mobile/src/components/CalendarAccess
 import NotificationSoftAskSource from "../mobile/src/components/NotificationSoftAsk.tsx?raw";
 import TaskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
 import SubtaskEditModalSource from "../mobile/src/components/SubtaskEditModal.tsx?raw";
+import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import EditListModalSource from "../mobile/src/components/EditListModal.tsx?raw";
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import TasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
@@ -268,7 +269,13 @@ describe("mobile modal wiring", () => {
   });
 
   it("asks before discarding in editors that have typed input", () => {
-    for (const source of [TaskModalSource, SubtaskEditModalSource, EditListModalSource, ListsScreenSource]) {
+    for (const source of [
+      TaskModalSource,
+      SubtaskEditModalSource,
+      TaskBreakdownModalSource,
+      EditListModalSource,
+      ListsScreenSource,
+    ]) {
       expect(source).toContain("confirmDiscardIfNeeded");
     }
   });

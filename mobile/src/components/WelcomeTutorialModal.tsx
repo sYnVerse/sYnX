@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
   NativeScrollEvent,
@@ -85,6 +85,19 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [pageWidth, setPageWidth] = useState(0);
   const [index, setIndex] = useState(0);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setIndex(0);
+    }
+  }
+
+  useEffect(() => {
+    if (visible) {
+      scrollRef.current?.scrollTo({ x: 0, animated: false });
+    }
+  }, [visible]);
 
   const tap = useCallback(() => {
     if (hapticsEnabled && Platform.OS !== "web") {

@@ -672,6 +672,26 @@ describe("mobile updates service", () => {
       expect(getUpdateState().nativeUpdate.isUpdateRequired).toBe(false);
     });
 
+    it("does not suppress explicit HTTP 426 blocking triggers during the 5-minute clean cooldown", async () => {
+      resetUpdateStateForTesting();
+      mocks.apiClient.get.mockResolvedValueOnce({
+        data: { updateRequired: false },
+      });
+
+      await checkNativeAppUpdate();
+      expect(getUpdateState().nativeUpdate.isUpdateRequired).toBe(false);
+
+      markNativeUpdateRequired({
+        downloadUrl: "https://synx.christran.io/download/android",
+        isBlocking: true,
+        message: "Floor raised mid-session.",
+      });
+      const state = getUpdateState().nativeUpdate;
+      expect(state.isUpdateRequired).toBe(true);
+      expect(state.isBlocking).toBe(true);
+      expect(state.fromServer).toBe(true);
+    });
+
     it("clearNativeUpdateRequired explicitly clears update requirement", () => {
       resetUpdateStateForTesting();
       markNativeUpdateRequired({ downloadUrl: "https://some.url" });

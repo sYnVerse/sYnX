@@ -447,7 +447,10 @@ export function resolveNativeUpdateOpenAction(
   }
   return {
     type: "open_urls",
-    urls: [`itms-apps://apps.apple.com/app/id${appStoreId}`],
+    urls: [
+      `itms-apps://apps.apple.com/app/id${appStoreId}`,
+      `https://apps.apple.com/app/id${appStoreId}`,
+    ],
   };
 }
 
