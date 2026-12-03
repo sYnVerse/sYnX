@@ -21,6 +21,7 @@ import { parseDeepLinkUrl, type TodoList } from "../shared";
 import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
 import { syncActiveList } from "../services/widgetSync";
 import { markWelcomeCompleted, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
+import { subscribeToTaskCompleteRequests } from "../services/taskCompleteRequests";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
   const res = await apiClient.get("/api/v1/lists");
@@ -56,11 +57,16 @@ const MainAppContent: React.FC = () => {
    */
   const [newTaskRequest, setNewTaskRequest] = useState<{ id: number; listId: string | null } | null>(null);
   const clearNewTaskRequest = useCallback(() => setNewTaskRequest(null), []);
-  /** One-shot request from a widget task row tap (`synx://list/<listId>?task=<taskId>`). */
+  /**
+   * One-shot request from a widget task row tap (`synx://list/<listId>?task=<taskId>`).
+   * `complete` is set by `action=completeTask` (a widget checkbox or reminder Complete
+   * on a task with open subtasks): check the task off, asking about its subtasks first.
+   */
   const [openTaskRequest, setOpenTaskRequest] = useState<{
     id: number;
     listId: string;
     taskId: string;
+    complete?: boolean;
   } | null>(null);
   const clearOpenTaskRequest = useCallback(() => setOpenTaskRequest(null), []);
   /** One-shot request from the Pinned List widget's switch button to choose its list. */
@@ -111,11 +117,19 @@ const MainAppContent: React.FC = () => {
       } else if (parsed.listId && parsed.taskId) {
         setActiveTab("tasks");
         setNewTaskRequest(null);
-        setOpenTaskRequest({ id: Date.now(), listId: parsed.listId, taskId: parsed.taskId });
+        setOpenTaskRequest({
+          id: Date.now(),
+          listId: parsed.listId,
+          taskId: parsed.taskId,
+          ...(parsed.action === "completeTask" ? { complete: true } : {}),
+        });
       }
     },
     [applyDeepLinkedList]
   );
+
+  // Reminder Complete on a task with open subtasks asks the app to show the question.
+  useEffect(() => subscribeToTaskCompleteRequests(handleDeepLink), [handleDeepLink]);
 
   useEffect(() => {
     Linking.getInitialURL().then((url) => {
@@ -501,7 +515,11 @@ const MainAppContent: React.FC = () => {
               onNewTaskRequestHandled={clearNewTaskRequest}
               openTaskRequest={
                 openTaskRequest && openTaskRequest.listId === activeListId
-                  ? { id: openTaskRequest.id, taskId: openTaskRequest.taskId }
+                  ? {
+                      id: openTaskRequest.id,
+                      taskId: openTaskRequest.taskId,
+                      ...(openTaskRequest.complete ? { complete: true } : {}),
+                    }
                   : undefined
               }
               onOpenTaskRequestHandled={clearOpenTaskRequest}

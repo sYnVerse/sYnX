@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => {
     scheduleNotificationAsync: vi.fn(async () => "notif-id"),
     cancelScheduledNotificationAsync: vi.fn(async () => {}),
     dismissNotificationAsync: vi.fn(async () => {}),
+    getLastNotificationResponse: vi.fn((): unknown => null),
+    clearLastNotificationResponse: vi.fn(),
     registerTaskAsync: vi.fn(async () => null),
     addNotificationResponseReceivedListener: vi.fn((cb: (r: any) => void) => {
       responseListeners.push(cb);
@@ -77,6 +79,9 @@ const mocks = vi.hoisted(() => {
   const client = {
     DEVICE_PUSH_TOKEN_KEY: "synx_device_push_token",
     apiClient: {
+      // A task that isn't saved on the phone is looked up in its list first.
+      // By default the server's list has no such task.
+      get: vi.fn(async (): Promise<any> => ({ data: { todos: [] } })),
       post: vi.fn(),
       put: vi.fn(),
       delete: vi.fn(),
@@ -127,6 +132,9 @@ vi.mock("../mobile/src/api/client", () => mocks.client);
 vi.mock("../mobile/src/services/calendar", () => mocks.calendar);
 vi.mock("../mobile/src/services/widgetSync", () => mocks.widgetSync);
 vi.mock("../mobile/src/services/listNames", () => mocks.listNames);
+vi.mock("../mobile/src/services/storage", () => ({
+  QUERY_CACHE_STORAGE_KEY: "REACT_QUERY_OFFLINE_CACHE",
+}));
 
 import {
   DEFAULT_REMINDER_SNOOZE_MS,
@@ -147,6 +155,17 @@ import {
   resetNotificationActionDedupForTests,
   startNotificationResponseService,
 } from "../mobile/src/services/notifications";
+import {
+  resetTaskCompleteRequestsForTests,
+  subscribeToTaskCompleteRequests,
+} from "../mobile/src/services/taskCompleteRequests";
+import {
+  SUBTASK_PROMPT_NOTIFICATION_KIND,
+  buildCompleteTaskDeepLink,
+  extractSubtaskPromptNotificationTap,
+  parseDeepLinkUrl,
+  subtaskPromptNotificationIdentifier,
+} from "../shared";
 
 describe("mobile reminder notification Complete & Snooze actions (#110)", () => {
   beforeEach(() => {
@@ -713,6 +732,377 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
 
     expect(mocks.client.apiClient.put).toHaveBeenCalledWith("/api/v1/todos/todo-fallback", {
       reminderAt: expectedFallback10,
+    });
+  });
+});
+
+describe("reminder Complete on a task with open subtasks asks in the app first (#225)", () => {
+  const appState = mocks.reactNative.AppState as typeof mocks.reactNative.AppState & {
+    currentState?: string;
+  };
+
+  function makeTodo(overrides: Partial<TodoItem> & Pick<TodoItem, "id">): TodoItem {
+    return {
+      listId: "list-1",
+      text: `Task ${overrides.id}`,
+      completed: false,
+      createdAt: 1000,
+      priority: "none",
+      reminderSent: true,
+      recurrence: "none",
+      ...overrides,
+    };
+  }
+
+  function completeEvent(todoId: string, date: number, listId = "list-1") {
+    return {
+      actionIdentifier: REMINDER_ACTION_COMPLETE,
+      notification: {
+        date,
+        request: {
+          identifier: reminderNotificationIdentifier(todoId),
+          content: { title: "Work", body: "Reminder", data: { todoId, listId } },
+        },
+      },
+    };
+  }
+
+  const parent = makeTodo({ id: "parent-1", text: "Pack for trip" });
+  const openSub = makeTodo({ id: "sub-1", parentId: "parent-1", text: "Socks" });
+  const openSub2 = makeTodo({ id: "sub-2", parentId: "parent-1", text: "Charger" });
+  const doneSub = makeTodo({ id: "sub-3", parentId: "parent-1", text: "Passport", completed: true });
+
+  beforeEach(() => {
+    mocks.storage.clear();
+    mocks.responseListeners.length = 0;
+    mocks.appStateListeners.length = 0;
+    resetNotificationActionDedupForTests();
+    resetTaskCompleteRequestsForTests();
+    vi.clearAllMocks();
+    appState.currentState = "background";
+  });
+
+  afterEach(() => {
+    delete appState.currentState;
+  });
+
+  it("does not post or check anything off; shows a follow-up notification that opens the question", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["todos", "list-1"], [parent, openSub, openSub2, doneSub]);
+
+    const handled = await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_000_000), qc);
+
+    expect(handled).toBe(true);
+    expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+    expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
+    // What the app shows: the parent and its subtasks are all still open.
+    const cached = qc.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+    expect(cached.find((t) => t.id === "parent-1")?.completed).toBe(false);
+    expect(cached.find((t) => t.id === "sub-1")?.completed).toBe(false);
+    expect(cached.find((t) => t.id === "sub-2")?.completed).toBe(false);
+    // The reminder itself is dismissed, but its schedule is left alone.
+    expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("reminder_parent-1");
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+
+    expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    const scheduled = (mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[])[0] as {
+      identifier: string;
+      content: { title: string; body: string; data: Record<string, unknown>; categoryIdentifier?: string };
+      trigger: unknown;
+    };
+    expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier("parent-1"));
+    expect(scheduled.content.title).toBe('Finish "Pack for trip"?');
+    expect(scheduled.content.body).toBe("It still has 2 open subtasks. Tap to choose whether to complete them too.");
+    expect(scheduled.content.data).toEqual({
+      kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
+      todoId: "parent-1",
+      listId: "list-1",
+    });
+    // No Complete / Snooze buttons on the follow-up, and it shows right away.
+    expect(scheduled.content.categoryIdentifier).toBeUndefined();
+    expect(scheduled.trigger).toEqual({ channelId: "task_reminders" });
+  });
+
+  it("tapping the follow-up notification opens the task's list and asks Yes / No / Cancel", async () => {
+    const opened: string[] = [];
+    const tap = {
+      actionIdentifier: mocks.notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: {
+        date: 1_700_100_001_000,
+        request: {
+          identifier: subtaskPromptNotificationIdentifier("parent-1"),
+          content: {
+            title: "Finish?",
+            data: { kind: SUBTASK_PROMPT_NOTIFICATION_KIND, todoId: "parent-1", listId: "list-1" },
+          },
+        },
+      },
+    };
+    expect(extractSubtaskPromptNotificationTap(tap)).toEqual({
+      notificationId: "subtask_prompt_parent-1",
+      todoId: "parent-1",
+      listId: "list-1",
+    });
+    // A plain "received" event (no action) is not a tap.
+    expect(extractSubtaskPromptNotificationTap({ notification: tap.notification })).toBeNull();
+
+    // The tap that launches the app can land before navigation subscribes; it is held for it.
+    const handled = await handleReminderNotificationAction(tap);
+    expect(handled).toBe(true);
+    const unsubscribe = subscribeToTaskCompleteRequests((url) => opened.push(url));
+    expect(opened).toEqual([buildCompleteTaskDeepLink("list-1", "parent-1")]);
+    expect(parseDeepLinkUrl(opened[0])).toEqual({
+      listId: "list-1",
+      taskId: "parent-1",
+      action: "completeTask",
+    });
+    expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+
+    // The same tap delivered twice (listener + launch response) only opens once.
+    await handleReminderNotificationAction(tap);
+    expect(opened).toHaveLength(1);
+    unsubscribe();
+  });
+
+  it("opens the question for a follow-up tap that launched the app before the listener existed", async () => {
+    const opened: string[] = [];
+    const unsubscribe = subscribeToTaskCompleteRequests((url) => opened.push(url));
+    mocks.notifications.getLastNotificationResponse.mockReturnValueOnce({
+      actionIdentifier: mocks.notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: {
+        date: 1_700_100_001_500,
+        request: {
+          identifier: subtaskPromptNotificationIdentifier("parent-1"),
+          content: { data: { kind: SUBTASK_PROMPT_NOTIFICATION_KIND, todoId: "parent-1", listId: "list-1" } },
+        },
+      },
+    });
+
+    const stop = startNotificationResponseService(new QueryClient());
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+
+    expect(opened[0]).toBe(buildCompleteTaskDeepLink("list-1", "parent-1"));
+    expect(mocks.notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+    stop();
+    unsubscribe();
+  });
+
+  it("goes straight to the in-app question when the app is already open", async () => {
+    appState.currentState = "active";
+    const opened: string[] = [];
+    const unsubscribe = subscribeToTaskCompleteRequests((url) => opened.push(url));
+    const qc = new QueryClient();
+    qc.setQueryData(["todos", "list-1"], [parent, openSub]);
+
+    await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_002_000), qc);
+
+    expect(opened).toEqual([buildCompleteTaskDeepLink("list-1", "parent-1")]);
+    expect(mocks.notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+    expect(qc.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0].completed).toBe(false);
+    unsubscribe();
+  });
+
+  it("decides from the saved cache when the action runs with the app closed", async () => {
+    mocks.storage.set(
+      "REACT_QUERY_OFFLINE_CACHE",
+      JSON.stringify({
+        clientState: {
+          queries: [
+            { queryKey: ["lists"], state: { data: [] } },
+            { queryKey: ["todos", "list-1"], state: { data: [parent, openSub] } },
+          ],
+        },
+      })
+    );
+
+    await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_003_000));
+
+    expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+    expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
+  });
+
+  it("still checks off plain tasks, finished-subtask parents, and repeating parents directly", async () => {
+    const qc = new QueryClient();
+    const solo = makeTodo({ id: "solo" });
+    const allDoneParent = makeTodo({ id: "done-parent" });
+    const allDoneSub = makeTodo({ id: "done-sub", parentId: "done-parent", completed: true });
+    const repeating = makeTodo({ id: "daily", recurrence: "daily", reminderAt: 1_700_000_000_000 });
+    const repeatingSub = makeTodo({ id: "daily-sub", parentId: "daily" });
+    qc.setQueryData(["todos", "list-1"], [solo, allDoneParent, allDoneSub, repeating, repeatingSub]);
+    mocks.client.apiClient.post.mockImplementation(async (url: string) => {
+      const id = url.split("/")[4];
+      return { data: { todo: { ...makeTodo({ id }), completed: id !== "daily" } } };
+    });
+
+    let date = 1_700_100_010_000;
+    for (const id of ["solo", "done-parent", "daily"]) {
+      await handleReminderNotificationAction(completeEvent(id, (date += 1000)), qc);
+      expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(`/api/v1/todos/${id}/completed`, {
+        completed: true,
+      });
+    }
+    expect(mocks.notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    const cached = qc.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+    expect(cached.find((t) => t.id === "solo")?.completed).toBe(true);
+    expect(cached.find((t) => t.id === "done-parent")?.completed).toBe(true);
+    // The repeating parent's open subtask is untouched.
+    expect(cached.find((t) => t.id === "daily-sub")?.completed).toBe(false);
+  });
+
+  describe("when the task isn't saved on the phone", () => {
+    it("asks the server, and shows the follow-up when it has open subtasks", async () => {
+      mocks.client.apiClient.get.mockResolvedValueOnce({
+        data: { todos: [parent, openSub, openSub2, doneSub] },
+      });
+
+      const handled = await handleReminderNotificationAction(
+        completeEvent("parent-1", 1_700_100_020_000),
+        new QueryClient()
+      );
+
+      expect(handled).toBe(true);
+      expect(mocks.client.apiClient.get).toHaveBeenCalledTimes(1);
+      expect((mocks.client.apiClient.get.mock.calls[0] as unknown[])[0]).toBe(
+        "/api/v1/todos?listId=list-1"
+      );
+      expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+      expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
+      expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("reminder_parent-1");
+      expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+      expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+      const scheduled = (mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[])[0] as {
+        identifier: string;
+        content: { title: string; body: string; data: Record<string, unknown> };
+      };
+      expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier("parent-1"));
+      expect(scheduled.content.title).toBe('Finish "Pack for trip"?');
+      expect(scheduled.content.body).toBe(
+        "It still has 2 open subtasks. Tap to choose whether to complete them too."
+      );
+      expect(scheduled.content.data).toEqual({
+        kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
+        todoId: "parent-1",
+        listId: "list-1",
+      });
+    });
+
+    it("opens the in-app question instead when the app is open and the server has open subtasks", async () => {
+      appState.currentState = "active";
+      const opened: string[] = [];
+      const unsubscribe = subscribeToTaskCompleteRequests((url) => opened.push(url));
+      mocks.client.apiClient.get.mockResolvedValueOnce({ data: { todos: [parent, openSub] } });
+
+      await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_021_000), new QueryClient());
+
+      expect(opened).toEqual([buildCompleteTaskDeepLink("list-1", "parent-1")]);
+      expect(mocks.notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+      expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+      unsubscribe();
+    });
+
+    it("checks the task off normally when the server has no open subtasks", async () => {
+      mocks.client.apiClient.get.mockResolvedValueOnce({ data: { todos: [parent, doneSub] } });
+      mocks.client.apiClient.post.mockResolvedValueOnce({
+        data: { todo: { ...parent, completed: true } },
+      });
+
+      await handleReminderNotificationAction(completeEvent("parent-1", 1_700_100_022_000), new QueryClient());
+
+      expect(mocks.client.apiClient.get).toHaveBeenCalledTimes(1);
+      expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/parent-1/completed", {
+        completed: true,
+      });
+      expect(mocks.notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+      expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith("reminder_parent-1");
+    });
+
+    it("does not ask the server when the task is saved on the phone", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData(["todos", "list-1"], [makeTodo({ id: "solo" })]);
+      mocks.client.apiClient.post.mockResolvedValueOnce({
+        data: { todo: { ...makeTodo({ id: "solo" }), completed: true } },
+      });
+
+      await handleReminderNotificationAction(completeEvent("solo", 1_700_100_023_000), qc);
+
+      expect(mocks.client.apiClient.get).not.toHaveBeenCalled();
+      expect(mocks.client.apiClient.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not check it off and shows the follow-up when the server can't be reached", async () => {
+      mocks.client.apiClient.get.mockRejectedValueOnce(new Error("Network Error"));
+
+      const handled = await handleReminderNotificationAction(
+        completeEvent("parent-1", 1_700_100_024_000),
+        new QueryClient()
+      );
+
+      expect(handled).toBe(true);
+      expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+      // Nothing is queued to complete later either; the user decides in the app.
+      expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
+      expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("reminder_parent-1");
+      // Later reminders stay scheduled.
+      expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+      expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+      const scheduled = (mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[])[0] as {
+        identifier: string;
+        content: { title: string; body: string; data: Record<string, unknown> };
+      };
+      expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier("parent-1"));
+      expect(scheduled.content.title).toBe("Finish this task?");
+      expect(scheduled.content.body).toBe("We couldn't check its subtasks. Tap to finish it in the app.");
+      expect(scheduled.content.data).toEqual({
+        kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
+        todoId: "parent-1",
+        listId: "list-1",
+      });
+    });
+
+    it("gives up after a few seconds when the server doesn't answer", async () => {
+      vi.useFakeTimers();
+      try {
+        mocks.client.apiClient.get.mockImplementationOnce(() => new Promise(() => {}));
+
+        const pending = handleReminderNotificationAction(
+          completeEvent("parent-1", 1_700_100_025_000),
+          new QueryClient()
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(5000);
+        const handled = await pending;
+
+        expect(handled).toBe(true);
+        expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+        expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
+        expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+        const scheduled = (mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[])[0] as {
+          identifier: string;
+        };
+        expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier("parent-1"));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("replays offline Complete actions queued earlier for the parent only", async () => {
+    mocks.storage.set(
+      SYNX_PENDING_NOTIFICATION_OPS_KEY,
+      JSON.stringify([
+        { kind: "complete", todoId: "parent-1", listId: "list-1", completed: true, at: 1_700_000_000_000 },
+      ])
+    );
+    mocks.client.apiClient.post.mockResolvedValueOnce({
+      data: { todo: { ...parent, completed: true } },
+    });
+
+    await drainAndReplayPendingNotificationOps(new QueryClient());
+
+    expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/parent-1/completed", {
+      completed: true,
     });
   });
 });

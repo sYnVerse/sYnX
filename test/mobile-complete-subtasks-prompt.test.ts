@@ -132,7 +132,10 @@ vi.mock("../mobile/src/services/listNames", () => ({
   getCachedListName: () => "Inbox",
 }));
 
-import { useSetTodoCompleted } from "../mobile/src/hooks/useSetTodoCompleted";
+import {
+  completeTaskFromRequest,
+  useSetTodoCompleted,
+} from "../mobile/src/hooks/useSetTodoCompleted";
 
 function makeTodo(overrides: Partial<TodoItem> & Pick<TodoItem, "id">): TodoItem {
   return {
@@ -209,6 +212,29 @@ describe("complete subtasks prompt (#204)", () => {
     expect(promoted.find((t) => t.id === "s-1")?.durationMinutes).toBe(15);
     expect(promoted.find((t) => t.id === "s-3")?.parentId).toBe("p-1");
     expect(promoted.find((t) => t.id === "s-3")?.completed).toBe(true);
+  });
+
+  it("leaves open subtasks alone when completing a repeating parent (#225)", () => {
+    const reminderAt = 1_700_000_000_000;
+    const parent = makeTodo({
+      id: "p-repeat",
+      text: "Daily standup",
+      recurrence: "daily",
+      reminderAt,
+    });
+    const nestedOpen = makeTodo({ id: "s-nested", parentId: "p-repeat", text: "Nested open" });
+    const flatOpen = makeTodo({ id: "s-flat", parentId: "p-repeat", text: "Flat open" });
+    const withNested = [
+      { ...parent, subtasks: [nestedOpen] },
+      flatOpen,
+    ];
+
+    const next = applySetCompletedWithSubtasksLocal(withNested, "p-repeat", true, "complete")!;
+    const nextParent = next.find((t) => t.id === "p-repeat");
+    expect(nextParent?.completed).toBe(false);
+    expect(nextParent?.reminderAt).toBeGreaterThan(reminderAt);
+    expect(nextParent?.subtasks?.[0].completed).toBe(false);
+    expect(next.find((t) => t.id === "s-flat")?.completed).toBe(false);
   });
 
   it("handles Yes, No, Cancel, and no-prompt flows inside useSetTodoCompleted", async () => {
@@ -312,5 +338,154 @@ describe("complete subtasks prompt (#204)", () => {
     expect(rolledBack.find((t) => t.id === "s-1")?.completed).toBe(false);
     expect(mocks.showError).toHaveBeenCalledWith("Couldn't save, change undone: Network offline");
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+  });
+});
+
+describe("check-off requests from widgets and reminders (#225)", () => {
+  beforeEach(() => {
+    mocks.resetState();
+    mocks.queryClient = new QueryClient();
+    mocks.lastMutationPromise = Promise.resolve();
+    mocks.alertCalls = [];
+    mocks.apiPost.mockReset();
+    mocks.showError.mockReset();
+    mocks.showSuccess.mockReset();
+  });
+
+  const parent = makeTodo({ id: "p-1", text: "Pack for trip" });
+  const openSub = makeTodo({ id: "s-1", parentId: "p-1", text: "Socks" });
+  const doneSub = makeTodo({ id: "s-2", parentId: "p-1", text: "Passport", completed: true });
+
+  function listInCache(): TodoItem[] {
+    return mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+  }
+
+  async function runRequest(
+    setCompleted: (todo: TodoItem, completed?: boolean) => void,
+    serverList: TodoItem[],
+    taskId = "p-1"
+  ) {
+    const refetch = vi.fn(async () => {
+      // The app refreshes the list before deciding.
+      mocks.queryClient.setQueryData(["todos", "list-1"], serverList);
+    });
+    const outcome = await completeTaskFromRequest({
+      queryClient: mocks.queryClient,
+      listId: "list-1",
+      taskId,
+      refetch,
+      setCompleted,
+    });
+    expect(refetch).toHaveBeenCalledTimes(1);
+    return outcome;
+  }
+
+  it("shows the Yes / No / Cancel question, and Cancel leaves the task unchecked", async () => {
+    mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub, doneSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    const outcome = await runRequest(setCompleted, [parent, openSub, doneSub]);
+
+    expect(outcome).toBe("prompted");
+    expect(mocks.alertCalls).toHaveLength(1);
+    expect(mocks.alertCalls[0].title).toBe("Complete subtasks too?");
+    expect(mocks.alertCalls[0].buttons!.map((b) => b.text)).toEqual([
+      "Cancel",
+      "No, keep open",
+      "Yes, complete all",
+    ]);
+    expect(mocks.apiPost).not.toHaveBeenCalled();
+
+    mocks.alertCalls[0].buttons!.find((b) => b.style === "cancel").onPress?.();
+    await mocks.lastMutationPromise;
+    expect(mocks.apiPost).not.toHaveBeenCalled();
+    expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(false);
+    expect(listInCache().find((t) => t.id === "s-1")?.completed).toBe(false);
+  });
+
+  it("Yes completes the task and its open subtasks", async () => {
+    mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub, doneSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    await runRequest(setCompleted, [parent, openSub, doneSub]);
+    mocks.apiPost.mockResolvedValueOnce({
+      data: {
+        todo: { ...parent, completed: true },
+        rescheduled: false,
+        updatedSubtasks: [{ ...openSub, completed: true }],
+      },
+    });
+    mocks.alertCalls[0].buttons!.find((b) => b.text === "Yes, complete all").onPress();
+    await mocks.lastMutationPromise;
+
+    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", {
+      completed: true,
+      subtaskAction: "complete",
+    });
+    expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(true);
+    expect(listInCache().find((t) => t.id === "s-1")?.completed).toBe(true);
+  });
+
+  it("No completes the task and keeps its open subtasks as top-level tasks", async () => {
+    mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub, doneSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    await runRequest(setCompleted, [parent, openSub, doneSub]);
+    mocks.apiPost.mockResolvedValueOnce({
+      data: {
+        todo: { ...parent, completed: true },
+        rescheduled: false,
+        updatedSubtasks: [{ ...openSub, parentId: undefined }],
+      },
+    });
+    mocks.alertCalls[0].buttons!.find((b) => b.text === "No, keep open").onPress();
+    await mocks.lastMutationPromise;
+
+    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", {
+      completed: true,
+      subtaskAction: "promote",
+    });
+    const shown = listInCache();
+    expect(shown.find((t) => t.id === "p-1")?.completed).toBe(true);
+    expect(shown.find((t) => t.id === "s-1")?.completed).toBe(false);
+    expect(shown.find((t) => t.id === "s-1")?.parentId).toBeUndefined();
+  });
+
+  it("re-checks after refreshing: if the subtasks were finished meanwhile, it just checks the task off", async () => {
+    // The widget or notification saw an open subtask, but it was finished elsewhere.
+    mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub]);
+    mocks.apiPost.mockResolvedValueOnce({
+      data: { todo: { ...parent, completed: true }, rescheduled: false, updatedSubtasks: [] },
+    });
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    const outcome = await runRequest(setCompleted, [parent, { ...openSub, completed: true }]);
+    await mocks.lastMutationPromise;
+
+    expect(outcome).toBe("completed");
+    expect(mocks.alertCalls).toHaveLength(0);
+    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", { completed: true });
+    expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(true);
+  });
+
+  it("leaves a task alone if it is already done or gone", async () => {
+    mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    expect(await runRequest(setCompleted, [{ ...parent, completed: true }, openSub])).toBe("already-done");
+    expect(await runRequest(setCompleted, [openSub], "missing")).toBe("not-found");
+    expect(mocks.alertCalls).toHaveLength(0);
+    expect(mocks.apiPost).not.toHaveBeenCalled();
+  });
+
+  it("uses the cached list when the refresh fails (offline)", async () => {
+    mocks.queryClient.setQueryData(["todos", "list-1"], [parent, openSub]);
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    const outcome = await completeTaskFromRequest({
+      queryClient: mocks.queryClient,
+      listId: "list-1",
+      taskId: "p-1",
+      refetch: async () => {
+        throw new Error("Network Error");
+      },
+      setCompleted,
+    });
+    expect(outcome).toBe("prompted");
+    expect(mocks.alertCalls).toHaveLength(1);
   });
 });
