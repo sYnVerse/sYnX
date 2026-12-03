@@ -728,5 +728,53 @@ describe("TodoManager", () => {
       });
       expect(selfUndid.undone).toBe(true);
     });
+
+    it("returns alreadyCompleted=true on /api/v1/todos/:id/completed when expectedReminderAt is stale (#286)", async () => {
+      const startReminder = Date.UTC(2026, 11, 2, 10, 0, 0);
+      const task = await manager.create("Daily API check", "none", startReminder, undefined, "daily");
+
+      const callCompleted = async (completedAt: number, expectedReminderAt: number) => {
+        const req = new Request(`http://localhost/api/v1/todos/${task.id}/completed`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: "synx_auth_session=e2e_test_session:test-user:test@example.com",
+          },
+          body: JSON.stringify({ completed: true, completedAt, expectedReminderAt }),
+        });
+        const ctx = new RouterContextProvider();
+        ctx.set(cloudflareContext, {
+          env: { ...env, ALLOW_DEV_TEST_AUTH: "true" } as unknown as typeof env,
+          ctx: {} as ExecutionContext,
+        });
+        return completedRouteAction({
+          request: req,
+          params: { id: task.id },
+          context: ctx,
+        } as unknown as Parameters<typeof completedRouteAction>[0]);
+      };
+
+      const now = Date.now();
+      const firstRes = await callCompleted(now - 2000, startReminder);
+      expect(firstRes.status).toBe(200);
+      const firstJson = (await firstRes.json()) as {
+        rescheduled: boolean;
+        alreadyCompleted: boolean;
+        todo: { reminderAt: number };
+      };
+      expect(firstJson.rescheduled).toBe(true);
+      expect(firstJson.alreadyCompleted).toBe(false);
+
+      const secondRes = await callCompleted(now, startReminder);
+      expect(secondRes.status).toBe(200);
+      const secondJson = (await secondRes.json()) as {
+        rescheduled: boolean;
+        alreadyCompleted: boolean;
+        todo: { reminderAt: number };
+      };
+      expect(secondJson.rescheduled).toBe(false);
+      expect(secondJson.alreadyCompleted).toBe(true);
+      expect(secondJson.todo.reminderAt).toBe(firstJson.todo.reminderAt);
+    });
   });
 });

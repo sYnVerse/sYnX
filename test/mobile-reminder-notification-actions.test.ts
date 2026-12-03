@@ -574,6 +574,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
 
     expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/todo-repeat/completed", {
       completed: true,
+      expectedReminderAt: nineAm,
     });
     expect(qc.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0]?.reminderAt).toBe(nextDayNineAm);
 
@@ -939,9 +940,10 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
     let date = 1_700_100_010_000;
     for (const id of ["solo", "done-parent", "daily"]) {
       await handleReminderNotificationAction(completeEvent(id, (date += 1000)), qc);
-      expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(`/api/v1/todos/${id}/completed`, {
-        completed: true,
-      });
+      expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(
+        `/api/v1/todos/${id}/completed`,
+        id === "daily" ? { completed: true, expectedReminderAt: 1_700_000_000_000 } : { completed: true }
+      );
     }
     expect(mocks.notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
     const cached = qc.getQueryData<TodoItem[]>(["todos", "list-1"])!;

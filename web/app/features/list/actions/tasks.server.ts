@@ -156,6 +156,19 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     subtaskAction = subtaskActionRaw;
   }
   const completed = completedRaw === "true" || completedRaw === "1";
+  const expectedReminderRaw = formData.get("expectedReminderAt");
+  let expectedReminderAt: number | null | undefined;
+  if (expectedReminderRaw !== null) {
+    if (expectedReminderRaw === "") {
+      expectedReminderAt = null;
+    } else {
+      const parsedExpected = Number(expectedReminderRaw);
+      if (!Number.isFinite(parsedExpected)) {
+        return Response.json({ error: "Invalid expectedReminderAt" }, { status: 400 });
+      }
+      expectedReminderAt = parsedExpected;
+    }
+  }
   const reminderRow = await db
     .prepare("SELECT reminder_user_id FROM todos WHERE id = ? AND list_id = ?")
     .bind(id, activeListId)
@@ -165,27 +178,32 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     tzUserId ? getUserTimeZone(db, tzUserId) : undefined,
     isLoggedIn && userId !== tzUserId ? getUserTimeZone(db, userId) : undefined,
   ]);
-  const { todo, rescheduled, updatedSubtasks, completion } = await todoManager.setCompleted(id, completed, {
-    timeZone,
-    completerTimeZone: isLoggedIn && userId !== tzUserId ? (completerTimeZone ?? null) : timeZone,
-    subtaskAction,
-    userId: isLoggedIn ? userId : undefined,
-    isOwner: hasOwnership,
-    source: "web",
-  });
-  scheduleActivityLog({
-    listId: activeListId,
-    taskId: id,
-    action: completed ? "task_completed" : "task_uncompleted",
-    actorId: userId,
-    isOwner: hasOwnership,
-    shareMode: activeShareMode,
-    summary: todo.text,
-  });
+  const { todo, rescheduled, alreadyCompleted, updatedSubtasks, completion } =
+    await todoManager.setCompleted(id, completed, {
+      timeZone,
+      completerTimeZone: isLoggedIn && userId !== tzUserId ? (completerTimeZone ?? null) : timeZone,
+      subtaskAction,
+      userId: isLoggedIn ? userId : undefined,
+      isOwner: hasOwnership,
+      expectedReminderAt,
+      source: "web",
+    });
+  if (!alreadyCompleted) {
+    scheduleActivityLog({
+      listId: activeListId,
+      taskId: id,
+      action: completed ? "task_completed" : "task_uncompleted",
+      actorId: userId,
+      isOwner: hasOwnership,
+      shareMode: activeShareMode,
+      summary: todo.text,
+    });
+  }
   return {
     success: true,
     todo,
     rescheduled,
+    alreadyCompleted: Boolean(alreadyCompleted),
     updatedSubtasks: updatedSubtasks ?? [],
     completion: completion ?? null,
   };

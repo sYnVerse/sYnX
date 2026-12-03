@@ -47,6 +47,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   let completed: boolean;
   let subtaskAction: "complete" | "promote" | undefined;
   let completedAt: number | undefined;
+  let expectedReminderAt: number | null | undefined;
   let source: CompletionSource | undefined;
   let opId: string | undefined;
   try {
@@ -55,6 +56,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     completed = parsed.completed;
     subtaskAction = parsed.subtaskAction;
     completedAt = parsed.completedAt;
+    expectedReminderAt = parsed.expectedReminderAt;
     source = parsed.source;
     opId = parsed.opId;
   } catch (err: unknown) {
@@ -75,19 +77,26 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   ]);
   let todo: Awaited<ReturnType<TodoManager["setCompleted"]>>["todo"];
   let rescheduled = false;
+  let alreadyCompleted = false;
   let updatedSubtasks: Awaited<ReturnType<TodoManager["setCompleted"]>>["updatedSubtasks"];
   let completion: Awaited<ReturnType<TodoManager["setCompleted"]>>["completion"];
   try {
-    ({ todo, rescheduled, updatedSubtasks, completion } = await manager.setCompleted(todoId, completed, {
+    const result = await manager.setCompleted(todoId, completed, {
       timeZone,
       completerTimeZone: reminderOwnerId === user.userId ? timeZone : (completerTimeZone ?? null),
       subtaskAction,
       userId: user.userId,
       isOwner: access.isOwner,
       completedAt,
+      expectedReminderAt,
       source: source ?? "app",
       opId,
-    }));
+    });
+    todo = result.todo;
+    rescheduled = result.rescheduled;
+    alreadyCompleted = Boolean(result.alreadyCompleted);
+    updatedSubtasks = result.updatedSubtasks;
+    completion = result.completion;
   } catch (err) {
     if (err instanceof CompletionAttributionError) {
       return Response.json({ error: err.message }, { status: 403 });
@@ -95,23 +104,26 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     throw err;
   }
 
-  const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
-  const logPromise = logListActivity(db, {
-    listId: todoRow.list_id,
-    taskId: todoId,
-    action: completed ? "task_completed" : "task_uncompleted",
-    actorId: user.userId,
-    isOwner: access.isOwner,
-    shareMode: access.list?.share_mode,
-    request,
-    summary: todo?.text,
-  });
-  if (waitUntil) waitUntil(logPromise); else await logPromise;
+  if (!alreadyCompleted) {
+    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const logPromise = logListActivity(db, {
+      listId: todoRow.list_id,
+      taskId: todoId,
+      action: completed ? "task_completed" : "task_uncompleted",
+      actorId: user.userId,
+      isOwner: access.isOwner,
+      shareMode: access.list?.share_mode,
+      request,
+      summary: todo?.text,
+    });
+    if (waitUntil) waitUntil(logPromise); else await logPromise;
+  }
 
   return Response.json({
     success: true,
     todo,
     rescheduled,
+    alreadyCompleted,
     updatedSubtasks: updatedSubtasks ?? [],
     completion: completion ?? null,
   });

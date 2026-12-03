@@ -16,6 +16,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },
+      {
+        type: "FIX",
+        text: "Completing the same repeating task occurrence from two devices or offline replays no longer advances the schedule twice.",
+      },
     ],
   },
   {

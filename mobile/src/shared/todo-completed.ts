@@ -1,6 +1,9 @@
 import { addCalendarInterval, getLocalTimeZone, isValidTimeZone } from "./time-zone";
 import type { SubtaskCompletionAction } from "./index";
 
+/** Toast message shown when another device or queued offline op already completed this occurrence. */
+export const ALREADY_COMPLETED_OCCURRENCE_MESSAGE = "This occurrence was already completed.";
+
 /** True when a task repeats on a schedule (not "none"). */
 export function isRecurring(recurrence?: string | null): boolean {
   return Boolean(recurrence && recurrence !== "none");
