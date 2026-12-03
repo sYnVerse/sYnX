@@ -60,8 +60,6 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
     let opened = false;
     for (const url of action.urls) {
       try {
-        const canOpen = Platform.OS === "web" ? true : await Linking.canOpenURL(url);
-        if (!canOpen) continue;
         await Linking.openURL(url);
         opened = true;
         break;

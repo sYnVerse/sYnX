@@ -308,6 +308,21 @@ describe("Widget Snapshot & Replay Pure Functions", () => {
           ],
         })
       ).toEqual([{ todoId: "t2", listId: "l1", completed: true, at: 250 }]);
+
+      // Partial queue loss: keep queued op for t1 and also rebuild missing t2 from pendingCompletedAt.
+      expect(
+        extractReplayableWidgetOps({
+          listId: "l1",
+          pendingOps: queued,
+          tasks: [
+            { id: "t1", text: "A", completed: true, pendingCompletedAt: 999 },
+            { id: "t2", text: "B", completed: true, pendingCompletedAt: 250 },
+          ],
+        })
+      ).toEqual([
+        { todoId: "t1", listId: "l1", completed: true, at: 100 },
+        { todoId: "t2", listId: "l1", completed: true, at: 250 },
+      ]);
     });
   });
 

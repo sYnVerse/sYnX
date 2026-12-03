@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
   View,
   Text,
@@ -17,7 +17,8 @@ import { X, Plus, Minus, Clock, Check, Pencil, GripVertical } from "lucide-react
 import {
   TodoItem,
   applyOptimisticReorder,
-  hasTiedNeighborInSortMode,
+  canDragTaskToReorder,
+  isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
   sortTasks,
   splitCompletedTasks,
@@ -29,6 +30,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useToast } from "../context/ToastContext";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
+import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import {
   advanceTaskBaseline,
   findTodoInCache,
@@ -76,40 +79,37 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
   const { theme, resolvedMode } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_evt, gestureState) =>
-          canDrag && Math.abs(gestureState.dy) > 4,
-        onMoveShouldSetPanResponderCapture: (_evt, gestureState) =>
-          canDrag && Math.abs(gestureState.dy) > 4,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          onDragStart(st);
-        },
-        onPanResponderMove: (_evt, gestureState) => {
-          const clampedDy = Math.max(-120, Math.min(120, gestureState.dy * 0.45));
-          translateY.setValue(clampedDy);
-          onDragMove(st, gestureState.dy);
-        },
-        onPanResponderRelease: (_evt, gestureState) => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          onDragEnd(st, gestureState.dy);
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          onDragCancel();
-        },
-      }),
-    [canDrag, onDragCancel, onDragEnd, onDragMove, onDragStart, st, translateY]
-  );
+  const [dragGesture] = useState(createDragHandleGesture);
+  useLayoutEffect(() => {
+    dragGesture.setHandlers(
+      canDrag
+        ? {
+            onStart: () => {
+              onDragStart(st);
+            },
+            onMove: (dy) => {
+              translateY.setValue(Math.max(-120, Math.min(120, dy * 0.45)));
+              onDragMove(st, dy);
+            },
+            onEnd: (dy) => {
+              Animated.spring(translateY, {
+                toValue: 0,
+                useNativeDriver: true,
+              }).start();
+              onDragEnd(st, dy);
+            },
+            onCancel: () => {
+              Animated.spring(translateY, {
+                toValue: 0,
+                useNativeDriver: true,
+              }).start();
+              onDragCancel();
+            },
+          }
+        : null
+    );
+  });
+  const [panResponder] = useState(() => PanResponder.create(dragGesture.config));
 
   return (
     <Animated.View
@@ -537,10 +537,19 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     triggerHaptic();
     lastSubtaskTargetRef.current = null;
     setDraggingSubtaskId(st.id);
-    setSubtaskDragPreviewLabel(null);
+    setSubtaskDragPreviewLabel(
+      isTaskOrderFixedBySort({ sortMode, taskId: st.id, activeSiblings: activeDrafts })
+        ? "Can't move in this sort order — switch to Manual in List Details"
+        : null
+    );
   };
 
   const handleSubtaskDragMove = (st: TodoItem, dy: number) => {
+    if (isTaskOrderFixedBySort({ sortMode, taskId: st.id, activeSiblings: activeDrafts })) {
+      lastSubtaskTargetRef.current = null;
+      setSubtaskDragPreviewLabel("Can't move in this sort order — switch to Manual in List Details");
+      return;
+    }
     const outcome = resolveListReorderDragOutcome(activeDrafts, st.id, dy, sortMode, 56);
     if (outcome.kind === "reorder") {
       if (lastSubtaskTargetRef.current !== outcome.targetIndex) {
@@ -570,14 +579,20 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     setSubtaskDragPreviewLabel(null);
   };
 
+  const requestClose = () => {
+    confirmDiscardIfNeeded(newSubtaskText.trim().length > 0, () => {
+      setNewSubtaskText("");
+      onClose();
+    });
+  };
+
   const renderSubtaskRow = (st: TodoItem) => {
-    const canDrag =
-      canEdit &&
-      !st.completed &&
-      !st.pendingDelete &&
-      (sortMode === "manual"
-        ? activeDrafts.length >= 2
-        : hasTiedNeighborInSortMode(activeDrafts, st.id, sortMode));
+    const canDrag = canDragTaskToReorder({
+      canEdit,
+      sortMode,
+      task: st,
+      activeSiblings: activeDrafts,
+    });
     return (
       <DraggableSubtaskRow
         key={st.id}
@@ -610,7 +625,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   return (
     <MobileModal
       visible={visible}
-      onRequestClose={onClose}
+      onRequestClose={requestClose}
       dismissAccessibilityLabel="Dismiss breakdown"
       contentStyle={[
         styles.modalCard,
@@ -635,7 +650,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
             </View>
             <TouchableOpacity
               style={styles.closeBtn}
-              onPress={onClose}
+              onPress={requestClose}
               accessibilityRole="button"
               accessibilityLabel="Close breakdown"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -745,7 +760,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
 
           <TouchableOpacity
             style={[styles.saveBtn, { backgroundColor: theme.accent }]}
-            onPress={onClose}
+            onPress={requestClose}
             accessibilityRole="button"
             accessibilityLabel="Done"
           >

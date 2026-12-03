@@ -441,8 +441,17 @@ export function TodoItem({
                     ? "Double-click to rename"
                     : optimisticText
               }
-              onClick={() => {
+              onClick={(e) => {
                 if (!onOpenDetails) return;
+                // Open immediately for keyboard activation or when double-click rename is unavailable.
+                if (e.detail === 0 || optimisticCompleted || !canEditText) {
+                  if (openDetailsClickTimerRef.current != null) {
+                    window.clearTimeout(openDetailsClickTimerRef.current);
+                    openDetailsClickTimerRef.current = null;
+                  }
+                  onOpenDetails(todo);
+                  return;
+                }
                 // Delay so a double-click rename can cancel opening the modal.
                 if (openDetailsClickTimerRef.current != null) {
                   window.clearTimeout(openDetailsClickTimerRef.current);

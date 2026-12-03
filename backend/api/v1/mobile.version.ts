@@ -49,7 +49,15 @@ export async function loader({ request, context }: ApiRouteArgs) {
     runtimeVersion,
   };
 
-  const evaluation = checkNativeUpdateRequired(client, effectiveConfig);
+  const channel = (
+    url.searchParams.get("channel") ||
+    request.headers.get("X-sYnX-Channel") ||
+    ""
+  ).toLowerCase();
+
+  const rawEvaluation = checkNativeUpdateRequired(client, effectiveConfig);
+  const evaluation =
+    channel === "development" ? { ...rawEvaluation, isBlocking: false } : rawEvaluation;
 
   const headers: Record<string, string> = {
     "Cache-Control": "private, no-cache, no-store",

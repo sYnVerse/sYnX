@@ -323,5 +323,45 @@ describe("mobile version API and download routes", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
     });
+
+    it("lets development channel builds bypass HTTP 426 and required headers", async () => {
+      const request = new Request("https://synx.christran.io/api/v1/todos", {
+        method: "POST",
+        headers: {
+          "X-sYnX-Platform": "android",
+          "X-sYnX-Channel": "development",
+          "X-sYnX-Client-Version": "4.1.0",
+          "X-App-Build": "1",
+        },
+      });
+      expect(maybeNativeUpgradeRequiredResponse(request)).toBeNull();
+
+      const baseResponse = new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+      const finalized = finalizeWorkerResponse(request, baseResponse);
+      expect(finalized.status).toBe(200);
+      expect(finalized.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
+
+      const versionReq = new Request("https://synx.christran.io/api/v1/mobile/version", {
+        headers: {
+          "X-sYnX-Platform": "android",
+          "X-sYnX-Channel": "development",
+          "X-sYnX-Client-Version": "4.1.0",
+          "X-App-Build": "1",
+        },
+      });
+      const versionRes = await versionLoader({
+        request: versionReq,
+        context: createMockContext(),
+        params: {},
+      } as any);
+      expect(versionRes.status).toBe(200);
+      expect(versionRes.headers.get("X-sYnX-Native-Update-Required")).toBeNull();
+      const body = (await versionRes.json()) as { updateRequired: boolean; isBlocking: boolean };
+      expect(body.updateRequired).toBe(true);
+      expect(body.isBlocking).toBe(false);
+    });
   });
 });

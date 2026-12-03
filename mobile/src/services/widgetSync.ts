@@ -4,7 +4,12 @@ import { addUserInteractionListener } from 'expo-widgets';
 import currentListWidget, { initialSnapshot as initialCurrentSnapshot } from '../widgets/CurrentListWidget';
 import pinnedListWidget, { initialSnapshot as initialPinnedSnapshot } from '../widgets/PinnedListWidget';
 import listProgressWidget, { initialProgressSnapshot } from '../widgets/ListProgressWidget';
-import { getLastActiveListId, getPinnedWidgetConfig, setPinnedWidgetConfig } from './widgetPreferences';
+import {
+  getLastActiveListId,
+  getPinnedWidgetConfig,
+  getPinnedWidgetConfigState,
+  setPinnedWidgetConfig,
+} from './widgetPreferences';
 import {
   WIDGET_UNDO_WINDOW_MS,
   buildListWidgetSnapshot,
@@ -63,8 +68,8 @@ export function resetWidgetsLoggedOut(): void {
   }
 }
 
-// True while startup waits for the native widget snapshots to become readable.
-let awaitingNativeSnapshot = false;
+// Number of in-flight startup waits for native widget snapshots to become readable.
+let awaitingNativeSnapshotCount = 0;
 
 function readWidgetSnapshot(widget: ListWidgetHandle): Record<string, any> | null {
   if (Platform.OS !== 'android') return null;
@@ -89,7 +94,7 @@ function writeListWidgetSnapshot(
   // would clobber SharedPreferences rows that still hold pending check-offs.
   // Only skip while the launch wait is still running; the sync that follows it
   // rewrites the widget, and a widget that is still empty afterwards is new.
-  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshot) {
+  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshotCount > 0) {
     console.warn("[widgetSync] Skipping widget write; native snapshot unreadable");
     return;
   }
@@ -522,23 +527,41 @@ export async function syncAllWidgets(
   options?: WidgetSyncOptions
 ): Promise<void> {
   try {
-    const pinnedConfig = await getPinnedWidgetConfig();
+    const pinnedState =
+      typeof getPinnedWidgetConfigState === "function"
+        ? await getPinnedWidgetConfigState()
+        : null;
     const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
     const snapListId =
       typeof pinnedSnap?.listId === "string" && pinnedSnap.listId.trim().length > 0
         ? pinnedSnap.listId
         : null;
-    // Prefer AsyncStorage config. If it is momentarily missing on cold start but
-    // the native snapshot is still pinned, sync that list — never pass null and
-    // wipe pending check-offs that were written while the JS process was dead.
-    const pinnedListId = pinnedConfig?.listId ?? snapListId;
-    await Promise.allSettled([
-      syncActiveList(undefined, undefined, undefined, queryClient, options),
-      pinnedListId
+
+    let pinnedSync: Promise<void>;
+    if (pinnedState) {
+      if (pinnedState.status === "pinned") {
+        pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options);
+      } else if (pinnedState.status === "unpinned") {
+        pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options);
+      } else {
+        // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
+        pinnedSync = snapListId
+          ? syncPinnedList(snapListId, undefined, undefined, queryClient, options)
+          : syncPinnedList(null, undefined, undefined, queryClient, options);
+      }
+    } else {
+      const pinnedConfig = await getPinnedWidgetConfig();
+      const pinnedListId = pinnedConfig?.listId ?? snapListId;
+      pinnedSync = pinnedListId
         ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options)
         : pinnedConfig === null && !snapListId
           ? syncPinnedList(null, undefined, undefined, queryClient, options)
-          : Promise.resolve(),
+          : Promise.resolve();
+    }
+
+    await Promise.allSettled([
+      syncActiveList(undefined, undefined, undefined, queryClient, options),
+      pinnedSync,
     ]);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);
@@ -576,16 +599,16 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
     void (async () => {
       // After a process death, getSnapshot() can be briefly unreadable even though
       // SharedPreferences already hold pendingCompletedAt from the BroadcastReceiver.
-      awaitingNativeSnapshot = true;
+      awaitingNativeSnapshotCount += 1;
       try {
         for (let attempt = 0; attempt < 5; attempt++) {
           const pinned = readWidgetSnapshot(pinnedListWidget);
           const current = readWidgetSnapshot(currentListWidget);
-          if (pinned != null || current != null) break;
+          if (pinned != null && current != null) break;
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
       } finally {
-        awaitingNativeSnapshot = false;
+        awaitingNativeSnapshotCount = Math.max(0, awaitingNativeSnapshotCount - 1);
       }
       await drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true });
       await syncAllWidgets(queryClient, { flushPendingUndo: true });

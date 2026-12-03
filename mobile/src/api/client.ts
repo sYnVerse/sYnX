@@ -112,6 +112,9 @@ apiClient.interceptors.request.use(
     if (Updates.runtimeVersion) {
       config.headers["X-sYnX-Runtime-Version"] = Updates.runtimeVersion;
     }
+    if (Updates.channel) {
+      config.headers["X-sYnX-Channel"] = Updates.channel;
+    }
     config.headers["X-sYnX-Update-Id"] = Updates.updateId ?? "embedded";
     if (Updates.isEmergencyLaunch) {
       config.headers["X-sYnX-Emergency-Launch"] = "1";
@@ -189,10 +192,11 @@ apiClient.interceptors.response.use(
     return res;
   },
   async (error: AxiosError) => {
-    if (error.response?.headers) {
+    if (error.response?.status === 426) {
+      checkUpgradeRequiredResponse(error);
+    } else if (error.response?.headers) {
       checkNativeUpdateHeader(error.response.headers);
     }
-    checkUpgradeRequiredResponse(error);
     const status = error.response?.status;
     const original = error.config as RetriableConfig | undefined;
 

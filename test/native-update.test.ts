@@ -249,7 +249,7 @@ describe("shared/native-update", () => {
       }
     });
 
-    it("opens itms-apps:// for production iOS when App Store ID is configured", () => {
+    it("opens itms-apps:// with https App Store fallback for production iOS when App Store ID is configured", () => {
       const action = resolveNativeUpdateOpenAction({
         platform: "ios",
         channel: "production",
@@ -257,7 +257,10 @@ describe("shared/native-update", () => {
       });
       expect(action).toEqual({
         type: "open_urls",
-        urls: ["itms-apps://apps.apple.com/app/id1234567890"],
+        urls: [
+          "itms-apps://apps.apple.com/app/id1234567890",
+          "https://apps.apple.com/app/id1234567890",
+        ],
       });
     });
 

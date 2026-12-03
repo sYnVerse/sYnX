@@ -57,15 +57,22 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
       return;
     }
 
+    let opened = false;
     for (const url of action.urls) {
       try {
-        const canOpen = Platform.OS === "web" ? true : await Linking.canOpenURL(url);
-        if (!canOpen) continue;
         await Linking.openURL(url);
-        return;
+        opened = true;
+        break;
       } catch (err) {
         console.warn("[updates] Could not open download URL:", url, err);
       }
+    }
+
+    if (!opened) {
+      Alert.alert(
+        "Update available",
+        "Could not open the update link. Please install the latest sYnX build from your maintainer."
+      );
     }
   };
 
@@ -90,16 +97,16 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
         },
       ]}
       accessibilityRole="alert"
-      accessibilityLabel="Native update required"
+      accessibilityLabel="Native update available"
       testID="native-update-banner"
     >
       <View style={styles.contentWrap}>
         <AlertTriangle size={18} color={warningColor} style={styles.icon} />
         <View style={styles.textWrap}>
-          <Text style={[styles.bannerTitle, { color: warningColor }]}>Native Update Required</Text>
+          <Text style={[styles.bannerTitle, { color: warningColor }]}>Update Available</Text>
           <Text style={[styles.bannerMessage, { color: theme.textPrimary }]} numberOfLines={2}>
             {native.message ||
-              "Over-The-Air updates no longer support this build. Install the new native release to stay up to date."}
+              "A newer native build of sYnX is available. Update when you can to keep receiving the latest fixes."}
           </Text>
         </View>
       </View>
