@@ -58,7 +58,7 @@ export interface ChangelogSettledWait {
 
 /**
  * Waits for What's New to be settled: right away if storage already says so,
- * otherwise when `markChangelogSeen` runs. No polling. Callers that unmount should call
+ * otherwise when `markChangelogSeen` runs. There is no timer and no repeated storage read. Callers that unmount should call
  * `cancel` and check their own cancelled state after `settled` resolves.
  */
 export function waitUntilChangelogSettled(): ChangelogSettledWait {
