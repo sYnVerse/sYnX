@@ -27,6 +27,7 @@ import {
   applyOptimisticTaskPriority,
   describeListActivityAction,
   isListCompleted,
+  isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
   resolvePriorityModeDragOutcome,
   resolveTaskSortMode,
@@ -1092,7 +1093,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             <Text style={[styles.priorityDropLabel, { color: theme.textSecondary }]}>
               {taskSortMode === "manual"
                 ? `Release to place "${draggingTask.text}" in your custom order.`
-                : `Moving "${draggingTask.text}" among tied tasks — switch to Manual in List Details to order freely.`}
+                : isTaskOrderFixedBySort({
+                      sortMode: taskSortMode,
+                      taskId: draggingTask.id,
+                      activeSiblings: activeTopLevelTasks,
+                    })
+                  ? `"${draggingTask.text}" can't move in this sort order — switch to Manual in List Details to order freely.`
+                  : `Moving "${draggingTask.text}" among tied tasks — switch to Manual in List Details to order freely.`}
             </Text>
           )}
         </View>
