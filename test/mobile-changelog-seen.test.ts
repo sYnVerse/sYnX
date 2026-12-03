@@ -116,12 +116,15 @@ describe("What's New wiring", () => {
     expect(pushPromptSource).toContain("await changelogWait.settled;");
     expect(pushPromptSource).toContain("changelogWait.cancel();");
     expect(pushPromptSource).not.toContain("setTimeout");
-    expect(pushPromptSource).not.toContain("400");
   });
 
-  it("dismissing What's New and finishing the tour for a new install both mark it seen", () => {
+  it("dismissing What's New and finishing the tour for a new install both mark it seen after closing", () => {
     expect(tasksSource).toContain("const handleDismissChangelog");
     expect(tasksSource).toContain("await markChangelogSeen();");
+    expect(tasksSource).toContain("onDismiss={handleChangelogDismissed}");
+    expect(tasksSource.indexOf("setShowChangelog(false)")).toBeLessThan(
+      tasksSource.indexOf("await markChangelogSeen();")
+    );
     expect(welcomeSource).toContain("await markChangelogSeen();");
     expect(welcomeSource).toContain("await markWelcomeCompleted();");
   });

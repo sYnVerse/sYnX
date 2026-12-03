@@ -639,6 +639,21 @@ describe("PushPromptProvider + CalendarAccessSoftAsk (#134)", () => {
     expect(isModalVisible()).toBe(true);
   });
 
+  it("launch wait opens the soft-ask immediately on markChangelogSeen without an AppState bounce", async () => {
+    // Prior version settles the welcome tour (upgrade), leaving only What's New unsettled.
+    mocks.storage.set("last_seen_changelog_version", "v4.0.1");
+    mocks.storage.delete("synx_welcome_completed");
+    expect(await isChangelogSettled()).toBe(false);
+
+    mountProvider(true);
+    await flushAsync(4);
+    expect(isModalVisible()).toBe(false);
+
+    await markChangelogSeen();
+    await flushAsync();
+    expect(isModalVisible()).toBe(true);
+  });
+
   it("Turn on prompts for access and syncs cached tasks immediately when granted", async () => {
     mocks.calState.openSettingsShouldGrantLater = true;
     mountProvider(true);
