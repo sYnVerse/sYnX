@@ -10,6 +10,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "A short, skippable welcome tour shows what's new in sYnX 4 the first time you open the app, and you can reopen it anytime from Settings.",
+      },
+      {
         type: "IMPR",
         text: "Outdated native installs now show a full-screen update gate that opens the store or the latest preview download, instead of a dismissible in-app card.",
       },

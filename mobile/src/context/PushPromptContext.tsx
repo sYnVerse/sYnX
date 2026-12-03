@@ -33,6 +33,10 @@ import {
 } from "../services/calendar";
 import { collectCachedTasks } from "../services/calendarReconcile";
 import { getCachedListName } from "../services/listNames";
+import {
+  isWelcomeSettled,
+  waitUntilWelcomeSettled,
+} from "../services/welcomeTutorial";
 
 interface PushPromptContextType {
   /** Call when user sets a reminder — may show soft ask if previously declined. */
@@ -119,8 +123,12 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
     ranLaunchRef.current = true;
 
     let cancelled = false;
+    const welcomeWait = waitUntilWelcomeSettled();
     (async () => {
-      // Never overlay login; wait until What's New is dismissed (or already seen).
+      // Never overlay login; wait until welcome + What's New are dismissed (or already seen).
+      // The welcome wait resolves on the tour's completion event, not by polling.
+      await welcomeWait.settled;
+      if (cancelled) return;
       await waitUntilChangelogSettled();
       if (cancelled) return;
 
@@ -149,6 +157,7 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
 
     return () => {
       cancelled = true;
+      welcomeWait.cancel();
     };
   }, [enabled]);
 
@@ -193,7 +202,12 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
         return;
       }
 
-      if (!showSoftAsk && !showCalendarSoftAsk && (await isChangelogSettled())) {
+      if (
+        !showSoftAsk &&
+        !showCalendarSoftAsk &&
+        (await isWelcomeSettled()) &&
+        (await isChangelogSettled())
+      ) {
         const should = await shouldShowCalendarSoftAsk();
         if (should) {
           setShowCalendarSoftAsk(true);

@@ -57,8 +57,13 @@ import { useTheme } from "../context/ThemeContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
+import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MobileModal } from "../components/MobileModal";
 import { MOBILE_VERSION } from "../constants/changelog";
+import {
+  completeWelcomeForNewInstall,
+  shouldShowWelcomeTutorial,
+} from "../services/welcomeTutorial";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
 import { listOwnershipLabel, priorityColor } from "../utils/format";
 import { completeTaskFromRequest, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
@@ -141,6 +146,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
+  const [showWelcome, setShowWelcome] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
@@ -157,19 +163,37 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const taskSortPrefs = useTaskSortPreferences();
   const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
 
-  React.useEffect(() => {
-    async function checkChangelogVersion() {
-      try {
-        const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
-        if (lastSeen !== MOBILE_VERSION) {
-          setShowChangelog(true);
-        }
-      } catch (e) {
-        console.error("Failed to read changelog version", e);
+  const openChangelogIfNeeded = React.useCallback(async () => {
+    try {
+      const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
+      if (lastSeen !== MOBILE_VERSION) {
+        setShowChangelog(true);
       }
+    } catch (e) {
+      console.error("Failed to read changelog version", e);
     }
-    checkChangelogVersion();
   }, []);
+
+  React.useEffect(() => {
+    async function checkFirstRunModals() {
+      // The welcome tour normally runs on the signed-out screen. This is a fallback for
+      // new installs that reach the main app without seeing it (for example, a restored
+      // session). New installs see only the tour; upgrades see only What's New.
+      // Both helpers handle their own storage errors.
+      if (await shouldShowWelcomeTutorial()) {
+        setShowWelcome(true);
+        return;
+      }
+      await openChangelogIfNeeded();
+    }
+    checkFirstRunModals();
+  }, [openChangelogIfNeeded]);
+
+  const handleCompleteWelcome = async () => {
+    // Marks the current What's New as seen too, so it does not follow the tour.
+    await completeWelcomeForNewInstall();
+    setShowWelcome(false);
+  };
 
   const handleDismissChangelog = async () => {
     try {
@@ -1343,6 +1367,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onClose={() => setShowShareListModal(false)}
       />
 
+      <WelcomeTutorialModal visible={showWelcome} onComplete={handleCompleteWelcome} />
       <ChangelogModal visible={showChangelog} onClose={handleDismissChangelog} />
 
       <MobileModal
