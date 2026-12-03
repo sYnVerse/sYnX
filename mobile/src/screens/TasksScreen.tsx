@@ -10,7 +10,6 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
-  Modal,
   ScrollView,
 } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,6 +58,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
+import { MobileModal } from "../components/MobileModal";
 import { MOBILE_VERSION } from "../constants/changelog";
 import {
   markWelcomeCompleted,
@@ -1370,30 +1370,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <WelcomeTutorialModal visible={showWelcome} onComplete={handleCompleteWelcome} />
       <ChangelogModal visible={showChangelog} onClose={handleDismissChangelog} />
 
-      <Modal
+      <MobileModal
         visible={showActivity}
-        animationType="slide"
-        transparent
-        statusBarTranslucent
         onRequestClose={closeActivity}
+        keyboardAvoiding={false}
+        overlayColor="rgba(0,0,0,0.45)"
+        dismissAccessibilityLabel="Close activity"
+        contentStyle={[
+          styles.activitySheet,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.cardBorder,
+            paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+          },
+        ]}
       >
-        <View style={styles.activityOverlay}>
-          <TouchableOpacity
-            style={styles.activityDismiss}
-            activeOpacity={1}
-            onPress={closeActivity}
-            accessibilityLabel="Close activity"
-          />
-          <View
-            style={[
-              styles.activitySheet,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.cardBorder,
-                paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-              },
-            ]}
-          >
             <Text style={[styles.activityTitle, { color: theme.textPrimary }]}>Activity</Text>
             <Text style={[styles.activitySubtitle, { color: theme.textMuted }]}>
               Recent changes to this list (last 90 days). Only you can see this.
@@ -1481,9 +1472,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             >
               <Text style={styles.activityCloseText}>Close</Text>
             </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      </MobileModal>
     </View>
   );
 };
@@ -1556,14 +1545,6 @@ const styles = StyleSheet.create({
   switchListText: {
     fontSize: typography.sm,
     fontWeight: "700",
-  },
-  activityOverlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  activityDismiss: {
-    flex: 1,
   },
   activitySheet: {
     borderTopLeftRadius: 20,

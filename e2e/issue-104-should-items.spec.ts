@@ -34,7 +34,7 @@ test.describe("Issue #104 Should items (Web)", () => {
 
     const savedRow = page.locator("li", { hasText: rawPhrase });
     await expect(savedRow).toBeVisible();
-    await expect(savedRow.locator("span", { hasText: rawPhrase }).first()).toHaveText(rawPhrase);
+    await expect(savedRow.locator('[data-testid="task-title"]')).toHaveText(rawPhrase);
     await expect(savedRow).toContainText("None");
     await expect(savedRow.locator('button[title^="Reminder: "]')).toHaveCount(0);
 

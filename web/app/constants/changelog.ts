@@ -7,7 +7,16 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     version: "v6.1.0",
     date: "2026-12-02",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "NEW",
+        text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
+      },
+      {
+        type: "FIX",
+        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
+      },
+    ],
   },
   {
     version: "v6.0.0",

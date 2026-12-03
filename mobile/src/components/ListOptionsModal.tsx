@@ -1,18 +1,11 @@
 import React from "react";
-import {
-  Modal,
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-} from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Pin, Share2, Pencil, History, Trash2, Archive, ArchiveRestore } from "lucide-react-native";
 import { TodoList, formatListRowMeta } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
+import { MobileModal } from "./MobileModal";
 
 export interface ListOptionsModalProps {
   visible: boolean;
@@ -58,35 +51,19 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
   };
 
   return (
-    <Modal
+    <MobileModal
       visible={visible}
-      animationType="slide"
-      transparent
-      statusBarTranslucent
       onRequestClose={onClose}
+      dismissAccessibilityLabel="Dismiss list options"
+      contentStyle={[
+        styles.modalCard,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
     >
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <TouchableOpacity
-          style={styles.backdrop}
-          activeOpacity={1}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss list options"
-        />
-
-        <View
-          style={[
-            styles.modalCard,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
           <Text
             style={[styles.modalTitle, { color: theme.textPrimary }]}
             numberOfLines={1}
@@ -266,21 +243,11 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
           >
             <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Close</Text>
           </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    justifyContent: "flex-end",
-  },
-  backdrop: {
-    flex: 1,
-  },
   modalCard: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

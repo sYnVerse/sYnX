@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Modal,
   View,
   Text,
   StyleSheet,
@@ -12,6 +11,7 @@ import { X, Smartphone, Check } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 import { NO_PHONE_CARRIER_LABEL, PHONE_CARRIERS, findPhoneCarrier } from "../shared";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
+import { MobileModal } from "./MobileModal";
 
 interface PhoneCarrierPickerModalProps {
   visible: boolean;
@@ -37,8 +37,12 @@ export const PhoneCarrierPickerModal: React.FC<PhoneCarrierPickerModalProps> = (
   const selectedId = selectedCarrier ? findPhoneCarrier(selectedCarrier)?.id : "";
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+    <MobileModal
+      visible={visible}
+      onRequestClose={onClose}
+      presentation="center"
+      contentStyle={styles.centerContent}
+    >
         <SafeAreaView style={styles.safeContainer}>
           <View
             style={[
@@ -124,25 +128,21 @@ export const PhoneCarrierPickerModal: React.FC<PhoneCarrierPickerModalProps> = (
             </View>
           </View>
         </SafeAreaView>
-      </View>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.md,
-  },
-  safeContainer: {
-    width: "100%",
+  centerContent: {
     maxWidth: 440,
     maxHeight: "85%",
   },
+  safeContainer: {
+    width: "100%",
+    flexShrink: 1,
+  },
   modalCard: {
+    flexShrink: 1,
     borderRadius: 20,
     borderWidth: 1,
     overflow: "hidden",
