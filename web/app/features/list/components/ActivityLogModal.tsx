@@ -1,6 +1,7 @@
 import { Suspense, useState } from "react";
 import { Await, type FetcherWithComponents } from "react-router";
 import { describeListActivityAction, type ListActivityEntry } from "@synx/shared";
+import { WebModal } from "~/components/WebModal";
 import { formatActivityWhen } from "../format";
 
 interface ActivityLogModalProps {
@@ -18,59 +19,52 @@ export function ActivityLogModal({
   activityFetcher,
   activeListId,
 }: ActivityLogModalProps) {
-  if (!showActivityModal) return null;
-
   return (
-    <div
-      role="presentation"
-      onClick={() => setShowActivityModal(false)}
-      className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex justify-center overflow-y-auto p-4 transition-all duration-300 cursor-pointer"
+    <WebModal
+      open={showActivityModal}
+      onRequestClose={() => setShowActivityModal(false)}
+      layout="scroll"
+      panelClassName="max-w-lg w-full shadow-2xl p-6 relative overflow-hidden text-slate-100"
     >
-      <div
-        role="presentation"
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto bg-slate-900 border border-white/10 rounded-2xl max-w-lg w-full shadow-2xl p-6 relative overflow-hidden cursor-default text-slate-100"
-      >
-        <div className="flex items-center justify-between mb-4 border-b border-white/[0.08] pb-3">
-          <div>
-            <h3 className="text-lg font-extrabold text-slate-100 font-display">Activity</h3>
-            <p className="text-[11px] text-slate-400">
-              Recent changes to this list (last 90 days). Only you can see this.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowActivityModal(false)}
-            className="text-slate-400 hover:text-slate-200 transition-colors bg-transparent cursor-pointer"
-            aria-label="Close activity"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+      <div className="flex items-center justify-between mb-4 border-b border-white/[0.08] pb-3">
+        <div>
+          <h3 className="text-lg font-extrabold text-slate-100 font-display">Activity</h3>
+          <p className="text-[11px] text-slate-400">
+            Recent changes to this list (last 90 days). Only you can see this.
+          </p>
         </div>
-
-        <Suspense fallback={<ActivityLogLoadingSkeleton />}>
-          <Await resolve={listActivity}>
-            {(initialEntries) => (
-              <ActivityLogContent
-                initialEntries={initialEntries || []}
-                activityFetcher={activityFetcher}
-                activeListId={activeListId}
-              />
-            )}
-          </Await>
-        </Suspense>
-
         <button
           type="button"
           onClick={() => setShowActivityModal(false)}
-          className="w-full text-center text-xs font-bold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl py-3 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+          className="text-slate-400 hover:text-slate-200 transition-colors bg-transparent cursor-pointer"
+          aria-label="Close activity"
         >
-          Close
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
         </button>
       </div>
-    </div>
+
+      <Suspense fallback={<ActivityLogLoadingSkeleton />}>
+        <Await resolve={listActivity}>
+          {(initialEntries) => (
+            <ActivityLogContent
+              initialEntries={initialEntries || []}
+              activityFetcher={activityFetcher}
+              activeListId={activeListId}
+            />
+          )}
+        </Await>
+      </Suspense>
+
+      <button
+        type="button"
+        onClick={() => setShowActivityModal(false)}
+        className="w-full text-center text-xs font-bold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl py-3 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+      >
+        Close
+      </button>
+    </WebModal>
   );
 }
 

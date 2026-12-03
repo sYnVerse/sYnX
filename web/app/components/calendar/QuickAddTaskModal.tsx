@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 import { GuestContext } from "~/guest-context";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
@@ -8,6 +8,8 @@ import {
   computeWebQuickAddState,
   formatLocalBaseDay,
 } from "~/features/list/quick-add-form";
+import { WebModal } from "~/components/WebModal";
+import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
 
 export interface QuickAddTaskModalProps {
   date: Date;
@@ -28,6 +30,7 @@ export function QuickAddTaskModal({
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(null);
   const [now, setNow] = useState(0);
+  const [showDiscardPrompt, setShowDiscardPrompt] = useState(false);
 
   const baseDay = formatLocalBaseDay(date);
   const quickState = computeWebQuickAddState({
@@ -53,22 +56,34 @@ export function QuickAddTaskModal({
     return () => clearTimeout(timer);
   }, []);
 
+  const isDirty =
+    text.trim().length > 0 || manualPriority != null || dismissedTokens.length > 0;
+
+  const requestClose = () => {
+    if (isDirty) {
+      setShowDiscardPrompt(true);
+      return;
+    }
+    onClose();
+  };
+
+  const handleEscapeKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== "Escape" || showDiscardPrompt) return;
+    if (quickState.chips.length > 0) {
+      e.preventDefault();
+      const lastChip = quickState.chips[quickState.chips.length - 1];
+      setDismissedTokens((prev) =>
+        prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
+      );
+      return;
+    }
+    requestClose();
+  });
+
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (quickState.chips.length > 0) {
-        e.preventDefault();
-        const lastChip = quickState.chips[quickState.chips.length - 1];
-        setDismissedTokens((prev) =>
-          prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
-        );
-        return;
-      }
-      onClose();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [onClose, quickState.chips]);
+    window.addEventListener("keydown", handleEscapeKey);
+    return () => window.removeEventListener("keydown", handleEscapeKey);
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,18 +135,21 @@ export function QuickAddTaskModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      {/* Click outside to close */}
-      <div role="presentation" className="absolute inset-0 cursor-default" onClick={onClose} />
-      
-      <div className="relative w-full max-w-md bg-slate-900 border border-white/10 rounded-2xl p-5 shadow-2xl z-10 flex flex-col gap-4 animate-fade-in animate-scale-up">
+    <>
+    <WebModal
+      open
+      onRequestClose={requestClose}
+      variant="calendar"
+      closeOnEscape={false}
+      panelClassName="relative w-full max-w-md p-5 z-10 flex flex-col gap-4 animate-fade-in animate-scale-up"
+    >
         <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
           <div>
             <h3 className="font-display font-extrabold text-sm text-slate-50">Quick Add Task</h3>
             <p className="text-[10px] text-slate-400 mt-0.5">Scheduled for: {formattedDateStr}</p>
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="text-slate-500 hover:text-white p-1 hover:bg-white/[0.04] rounded-lg transition cursor-pointer flex items-center justify-center"
           >
             ✕
@@ -206,7 +224,7 @@ export function QuickAddTaskModal({
           <div className="flex items-center justify-end gap-2.5 mt-2 pt-3 border-t border-white/[0.06]">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="text-xs font-semibold text-slate-500 hover:text-slate-300 px-4 py-2 rounded-xl transition cursor-pointer"
             >
               Cancel
@@ -219,7 +237,17 @@ export function QuickAddTaskModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </WebModal>
+    <UnsavedChangesModal
+      open={showDiscardPrompt}
+      title="Unsaved changes"
+      message="You have unsaved task input. Discard it?"
+      onCancel={() => setShowDiscardPrompt(false)}
+      onDiscard={() => {
+        setShowDiscardPrompt(false);
+        onClose();
+      }}
+    />
+    </>
   );
 }

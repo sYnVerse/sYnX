@@ -1,13 +1,11 @@
 import React, { useState, useMemo, useRef } from "react";
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   TextInput,
   ScrollView,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   Animated,
@@ -42,6 +40,7 @@ import {
 } from "../hooks/useSetTodoCompleted";
 import { CompletedSectionHeader } from "./CompletedSectionHeader";
 import { SubtaskEditModal } from "./SubtaskEditModal";
+import { MobileModal } from "./MobileModal";
 
 interface DraggableSubtaskRowProps {
   st: TodoItem;
@@ -609,21 +608,19 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <View
-          style={[
-            styles.modalCard,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
+    <MobileModal
+      visible={visible}
+      onRequestClose={onClose}
+      dismissAccessibilityLabel="Dismiss breakdown"
+      contentStyle={[
+        styles.modalCard,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.taskTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
@@ -754,9 +751,6 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
           >
             <Text style={styles.saveBtnText}>Done</Text>
           </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-
       <SubtaskEditModal
         visible={!!editingSubtask}
         subtask={editingSubtask}
@@ -765,16 +759,11 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
           await updateSubtaskMutation.mutateAsync({ id, text, durationMinutes });
         }}
       />
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
   modalCard: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

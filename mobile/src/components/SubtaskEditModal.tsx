@@ -1,12 +1,10 @@
 import React, { useState } from "react";
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
 } from "react-native";
@@ -18,6 +16,8 @@ import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "..
 import { useToast } from "../context/ToastContext";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
 import { parseSubtaskDurationMinutes } from "../shared/mobile-ux";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
+import { MobileModal } from "./MobileModal";
 
 export interface SubtaskEditModalProps {
   visible: boolean;
@@ -92,37 +92,29 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
 
   if (!visible || !subtask) return null;
 
+  const isDirty =
+    text !== subtask.text ||
+    durationText !== (subtask.durationMinutes != null ? String(subtask.durationMinutes) : "");
+
+  const requestClose = () => {
+    if (saving) return;
+    confirmDiscardIfNeeded(isDirty, onClose);
+  };
+
   return (
-    <Modal
+    <MobileModal
       visible={visible}
-      animationType="slide"
-      transparent
-      statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={requestClose}
+      dismissAccessibilityLabel="Dismiss subtask editor"
+      contentStyle={[
+        styles.modalCard,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
     >
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <TouchableOpacity
-          style={styles.backdrop}
-          activeOpacity={1}
-          onPress={() => {
-            if (!saving) onClose();
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss subtask editor"
-        />
-        <View
-          style={[
-            styles.modalCard,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
           <View style={styles.headerRow}>
             <Text
               style={[styles.headerTitle, { color: theme.textPrimary }]}
@@ -132,7 +124,7 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
             </Text>
             <TouchableOpacity
               style={styles.closeBtn}
-              onPress={onClose}
+              onPress={requestClose}
               disabled={saving}
               accessibilityRole="button"
               accessibilityLabel="Close subtask editor"
@@ -190,7 +182,7 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
                 styles.cancelBtn,
                 { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
               ]}
-              onPress={onClose}
+              onPress={requestClose}
               disabled={saving}
               accessibilityRole="button"
               accessibilityLabel="Cancel subtask edit"
@@ -220,21 +212,11 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
               )}
             </TouchableOpacity>
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.5)",
-  },
-  backdrop: {
-    flex: 1,
-  },
   modalCard: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,

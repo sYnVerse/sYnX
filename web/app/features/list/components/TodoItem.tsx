@@ -60,6 +60,8 @@ export interface TodoItemProps {
     rescheduled: boolean;
     completion?: CompletionSummary | null;
   }) => void;
+  /** Opens the shared task/subtask details modal (list page). */
+  onOpenDetails?: (todo: Todo) => void;
   completionStatsByTodoId?: Record<string, TaskCompletionStats>;
   timerNow?: number;
   onTimerTick?: (now: number) => void;
@@ -80,6 +82,7 @@ export function TodoItem({
   onNotify,
   onBeforeSetCompleted,
   onTaskCompleted,
+  onOpenDetails,
   completionStatsByTodoId,
   timerNow = 0,
   onTimerTick,
@@ -222,8 +225,17 @@ export function TodoItem({
     isRecurring,
     estimatedMinutes: todo.durationMinutes ?? null,
   });
+  const openDetailsClickTimerRef = useRef<number | null>(null);
 
   const { active: activeSubtasks, completed: completedSubtasks } = splitCompletedTasks(subtasks);
+
+  useEffect(() => {
+    return () => {
+      if (openDetailsClickTimerRef.current != null) {
+        window.clearTimeout(openDetailsClickTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (showAddSubtask && subtaskInputRef.current) {
@@ -408,16 +420,43 @@ export function TodoItem({
           </form>
         ) : (
           <div className="flex-1 min-w-0 flex flex-col">
-            <span
-              className={`min-w-0 break-words lg:truncate transition-all duration-200 ${canEditText ? "cursor-pointer hover:text-white" : "cursor-default"} ${
-                isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"
-              } ${
+            <button
+              type="button"
+              data-testid="task-title"
+              aria-label={onOpenDetails ? `Open details for ${optimisticText}` : undefined}
+              disabled={!onOpenDetails && !canEditText}
+              className={`min-w-0 max-w-full text-left bg-transparent border-0 p-0 break-words lg:truncate transition-all duration-200 ${
+                onOpenDetails || canEditText ? "cursor-pointer hover:text-white" : "cursor-default"
+              } ${isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"} ${
                 optimisticCompleted
                   ? "line-through text-slate-500 italic opacity-50"
                   : ""
               }`}
-              title={optimisticText}
+              title={
+                onOpenDetails
+                  ? canEditText
+                    ? "Click for details · double-click to rename"
+                    : "Open details"
+                  : canEditText
+                    ? "Double-click to rename"
+                    : optimisticText
+              }
+              onClick={() => {
+                if (!onOpenDetails) return;
+                // Delay so a double-click rename can cancel opening the modal.
+                if (openDetailsClickTimerRef.current != null) {
+                  window.clearTimeout(openDetailsClickTimerRef.current);
+                }
+                openDetailsClickTimerRef.current = window.setTimeout(() => {
+                  openDetailsClickTimerRef.current = null;
+                  onOpenDetails(todo);
+                }, 250);
+              }}
               onDoubleClick={() => {
+                if (openDetailsClickTimerRef.current != null) {
+                  window.clearTimeout(openDetailsClickTimerRef.current);
+                  openDetailsClickTimerRef.current = null;
+                }
                 if (!optimisticCompleted && canEditText) {
                   setEditText(optimisticText);
                   setIsEditing(true);
@@ -425,7 +464,7 @@ export function TodoItem({
               }}
             >
               {renderHighlightedText(optimisticText, searchQuery)}
-            </span>
+            </button>
             {statsLine && (
               <span
                 data-testid="task-completion-stats"
@@ -648,6 +687,7 @@ export function TodoItem({
                 canEdit={canEdit}
                 onNotify={onNotify}
                 onTaskCompleted={onTaskCompleted}
+                onOpenDetails={onOpenDetails}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
@@ -688,6 +728,7 @@ export function TodoItem({
                 canEdit={canEdit}
                 onNotify={onNotify}
                 onTaskCompleted={onTaskCompleted}
+                onOpenDetails={onOpenDetails}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}

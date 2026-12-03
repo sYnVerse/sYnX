@@ -18,7 +18,7 @@ test.describe("Issue #212 Custom Manual sort order & tied-group reordering (Web)
     await addTask(page, "Task Gamma");
 
     const topLevelWrapper = page.locator("ul > div");
-    const topLevelTitles = page.locator("ul > div > li span[title]");
+    const topLevelTitles = page.locator('ul > div > li [data-testid="task-title"]');
     await expect(topLevelTitles).toHaveText(["Task Gamma", "Task Beta", "Task Alpha"]);
 
     // Switch to Manual via the toolbar hint link
@@ -71,7 +71,7 @@ test.describe("Issue #212 Custom Manual sort order & tied-group reordering (Web)
       await expect(betaContainer.locator("div.pl-6 li", { hasText: subName })).toBeVisible();
     }
 
-    const betaSubTitles = betaContainer.locator("div.pl-6 li span[title]");
+    const betaSubTitles = betaContainer.locator('div.pl-6 li [data-testid="task-title"]');
     await expect(betaSubTitles).toHaveText(["Sub Two", "Sub One"]);
 
     const subTwoRow = betaContainer.locator("div.pl-6 li", { hasText: "Sub Two" });
@@ -90,7 +90,7 @@ test.describe("Issue #212 Custom Manual sort order & tied-group reordering (Web)
     await expect(
       topLevelWrapper
         .filter({ hasText: "Task Beta" })
-        .locator("div.pl-6 li span[title]"),
+        .locator('div.pl-6 li [data-testid="task-title"]'),
     ).toHaveText(["Sub One", "Sub Two"]);
 
     // 4. Switch to Priority: promote "Task Alpha" to High, verify tied-only move behavior
