@@ -8,7 +8,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: MOBILE_VERSION,
     date: "2026-12-02",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "FIX",
+        text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
+      },
+    ],
   },
   {
     version: "v4.0.0",
