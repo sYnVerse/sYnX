@@ -110,7 +110,9 @@ export function CalendarView({
   }, [todos, pendingCompleteId, pendingCompleted, pendingTimerId, timerIntent, rawPendingStartedAt]);
 
   const editingTodo = editingTodoId
-    ? displayTodos.find((t) => t.id === editingTodoId) ?? null
+    ? displayTodos.find((t) => t.id === editingTodoId) ??
+      todos.find((t) => t.id === editingTodoId) ??
+      null
     : null;
 
   useEffect(() => {
@@ -514,7 +516,7 @@ export function CalendarView({
 
                           <button
                             type="button"
-                            onClick={() => canEdit && setEditingTodoId(todo.id)}
+                            onClick={() => setEditingTodoId(todo.id)}
                             className={`flex-1 min-w-0 text-left text-[10px] md:text-xs truncate text-slate-355 group-hover/task:text-white cursor-pointer
                               ${todo.completed ? "line-through text-slate-500 italic" : ""}`}
                           >
@@ -652,7 +654,7 @@ export function CalendarView({
 
                         <button
                           type="button"
-                          onClick={() => canEdit && setEditingTodoId(todo.id)}
+                          onClick={() => setEditingTodoId(todo.id)}
                           className={`text-left text-xs truncate text-slate-350 group-hover:text-white cursor-pointer
                             ${todo.completed ? "line-through text-slate-600 italic" : ""}`}
                         >
@@ -714,10 +716,12 @@ export function CalendarView({
         <EditTaskModal
           todo={editingTodo}
           canEdit={canEdit}
+          subtasks={todos.filter((t) => t.parentId === editingTodo.id)}
           completionStats={completionStatsByTodoId?.[editingTodo.id]}
           timerNow={timerNow}
           onTimerTick={onTimerTick}
           onNotify={onNotify}
+          onOpenTodo={(id) => setEditingTodoId(id)}
           onClose={() => setEditingTodoId(null)}
         />
       )}

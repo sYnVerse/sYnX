@@ -1,26 +1,22 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface UseListDialogsOptions {
   showUnsavedPrompt: boolean;
-  setShowUnsavedPrompt: (show: boolean) => void;
   showActivityModal: boolean;
-  setShowActivityModal: (show: boolean) => void;
   isChangelogOpen: boolean;
-  handleCloseChangelog: () => void;
   isProfileOpen: boolean;
-  requestCloseProfile: () => void;
+  /** Kept for call-site compatibility; Escape is owned by WebModal now. */
+  setShowUnsavedPrompt?: (show: boolean) => void;
+  setShowActivityModal?: (show: boolean) => void;
+  handleCloseChangelog?: () => void;
+  requestCloseProfile?: () => void;
 }
 
-export function useListDialogs({
-  showUnsavedPrompt,
-  setShowUnsavedPrompt,
-  showActivityModal,
-  setShowActivityModal,
-  isChangelogOpen,
-  handleCloseChangelog,
-  isProfileOpen,
-  requestCloseProfile,
-}: UseListDialogsOptions) {
+/**
+ * List-page dialog open state. Escape / outside dismiss are owned by WebModal
+ * on each dialog (including dirty ask-before-close and explicit-choice mode).
+ */
+export function useListDialogs(options: UseListDialogsOptions) {
   const [listToDelete, setListToDelete] = useState<{ id: string; name: string } | null>(null);
   const [listToRename, setListToRename] = useState<{ id: string; name: string } | null>(null);
   const [renameInput, setRenameInput] = useState("");
@@ -37,43 +33,15 @@ export function useListDialogs({
   const createListInputRef = useRef<HTMLInputElement>(null);
   const editCategoryInputRef = useRef<HTMLInputElement>(null);
 
-  const handleEscape = useEffectEvent(() => {
-    if (showUnsavedPrompt) {
-      setShowUnsavedPrompt(false);
-    } else if (showActivityModal) {
-      setShowActivityModal(false);
-    } else if (isChangelogOpen) {
-      handleCloseChangelog();
-    } else if (isProfileOpen) {
-      requestCloseProfile();
-    } else {
-      setListToRename(null);
-      setListToDelete(null);
-      setIsCreateListOpen(false);
-      setListToEditCategory(null);
-    }
-  });
-
   const isAnyModalOpen =
-    isProfileOpen ||
-    isChangelogOpen ||
+    options.isProfileOpen ||
+    options.isChangelogOpen ||
     !!listToRename ||
     !!listToDelete ||
     isCreateListOpen ||
     !!listToEditCategory ||
-    showUnsavedPrompt ||
-    showActivityModal;
-
-  useEffect(() => {
-    if (!isAnyModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleEscape();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isAnyModalOpen]);
+    options.showUnsavedPrompt ||
+    options.showActivityModal;
 
   useEffect(() => {
     if (listToRename) {

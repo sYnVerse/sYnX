@@ -5,13 +5,11 @@ import {
   SectionList,
   TouchableOpacity,
   StyleSheet,
-  Modal,
   TextInput,
   ScrollView,
   Platform,
   Alert,
   RefreshControl,
-  KeyboardAvoidingView,
   ActivityIndicator,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -64,6 +62,7 @@ import { useToast } from "../context/ToastContext";
 import { ListCardSkeleton } from "../components/SkeletonLoader";
 import { ListRow } from "../components/ListRow";
 import { EditListModal } from "../components/EditListModal";
+import { MobileModal } from "../components/MobileModal";
 import { ShareListModal } from "../components/ShareListModal";
 import {
   typography,
@@ -73,6 +72,7 @@ import {
   getSheetBottomPadding,
 } from "../theme/theme";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
 import {
   formatListRowMeta,
   buildListPreviewTasks,
@@ -461,27 +461,36 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     setActivityError(false);
   };
 
+  const isCreateListDirty =
+    newListName.trim() !== "" || selectedCategory !== null || customCategoryText.trim() !== "";
+
+  const closeCreateList = () => {
+    setNewListName("");
+    setCustomCategoryText("");
+    setSelectedCategory(null);
+    setModalVisible(false);
+  };
+
+  const requestCloseCreateList = () => {
+    if (createListMutation.isPending) return;
+    confirmDiscardIfNeeded(isCreateListDirty, closeCreateList);
+  };
+
   const sheetOverlay = (children: React.ReactNode, onClose: () => void) => (
-    <Modal visible animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.sheetOverlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <TouchableOpacity style={styles.sheetDismiss} activeOpacity={1} onPress={onClose} />
-        <View
-          style={[
-            styles.sheetContent,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
-          {children}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    <MobileModal
+      visible
+      onRequestClose={onClose}
+      contentStyle={[
+        styles.sheetContent,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
+      {children}
+    </MobileModal>
   );
 
   return (
@@ -1057,7 +1066,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             />
 
             <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalVisible(false)}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={requestCloseCreateList}>
                 <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1084,7 +1093,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               </TouchableOpacity>
             </View>
           </>,
-          () => setModalVisible(false)
+          requestCloseCreateList
         )}
 
       {/* Edit sheet */}
@@ -1391,14 +1400,6 @@ const styles = StyleSheet.create({
   sheetActionItemText: {
     fontSize: typography.sm,
     fontWeight: "600",
-  },
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
-  sheetDismiss: {
-    flex: 1,
   },
   sheetContent: {
     borderTopLeftRadius: 28,

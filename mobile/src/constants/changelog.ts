@@ -15,6 +15,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "FIX",
+        text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
+      },
+      {
+        type: "FIX",
         text: "Fixed home screen widget check-offs made while the app was closed so they are no longer lost or undone when the app starts back up.",
       },
     ],

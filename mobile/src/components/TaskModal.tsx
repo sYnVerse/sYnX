@@ -1,13 +1,11 @@
 import React, { useState, useEffect } from "react";
 import {
-  Modal,
   View,
   Text,
   TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
 } from "react-native";
@@ -39,6 +37,8 @@ import { useToast } from "../context/ToastContext";
 import { usePushPrompt } from "../context/PushPromptContext";
 import { useQuickAddPreferences } from "../hooks/useQuickAddPreferences";
 import { computeQuickAddFormState } from "../utils/quickAddForm";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
+import { MobileModal } from "./MobileModal";
 
 interface TaskModalProps {
   visible: boolean;
@@ -267,22 +267,34 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setSaving(false);
   };
 
+  const isDirty =
+    text.trim() !== initialText.trim() ||
+    manualPriority != null ||
+    manualRecurrence != null ||
+    manualDurationText != null ||
+    manualReminder != null ||
+    dismissedTokens.length > 0;
+
+  const requestClose = () => {
+    if (saving) return;
+    confirmDiscardIfNeeded(isDirty, onClose);
+  };
+
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={saving ? undefined : onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <View
-          style={[
-            styles.modalContainer,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
+    <MobileModal
+      visible={visible}
+      onRequestClose={requestClose}
+      overlayColor="rgba(0, 0, 0, 0.6)"
+      dismissAccessibilityLabel="Dismiss task editor"
+      contentStyle={[
+        styles.modalContainer,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
           <Text style={[styles.modalTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
             {isEditing ? "Edit Task" : "New Task"}
           </Text>
@@ -569,7 +581,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           <View style={styles.actions}>
             <TouchableOpacity
               style={styles.cancelButton}
-              onPress={onClose}
+              onPress={requestClose}
               disabled={saving}
               accessibilityRole="button"
               accessibilityLabel="Cancel"
@@ -616,9 +628,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               <Text style={[styles.deleteButtonText, { color: theme.danger }]}>Delete Task</Text>
             </TouchableOpacity>
           ) : null}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </MobileModal>
   );
 };
 
@@ -629,11 +639,6 @@ function startOfToday(): Date {
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.6)",
-    justifyContent: "flex-end",
-  },
   modalContainer: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
