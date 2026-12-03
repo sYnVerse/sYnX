@@ -225,6 +225,7 @@ export function CurrentListWidget(
                   if (t.isOverdue != null) restored.isOverdue = t.isOverdue;
                   if (t.isRunning != null) restored.isRunning = t.isRunning;
                   if (t.subtaskProgress != null) restored.subtaskProgress = t.subtaskProgress;
+                  if (t.hasOpenSubtasks != null) restored.hasOpenSubtasks = t.hasOpenSubtasks;
                   return restored;
                 });
                 const nextDone = isRecurring
@@ -327,6 +328,11 @@ export function CurrentListWidget(
             }
 
             if (props.canEdit) {
+              // A one-time task with open subtasks can't be checked off here: the
+              // checkbox opens the app, which asks whether to complete the subtasks too.
+              const opensAppToComplete =
+                Boolean(task.hasOpenSubtasks) &&
+                !(task.recurrence && task.recurrence !== 'none');
               return (
                 <Row
                   key={task.id}
@@ -341,10 +347,14 @@ export function CurrentListWidget(
                   {/* Only tapping the checkbox marks a task done; the rest of the row opens the task.
                       Drawn as a Box instead of a native CheckBox so our onClick worklet runs reliably. */}
                   <Button
-                    target={`complete:${task.id}`}
+                    target={
+                      opensAppToComplete
+                        ? `open:synx://list/${props.listId}?task=${task.id}&action=completeTask`
+                        : `complete:${task.id}`
+                    }
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
                     modifiers={[size(40, 32)]}
-                    onClick={() => {
+                    onClick={opensAppToComplete ? undefined : () => {
                       'worklet';
                       const now = Date.now();
                       const existingTasks = props.tasks || [];

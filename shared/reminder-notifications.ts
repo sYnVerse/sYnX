@@ -268,3 +268,73 @@ export function removeHandledNotificationOps(
   if (!handled.length) return [...pendingOps];
   return pendingOps.filter((op) => !handled.some((h) => sameNotificationOp(op, h)));
 }
+
+/**
+ * Follow-up notification shown when reminder Complete is tapped on a task that
+ * still has open subtasks. Complete can't open the app or ask a question from
+ * the notification shade, so this one asks the user to tap; the tap opens the
+ * app to the Yes / No / Cancel subtask question.
+ */
+export const SUBTASK_PROMPT_NOTIFICATION_KIND = "subtask_prompt";
+export const SUBTASK_PROMPT_NOTIFICATION_ID_PREFIX = "subtask_prompt_";
+
+export function subtaskPromptNotificationIdentifier(todoId: string): string {
+  return `${SUBTASK_PROMPT_NOTIFICATION_ID_PREFIX}${todoId}`;
+}
+
+/** Copy for the follow-up notification. */
+export function formatSubtaskPromptNotification(
+  taskTitle: string | undefined,
+  openSubtaskCount?: number
+): { title: string; body: string } {
+  const name = taskTitle?.trim();
+  const title = name ? `Finish "${name}"?` : "Finish this task?";
+  // The count is unknown when the task couldn't be checked (offline or slow).
+  if (openSubtaskCount === undefined) {
+    return {
+      title,
+      body: "We couldn't check its subtasks. Tap to finish it in the app.",
+    };
+  }
+  const count =
+    openSubtaskCount === 1 ? "1 open subtask" : `${openSubtaskCount} open subtasks`;
+  return {
+    title,
+    body: `It still has ${count}. Tap to choose whether to complete them too.`,
+  };
+}
+
+export interface SubtaskPromptNotificationTap {
+  notificationId: string;
+  todoId: string;
+  listId?: string;
+}
+
+/**
+ * Returns the task to ask about when the user tapped the follow-up subtask
+ * notification. Ignores plain "notification received" events (no action) and
+ * every other notification.
+ */
+export function extractSubtaskPromptNotificationTap(
+  rawEvent: unknown
+): SubtaskPromptNotificationTap | null {
+  const root = asRecord(rawEvent);
+  if (!root) return null;
+  const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
+  if (!event || !nonEmptyString(event.actionIdentifier)) return null;
+
+  const notification = asRecord(event.notification);
+  const request = asRecord(notification?.request);
+  const content = asRecord(request?.content);
+  const data = asRecord(content?.data);
+  if (data?.kind !== SUBTASK_PROMPT_NOTIFICATION_KIND) return null;
+
+  const todoId = nonEmptyString(data.todoId);
+  if (!todoId) return null;
+  const listId = nonEmptyString(data.listId);
+  return {
+    notificationId: typeof request?.identifier === "string" ? request.identifier : "",
+    todoId,
+    ...(listId ? { listId } : {}),
+  };
+}

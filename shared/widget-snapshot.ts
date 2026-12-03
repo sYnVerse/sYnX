@@ -25,6 +25,11 @@ export interface WidgetTaskItem {
   isOverdue?: boolean;
   isRunning?: boolean;
   subtaskProgress?: string;
+  /**
+   * True when the task has open subtasks. The widget's checkbox then opens the
+   * app to ask what to do with them instead of checking the task off directly.
+   */
+  hasOpenSubtasks?: boolean;
   /** Set while checked off on the widget and held in place for the undo window. */
   pendingCompletedAt?: number;
 }
@@ -157,6 +162,7 @@ export function buildListWidgetSnapshot(
       isOverdue,
       isRunning: t.startedAt ? true : undefined,
       subtaskProgress,
+      hasOpenSubtasks: hasOpenWidgetSubtasks(t, subtasks),
     };
   });
 
@@ -178,6 +184,12 @@ export function buildListWidgetSnapshot(
     isLoggedIn: true,
     lastUpdated: now,
   };
+}
+
+/** Open (not done, not pending delete) subtasks from the flat list or nested on the task. */
+function hasOpenWidgetSubtasks(task: TodoItem, flatSubtasks: readonly TodoItem[]): true | undefined {
+  const isOpen = (s: TodoItem) => !s.completed && !s.pendingDelete;
+  return flatSubtasks.some(isOpen) || (task.subtasks ?? []).some(isOpen) ? true : undefined;
 }
 
 /**
@@ -213,6 +225,10 @@ export function buildUpNextWidgetSnapshot(
           : undefined,
         isOverdue,
         isRunning: t.startedAt ? true : undefined,
+        hasOpenSubtasks: hasOpenWidgetSubtasks(
+          t,
+          (todos || []).filter((s) => s.parentId === t.id)
+        ),
       };
     });
 
