@@ -101,7 +101,18 @@ export function useGuestLists({
 
     switch (intent) {
       case "create": {
-        const targetParentId = payload.parentId || null;
+        const rawParentId = payload.parentId || null;
+        const parentTask = rawParentId
+          ? (targetList?.todos || []).find((t) => t.id === rawParentId)
+          : undefined;
+        // Never attach subtasks to completed tasks, missing parents, or another subtask.
+        const targetParentId =
+          rawParentId && parentTask && !parentTask.completed && !parentTask.parentId
+            ? rawParentId
+            : null;
+        if (rawParentId && !targetParentId) {
+          break;
+        }
         const scopeOrders = (targetList?.todos || [])
           .filter((t) => (t.parentId ?? null) === targetParentId && typeof t.sortOrder === "number")
           .map((t) => t.sortOrder as number);
@@ -152,6 +163,13 @@ export function useGuestLists({
         const subtaskAction = payload.subtaskAction as "complete" | "promote" | undefined;
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
+          const target = l.todos.find((t) => t.id === payload.id);
+          if (target && !payload.completed && target.parentId) {
+            const parent = l.todos.find((t) => t.id === target.parentId);
+            if (parent?.completed) {
+              return l;
+            }
+          }
           const updatedTodos = subtaskAction
             ? applySetCompletedWithSubtasksLocal(
                 l.todos,
@@ -280,7 +298,15 @@ export function useGuestLists({
       case "clearCompleted": {
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
-          return { ...l, todos: l.todos.filter((t) => !t.completed) };
+          const deletedIds = new Set(l.todos.filter((t) => t.completed).map((t) => t.id));
+          return {
+            ...l,
+            todos: l.todos
+              .filter((t) => !t.completed)
+              .map((t) =>
+                t.parentId && deletedIds.has(t.parentId) ? { ...t, parentId: undefined } : t
+              ),
+          };
         });
         break;
       }

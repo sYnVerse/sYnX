@@ -5,7 +5,11 @@ import {
   type PendingDeleteRequest,
   type TaskCreatorInfo,
 } from "@synx/shared";
-import { TodoManager, type TodoRow } from "./to-do-manager";
+import {
+  TodoManager,
+  buildPromoteOrphanedSubtasksStatements,
+  type TodoRow,
+} from "./to-do-manager";
 import { sendFCMPushNotification } from "./fcm.server";
 
 export type { DeleteTargetType, PendingDeleteRequest };
@@ -234,7 +238,8 @@ export async function requestOrPerformDelete(
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
 async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<void> {
-  const statements: D1PreparedStatement[] = [];
+  const promoteStmts = await buildPromoteOrphanedSubtasksStatements(db, listId, ids);
+  const statements: D1PreparedStatement[] = [...promoteStmts];
   for (const id of ids) {
     statements.push(
       db.prepare("DELETE FROM todos WHERE id = ? AND list_id = ?").bind(id, listId)
@@ -265,9 +270,11 @@ async function performDelete(
     await db
       .prepare(
         `DELETE FROM pending_delete_requests
-         WHERE list_id = ? AND target_type = 'task' AND target_id = ?`
+         WHERE list_id = ?
+           AND target_type = 'task'
+           AND (target_id = ? OR target_id NOT IN (SELECT id FROM todos WHERE list_id = ?))`
       )
-      .bind(listId, targetId)
+      .bind(listId, targetId, listId)
       .run();
     return;
   }

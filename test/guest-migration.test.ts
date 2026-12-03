@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { remapGuestTodoIds } from "../backend/services/guest-migration";
+import {
+  prepareGuestMigrationTodos,
+  remapGuestTodoIds,
+} from "../backend/services/guest-migration";
 
 function sequentialIds(): () => string {
   let n = 0;
@@ -53,5 +56,35 @@ describe("guest list migration id remapping", () => {
     expect(result.map((t) => t.id)).not.toContain("b");
     expect(new Set(result.map((t) => t.id)).size).toBe(2);
     expect(result[1].parentId).toBe(result[0].id);
+  });
+
+  it("orders parents first, flattens nested subtasks, and promotes open subtasks under completed parents (#283)", () => {
+    const prepared = prepareGuestMigrationTodos(
+      [
+        { id: "grandchild", parentId: "child", completed: false, text: "Grandchild" },
+        { id: "child", parentId: "open-parent", completed: false, text: "Child" },
+        { id: "open-child-of-done", parentId: "done-parent", completed: false, text: "Orphan open" },
+        { id: "done-child-of-done", parentId: "done-parent", completed: true, text: "Done sub" },
+        { id: "done-parent", completed: true, text: "Done parent" },
+        { id: "open-parent", completed: false, text: "Open parent" },
+      ],
+      sequentialIds(),
+    );
+
+    const byText = new Map(prepared.map((e) => [e.todo.text, e]));
+    // Top-level rows come before any subtask rows so FK constraints always pass.
+    const firstSubIdx = prepared.findIndex((e) => e.parentId !== null);
+    expect(firstSubIdx).toBeGreaterThan(0);
+    for (let i = firstSubIdx; i < prepared.length; i++) {
+      expect(prepared[i].parentId).not.toBeNull();
+    }
+
+    // Open subtask stays attached to open parent.
+    expect(byText.get("Child")?.parentId).toBe(byText.get("Open parent")?.id);
+    // Completed subtask stays attached to completed parent.
+    expect(byText.get("Done sub")?.parentId).toBe(byText.get("Done parent")?.id);
+    // Legacy nested grandchild & open subtask under completed parent are promoted to top-level.
+    expect(byText.get("Grandchild")?.parentId).toBeNull();
+    expect(byText.get("Orphan open")?.parentId).toBeNull();
   });
 });

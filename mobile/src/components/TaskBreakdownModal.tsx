@@ -48,6 +48,7 @@ import { MobileModal } from "./MobileModal";
 interface DraggableSubtaskRowProps {
   st: TodoItem;
   canEdit: boolean;
+  parentCompleted: boolean;
   canDrag: boolean;
   isDragging: boolean;
   isPending: boolean;
@@ -64,6 +65,7 @@ interface DraggableSubtaskRowProps {
 const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
   st,
   canEdit,
+  parentCompleted,
   canDrag,
   isDragging,
   isPending,
@@ -129,18 +131,24 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
         ]}
       >
         <TouchableOpacity
-          disabled={!canEdit}
+          disabled={!canEdit || (parentCompleted && st.completed)}
           style={[
             styles.checkboxHit,
-            (!canEdit || isPending) && { opacity: canEdit ? 0.85 : 0.7 },
+            (!canEdit || isPending || (parentCompleted && st.completed)) && {
+              opacity: canEdit && !(parentCompleted && st.completed) ? 0.85 : 0.6,
+            },
           ]}
           onPress={() => onToggleCompleted(st)}
           accessibilityRole="checkbox"
           accessibilityState={{
             checked: st.completed,
-            disabled: !canEdit,
+            disabled: !canEdit || (parentCompleted && st.completed),
           }}
-          accessibilityLabel={`Mark subtask ${st.completed ? "incomplete" : "complete"}`}
+          accessibilityLabel={
+            parentCompleted && st.completed
+              ? "Reopen parent task first to reopen this subtask"
+              : `Mark subtask ${st.completed ? "incomplete" : "complete"}`
+          }
         >
           <View
             style={[
@@ -516,8 +524,14 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     }, 0);
   }, [subtasks]);
 
+  const resolvedParent = useMemo(() => {
+    if (!task) return null;
+    return listTodos?.find((t) => t.id === task.id) ?? task;
+  }, [task, listTodos]);
+  const isParentCompleted = Boolean(resolvedParent?.completed);
+
   const handleAddSubtask = () => {
-    if (!newSubtaskText.trim() || !canEdit) return;
+    if (!newSubtaskText.trim() || !canEdit || isParentCompleted) return;
     addSubtaskMutation.mutate({
       text: newSubtaskText.trim(),
       durationMinutes: null,
@@ -598,12 +612,18 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
         key={st.id}
         st={st}
         canEdit={canEdit}
+        parentCompleted={isParentCompleted}
         canDrag={canDrag}
         isDragging={draggingSubtaskId === st.id}
         isPending={isPendingId(st.id)}
         isSlowPending={isSlowPendingId(st.id)}
         onToggleCompleted={(target) => {
           if (!canEdit) return;
+          if (isParentCompleted && target.completed) {
+            triggerErrorHaptic(hapticsEnabled);
+            showError("Reopen the parent task first.");
+            return;
+          }
           setCompleted({ id: target.id, completed: target.completed });
         }}
         onEdit={() => {
@@ -717,7 +737,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
             )}
           </ScrollView>
 
-          {canEdit && (
+          {canEdit && !isParentCompleted ? (
             <View style={[styles.addInputRow, { borderColor: theme.inputBorder }]}>
               <TextInput
                 style={[
@@ -756,7 +776,11 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
                 )}
               </TouchableOpacity>
             </View>
-          )}
+          ) : canEdit && isParentCompleted ? (
+            <Text style={[styles.reorderHintText, { color: theme.textMuted, paddingVertical: 8 }]}>
+              Reopen the parent task first to add or reopen subtasks.
+            </Text>
+          ) : null}
 
           <TouchableOpacity
             style={[styles.saveBtn, { backgroundColor: theme.accent }]}

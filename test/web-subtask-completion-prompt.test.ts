@@ -611,5 +611,23 @@ describe("web subtask completion prompt (#213)", () => {
     expect(afterPromote.find((t) => t.id === openSubPromote.id)?.parentId).toBeUndefined();
     expect(afterPromote.find((t) => t.id === openSubPromote.id)?.completed).toBe(false);
     expect(afterPromote.find((t) => t.id === doneSubPromote.id)?.parentId).toBe(parentPromote.id);
+
+    // Server enforces 409 open_subtasks when completing a parent with open subtasks without subtaskAction (#283)
+    const parentGuarded = await manager.create("Guarded Parent");
+    await manager.create("Guarded Open Sub", "none", undefined, parentGuarded.id);
+    const guardRes = await postSetCompleted({
+      id: parentGuarded.id,
+      completed: "true",
+    });
+    expect(guardRes.status).toBe(409);
+    expect(guardRes.data).toMatchObject({ code: "open_subtasks", openSubtaskCount: 1 });
+
+    // Reopening a completed subtask under a completed parent is blocked with 409 parent_completed (#283)
+    const reopenSub = await postSetCompleted({
+      id: doneSubPromote.id,
+      completed: "false",
+    });
+    expect(reopenSub.status).toBe(409);
+    expect(reopenSub.data).toMatchObject({ code: "parent_completed" });
   });
 });
