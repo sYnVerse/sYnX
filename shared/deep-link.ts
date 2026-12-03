@@ -5,12 +5,22 @@ export interface ParsedDeepLink {
   /**
    * - `newTask`: open the new task form.
    * - `pickPinnedList`: open the Lists tab to choose the Pinned List widget's list.
+   * - `completeTask`: check off `taskId`, asking first about its open subtasks
+   *   (used when a widget or reminder can't show that question itself).
    */
-  action: "newTask" | "pickPinnedList" | null;
+  action: "newTask" | "pickPinnedList" | "completeTask" | null;
 }
 
 /** Opened by the Pinned List widget's switch button to choose which list it shows. */
 export const PICK_PINNED_LIST_URL = "synx://pick-pinned-list";
+
+/**
+ * Opens the app to check off a task, showing the Yes / No / Cancel subtask
+ * question when it still has open subtasks. Widgets build the same URL inline.
+ */
+export function buildCompleteTaskDeepLink(listId: string, taskId: string): string {
+  return `synx://list/${encodeURIComponent(listId)}?task=${encodeURIComponent(taskId)}&action=completeTask`;
+}
 
 const RESERVED_PATHS = new Set(["login", "logout", "mobile", "callback", "api"]);
 
@@ -20,6 +30,7 @@ const RESERVED_PATHS = new Set(["login", "logout", "mobile", "callback", "api"])
  * - `synx://list/<listId>`
  * - `synx://list/<listId>?task=<taskId>`
  * - `synx://list/<listId>?action=newTask`
+ * - `synx://list/<listId>?task=<taskId>&action=completeTask`
  * - `synx://quick-add?listId=<listId>`
  * - `synx://quick-add`
  * - `synx://<uuid>`
@@ -56,6 +67,8 @@ export function parseDeepLinkUrl(rawUrl: string | null | undefined): ParsedDeepL
     const actionParam = parsed.searchParams.get("action");
     if (actionParam === "newTask" || host === "quick-add") {
       action = "newTask";
+    } else if (actionParam === "completeTask") {
+      action = "completeTask";
     }
 
     const taskParam = parsed.searchParams.get("task")?.trim() || null;
@@ -105,6 +118,8 @@ export function parseDeepLinkUrl(rawUrl: string | null | undefined): ParsedDeepL
     }
     if (trimmed.includes("action=newTask") || trimmed.includes("quick-add")) {
       action = "newTask";
+    } else if (trimmed.includes("action=completeTask")) {
+      action = "completeTask";
     }
   }
 

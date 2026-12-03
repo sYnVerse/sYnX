@@ -22,6 +22,13 @@ import {
   classifyWidgetReplayError,
   applySetCompletedLocal,
   isRepeatingTaskRecurrence,
+  shouldPromptSubtaskCompletion,
+  getIncompleteSubtasks,
+  buildCompleteTaskDeepLink,
+  SUBTASK_PROMPT_NOTIFICATION_KIND,
+  subtaskPromptNotificationIdentifier,
+  formatSubtaskPromptNotification,
+  extractSubtaskPromptNotificationTap,
   type PushPermissionStatus,
   type PendingNotificationOp,
   type TodoItem,
@@ -30,6 +37,8 @@ import { reconcileTasksWithNativeCalendar, syncTaskToNativeCalendar } from "./ca
 import { getCachedListName } from "./listNames";
 import { readSnoozeMinutesForNotification } from "./snoozePreferences";
 import { syncAllWidgets } from "./widgetSync";
+import { QUERY_CACHE_STORAGE_KEY } from "./storage";
+import { requestTaskCompletePrompt } from "./taskCompleteRequests";
 
 export { SOFT_ASK_REASK_MS };
 export type { PushPermissionStatus };
@@ -390,6 +399,180 @@ function findTodoInQueryCaches(
   return undefined;
 }
 
+type LocalTodoLookup = { todo: TodoItem; listTodos: TodoItem[] };
+
+function findTodoWithListInQueryCaches(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todoId: string
+): LocalTodoLookup | undefined {
+  if (!queryClient) return undefined;
+  const lists: (TodoItem[] | undefined)[] = [];
+  if (listId) lists.push(queryClient.getQueryData<TodoItem[]>(["todos", listId]));
+  for (const [, data] of queryClient.getQueriesData<TodoItem[]>({ queryKey: ["todos"] })) {
+    lists.push(data);
+  }
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    const todo = findTodoInList(list, todoId);
+    if (todo) return { todo, listTodos: list };
+  }
+  return undefined;
+}
+
+/**
+ * Reads a task and its list from the app's saved query cache on disk. Used when
+ * a notification action runs without the app open (no in-memory cache yet).
+ */
+async function findTodoInPersistedCache(
+  listId: string | undefined,
+  todoId: string
+): Promise<LocalTodoLookup | undefined> {
+  try {
+    const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as {
+      clientState?: { queries?: { queryKey?: unknown; state?: { data?: unknown } }[] };
+    };
+    const queries = parsed?.clientState?.queries ?? [];
+    const todoLists = queries
+      .filter((q) => Array.isArray(q.queryKey) && q.queryKey[0] === "todos")
+      .sort((a, b) => {
+        // Prefer the reminder's own list.
+        const aOwn = Array.isArray(a.queryKey) && a.queryKey[1] === listId ? 0 : 1;
+        const bOwn = Array.isArray(b.queryKey) && b.queryKey[1] === listId ? 0 : 1;
+        return aOwn - bOwn;
+      });
+    for (const q of todoLists) {
+      const list = q.state?.data;
+      if (!Array.isArray(list)) continue;
+      const todo = findTodoInList(list as TodoItem[], todoId);
+      if (todo) return { todo, listTodos: list as TodoItem[] };
+    }
+  } catch {
+    // Missing or unreadable cache: treat the task as unknown.
+  }
+  return undefined;
+}
+
+async function findTodoLocally(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todoId: string
+): Promise<LocalTodoLookup | undefined> {
+  return (
+    findTodoWithListInQueryCaches(queryClient, listId, todoId) ??
+    (await findTodoInPersistedCache(listId, todoId))
+  );
+}
+
+/** How long a reminder Complete waits for the server before it stops and asks. */
+const SERVER_LOOKUP_TIMEOUT_MS = 5000;
+
+type ServerLookupResult =
+  | { status: "found"; lookup: LocalTodoLookup }
+  | { status: "missing" }
+  | { status: "failed" };
+
+/**
+ * The task isn't saved on this phone, so ask the server for its list (the
+ * task and its subtasks come back together). Gives up after a few seconds.
+ * "failed" covers offline, errors, timeouts and a reminder with no list.
+ */
+async function fetchTodoFromServer(
+  listId: string | undefined,
+  todoId: string
+): Promise<ServerLookupResult> {
+  if (!listId) return { status: "failed" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller?.abort();
+        reject(new Error("Timed out"));
+      }, SERVER_LOOKUP_TIMEOUT_MS);
+    });
+    const res = await Promise.race([
+      apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+        timeout: SERVER_LOOKUP_TIMEOUT_MS,
+        ...(controller ? { signal: controller.signal } : {}),
+      }),
+      timeout,
+    ]);
+    const todos = res?.data?.todos;
+    if (!Array.isArray(todos)) return { status: "failed" };
+    const todo = findTodoInList(todos as TodoItem[], todoId);
+    return todo ? { status: "found", lookup: { todo, listTodos: todos as TodoItem[] } } : { status: "missing" };
+  } catch {
+    return { status: "failed" };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Reminder Complete on a one-time task that still has open subtasks (or that
+ * couldn't be checked): don't check it off from the notification. If the app is
+ * in front, go straight to the Yes / No / Cancel question; otherwise show a
+ * follow-up notification whose tap opens the app to that question.
+ *
+ * `local` is the task as found on this phone or the server. When it is missing
+ * (the server couldn't be reached) the follow-up is always posted, because the
+ * app can't be relied on to know the task yet.
+ */
+async function askAboutOpenSubtasks(
+  payload: { todoId: string; listId?: string; notificationId: string; title?: string },
+  local: LocalTodoLookup | undefined
+): Promise<void> {
+  if (payload.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
+    await Notifications.dismissNotificationAsync(payload.notificationId).catch(() => {});
+  }
+  const listId = payload.listId ?? local?.todo.listId;
+  if (local && AppState.currentState === "active" && listId) {
+    requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, payload.todoId));
+    return;
+  }
+  const openCount = local ? getIncompleteSubtasks(local.todo, local.listTodos).length : undefined;
+  const copy = formatSubtaskPromptNotification(
+    // The reminder's title may be the list name, so only name the task when it's known.
+    local ? local.todo.text || payload.title : undefined,
+    openCount
+  );
+  await Notifications.scheduleNotificationAsync({
+    identifier: subtaskPromptNotificationIdentifier(payload.todoId),
+    content: {
+      title: copy.title,
+      body: copy.body,
+      sound: false,
+      data: {
+        kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
+        todoId: payload.todoId,
+        ...(listId ? { listId } : {}),
+      },
+    },
+    trigger: Platform.OS === "android" ? { channelId: "task_reminders" } : null,
+  }).catch(() => {});
+}
+
+/**
+ * The user tapped the follow-up subtask notification: open the task's list and
+ * ask Yes / No / Cancel (the app re-checks the subtasks first).
+ */
+async function handleSubtaskPromptTap(
+  tap: { todoId: string; listId?: string; notificationId: string },
+  queryClient: QueryClient | undefined
+): Promise<void> {
+  if (tap.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
+    await Notifications.dismissNotificationAsync(tap.notificationId).catch(() => {});
+  }
+  const listId =
+    tap.listId ?? (await findTodoLocally(queryClient, undefined, tap.todoId))?.todo.listId;
+  if (listId) {
+    requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, tap.todoId));
+  }
+}
+
 function patchTodoInQueryCaches(
   queryClient: QueryClient | undefined,
   listId: string | undefined,
@@ -491,6 +674,14 @@ export async function handleReminderNotificationAction(
   rawEvent: unknown,
   queryClient?: QueryClient
 ): Promise<boolean> {
+  const promptTap = extractSubtaskPromptNotificationTap(rawEvent);
+  if (promptTap) {
+    const tapKey = getActionDedupKey(rawEvent, promptTap.notificationId, promptTap.todoId, "tap");
+    if (shouldDeduplicateAction(tapKey, Date.now())) return false;
+    await handleSubtaskPromptTap(promptTap, queryClient);
+    return true;
+  }
+
   const payload = extractReminderNotificationActionPayload(rawEvent);
   if (!payload) return false;
 
@@ -506,6 +697,25 @@ export async function handleReminderNotificationAction(
   }
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
+    // Never complete subtasks without asking: a one-time task with open subtasks
+    // goes to the in-app question instead. The decision uses this phone's data;
+    // if the task isn't saved here, the server is asked first. If the server
+    // can't be reached (offline, error, or too slow) nothing is checked off, and
+    // the follow-up notification lets the user decide in the app.
+    let local = await findTodoLocally(queryClient, payload.listId, payload.todoId);
+    if (!local) {
+      const fromServer = await fetchTodoFromServer(payload.listId, payload.todoId);
+      if (fromServer.status === "failed") {
+        await askAboutOpenSubtasks(payload, undefined);
+        return true;
+      }
+      if (fromServer.status === "found") local = fromServer.lookup;
+    }
+    if (local && shouldPromptSubtaskCompletion(local.todo, true, local.listTodos)) {
+      await askAboutOpenSubtasks(payload, local);
+      return true;
+    }
+
     await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
     patchTodoInQueryCaches(queryClient, payload.listId, payload.todoId, (item) =>
       applySetCompletedLocal(item, true).todo
@@ -737,6 +947,19 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
           void handleReminderNotificationAction(response, queryClient);
         })
       : null;
+
+  // A tap on the follow-up subtask notification that launched the app may have
+  // landed before the listener above existed.
+  const launchResponse =
+    typeof Notifications.getLastNotificationResponse === "function"
+      ? Notifications.getLastNotificationResponse()
+      : null;
+  if (launchResponse && extractSubtaskPromptNotificationTap(launchResponse)) {
+    if (typeof Notifications.clearLastNotificationResponse === "function") {
+      Notifications.clearLastNotificationResponse();
+    }
+    void handleReminderNotificationAction(launchResponse, queryClient);
+  }
 
   const appStateSub = AppState.addEventListener("change", (nextState) => {
     if (nextState === "active") {

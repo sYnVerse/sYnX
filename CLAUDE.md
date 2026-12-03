@@ -18,7 +18,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs these on every pull request, so
 - `npm run test:e2e` (Playwright E2E UI suite: guest, signed-in auth/profile, lists/tasks, and shared lists, run against local wrangler dev)
 - `npm run typecheck` (web, backend, and root; must report 0 errors) and `npm run typecheck:mobile-tests` (root tests that import mobile code, checked with the mobile types)
 - `cd mobile && npm run typecheck`
-- `cd mobile && npm run doctor` when `mobile/` or `shared/` changes (see below)
+- `cd mobile && npm run doctor` when `mobile/` or `shared/` changes (see below). GitHub Actions still runs this, but a failure is a warning only and does not fail the Mobile check.
 - `cd mobile && npm run lint` when `mobile/` or `shared/` changes (Expo's ESLint setup in `mobile/eslint.config.js`; `--max-warnings 0`, so warnings fail CI too)
 
 Tests that import mobile code (and so React Native) go in `test/tsconfig.mobile.json` and the root `tsconfig.json` exclude list, not the web typecheck.
@@ -55,8 +55,9 @@ The web end-to-end suite lives in `e2e/` and runs with `npm run test:e2e` agains
 
 ## Mobile dependency check (expo-doctor)
 
-- After any change to mobile dependencies (`mobile/package.json` or `package-lock.json`), and before any mobile build or release, run `cd mobile && npm run doctor`. It runs `expo-doctor`, the same check the EAS build runs. Use Node 22.13 or newer.
+- After any change to mobile dependencies (`mobile/package.json` or `package-lock.json`), and before any mobile build or release, run `cd mobile && npm run doctor`. It runs `expo-doctor`. Use Node 22.13 or newer.
 - If a check fails because package versions don't match the Expo SDK, fix it with `cd mobile && npx expo install --fix` (updates `package.json` and the lockfile together), then run the doctor again until all checks pass. Don't hand-edit versions or silence checks; report anything it can't fix.
+- In GitHub Actions, a failed `expo-doctor` run is a warning, not a required gate, so Expo package patch-version drift does not block a merge. Do not bump Expo or React Native versions just to clear that warning unless asked.
 
 ## Database schema (D1 migrations)
 

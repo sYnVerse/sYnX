@@ -6,6 +6,12 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-02",
+    title: "What's new?",
+    changes: [],
+  },
+  {
+    version: "v4.0.0",
     date: "2026-12-01",
     title: "What's new?",
     changes: [
@@ -36,6 +42,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "IMPR",
         text: "View activity is now available for all of your lists, including private lists.",
+      },
+      {
+        type: "IMPR",
+        text: "Checking off a task that has open subtasks from a home screen widget or a reminder notification now opens the app and asks whether to complete the subtasks too, keep them open, or cancel. Other tasks still check off right away. If your phone can't check a task's subtasks (for example, you're offline), you get a follow-up notification to finish it in the app instead.",
       },
       {
         type: "FIX",
