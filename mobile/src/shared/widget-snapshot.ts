@@ -448,14 +448,15 @@ export type WidgetReplayOutcome =
   | { op: WidgetPendingOp; status: "retry" };
 
 /**
- * Classifies a failed replay. Client errors other than 401/408/429 (for example
+ * Classifies a failed replay. Client errors other than 401/408/426/429 (for example
  * the task was deleted, or edit access was removed) can never succeed, so they
  * are dropped. Everything else (offline, timeouts, server errors, an expired
- * session) stays queued and is retried on the next drain.
+ * session, or a temporary Upgrade Required) stays queued and is retried on the
+ * next drain — including after the user installs a required native update.
  */
 export function classifyWidgetReplayError(status: number | undefined | null): "rejected" | "retry" {
   if (typeof status !== "number") return "retry";
-  if (status === 401 || status === 408 || status === 429) return "retry";
+  if (status === 401 || status === 408 || status === 426 || status === 429) return "retry";
   return status >= 400 && status < 500 ? "rejected" : "retry";
 }
 

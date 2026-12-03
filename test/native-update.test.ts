@@ -6,8 +6,11 @@ import {
   isNativeUpdateDismissed,
   checkNativeUpdateRequired,
   resolveNativeUpdateConfig,
+  resolveNativeUpdateOpenAction,
   DEFAULT_NATIVE_UPDATE_CONFIG,
   NATIVE_UPDATE_DISMISS_BACKOFF_MS,
+  NATIVE_UPDATE_FLOOR_VERSION,
+  NATIVE_UPDATE_FLOOR_BUILD_VERSION,
   type NativePlatformConfig,
 } from "../shared/native-update";
 
@@ -93,14 +96,14 @@ describe("shared/native-update", () => {
 
   describe("checkNativeUpdateRequired", () => {
     const config: NativePlatformConfig = {
-      latestVersion: "3.8.0",
-      minVersion: "3.7.2",
-      latestBuildVersion: 29,
-      minBuildVersion: 29,
+      latestVersion: "4.0.0",
+      minVersion: "4.0.0",
+      latestBuildVersion: 31,
+      minBuildVersion: 31,
       latestRuntimeVersion: "fingerprint-active-hash",
       supportedRuntimeVersions: ["fingerprint-active-hash"],
       downloadUrl: "https://synx.christran.io/download/android",
-      isBlocking: false,
+      isBlocking: true,
     };
 
     it("returns updateRequired: false for web platform", () => {
@@ -111,40 +114,75 @@ describe("shared/native-update", () => {
       expect(result.updateRequired).toBe(false);
     });
 
-    it("flags version_below_minimum when SemVer is older than minVersion", () => {
+    it("hard-blocks below the minimum SemVer floor", () => {
       const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.7.0", buildVersion: "29", runtimeVersion: "fingerprint-active-hash" },
+        { platform: "android", appVersion: "3.9.0", buildVersion: "30", runtimeVersion: "fingerprint-active-hash" },
         config
       );
       expect(result.updateRequired).toBe(true);
+      expect(result.isBlocking).toBe(true);
       expect(result.reason).toBe("version_below_minimum");
     });
 
-    it("flags build_below_minimum when buildVersion is below minBuildVersion", () => {
+    it("hard-blocks when buildVersion is below minBuildVersion", () => {
       const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.7.2", buildVersion: "28", runtimeVersion: "fingerprint-active-hash" },
+        { platform: "android", appVersion: "4.0.0", buildVersion: "30", runtimeVersion: "fingerprint-active-hash" },
+        config
+      );
+      expect(result.updateRequired).toBe(true);
+      expect(result.isBlocking).toBe(true);
+      expect(result.reason).toBe("build_below_minimum");
+    });
+
+    it("does not block at the minimum build", () => {
+      const result = checkNativeUpdateRequired(
+        { platform: "android", appVersion: "4.0.0", buildVersion: "31", runtimeVersion: "fingerprint-active-hash" },
+        config
+      );
+      expect(result.updateRequired).toBe(false);
+      expect(result.isBlocking).toBe(false);
+      expect(result.reason).toBeNull();
+    });
+
+    it("returns an optional dismissible update when above the minimum but behind latest", () => {
+      const behindLatest: NativePlatformConfig = {
+        ...config,
+        latestBuildVersion: 40,
+      };
+      const result = checkNativeUpdateRequired(
+        { platform: "android", appVersion: "4.0.0", buildVersion: "31", runtimeVersion: "fingerprint-active-hash" },
+        behindLatest
+      );
+      expect(result.updateRequired).toBe(true);
+      expect(result.isBlocking).toBe(false);
+      expect(result.reason).toBe("build_behind_latest");
+    });
+
+    it("does not treat a missing build number as below the build floor", () => {
+      const result = checkNativeUpdateRequired(
+        { platform: "android", appVersion: "4.0.0", runtimeVersion: "fingerprint-active-hash" },
+        config
+      );
+      expect(result.updateRequired).toBe(false);
+      expect(result.reason).toBeNull();
+    });
+
+    it("correctly parses parenthesized build version '4.0.0 (30)' and flags build_below_minimum", () => {
+      const result = checkNativeUpdateRequired(
+        { platform: "android", appVersion: "4.0.0", buildVersion: "4.0.0 (30)", runtimeVersion: "fingerprint-active-hash" },
         config
       );
       expect(result.updateRequired).toBe(true);
       expect(result.reason).toBe("build_below_minimum");
     });
 
-    it("correctly parses parenthesized build version '3.7.2 (28)' and flags build_below_minimum", () => {
-      const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.7.2", buildVersion: "3.7.2 (28)", runtimeVersion: "fingerprint-active-hash" },
-        config
-      );
-      expect(result.updateRequired).toBe(true);
-      expect(result.reason).toBe("build_below_minimum");
-    });
-
-    it("flags runtime_mismatch when runtime is in deprecatedRuntimeVersions (Issue #202)", () => {
+    it("flags runtime_mismatch when runtime is in deprecatedRuntimeVersions", () => {
       const deprecatingConfig: NativePlatformConfig = {
         ...config,
         deprecatedRuntimeVersions: ["fingerprint-old-pre199"],
       };
       const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.8.0", buildVersion: "29", runtimeVersion: "fingerprint-old-pre199" },
+        { platform: "android", appVersion: "4.0.0", buildVersion: "31", runtimeVersion: "fingerprint-old-pre199" },
         deprecatingConfig
       );
       expect(result.updateRequired).toBe(true);
@@ -154,7 +192,7 @@ describe("shared/native-update", () => {
 
     it("flags runtime_mismatch when client without build number has unsupported runtime fingerprint", () => {
       const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.7.2", runtimeVersion: "fingerprint-old-pre199" },
+        { platform: "android", appVersion: "4.0.0", runtimeVersion: "fingerprint-old-pre199" },
         config
       );
       expect(result.updateRequired).toBe(true);
@@ -163,16 +201,7 @@ describe("shared/native-update", () => {
 
     it("treats unknown or newer runtime fingerprint on build at or above floor as OK", () => {
       const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.8.0", buildVersion: "30", runtimeVersion: "future-native-hash" },
-        config
-      );
-      expect(result.updateRequired).toBe(false);
-      expect(result.reason).toBeNull();
-    });
-
-    it("returns updateRequired: false when binary meets all floor requirements and matches runtime fingerprint", () => {
-      const result = checkNativeUpdateRequired(
-        { platform: "android", appVersion: "3.8.0", buildVersion: "29", runtimeVersion: "fingerprint-active-hash" },
+        { platform: "android", appVersion: "4.0.0", buildVersion: "31", runtimeVersion: "future-native-hash" },
         config
       );
       expect(result.updateRequired).toBe(false);
@@ -180,52 +209,145 @@ describe("shared/native-update", () => {
     });
 
     it("respects isBlocking flag from config", () => {
-      const blockingConfig: NativePlatformConfig = {
+      const softConfig: NativePlatformConfig = {
         ...config,
-        isBlocking: true,
+        isBlocking: false,
       };
       const result = checkNativeUpdateRequired(
         { platform: "android", appVersion: "3.5.0", buildVersion: "10" },
-        blockingConfig
+        softConfig
       );
       expect(result.updateRequired).toBe(true);
-      expect(result.isBlocking).toBe(true);
+      expect(result.isBlocking).toBe(false);
+    });
+  });
+
+  describe("resolveNativeUpdateOpenAction", () => {
+    it("opens the Worker APK redirect for preview Android builds", () => {
+      const action = resolveNativeUpdateOpenAction({
+        platform: "android",
+        channel: "preview",
+        downloadUrl: "https://synx.christran.io/download/android",
+      });
+      expect(action).toEqual({
+        type: "open_urls",
+        urls: ["https://synx.christran.io/download/android"],
+      });
+    });
+
+    it("opens market:// with https Play Store fallback for production Android when configured", () => {
+      const action = resolveNativeUpdateOpenAction({
+        platform: "android",
+        channel: "production",
+        playStoreUrl: "https://play.google.com/store/apps/details?id=io.christran.synx",
+        androidPackageId: "io.christran.synx",
+      });
+      expect(action.type).toBe("open_urls");
+      if (action.type === "open_urls") {
+        expect(action.urls[0]).toBe("market://details?id=io.christran.synx");
+        expect(action.urls[1]).toContain("play.google.com");
+      }
+    });
+
+    it("opens itms-apps:// for production iOS when App Store ID is configured", () => {
+      const action = resolveNativeUpdateOpenAction({
+        platform: "ios",
+        channel: "production",
+        appStoreId: "1234567890",
+      });
+      expect(action).toEqual({
+        type: "open_urls",
+        urls: ["itms-apps://apps.apple.com/app/id1234567890"],
+      });
+    });
+
+    it("shows a message for production when no store URL is configured", () => {
+      const android = resolveNativeUpdateOpenAction({
+        platform: "android",
+        channel: "production",
+      });
+      expect(android.type).toBe("message");
+
+      const ios = resolveNativeUpdateOpenAction({
+        platform: "ios",
+        channel: "production",
+      });
+      expect(ios.type).toBe("message");
+    });
+
+    it("uses IOS_DOWNLOAD_URL for iOS preview and never the Android APK link", () => {
+      const withUrl = resolveNativeUpdateOpenAction({
+        platform: "ios",
+        channel: "preview",
+        downloadUrl: "https://synx.christran.io/download/android",
+        iosDownloadUrl: "https://testflight.apple.com/join/example",
+      });
+      expect(withUrl).toEqual({
+        type: "open_urls",
+        urls: ["https://testflight.apple.com/join/example"],
+      });
+
+      const withoutUrl = resolveNativeUpdateOpenAction({
+        platform: "ios",
+        channel: "preview",
+        downloadUrl: "https://synx.christran.io/download/android",
+      });
+      expect(withoutUrl.type).toBe("message");
+      if (withoutUrl.type === "message") {
+        expect(withoutUrl.message).not.toMatch(/download\/android/i);
+      }
     });
   });
 
   describe("resolveNativeUpdateConfig", () => {
     it("falls back to default android config with no env overrides", () => {
       const resolved = resolveNativeUpdateConfig("android", null);
-      expect(resolved.latestVersion).toBe("3.9.0");
-      expect(resolved.minVersion).toBe("3.8.0");
-      expect(resolved.minBuildVersion).toBe(30);
+      expect(resolved.latestVersion).toBe(NATIVE_UPDATE_FLOOR_VERSION);
+      expect(resolved.minVersion).toBe(NATIVE_UPDATE_FLOOR_VERSION);
+      expect(resolved.minBuildVersion).toBe(NATIVE_UPDATE_FLOOR_BUILD_VERSION);
+      expect(resolved.isBlocking).toBe(true);
       expect(resolved.downloadUrl).toContain("/download/android");
     });
 
-    it("applies environment overrides for versions and runtimes", () => {
+    it("applies environment overrides for versions, store links, and runtimes", () => {
       const resolved = resolveNativeUpdateConfig("android", {
-        MOBILE_MIN_APP_VERSION: "3.9.0",
+        MOBILE_MIN_APP_VERSION: "4.1.0",
         MOBILE_MIN_BUILD_VERSION: "35",
         MOBILE_DEPRECATED_RUNTIME_VERSIONS: "bad-hash-1, bad-hash-2",
         MOBILE_DOWNLOAD_URL: "https://custom.apk/download",
         MOBILE_BLOCK_OUTDATED_BUILDS: "true",
+        PLAY_STORE_URL: "https://play.google.com/store/apps/details?id=io.christran.synx",
+        IOS_DOWNLOAD_URL: "https://testflight.apple.com/join/example",
+        APP_STORE_ID: "999",
       });
-      expect(resolved.minVersion).toBe("3.9.0");
+      expect(resolved.minVersion).toBe("4.1.0");
       expect(resolved.minBuildVersion).toBe(35);
       expect(resolved.deprecatedRuntimeVersions).toEqual(["bad-hash-1", "bad-hash-2"]);
       expect(resolved.downloadUrl).toBe("https://custom.apk/download");
       expect(resolved.isBlocking).toBe(true);
+      expect(resolved.playStoreUrl).toContain("play.google.com");
+      expect(resolved.appStoreId).toBe("999");
+      expect(resolved.iosDownloadUrl).toContain("testflight");
     });
   });
 
   describe("DEFAULT_NATIVE_UPDATE_CONFIG", () => {
-    it("defines android configuration targeting minimum build 30 and version 3.8.0", () => {
+    it("defines android configuration targeting build 31 and version 4.0.0 with blocking enabled", () => {
       const android = DEFAULT_NATIVE_UPDATE_CONFIG.android;
       expect(android).toBeDefined();
-      expect(android.latestVersion).toBe("3.9.0");
-      expect(android.minVersion).toBe("3.8.0");
-      expect(android.minBuildVersion).toBe(30);
+      expect(android.latestVersion).toBe("4.0.0");
+      expect(android.minVersion).toBe("4.0.0");
+      expect(android.minBuildVersion).toBe(31);
+      expect(android.latestBuildVersion).toBe(31);
+      expect(android.isBlocking).toBe(true);
       expect(android.downloadUrl).toContain("/download/android");
+    });
+
+    it("defines ios configuration targeting version 4.0.0 without hard-blocking until a store link exists", () => {
+      const ios = DEFAULT_NATIVE_UPDATE_CONFIG.ios;
+      expect(ios.latestVersion).toBe("4.0.0");
+      expect(ios.minVersion).toBe("4.0.0");
+      expect(ios.isBlocking).toBe(false);
     });
   });
 });
