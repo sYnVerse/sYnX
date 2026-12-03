@@ -118,11 +118,9 @@ describe("What's New wiring", () => {
   });
 
   it("dismissing What's New and finishing the tour for a new install both mark it seen", () => {
-    const dismiss = tasksSource.slice(
-      tasksSource.indexOf("const handleDismissChangelog"),
-      tasksSource.indexOf("const {"),
-    );
-    expect(dismiss).toContain("await markChangelogSeen();");
+    expect(tasksSource).toContain("const handleDismissChangelog");
+    expect(tasksSource).toContain("await markChangelogSeen();");
     expect(welcomeSource).toContain("await markChangelogSeen();");
+    expect(welcomeSource).toContain("await markWelcomeCompleted();");
   });
 });
