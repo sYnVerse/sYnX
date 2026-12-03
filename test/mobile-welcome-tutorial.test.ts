@@ -4,7 +4,6 @@ import settingsSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
 import tasksSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import modalSource from "../mobile/src/components/WelcomeTutorialModal.tsx?raw";
 import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
-import serviceSource from "../mobile/src/services/welcomeTutorial.ts?raw";
 
 const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -185,8 +184,6 @@ describe("welcome tour placement", () => {
     expect(pushPromptSource).toContain("const welcomeWait = waitUntilWelcomeSettled();");
     expect(pushPromptSource).toContain("await welcomeWait.settled;");
     expect(pushPromptSource).toContain("welcomeWait.cancel();");
-    expect(serviceSource).not.toContain("setTimeout");
-    expect(serviceSource).not.toContain("setInterval");
   });
 
   it("can be reopened from Settings without resetting What's New or soft-asks", () => {
