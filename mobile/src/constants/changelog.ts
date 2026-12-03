@@ -8,7 +8,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: MOBILE_VERSION,
     date: "2026-12-02",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "IMPR",
+        text: "Outdated native installs now show a full-screen update gate that opens the store or the latest preview download, instead of a dismissible in-app card.",
+      },
+    ],
   },
   {
     version: "v4.0.0",

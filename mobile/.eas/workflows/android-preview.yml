@@ -59,9 +59,26 @@ jobs:
       after_checkout:
         - run: node scripts/sync-shared.js && node scripts/sync-version.js && node scripts/decode-google-services.js
 
+  update_android_download_url:
+    name: Point /download/android at the newest preview APK
+    after: [build_android_preview]
+    # Updates the Worker ANDROID_DOWNLOAD_URL secret so /download/android redirects
+    # to the concrete latest preview APK (not the Expo builds list). Requires
+    # CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the EAS `preview` environment.
+    # EXPO_TOKEN is provided by EAS for artifact lookup.
+    if: ${{ after.build_android_preview.status == 'success' && after.build_android_preview.outputs.build_id }}
+    environment: preview
+    env:
+      BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
+      BUILD_STATUS: ${{ after.build_android_preview.status || '' }}
+    steps:
+      - uses: eas/checkout
+      - name: Update Worker ANDROID_DOWNLOAD_URL secret
+        run: node scripts/update-android-download-url.js
+
   comment_on_github:
     name: Post build or update link to GitHub
-    after: [fingerprint, get_android_build, build_android_preview, publish_android_preview]
+    after: [fingerprint, get_android_build, build_android_preview, publish_android_preview, update_android_download_url]
     # EAS injects secrets configured for the `preview` environment automatically:
     # - Preferred (posts as sYnVerse-Gemini[bot]): SYNX_GITHUB_APP_ID,
     #   SYNX_GITHUB_APP_PRIVATE_KEY, and optional SYNX_GITHUB_APP_INSTALLATION_ID

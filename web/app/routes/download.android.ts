@@ -1,6 +1,6 @@
 import type { Route } from "./+types/download.android";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { DEFAULT_NATIVE_UPDATE_CONFIG } from "@synx/shared";
+import { ANDROID_DOWNLOAD_REDIRECT_URL, DEFAULT_NATIVE_UPDATE_CONFIG } from "@synx/shared";
 
 const EXPO_BUILDS_PAGE = "https://expo.dev/accounts/chris-tran/projects/synx/builds";
 
@@ -18,9 +18,11 @@ export async function loader({ context }: Route.LoaderArgs) {
     env?.ANDROID_DOWNLOAD_URL ||
     env?.MOBILE_DOWNLOAD_URL ||
     DEFAULT_NATIVE_UPDATE_CONFIG.android?.downloadUrl ||
+    ANDROID_DOWNLOAD_REDIRECT_URL ||
     EXPO_BUILDS_PAGE;
 
-  // If downloadUrl is self, redirect to the Expo builds page
+  // If downloadUrl still points at this Worker redirect itself, fall back to the Expo builds list
+  // until the preview workflow has published a concrete latest-APK URL into ANDROID_DOWNLOAD_URL.
   const destination =
     targetUrl.includes("/download/android")
       ? EXPO_BUILDS_PAGE
