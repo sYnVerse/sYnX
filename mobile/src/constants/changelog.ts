@@ -8,7 +8,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: MOBILE_VERSION,
     date: "2026-12-02",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "NEW",
+        text: "A short, skippable welcome tour shows what's new in sYnX 4 the first time you open the app, and you can reopen it anytime from Settings.",
+      },
+    ],
   },
   {
     version: "v4.0.0",
@@ -38,10 +43,6 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "NEW",
         text: "Configure your default reminder snooze duration in Settings (5, 10, 15, 30, or 60 minutes, or a custom duration from 1 to 1,440 minutes), synced to your account and applied directly from notification Snooze actions.",
-      },
-      {
-        type: "NEW",
-        text: "A short, skippable welcome tour shows what's new in sYnX 4 the first time you open the app, and you can reopen it anytime from Settings.",
       },
       {
         type: "IMPR",
