@@ -131,7 +131,7 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
     expect(invalidateQueries).toHaveBeenCalledWith(["todos", "list-1"]);
   });
 
-  it("ignores plain taps on TaskRow grip and starts drag only once vertical threshold is exceeded", async () => {
+  it("claims the touch on the TaskRow grip but starts a drag only once the vertical threshold is exceeded", async () => {
     vi.resetModules();
     let capturedHandlers: Record<string, (...args: any[]) => any> | null = null;
 
@@ -150,13 +150,18 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
       vi.fn(),
     ];
     const useMemo = <T>(factory: () => T) => factory();
+    // Layout effects run right away in this render-once harness.
+    const useLayoutEffect = (effect: () => void) => {
+      effect();
+    };
 
     const reactStub = {
-      default: { createElement, useRef, useState, useMemo },
+      default: { createElement, useRef, useState, useMemo, useLayoutEffect },
       createElement,
       useRef,
       useState,
       useMemo,
+      useLayoutEffect,
     };
     const jsxStub = { jsx: createElement, jsxs: createElement, jsxDEV: createElement, Fragment: "Fragment" };
     const reactNativeStub = {
@@ -273,15 +278,17 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
     expect(capturedHandlers).not.toBeNull();
     const handlers = capturedHandlers!;
 
-    // Plain tap (|dy| <= 4) should never claim responder or flash the drag overlay
-    expect(handlers.onStartShouldSetPanResponder({}, {})).toBe(false);
-    expect(handlers.onMoveShouldSetPanResponder({}, { dy: 3 })).toBe(false);
+    // The handle claims the touch as soon as the finger lands (so the list's scroll view can't take it),
+    // but a plain tap (|dy| <= 4) never starts a drag or flashes the drag overlay
+    expect(handlers.onStartShouldSetPanResponder({}, {})).toBe(true);
+    handlers.onPanResponderGrant({}, {});
+    handlers.onPanResponderMove({}, { dy: 3 });
+    handlers.onPanResponderRelease({}, { dy: 3 });
     expect(onPriorityDragStart).not.toHaveBeenCalled();
     expect(onPriorityDragHover).not.toHaveBeenCalled();
     expect(onPriorityDragEnd).not.toHaveBeenCalled();
 
-    // Drag past threshold (> 4px upward) claims responder, starts drag, updates preview, and commits on release
-    expect(handlers.onMoveShouldSetPanResponder({}, { dy: -44 })).toBe(true);
+    // Drag past threshold (> 4px upward) starts the drag, updates the preview, and commits on release
     handlers.onPanResponderGrant({}, {});
     handlers.onPanResponderMove({}, { dy: -44 });
     expect(onPriorityDragStart).toHaveBeenCalledTimes(1);

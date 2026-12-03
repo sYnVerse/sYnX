@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import {
   View,
   Text,
@@ -18,7 +18,7 @@ import {
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
-import { createDragHandleResponderConfig, type DragHandleHandlers } from "../utils/dragHandleGesture";
+import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import { formatReminderPillLabel, priorityColor } from "../utils/format";
 
 export interface TaskRowProps {
@@ -81,12 +81,13 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   const isDragEnabled = canDragReorder || canDragPriority;
   const activeDragging = isDraggingReorder || isDraggingPriority;
 
-  // The drag handle reads the latest handlers through a ref, so the PanResponder is created once
-  // and never swapped out mid-drag when the row re-renders as the drag starts.
-  const dragHandlersRef = useRef<DragHandleHandlers | null>(null);
+  // The drag handle reads the latest handlers from the gesture object, so the PanResponder is
+  // created once and never swapped out mid-drag when the row re-renders as the drag starts.
+  const [dragGesture] = useState(createDragHandleGesture);
   useLayoutEffect(() => {
-    dragHandlersRef.current = isDragEnabled
-      ? {
+    dragGesture.setHandlers(
+      isDragEnabled
+        ? {
           onStart: () => {
             if (canDragReorder && onReorderDragStart) {
               onReorderDragStart(item);
@@ -119,11 +120,10 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             }
           },
         }
-      : null;
+        : null
+    );
   });
-  const [panResponder] = useState(() =>
-    PanResponder.create(createDragHandleResponderConfig(() => dragHandlersRef.current))
-  );
+  const [panResponder] = useState(() => PanResponder.create(dragGesture.config));
 
   const subtaskCount = item.subtasks?.length || 0;
   const completedSubtasks = item.subtasks?.filter((s) => s.completed).length || 0;
