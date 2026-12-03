@@ -3,6 +3,7 @@ import {
   applyOptimisticTaskPriority,
   canDragTaskForPriority,
   canDragTaskToReorder,
+  isTaskOrderFixedBySort,
   PRIORITY_LEVELS_DESC,
   resolveListReorderDragOutcome,
   resolvePriorityFromVerticalOffset,
@@ -324,12 +325,21 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
       canDragTaskToReorder({ canEdit: true, sortMode: "priority", task: soloSub, activeSiblings: [soloSub] })
     ).toBe(false);
 
-    // Reminder mode enables drag only for tasks that share primary sort key with an adjacent sibling
+    // Every other sort shows the handle on every open task once the list has two or more,
+    // whether or not the task ties with a neighbor (older tasks used to have no handle)
     expect(
       canDragTaskToReorder({ canEdit: true, sortMode: "reminder", task: tiedA, activeSiblings: siblings })
     ).toBe(true);
     expect(
       canDragTaskToReorder({ canEdit: true, sortMode: "reminder", task: soloMed, activeSiblings: siblings })
+    ).toBe(true);
+    for (const sortMode of ["created", "alphabetical"] as const) {
+      expect(
+        canDragTaskToReorder({ canEdit: true, sortMode, task: soloMed, activeSiblings: siblings })
+      ).toBe(true);
+    }
+    expect(
+      canDragTaskToReorder({ canEdit: true, sortMode: "reminder", task: soloMed, activeSiblings: [soloMed] })
     ).toBe(false);
 
     // Disabled when read-only, completed, or pending delete
@@ -418,5 +428,34 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
     expect(resolveListReorderDragOutcome(siblings, "r3", -128, "reminder", 64)).toEqual({
       kind: "none",
     });
+  });
+});
+
+describe("drag handle visibility does not depend on a task's age or sort value", () => {
+  it("shows a handle on tasks with no sortOrder and on tasks with one, in every sort", () => {
+    // Tasks created before web 6.0.0 are backfilled by migration 0011, but even a task with a
+    // missing sortOrder must get a handle and sort after the ones that have a value.
+    const old = makeTask({ id: "old", createdAt: 100, priority: "high", reminderAt: 5_000, sortOrder: null });
+    const older = makeTask({ id: "older", createdAt: 50, priority: "low", sortOrder: undefined });
+    const fresh = makeTask({ id: "fresh", createdAt: 900, priority: "none", sortOrder: 0 });
+    const siblings = [old, older, fresh];
+    for (const sortMode of ["created", "priority", "reminder", "alphabetical", "manual"] as const) {
+      for (const task of siblings) {
+        expect(canDragTaskToReorder({ canEdit: true, sortMode, task, activeSiblings: siblings })).toBe(true);
+      }
+    }
+    expect(sortTasks(siblings, "manual").map((t) => t.id)).toEqual(["fresh", "old", "older"]);
+  });
+
+  it("tells apart a task whose place is fixed by the sort from one that can move", () => {
+    const a = makeTask({ id: "a", priority: "high", createdAt: 100 });
+    const b = makeTask({ id: "b", priority: "high", createdAt: 200 });
+    const solo = makeTask({ id: "c", priority: "medium", createdAt: 300, reminderAt: 9_000 });
+    const siblings = sortTasks([a, b, solo], "reminder");
+    expect(isTaskOrderFixedBySort({ sortMode: "reminder", taskId: "c", activeSiblings: siblings })).toBe(true);
+    expect(isTaskOrderFixedBySort({ sortMode: "reminder", taskId: "a", activeSiblings: siblings })).toBe(false);
+    expect(isTaskOrderFixedBySort({ sortMode: "manual", taskId: "c", activeSiblings: siblings })).toBe(false);
+    expect(isTaskOrderFixedBySort({ sortMode: "priority", taskId: "c", activeSiblings: siblings })).toBe(false);
+    expect(isTaskOrderFixedBySort({ sortMode: "created", taskId: "a", activeSiblings: siblings })).toBe(true);
   });
 });
