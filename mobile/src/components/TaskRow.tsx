@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import {
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
+import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import { formatReminderPillLabel, priorityColor } from "../utils/format";
 
 export interface TaskRowProps {
@@ -80,71 +81,49 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   const isDragEnabled = canDragReorder || canDragPriority;
   const activeDragging = isDraggingReorder || isDraggingPriority;
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_evt, gestureState) =>
-          isDragEnabled && Math.abs(gestureState.dy) > 4,
-        onMoveShouldSetPanResponderCapture: (_evt, gestureState) =>
-          isDragEnabled && Math.abs(gestureState.dy) > 4,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          if (canDragReorder && onReorderDragStart) {
-            onReorderDragStart(item);
-          } else {
-            onPriorityDragStart?.(item);
-          }
-        },
-        onPanResponderMove: (_evt, gestureState) => {
-          const clampedDy = Math.max(-140, Math.min(140, gestureState.dy * 0.45));
-          translateY.setValue(clampedDy);
-          if (canDragReorder && onReorderDragMove) {
-            onReorderDragMove(item, gestureState.dy);
-          } else {
-            const preview = resolvePriorityFromVerticalOffset(item.priority, gestureState.dy);
-            onPriorityDragHover?.(item, preview);
-          }
-        },
-        onPanResponderRelease: (_evt, gestureState) => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          if (canDragReorder && onReorderDragEnd) {
-            onReorderDragEnd(item, gestureState.dy);
-          } else {
-            const next = resolvePriorityFromVerticalOffset(item.priority, gestureState.dy);
-            onPriorityDragEnd?.(item, next);
-          }
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          if (canDragReorder && onReorderDragCancel) {
-            onReorderDragCancel();
-          } else {
-            onPriorityDragCancel?.();
-          }
-        },
-      }),
-    [
-      isDragEnabled,
-      canDragReorder,
-      item,
-      onPriorityDragCancel,
-      onPriorityDragEnd,
-      onPriorityDragHover,
-      onPriorityDragStart,
-      onReorderDragCancel,
-      onReorderDragEnd,
-      onReorderDragMove,
-      onReorderDragStart,
-      translateY,
-    ]
-  );
+  // The drag handle reads the latest handlers from the gesture object, so the PanResponder is
+  // created once and never swapped out mid-drag when the row re-renders as the drag starts.
+  const [dragGesture] = useState(createDragHandleGesture);
+  useLayoutEffect(() => {
+    dragGesture.setHandlers(
+      isDragEnabled
+        ? {
+          onStart: () => {
+            if (canDragReorder && onReorderDragStart) {
+              onReorderDragStart(item);
+            } else {
+              onPriorityDragStart?.(item);
+            }
+          },
+          onMove: (dy) => {
+            translateY.setValue(Math.max(-140, Math.min(140, dy * 0.45)));
+            if (canDragReorder && onReorderDragMove) {
+              onReorderDragMove(item, dy);
+            } else {
+              onPriorityDragHover?.(item, resolvePriorityFromVerticalOffset(item.priority, dy));
+            }
+          },
+          onEnd: (dy) => {
+            Animated.spring(translateY, { toValue: 0, useNativeDriver: true }).start();
+            if (canDragReorder && onReorderDragEnd) {
+              onReorderDragEnd(item, dy);
+            } else {
+              onPriorityDragEnd?.(item, resolvePriorityFromVerticalOffset(item.priority, dy));
+            }
+          },
+          onCancel: () => {
+            Animated.spring(translateY, { toValue: 0, useNativeDriver: true }).start();
+            if (canDragReorder && onReorderDragCancel) {
+              onReorderDragCancel();
+            } else {
+              onPriorityDragCancel?.();
+            }
+          },
+        }
+        : null
+    );
+  });
+  const [panResponder] = useState(() => PanResponder.create(dragGesture.config));
 
   const subtaskCount = item.subtasks?.length || 0;
   const completedSubtasks = item.subtasks?.filter((s) => s.completed).length || 0;
