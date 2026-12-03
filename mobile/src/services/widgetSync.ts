@@ -11,6 +11,7 @@ import {
   buildUpNextWidgetSnapshot,
   buildProgressWidgetSnapshot,
   extractPendingWidgetOps,
+  extractReplayableWidgetOps,
   reconcileWidgetPendingOps,
   toNativeWidgetProps,
   classifyWidgetReplayError,
@@ -62,6 +63,9 @@ export function resetWidgetsLoggedOut(): void {
   }
 }
 
+// True while startup waits for the native widget snapshots to become readable.
+let awaitingNativeSnapshot = false;
+
 function readWidgetSnapshot(widget: ListWidgetHandle): Record<string, any> | null {
   if (Platform.OS !== 'android') return null;
   try {
@@ -81,7 +85,15 @@ function writeListWidgetSnapshot(
   options?: WidgetSyncOptions
 ): void {
   const prevSnap = readWidgetSnapshot(widget);
-  const queued = extractPendingWidgetOps(prevSnap);
+  // Cold start can briefly return null from getSnapshot(). Writing over that
+  // would clobber SharedPreferences rows that still hold pending check-offs.
+  // Only skip while the launch wait is still running; the sync that follows it
+  // rewrites the widget, and a widget that is still empty afterwards is new.
+  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshot) {
+    console.warn("[widgetSync] Skipping widget write; native snapshot unreadable");
+    return;
+  }
+  const queued = extractReplayableWidgetOps(prevSnap);
   const merged = mergePendingOpsIntoSnapshot(snapshot, queued, {
     previousSnapshot: prevSnap as Partial<ListWidgetSnapshot> | null,
     now: options?.now,
@@ -213,8 +225,8 @@ export async function drainAndReplayPendingWidgetOps(
       drainRequestedWhileBusy = false;
 
       const allOps = [
-        ...extractPendingWidgetOps(readWidgetSnapshot(currentListWidget)),
-        ...extractPendingWidgetOps(readWidgetSnapshot(pinnedListWidget)),
+        ...extractReplayableWidgetOps(readWidgetSnapshot(currentListWidget)),
+        ...extractReplayableWidgetOps(readWidgetSnapshot(pinnedListWidget)),
       ];
       if (allOps.length === 0) continue;
 
@@ -511,9 +523,22 @@ export async function syncAllWidgets(
 ): Promise<void> {
   try {
     const pinnedConfig = await getPinnedWidgetConfig();
+    const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
+    const snapListId =
+      typeof pinnedSnap?.listId === "string" && pinnedSnap.listId.trim().length > 0
+        ? pinnedSnap.listId
+        : null;
+    // Prefer AsyncStorage config. If it is momentarily missing on cold start but
+    // the native snapshot is still pinned, sync that list — never pass null and
+    // wipe pending check-offs that were written while the JS process was dead.
+    const pinnedListId = pinnedConfig?.listId ?? snapListId;
     await Promise.allSettled([
       syncActiveList(undefined, undefined, undefined, queryClient, options),
-      syncPinnedList(pinnedConfig?.listId ?? null, undefined, undefined, queryClient, options),
+      pinnedListId
+        ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options)
+        : pinnedConfig === null && !snapListId
+          ? syncPinnedList(null, undefined, undefined, queryClient, options)
+          : Promise.resolve(),
     ]);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);
@@ -548,9 +573,25 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
 
   const flushAndSync = () => {
     clearUndoExpiryTimer();
-    void drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true }).then(() =>
-      syncAllWidgets(queryClient, { flushPendingUndo: true })
-    );
+    void (async () => {
+      // After a process death, getSnapshot() can be briefly unreadable even though
+      // SharedPreferences already hold pendingCompletedAt from the BroadcastReceiver.
+      awaitingNativeSnapshot = true;
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const pinned = readWidgetSnapshot(pinnedListWidget);
+          const current = readWidgetSnapshot(currentListWidget);
+          if (pinned != null || current != null) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      } finally {
+        awaitingNativeSnapshot = false;
+      }
+      await drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true });
+      await syncAllWidgets(queryClient, { flushPendingUndo: true });
+    })().catch((e) => {
+      console.warn("[widgetSync] Error during flushAndSync:", e);
+    });
   };
 
   // 1. Opening/launching the app ends any active widget undo window and drains immediately.
