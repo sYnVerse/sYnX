@@ -54,12 +54,11 @@ import { ListOptionsModal } from "../components/ListOptionsModal";
 import { EditListModal } from "../components/EditListModal";
 import { ShareListModal } from "../components/ShareListModal";
 import { useTheme } from "../context/ThemeContext";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MobileModal } from "../components/MobileModal";
-import { MOBILE_VERSION } from "../constants/changelog";
+import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
 import {
   completeWelcomeForNewInstall,
   shouldShowWelcomeTutorial,
@@ -164,13 +163,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
 
   const openChangelogIfNeeded = React.useCallback(async () => {
-    try {
-      const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
-      if (lastSeen !== MOBILE_VERSION) {
-        setShowChangelog(true);
-      }
-    } catch (e) {
-      console.error("Failed to read changelog version", e);
+    if (!(await isChangelogSettled())) {
+      setShowChangelog(true);
     }
   }, []);
 
@@ -196,11 +190,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   };
 
   const handleDismissChangelog = async () => {
-    try {
-      await AsyncStorage.setItem("last_seen_changelog_version", MOBILE_VERSION);
-    } catch {
-      // Best effort; the dialog still closes.
-    }
+    await markChangelogSeen();
     setShowChangelog(false);
   };
 
