@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, useFetcher, useLoaderData, useNavigate } from "react-router";
-import { useStoredValue } from "~/client-storage";
+import { Await, useFetcher, useLoaderData, useLocation, useNavigate } from "react-router";
+import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
 import { WEB_VERSION } from "~/constants/changelog";
@@ -58,7 +58,18 @@ import { ProfileModal } from "./components/ProfileModal";
 import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { ListDialogs } from "./components/ListDialogs";
+import { GuestImportModal } from "./components/GuestImportModal";
 import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
+import { GUEST_STORAGE_KEY } from "./guest-lists";
+import {
+  GUEST_IMPORT_DISMISSED_KEY,
+  computeGuestListsSignature,
+  getDismissedImportSignature,
+  parseImportableGuestLists,
+  removeImportedGuestLists,
+  shouldSuppressGuestImportPromptForSearch,
+  withDismissedImportSignature,
+} from "./guest-import-dismissal";
 
 export default function TodoPage({
   isIndexRedirecting = false,
@@ -120,7 +131,14 @@ export default function TodoPage({
     todos?: Todo[];
     error?: string;
   }>();
+  const guestImportFetcher = useFetcher<{
+    success?: boolean;
+    importedIds?: string[];
+    error?: string;
+  }>();
   const initTimeZoneSent = useRef(false);
+  const pendingGuestImportUserRef = useRef<string | null>(null);
+  const prevGuestImportBusyRef = useRef(false);
 
   // Fill in the home time zone (used by repeating reminders) once from this
   // browser when the account has none. Never changed silently afterwards;
@@ -137,6 +155,7 @@ export default function TodoPage({
   const {
     hydrated,
     guestLists,
+    importableGuestLists,
     lists,
     activeListMeta,
     effectiveActiveListId,
@@ -150,7 +169,6 @@ export default function TodoPage({
     userId,
     serverLists,
     activeListId,
-    listFetcher,
     isIndexRedirecting,
   });
 
@@ -183,6 +201,55 @@ export default function TodoPage({
   const [isChangelogOpenedManually, setIsChangelogOpenedManually] = useState(false);
   const isChangelogOpen =
     isChangelogOpenedManually || (hydrated && !isIndexRedirecting && lastSeenChangelog !== WEB_VERSION);
+
+  const location = useLocation();
+  const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
+    GUEST_IMPORT_DISMISSED_KEY
+  );
+  const [suppressGuestImportOnSwitch] = useState(() =>
+    shouldSuppressGuestImportPromptForSearch(location.search)
+  );
+
+  const guestImportSignature = useMemo(
+    () => computeGuestListsSignature(importableGuestLists),
+    [importableGuestLists]
+  );
+  const dismissedGuestImportSig = useMemo(
+    () => (isLoggedIn ? getDismissedImportSignature(dismissedGuestImportsRaw, userId) : null),
+    [dismissedGuestImportsRaw, isLoggedIn, userId]
+  );
+  const isGuestImportOpen =
+    hydrated &&
+    isLoggedIn &&
+    !isIndexRedirecting &&
+    !isChangelogOpen &&
+    !suppressGuestImportOnSwitch &&
+    importableGuestLists.length > 0 &&
+    dismissedGuestImportSig !== guestImportSignature;
+
+  const handleSkipGuestImport = () => {
+    if (!userId || !guestImportSignature) return;
+    setDismissedGuestImportsRaw(
+      withDismissedImportSignature(
+        readStoredValue(GUEST_IMPORT_DISMISSED_KEY),
+        userId,
+        guestImportSignature
+      )
+    );
+  };
+
+  const handleImportSelectedGuestLists = (selectedIds: string[]) => {
+    if (!isLoggedIn || guestImportFetcher.state !== "idle") return;
+    const selectedSet = new Set(selectedIds);
+    const chosen = importableGuestLists.filter((g) => selectedSet.has(g.id));
+    if (chosen.length === 0) return;
+
+    pendingGuestImportUserRef.current = userId;
+    const form = new FormData();
+    form.append("intent", "migrateGuestLists");
+    form.append("guestLists", JSON.stringify(chosen));
+    guestImportFetcher.submit(form, { method: "post" });
+  };
 
   const handleCloseChangelog = () => {
     setLastSeenChangelog(WEB_VERSION);
@@ -259,6 +326,52 @@ export default function TodoPage({
     },
     []
   );
+
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  });
+
+  useEffect(() => {
+    const isBusy = guestImportFetcher.state !== "idle";
+    const wasBusy = prevGuestImportBusyRef.current;
+    prevGuestImportBusyRef.current = isBusy;
+    if (!wasBusy || isBusy) return;
+
+    const submittedUserId = pendingGuestImportUserRef.current;
+    if (!submittedUserId) return;
+    pendingGuestImportUserRef.current = null;
+
+    const data = guestImportFetcher.data;
+    if (data?.success) {
+      const confirmedIds = Array.isArray(data.importedIds) ? data.importedIds : [];
+      const currentRaw = readStoredValue(GUEST_STORAGE_KEY);
+      const nextRaw = removeImportedGuestLists(currentRaw, confirmedIds);
+      writeStoredValue(GUEST_STORAGE_KEY, nextRaw);
+
+      const remaining = parseImportableGuestLists(nextRaw);
+      if (remaining.length > 0) {
+        const nextSig = computeGuestListsSignature(remaining);
+        setDismissedGuestImportsRaw(
+          withDismissedImportSignature(
+            readStoredValue(GUEST_IMPORT_DISMISSED_KEY),
+            submittedUserId,
+            nextSig
+          )
+        );
+      }
+      showToastRef.current(
+        confirmedIds.length === 1
+          ? "✓ Imported 1 guest list"
+          : `✓ Imported ${confirmedIds.length} guest lists`
+      );
+    } else {
+      showToastRef.current(
+        data?.error || "Couldn't import your guest lists. Please try again.",
+        { durationMs: 4000 }
+      );
+    }
+  }, [guestImportFetcher.state, guestImportFetcher.data, setDismissedGuestImportsRaw]);
 
   const {
     emailEnabled,
@@ -1459,6 +1572,14 @@ export default function TodoPage({
           prompt={subtaskPromptState}
           onConfirm={confirmSubtaskCompletion}
           onCancel={cancelSubtaskCompletion}
+        />
+
+        <GuestImportModal
+          open={isGuestImportOpen}
+          lists={importableGuestLists}
+          isImporting={guestImportFetcher.state !== "idle"}
+          onImportSelected={handleImportSelectedGuestLists}
+          onSkip={handleSkipGuestImport}
         />
 
         {detailsTodo && (

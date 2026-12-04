@@ -25,6 +25,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Simplified task and subtask rows on web: metadata badges are only shown when set and open the task details modal on click, with a ••• menu for Edit details, Rename, and Delete, plus quick reminder presets in the details modal.",
       },
       {
+        type: "IMPR",
+        text: "Signing in now asks which browser guest lists to import instead of importing silently, keeps unchecked or declined lists in local guest storage, and renames duplicate list titles with \" (Guest)\".",
+      },
+      {
         type: "FIX",
         text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },
