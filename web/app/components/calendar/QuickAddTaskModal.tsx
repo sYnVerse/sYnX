@@ -1,6 +1,7 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 import { GuestContext } from "~/guest-context";
+import { getTaskInputPlaceholder } from "@synx/shared/quick-add";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import { priorityConfig, requestNotificationPermission } from "~/features/list/format";
 import type { PriorityLevel } from "@synx/shared";
@@ -170,7 +171,7 @@ export function QuickAddTaskModal({
                 setNow(Date.now());
                 setText(e.target.value);
               }}
-              placeholder="What needs to be done?"
+              placeholder={getTaskInputPlaceholder(smartQuickAddEnabled)}
               className="w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-4 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition duration-200"
             />
             {quickState.chips.length > 0 && (

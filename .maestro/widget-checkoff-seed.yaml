@@ -51,7 +51,7 @@ appId: io.christran.synx
     visible: "Add task"
     timeout: 15000
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Widget Task One"
 - hideKeyboard
 - tapOn: "Create task"
@@ -60,7 +60,7 @@ appId: io.christran.synx
     timeout: 15000
 
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Widget Task Two"
 - hideKeyboard
 - tapOn: "Create task"
@@ -69,7 +69,7 @@ appId: io.christran.synx
     timeout: 15000
 
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Widget Task Three"
 - hideKeyboard
 - tapOn: "Create task"

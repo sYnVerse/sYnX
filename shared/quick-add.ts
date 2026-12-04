@@ -11,6 +11,16 @@ import {
 
 export type QuickAddMatchKind = "date" | "recurrence" | "priority" | "duration";
 
+export const TASK_INPUT_PLACEHOLDER_DEFAULT = "What needs to be done?";
+export const TASK_INPUT_PLACEHOLDER_SMART_ADD =
+  "What needs to be done? (e.g. tomorrow 3pm high priority)";
+
+export function getTaskInputPlaceholder(smartEnabled: boolean): string {
+  return smartEnabled
+    ? TASK_INPUT_PLACEHOLDER_SMART_ADD
+    : TASK_INPUT_PLACEHOLDER_DEFAULT;
+}
+
 export interface QuickAddMatch {
   kind: QuickAddMatchKind;
   text: string;
@@ -204,41 +214,113 @@ function nextWeekdayWallClock(
   return candidateMs;
 }
 
-function parsePriorityToken(token: string): PriorityLevel | null {
-  switch (token.toLowerCase()) {
-    case "!high":
-    case "p1":
+function mapPriorityWord(word: string): PriorityLevel | null {
+  switch (word.toLowerCase()) {
+    case "high":
+    case "urgent":
       return "high";
-    case "!med":
-    case "!medium":
-    case "p2":
+    case "med":
+    case "medium":
       return "medium";
-    case "!low":
-    case "p3":
+    case "low":
       return "low";
     default:
       return null;
   }
 }
 
+function parseShorthandPriorityToken(token: string): PriorityLevel | null {
+  switch (token.toLowerCase()) {
+    case "!high":
+    case "p1":
+    case "!1":
+      return "high";
+    case "!med":
+    case "!medium":
+    case "p2":
+    case "!2":
+      return "medium";
+    case "!low":
+    case "p3":
+    case "!3":
+      return "low";
+    default:
+      return null;
+  }
+}
+
+function maskRangeInString(str: string, start: number, end: number): string {
+  return str.slice(0, start) + " ".repeat(end - start) + str.slice(end);
+}
+
 function findPriorityMatch(
   workText: string,
   dismissed: Set<string>
 ): { priority: PriorityLevel; match: QuickAddMatch } | null {
-  const regex = /(?:^|(?<=[\s({,]))(!high|!medium|!med|!low|p[123])(?=$|[\s)\]},.!?;:])/gi;
+  let candidateText = workText;
+
+  // 1. Explicit priority phrases (e.g. "high priority", "priority: low", "urgent priority")
+  const explicitRegex =
+    /(?:^|(?<=[\s({,]))((high|medium|med|low|urgent)\s+priority|priority(?:\s*[:=]\s*|\s+)(high|medium|med|low|urgent))(?=$|[\s)\]},.!?;:])/gi;
   let m: RegExpExecArray | null;
-  while ((m = regex.exec(workText)) !== null) {
+  while ((m = explicitRegex.exec(candidateText)) !== null) {
     const token = m[1];
-    const priority = parsePriorityToken(token);
+    const levelWord = m[2] ?? m[3];
+    const priority = levelWord ? mapPriorityWord(levelWord) : null;
     if (!priority) continue;
     const start = m.index;
     const end = start + token.length;
-    if (isMatchDismissed(dismissed, "priority", token)) continue;
+    if (isMatchDismissed(dismissed, "priority", token)) {
+      // Mask out dismissed phrase so bare word matcher doesn't re-match inside it.
+      candidateText = maskRangeInString(candidateText, start, end);
+      continue;
+    }
     return {
       priority,
       match: { kind: "priority", text: token, start, end },
     };
   }
+
+  // 2. Shorthand tokens (!high, !med, !medium, !low, p1-p3, !1-!3)
+  const shorthandRegex =
+    /(?:^|(?<=[\s({,]))(!high|!medium|!med|!low|p[123]|![123])(?=$|[\s)\]},.!?;:])/gi;
+  while ((m = shorthandRegex.exec(candidateText)) !== null) {
+    const token = m[1];
+    const priority = parseShorthandPriorityToken(token);
+    if (!priority) continue;
+    const start = m.index;
+    const end = start + token.length;
+    if (isMatchDismissed(dismissed, "priority", token)) {
+      candidateText = maskRangeInString(candidateText, start, end);
+      continue;
+    }
+    return {
+      priority,
+      match: { kind: "priority", text: token, start, end },
+    };
+  }
+
+  // 3. Bare natural priority words (urgent, high, medium, low — excludes bare "med" and "! high")
+  const bareWordRegex =
+    /(?:^|(?<=[\s({,]))(urgent|high|medium|low)(?=$|[\s)\]},.!?;:])/gi;
+  while ((m = bareWordRegex.exec(candidateText)) !== null) {
+    const token = m[1];
+    if (/(?:^|[\s({,])!\s+$/.test(candidateText.slice(0, m.index))) {
+      continue;
+    }
+    const priority = mapPriorityWord(token);
+    if (!priority) continue;
+    const start = m.index;
+    const end = start + token.length;
+    if (isMatchDismissed(dismissed, "priority", token)) {
+      continue;
+    }
+    return {
+      priority,
+      match: { kind: "priority", text: token, start, end },
+    };
+  }
+
   return null;
 }
 

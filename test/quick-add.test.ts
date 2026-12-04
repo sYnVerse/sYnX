@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import sharedIndexRaw from "../shared/index.ts?raw";
 import { toWallClock, fromWallClock } from "../shared/time-zone";
-import { parseQuickAdd } from "../shared/quick-add";
+import {
+  TASK_INPUT_PLACEHOLDER_DEFAULT,
+  TASK_INPUT_PLACEHOLDER_SMART_ADD,
+  getTaskInputPlaceholder,
+  parseQuickAdd,
+} from "../shared/quick-add";
 
 const LA = "America/Los_Angeles";
 
@@ -525,6 +530,85 @@ describe("shared/quick-add parser (#98)", () => {
         { kind: "date", text: "Nov 25", start: 5, end: 11 },
         { kind: "recurrence", text: "every Monday", start: 12, end: 24 },
       ]);
+    });
+  });
+
+  describe("natural priority words & placeholder helpers (#267)", () => {
+    it("exports Smart Quick Add and default task input placeholders", () => {
+      expect(TASK_INPUT_PLACEHOLDER_DEFAULT).toBe("What needs to be done?");
+      expect(TASK_INPUT_PLACEHOLDER_SMART_ADD).toBe(
+        "What needs to be done? (e.g. tomorrow 3pm high priority)"
+      );
+      expect(getTaskInputPlaceholder(true)).toBe(TASK_INPUT_PLACEHOLDER_SMART_ADD);
+      expect(getTaskInputPlaceholder(false)).toBe(TASK_INPUT_PLACEHOLDER_DEFAULT);
+    });
+
+    const naturalPriorityCases: Array<{
+      name: string;
+      input: string;
+      expectedTitle: string;
+      expectedPriority: "high" | "medium" | "low" | null;
+    }> = [
+      { name: "high priority phrase", input: "Pay rent high priority", expectedTitle: "Pay rent", expectedPriority: "high" },
+      { name: "medium priority phrase", input: "Clean kitchen medium priority", expectedTitle: "Clean kitchen", expectedPriority: "medium" },
+      { name: "med priority phrase", input: "Sort mail med priority", expectedTitle: "Sort mail", expectedPriority: "medium" },
+      { name: "low priority phrase", input: "Water fern low priority", expectedTitle: "Water fern", expectedPriority: "low" },
+      { name: "urgent priority phrase", input: "Patch server urgent priority", expectedTitle: "Patch server", expectedPriority: "high" },
+      { name: "priority: high syntax", input: "Call bank priority: high", expectedTitle: "Call bank", expectedPriority: "high" },
+      { name: "priority med syntax", input: "File receipts priority med", expectedTitle: "File receipts", expectedPriority: "medium" },
+      { name: "priority = low syntax", input: "Tidy desk priority = low", expectedTitle: "Tidy desk", expectedPriority: "low" },
+      { name: "!1 shorthand", input: "Ship hotfix !1", expectedTitle: "Ship hotfix", expectedPriority: "high" },
+      { name: "!2 shorthand", input: "Review logs !2", expectedTitle: "Review logs", expectedPriority: "medium" },
+      { name: "!3 shorthand", input: "Archive notes !3", expectedTitle: "Archive notes", expectedPriority: "low" },
+      { name: "bare word high", input: "Submit taxes high", expectedTitle: "Submit taxes", expectedPriority: "high" },
+      { name: "bare word medium", input: "Buy groceries medium", expectedTitle: "Buy groceries", expectedPriority: "medium" },
+      { name: "bare word low", input: "Organize photos low", expectedTitle: "Organize photos", expectedPriority: "low" },
+      { name: "bare word urgent", input: "Reset password urgent", expectedTitle: "Reset password", expectedPriority: "high" },
+      { name: "bare med is ignored", input: "Pick up med prescription", expectedTitle: "Pick up med prescription", expectedPriority: null },
+      { name: "space after bang is ignored", input: "Check ! high latency", expectedTitle: "Check ! high latency", expectedPriority: null },
+      { name: "!p1 is ignored", input: "Review !p1 spec", expectedTitle: "Review !p1 spec", expectedPriority: null },
+      { name: "#high tag is ignored", input: "Tag #high issue", expectedTitle: "Tag #high issue", expectedPriority: null },
+      { name: "!4 out of range is ignored", input: "Check !4 item", expectedTitle: "Check !4 item", expectedPriority: null },
+      { name: "highway substring is ignored", input: "Drive on highway 101", expectedTitle: "Drive on highway 101", expectedPriority: null },
+      { name: "highlight substring is ignored", input: "Add highlight reel", expectedTitle: "Add highlight reel", expectedPriority: null },
+      { name: "lower substring is ignored", input: "Fix lower cabinet", expectedTitle: "Fix lower cabinet", expectedPriority: null },
+      { name: "quoted priority stays literal", input: 'Write "high priority" doc', expectedTitle: 'Write "high priority" doc', expectedPriority: null },
+    ];
+
+    for (const tc of naturalPriorityCases) {
+      it(tc.name, () => {
+        const res = parseQuickAdd(tc.input, { now: baseNow, timeZone: LA });
+        expect(res.title).toBe(tc.expectedTitle);
+        expect(res.priority).toBe(tc.expectedPriority);
+      });
+    }
+
+    it("combines natural priority with date, recurrence, and duration", () => {
+      const res = parseQuickAdd("Pay rent tomorrow 3pm weekly for 20m high priority", {
+        now: baseNow,
+        timeZone: LA,
+      });
+      expect(res.title).toBe("Pay rent");
+      expect(res.priority).toBe("high");
+      expect(res.recurrence).toBe("weekly");
+      expect(res.durationMinutes).toBe(20);
+      expect(wall(res.reminderAt)).toEqual({
+        year: 2026,
+        month: 11,
+        day: 7,
+        hour: 15,
+        minute: 0,
+      });
+    });
+
+    it("does not re-match bare high when 'high priority' chip was dismissed", () => {
+      const res = parseQuickAdd("Pay rent high priority", {
+        now: baseNow,
+        timeZone: LA,
+        dismissed: ["priority:high priority"],
+      });
+      expect(res.priority).toBeNull();
+      expect(res.title).toBe("Pay rent high priority");
     });
   });
 });

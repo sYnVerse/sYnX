@@ -44,6 +44,7 @@ import { getErrorMessage } from "../utils/feedback";
 import { useToast } from "../context/ToastContext";
 import { usePushPrompt } from "../context/PushPromptContext";
 import { useQuickAddPreferences } from "../hooks/useQuickAddPreferences";
+import { getTaskInputPlaceholder } from "../shared/quick-add";
 import { computeQuickAddFormState } from "../utils/quickAddForm";
 import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
 import { MobileModal } from "./MobileModal";
@@ -338,7 +339,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   borderColor: theme.inputBorder,
                 },
               ]}
-              placeholder="What needs to be done?"
+              placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
               placeholderTextColor={theme.inputPlaceholder}
               value={text}
               onChangeText={(next) => {
@@ -349,6 +350,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               editable={!saving}
               accessibilityLabel="Task description"
             />
+            {!isEditing && effectiveSmartEnabled && text.trim().length === 0 && (
+              <Text
+                style={[styles.quickAddHint, { color: theme.textMuted }]}
+                maxFontSizeMultiplier={1.25}
+              >
+                Tip: type a time, repeat, duration, or priority (e.g. tomorrow 3pm high priority)
+              </Text>
+            )}
             {quickState.chips.length > 0 && (
               <View style={styles.chipsRow}>
                 {quickState.chips.map((chip) => (
@@ -825,6 +834,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 4,
     minHeight: MIN_TOUCH_TARGET,
+  },
+  quickAddHint: {
+    fontSize: typography.xs,
+    marginTop: 2,
+    marginBottom: 4,
   },
   chipsRow: {
     flexDirection: "row",
