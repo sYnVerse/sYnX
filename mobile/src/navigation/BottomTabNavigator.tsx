@@ -376,6 +376,7 @@ const MainAppContent: React.FC = () => {
     setPrevToken(token);
     if (!token) {
       setActiveListId(null);
+      setActiveTab("tasks");
       setListError(null);
       setListLoading(false);
     }
