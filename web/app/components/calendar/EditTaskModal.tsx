@@ -8,9 +8,18 @@ import { formatActivityWhen, priorityConfig } from "~/features/list/format";
 import { TASK_DURATION_PRESETS } from "~/features/list/components/pickers";
 import { useOptimisticField } from "~/features/list/hooks/useOptimisticField";
 import {
+  CUSTOM_RECURRENCE_LIMITS,
+  CUSTOM_RECURRENCE_UNITS,
+  RECURRENCE_PRESETS,
+  extractCustomRecurrenceParts,
   formatCompletionDurationLabel,
   formatElapsedTimerLabel,
+  formatRecurrenceLabel,
   formatTaskCompletionStatsLine,
+  isCustomRecurrence,
+  normalizeCustomRecurrence,
+  type CustomRecurrenceUnit,
+  type RecurrencePattern,
   type TaskCompletionEntry,
   type TaskCompletionStats,
 } from "@synx/shared";
@@ -31,7 +40,7 @@ export interface EditTaskModalProps {
   onOpenTodo?: (todoId: string) => void;
 }
 
-const RECURRENCE_OPTIONS = ["none", "daily", "weekly", "monthly"] as const;
+const RECURRENCE_OPTIONS = RECURRENCE_PRESETS;
 
 /**
  * Signed-in completion history for one task. Mounted only when signed in so
@@ -200,8 +209,17 @@ export function EditTaskModal({
   const [priority, setPriority] = useState<"low" | "medium" | "high" | "none">(
     todo.priority || "none"
   );
-  const [recurrence, setRecurrence] = useState<"none" | "daily" | "weekly" | "monthly">(
+  const [recurrence, setRecurrence] = useState<RecurrencePattern>(
     todo.recurrence || "none"
+  );
+  const [showCustomRecurrence, setShowCustomRecurrence] = useState(() =>
+    isCustomRecurrence(todo.recurrence)
+  );
+  const [customRecurrenceInterval, setCustomRecurrenceInterval] = useState(() =>
+    String(extractCustomRecurrenceParts(todo.recurrence).interval)
+  );
+  const [customRecurrenceUnit, setCustomRecurrenceUnit] = useState<CustomRecurrenceUnit>(
+    () => extractCustomRecurrenceParts(todo.recurrence).unit
   );
   const [durationMinutes, setDurationMinutes] = useState<number | null>(
     todo.durationMinutes ?? null
@@ -232,6 +250,10 @@ export function EditTaskModal({
     setText(todo.text);
     setPriority(todo.priority || "none");
     setRecurrence(todo.recurrence || "none");
+    setShowCustomRecurrence(isCustomRecurrence(todo.recurrence));
+    const parts = extractCustomRecurrenceParts(todo.recurrence);
+    setCustomRecurrenceInterval(String(parts.interval));
+    setCustomRecurrenceUnit(parts.unit);
     setDurationMinutes(todo.durationMinutes ?? null);
     setDateTime(getDatetimeInputValue(todo.reminderAt));
   }
@@ -243,6 +265,14 @@ export function EditTaskModal({
   const currentReminderVal = todo.reminderAt ? getDatetimeInputValue(todo.reminderAt) : "";
   const currentRecurrence = todo.recurrence || "none";
   const currentDuration = todo.durationMinutes ?? null;
+  const parsedCustomRecurrenceNum = /^\d+$/.test(customRecurrenceInterval.trim())
+    ? Number(customRecurrenceInterval.trim())
+    : NaN;
+  const customRecurrenceInvalid =
+    !isSubtask &&
+    canSetReminders &&
+    (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
+    !normalizeCustomRecurrence(parsedCustomRecurrenceNum, customRecurrenceUnit);
   const isDirty =
     text.trim() !== todo.text ||
     priority !== (todo.priority || "none") ||
@@ -291,7 +321,7 @@ export function EditTaskModal({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit || !text.trim()) return;
+    if (!canEdit || !text.trim() || customRecurrenceInvalid) return;
 
     if (canEditText && text.trim() !== todo.text) {
       if (!isLoggedIn) onGuestAction("updateText", { id: todo.id, text: text.trim() });
@@ -540,16 +570,19 @@ export function EditTaskModal({
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                   Repeat
                 </span>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {RECURRENCE_OPTIONS.map((r) => {
-                    const isSelected = recurrence === r;
+                    const isSelected = !showCustomRecurrence && recurrence === r;
                     return (
                       <button
                         key={r}
                         type="button"
                         disabled={!canEdit || !canSetReminders}
-                        onClick={() => setRecurrence(r)}
-                        className={`text-[10px] font-semibold py-2 rounded-lg border capitalize transition
+                        onClick={() => {
+                          setShowCustomRecurrence(false);
+                          setRecurrence(r);
+                        }}
+                        className={`text-[10px] font-semibold py-2 rounded-lg border transition
                           ${canEdit && canSetReminders ? "cursor-pointer" : "cursor-not-allowed opacity-70"}
                           ${
                             isSelected
@@ -557,11 +590,88 @@ export function EditTaskModal({
                               : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04]"
                           }`}
                       >
-                        {r === "none" ? "None" : r}
+                        {formatRecurrenceLabel(r)}
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    disabled={!canEdit || !canSetReminders}
+                    onClick={() => {
+                      const parts = extractCustomRecurrenceParts(recurrence);
+                      setCustomRecurrenceInterval(String(parts.interval));
+                      setCustomRecurrenceUnit(parts.unit);
+                      setShowCustomRecurrence(true);
+                      const next = normalizeCustomRecurrence(parts.interval, parts.unit);
+                      if (next) setRecurrence(next);
+                    }}
+                    className={`text-[10px] font-semibold py-2 rounded-lg border transition
+                      ${canEdit && canSetReminders ? "cursor-pointer" : "cursor-not-allowed opacity-70"}
+                      ${
+                        showCustomRecurrence || isCustomRecurrence(recurrence)
+                          ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold"
+                          : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04]"
+                      }`}
+                  >
+                    Custom
+                  </button>
                 </div>
+                {(showCustomRecurrence || isCustomRecurrence(recurrence)) && (() => {
+                  const limits = CUSTOM_RECURRENCE_LIMITS[customRecurrenceUnit];
+                  const parsedNum = /^\d+$/.test(customRecurrenceInterval.trim())
+                    ? Number(customRecurrenceInterval.trim())
+                    : NaN;
+                  const customInvalid = !normalizeCustomRecurrence(parsedNum, customRecurrenceUnit);
+                  return (
+                    <div className="flex flex-col gap-1 pt-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-400">Every</span>
+                        <input
+                          type="number"
+                          min={limits.min}
+                          max={limits.max}
+                          aria-label="Custom recurrence interval"
+                          disabled={!canEdit || !canSetReminders}
+                          value={customRecurrenceInterval}
+                          onChange={(e) => {
+                            const nextText = e.target.value;
+                            setCustomRecurrenceInterval(nextText);
+                            const n = /^\d+$/.test(nextText.trim()) ? Number(nextText.trim()) : NaN;
+                            const nextPattern = normalizeCustomRecurrence(n, customRecurrenceUnit);
+                            if (nextPattern) setRecurrence(nextPattern);
+                          }}
+                          className="w-16 rounded-lg bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+                        />
+                        <select
+                          aria-label="Custom recurrence unit"
+                          disabled={!canEdit || !canSetReminders}
+                          value={customRecurrenceUnit}
+                          onChange={(e) => {
+                            const nextUnit = e.target.value as CustomRecurrenceUnit;
+                            setCustomRecurrenceUnit(nextUnit);
+                            const n = /^\d+$/.test(customRecurrenceInterval.trim())
+                              ? Number(customRecurrenceInterval.trim())
+                              : NaN;
+                            const nextPattern = normalizeCustomRecurrence(n, nextUnit);
+                            if (nextPattern) setRecurrence(nextPattern);
+                          }}
+                          className="rounded-lg bg-slate-900 border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+                        >
+                          {CUSTOM_RECURRENCE_UNITS.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {customInvalid && (
+                        <span className="text-[10px] text-rose-400">
+                          Enter {limits.min}–{limits.max} {limits.label}.
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </>
           )}
@@ -726,7 +836,8 @@ export function EditTaskModal({
               {canEdit && (
                 <button
                   type="submit"
-                  className="text-xs font-semibold bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:from-themeAccentFrom hover:to-themeAccentTo text-white px-5 py-2.5 rounded-xl shadow-lg shadow-themeAccentFrom/10 hover:shadow-themeAccentFrom/25 transition cursor-pointer"
+                  disabled={!text.trim() || customRecurrenceInvalid}
+                  className="text-xs font-semibold bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:from-themeAccentFrom hover:to-themeAccentTo text-white px-5 py-2.5 rounded-xl shadow-lg shadow-themeAccentFrom/10 hover:shadow-themeAccentFrom/25 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Save Changes
                 </button>

@@ -22,6 +22,7 @@ import { listActivityForOwner } from "@synx/backend/services/list-activity.serve
 import {
   canDeleteTaskDirectly,
   canEditList,
+  normalizeRecurrence,
   type ListActivityEntry,
   type PendingDeleteRequest,
   type ShareMode,
@@ -284,7 +285,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
         reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
         reminderUserId: t.reminder_user_id || undefined,
         parentId: t.parent_id || undefined,
-        recurrence: (t.recurrence || "none") as "none" | "daily" | "weekly" | "monthly",
+        recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
         durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
         startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
         startedBy: t.started_by || undefined,

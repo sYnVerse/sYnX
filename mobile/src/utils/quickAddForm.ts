@@ -1,4 +1,5 @@
 import {
+  formatRecurrenceLabel,
   formatReminderPillLabel,
   getLocalTimeZone,
   initialReminderSelection,
@@ -50,12 +51,6 @@ const PRIORITY_CHIP_LABELS: Record<Exclude<PriorityLevel, "none">, string> = {
   high: "🔴 High",
   medium: "🟡 Medium",
   low: "🟢 Low",
-};
-
-const RECURRENCE_CHIP_LABELS: Record<Exclude<RecurrencePattern, "none">, string> = {
-  daily: "🔁 Daily",
-  weekly: "🔁 Weekly",
-  monthly: "🔁 Monthly",
 };
 
 export function computeQuickAddFormState(input: ComputeQuickAddFormInput): QuickAddFormState {
@@ -119,7 +114,7 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
         key: `recurrence:${m.start}:${m.end}`,
         kind: "recurrence",
         dismissToken: `recurrence:${m.text}`,
-        label: RECURRENCE_CHIP_LABELS[parsed.recurrence],
+        label: `🔁 ${formatRecurrenceLabel(parsed.recurrence)}`,
       });
     } else if (m.kind === "priority") {
       if (manualPriority !== null || !parsed.priority || parsed.priority === "none") continue;

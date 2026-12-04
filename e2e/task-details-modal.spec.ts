@@ -143,4 +143,33 @@ test.describe("Web task/subtask details modal (#105)", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByRole("dialog")).not.toBeVisible();
   });
+
+  test("sets Bi-weekly and custom recurrence intervals in details modal and persists (#301)", async ({
+    page,
+  }) => {
+    const user = createTestUser("web_recurrence_modal");
+    await signInAs(page, user);
+
+    await addTask(page, "Clean gutters");
+    const row = page.locator("li", { hasText: "Clean gutters" });
+    await row.locator('[data-testid="task-title"]').click();
+
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Bi-weekly", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(row).toContainText(/bi-weekly/i);
+
+    // Switch to custom interval (Every 3 months) and verify persistence across reload.
+    await row.locator('[data-testid="task-title"]').click();
+    await dialog.getByRole("button", { name: "Custom", exact: true }).click();
+    await dialog.getByLabel("Custom recurrence interval").fill("3");
+    await dialog.getByLabel("Custom recurrence unit").selectOption("months");
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(row).toContainText(/every 3 months/i);
+
+    await page.reload();
+    await expect(page.locator("li", { hasText: "Clean gutters" })).toContainText(/every 3 months/i);
+  });
 });

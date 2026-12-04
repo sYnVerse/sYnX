@@ -41,6 +41,40 @@ describe("mobile quick add form helper (#100)", () => {
     expect(state.chips.find((c) => c.kind === "duration")?.label).toBe("⏱ 20m");
   });
 
+  it("formats Bi-weekly and custom recurrence chips cleanly (#301)", () => {
+    const biweekly = computeQuickAddFormState({
+      text: "1:1 every other week",
+      isEditing: false,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+    expect(biweekly.effectiveRecurrence).toBe("biweekly");
+    expect(biweekly.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Bi-weekly");
+
+    const custom = computeQuickAddFormState({
+      text: "Water plants every 3 days",
+      isEditing: false,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+    expect(custom.effectiveRecurrence).toBe("every:3:days");
+    expect(custom.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Every 3 days");
+  });
+
   it("applies baseDay in Calendar create mode and lets explicit dates override baseDay", () => {
     const timed = computeQuickAddFormState({
       text: "2pm standup",

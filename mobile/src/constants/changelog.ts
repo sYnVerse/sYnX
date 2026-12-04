@@ -14,6 +14,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "A short, skippable welcome tour shows what's new in sYnX 4 the first time you open the app, and you can reopen it anytime from Settings.",
       },
       {
+        type: "NEW",
+        text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) across the task sheet, Smart Quick Add, and calendar sync.",
+      },
+      {
         type: "IMPR",
         text: "Outdated native installs now show a full-screen update gate that opens the store or the latest preview download, instead of a dismissible in-app card.",
       },

@@ -12,6 +12,7 @@ import { Check, Clock, ListTree, Play, Repeat, Bell, Plus, GripVertical } from "
 import {
   PRIORITY_DROP_LABELS,
   formatElapsedTimerLabel,
+  formatRecurrenceLabel,
   resolvePriorityFromVerticalOffset,
   type PriorityLevel,
   type TodoItem,
@@ -261,7 +262,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
               <Repeat size={11} color={theme.accent} />
               <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                {item.recurrence}
+                {formatRecurrenceLabel(item.recurrence)}
               </Text>
             </View>
           )}

@@ -15,19 +15,27 @@ import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { CalendarClock, Trash2, X } from "lucide-react-native";
 import { apiClient } from "../api/client";
 import {
+  CUSTOM_RECURRENCE_LIMITS,
+  CUSTOM_RECURRENCE_UNITS,
   PriorityLevel,
+  RECURRENCE_PRESETS,
   RecurrencePattern,
   ReminderSelection,
   TaskCompletionStats,
   combineDateAndTime,
   defaultPickerValue,
+  extractCustomRecurrenceParts,
+  formatRecurrenceLabel,
   formatReminderPillLabel,
   formatReminderPreview,
   formatTaskCompletionStatsLine,
   initialReminderSelection,
+  isCustomRecurrence,
   nextFullHour,
+  normalizeCustomRecurrence,
   prefers24HourClock,
   resolveReminderAt,
+  type CustomRecurrenceUnit,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -88,6 +96,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(null);
   const [manualRecurrence, setManualRecurrence] = useState<RecurrencePattern | null>(null);
+  const [showCustomRecurrence, setShowCustomRecurrence] = useState(() =>
+    isCustomRecurrence(initialRecurrence)
+  );
+  const [customIntervalText, setCustomIntervalText] = useState(() =>
+    String(extractCustomRecurrenceParts(initialRecurrence).interval)
+  );
+  const [customUnit, setCustomUnit] = useState<CustomRecurrenceUnit>(
+    () => extractCustomRecurrenceParts(initialRecurrence).unit
+  );
   const [manualDurationText, setManualDurationText] = useState<string | null>(null);
   const [manualReminder, setManualReminder] = useState<ReminderSelection | null>(null);
   /** Which native picker dialog is open: the date first, then the time. */
@@ -123,6 +140,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setDismissedTokens([]);
       setManualPriority(null);
       setManualRecurrence(null);
+      setShowCustomRecurrence(isCustomRecurrence(initialRecurrence));
+      const customParts = extractCustomRecurrenceParts(initialRecurrence);
+      setCustomIntervalText(String(customParts.interval));
+      setCustomUnit(customParts.unit);
       setManualDurationText(null);
       setManualReminder(null);
       setPickerStep(null);
@@ -236,8 +257,16 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setPickerStep(null);
   };
 
+  const parsedCustomRecurrenceInterval = /^\d+$/.test(customIntervalText.trim())
+    ? Number(customIntervalText.trim())
+    : NaN;
+  const customRecurrenceInvalid =
+    (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
+    !normalizeCustomRecurrence(parsedCustomRecurrenceInterval, customUnit);
+  const saveDisabled = !text.trim() || saving || customRecurrenceInvalid;
+
   const handleSave = async (saveNow: number) => {
-    if (!text.trim() || saving) return;
+    if (saveDisabled) return;
     triggerHaptic();
     const reminderAt = quickState.resolveEffectiveReminderAt(saveNow);
     const cleanDur = durationMinutes.trim();
@@ -413,36 +442,162 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
             <Text style={[styles.label, { color: theme.textMuted }]}>Recurrence Pattern</Text>
             <View style={styles.row} accessibilityRole="radiogroup">
-              {(["none", "daily", "weekly", "monthly"] as RecurrencePattern[]).map((r) => (
-                <TouchableOpacity
-                  key={r}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: recurrence === r }}
-                  accessibilityLabel={`Recurrence ${r}`}
-                  style={[
-                    styles.pill,
-                    { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                    recurrence === r && { backgroundColor: theme.accent, borderColor: theme.accent },
-                  ]}
-                  onPress={() => {
-                    triggerHaptic();
-                    setManualRecurrence(r);
-                  }}
-                  disabled={saving}
-                >
-                  <Text
+              {RECURRENCE_PRESETS.map((r) => {
+                const selected = !showCustomRecurrence && recurrence === r;
+                const label = formatRecurrenceLabel(r);
+                return (
+                  <TouchableOpacity
+                    key={r}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`Recurrence ${label}`}
                     style={[
-                      styles.pillText,
-                      { color: theme.textSecondary },
-                      recurrence === r && { color: "#FFFFFF", fontWeight: "700" },
+                      styles.pill,
+                      { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                      selected && { backgroundColor: theme.accent, borderColor: theme.accent },
                     ]}
-                    maxFontSizeMultiplier={1.3}
+                    onPress={() => {
+                      triggerHaptic();
+                      setShowCustomRecurrence(false);
+                      setManualRecurrence(r);
+                    }}
+                    disabled={saving}
                   >
-                    {r.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.pillText,
+                        { color: theme.textSecondary },
+                        selected && { color: "#FFFFFF", fontWeight: "700" },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              <TouchableOpacity
+                accessibilityRole="radio"
+                accessibilityState={{
+                  selected: showCustomRecurrence || isCustomRecurrence(recurrence),
+                }}
+                accessibilityLabel="Custom recurrence interval"
+                style={[
+                  styles.pill,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  (showCustomRecurrence || isCustomRecurrence(recurrence)) && {
+                    backgroundColor: theme.accent,
+                    borderColor: theme.accent,
+                  },
+                ]}
+                onPress={() => {
+                  triggerHaptic();
+                  const parts = extractCustomRecurrenceParts(recurrence);
+                  setCustomIntervalText(String(parts.interval));
+                  setCustomUnit(parts.unit);
+                  setShowCustomRecurrence(true);
+                  const next = normalizeCustomRecurrence(parts.interval, parts.unit);
+                  if (next) setManualRecurrence(next);
+                }}
+                disabled={saving}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: theme.textSecondary },
+                    (showCustomRecurrence || isCustomRecurrence(recurrence)) && {
+                      color: "#FFFFFF",
+                      fontWeight: "700",
+                    },
+                  ]}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  Custom
+                </Text>
+              </TouchableOpacity>
             </View>
+            {(showCustomRecurrence || isCustomRecurrence(recurrence)) && (() => {
+              const limits = CUSTOM_RECURRENCE_LIMITS[customUnit];
+              const parsedInterval = /^\d+$/.test(customIntervalText.trim())
+                ? Number(customIntervalText.trim())
+                : NaN;
+              const customInvalid = !normalizeCustomRecurrence(parsedInterval, customUnit);
+              return (
+                <View style={styles.customRecurrenceBox}>
+                  <View style={styles.customRecurrenceRow}>
+                    <Text style={[styles.customRecurrenceLabel, { color: theme.textSecondary }]}>
+                      Every
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.customIntervalInput,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.textPrimary,
+                          borderColor: customInvalid ? theme.danger : theme.inputBorder,
+                        },
+                      ]}
+                      value={customIntervalText}
+                      onChangeText={(nextText) => {
+                        setCustomIntervalText(nextText);
+                        const digits = nextText.replace(/\D/g, "");
+                        const n = digits ? Number(digits) : NaN;
+                        const nextPattern = normalizeCustomRecurrence(n, customUnit);
+                        if (nextPattern) setManualRecurrence(nextPattern);
+                      }}
+                      keyboardType="number-pad"
+                      accessibilityLabel="Custom repeat interval"
+                      editable={!saving}
+                    />
+                    {CUSTOM_RECURRENCE_UNITS.map((unit) => {
+                      const unitSelected = customUnit === unit;
+                      return (
+                        <TouchableOpacity
+                          key={unit}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: unitSelected }}
+                          accessibilityLabel={`Repeat unit ${unit}`}
+                          style={[
+                            styles.pill,
+                            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                            unitSelected && {
+                              backgroundColor: theme.accent,
+                              borderColor: theme.accent,
+                            },
+                          ]}
+                          onPress={() => {
+                            triggerHaptic();
+                            setCustomUnit(unit);
+                            const n = /^\d+$/.test(customIntervalText.trim())
+                              ? Number(customIntervalText.trim())
+                              : NaN;
+                            const nextPattern = normalizeCustomRecurrence(n, unit);
+                            if (nextPattern) setManualRecurrence(nextPattern);
+                          }}
+                          disabled={saving}
+                        >
+                          <Text
+                            style={[
+                              styles.pillText,
+                              { color: theme.textSecondary },
+                              unitSelected && { color: "#FFFFFF", fontWeight: "700" },
+                            ]}
+                            maxFontSizeMultiplier={1.3}
+                          >
+                            {unit.charAt(0).toUpperCase() + unit.slice(1)}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {customInvalid && (
+                    <Text style={[styles.customRecurrenceError, { color: theme.danger }]}>
+                      Enter {limits.min}–{limits.max} {limits.label}.
+                    </Text>
+                  )}
+                </View>
+              );
+            })()}
 
             <Text style={[styles.label, { color: theme.textMuted }]}>Set Quick Reminder</Text>
             <View style={styles.row}>
@@ -591,15 +746,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             <TouchableOpacity
               style={[
                 styles.saveButton,
-                { backgroundColor: theme.accent, opacity: !text.trim() || saving ? 0.6 : 1 },
+                { backgroundColor: theme.accent, opacity: saveDisabled ? 0.6 : 1 },
               ]}
               onPress={() => {
                 void handleSave(Date.now());
               }}
-              disabled={!text.trim() || saving}
+              disabled={saveDisabled}
               accessibilityRole="button"
               accessibilityLabel={isEditing ? "Save task" : "Create task"}
-              accessibilityState={{ disabled: !text.trim() || saving, busy: saving }}
+              accessibilityState={{ disabled: saveDisabled, busy: saving }}
             >
               {saving ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
@@ -719,6 +874,34 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   pillText: {
+    fontSize: typography.xs,
+    fontWeight: "600",
+  },
+  customRecurrenceBox: {
+    marginTop: 8,
+    gap: 6,
+  },
+  customRecurrenceRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+  },
+  customRecurrenceLabel: {
+    fontSize: typography.xs,
+    fontWeight: "600",
+  },
+  customIntervalInput: {
+    width: 56,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    fontSize: typography.sm,
+    textAlign: "center",
+    minHeight: MIN_TOUCH_TARGET - 4,
+  },
+  customRecurrenceError: {
     fontSize: typography.xs,
     fontWeight: "600",
   },

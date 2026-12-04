@@ -935,5 +935,28 @@ describe("TodoManager", () => {
       expect(rescued?.parentId).toBeUndefined();
       expect(rescued?.completed).toBe(false);
     });
+
+    it("creates, updates, advances, and rejects invalid biweekly/custom recurrence patterns (#301)", async () => {
+      const due = Date.UTC(2026, 11, 1, 9, 0, 0);
+      const created = await manager.create(
+        "Pay rent",
+        "none",
+        due,
+        undefined,
+        "every:2:weeks" as unknown as "biweekly"
+      );
+      expect(created.recurrence).toBe("biweekly");
+
+      const res = await manager.setCompleted(created.id, true, { userId: "test-user" });
+      expect(res.rescheduled).toBe(true);
+      expect(res.todo.reminderAt).toBe(due + 14 * 24 * 60 * 60 * 1000);
+
+      const updated = await manager.updateRecurrence(created.id, "every:3:days");
+      expect(updated.recurrence).toBe("every:3:days");
+
+      await expect(
+        manager.updateRecurrence(created.id, "every:500:days" as unknown as "daily")
+      ).rejects.toThrow(/Invalid recurrence pattern/);
+    });
   });
 });

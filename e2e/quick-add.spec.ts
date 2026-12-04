@@ -100,5 +100,18 @@ test.describe("Web smart quick add (#101)", () => {
     await expect(standupRow).toContainText(/high/i);
     await expect(standupRow).not.toContainText("!high");
     await expect(standupRow).not.toContainText("for 15m");
+
+    // Bi-weekly and custom recurrence phrases via Smart Quick Add (#301)
+    await taskInput.fill("Pay rent every other week");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["Bi-weekly"]);
+    await taskInput.press("Enter");
+    const biweeklyRow = page.locator("li", { hasText: "Pay rent" });
+    await expect(biweeklyRow).toContainText(/bi-weekly/i);
+
+    await taskInput.fill("Water plants every 3 days");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["Every 3 days"]);
+    await taskInput.press("Enter");
+    const customRow = page.locator("li", { hasText: "Water plants" });
+    await expect(customRow).toContainText(/every 3 days/i);
   });
 });

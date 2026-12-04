@@ -8,6 +8,7 @@ import {
   DEFAULT_TASK_SORT_MODE,
   canMoveTaskInDirection,
   formatElapsedTimerLabel,
+  formatRecurrenceLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
   splitCompletedTasks,
@@ -564,7 +565,7 @@ export function TodoItem({
         {/* Recurrence Indicator (for parent tasks only) */}
         {!isSubtask && todo.recurrence && todo.recurrence !== "none" && (
           <span className="text-[9px] bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 border border-themeAccentText/20">
-            🔄 {todo.recurrence}
+            🔄 {formatRecurrenceLabel(todo.recurrence)}
           </span>
         )}
 

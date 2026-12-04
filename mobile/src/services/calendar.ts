@@ -1,7 +1,7 @@
 import { Linking, Platform } from "react-native";
 import * as Calendar from "expo-calendar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { evaluateCalendarSoftAskPolicy, type TodoItem } from "../shared";
+import { evaluateCalendarSoftAskPolicy, parseRecurrence, type TodoItem } from "../shared";
 
 const CALENDAR_SYNC_ENABLED_KEY = "@synx_calendar_sync_enabled";
 const SYNX_CALENDAR_ID_KEY = "@synx_calendar_id";
@@ -790,14 +790,20 @@ async function syncTaskUnlocked(task: TodoItem, options: SyncTaskOptions): Promi
 
     // Build recurrence rule if set
     let recurrenceRule: Calendar.RecurrenceRule | undefined;
-    if (task.recurrence && task.recurrence !== "none") {
-      let frequency: Calendar.Frequency = Calendar.Frequency.DAILY;
-      if (task.recurrence === "weekly") frequency = Calendar.Frequency.WEEKLY;
-      if (task.recurrence === "monthly") frequency = Calendar.Frequency.MONTHLY;
-
-      recurrenceRule = {
-        frequency,
-      };
+    const parsedRecurrence = parseRecurrence(task.recurrence);
+    if (parsedRecurrence && parsedRecurrence.kind === "interval") {
+      const frequency =
+        parsedRecurrence.unit === "weeks"
+          ? Calendar.Frequency.WEEKLY
+          : parsedRecurrence.unit === "months"
+            ? Calendar.Frequency.MONTHLY
+            : parsedRecurrence.unit === "years"
+              ? Calendar.Frequency.YEARLY
+              : Calendar.Frequency.DAILY;
+      recurrenceRule =
+        parsedRecurrence.interval > 1
+          ? { frequency, interval: parsedRecurrence.interval }
+          : { frequency };
     }
 
     const eventDetails = {
