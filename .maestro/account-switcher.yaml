@@ -86,12 +86,12 @@ appId: io.christran.synx
     centerElement: true
 - assertVisible: "ACCOUNTS (3/5)"
 - scrollUntilVisible:
-    element: "mobile-e2e@e2e.local"
+    element: "user_mobile_e2e@e2e.local"
     direction: DOWN
-    speed: 70
+    speed: 50
     timeout: 45000
     centerElement: true
-- tapOn: "mobile-e2e@e2e.local"
+- tapOn: "user_mobile_e2e@e2e.local"
 - extendedWaitUntil:
     visible: "Account One Task"
     timeout: 15000
@@ -116,7 +116,7 @@ appId: io.christran.synx
     timeout: 15000
 - assertVisible: "mobile-e2e-2@e2e.local"
 - assertVisible: "mobile-e2e-3@e2e.local"
-- assertNotVisible: "mobile-e2e@e2e.local"
+- assertNotVisible: "user_mobile_e2e@e2e.local"
 
 # Select Account 2 -> lands on Account Two Task
 - tapOn: "mobile-e2e-2@e2e.local"
