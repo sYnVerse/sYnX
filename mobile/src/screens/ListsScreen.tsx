@@ -321,7 +321,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     onDeleteOptimistic: (deletedId, remainingActive, deletesDirectly) => {
       if (deletesDirectly && deletedId === activeListId && remainingActive.length > 0) {
         previousActiveOnDeleteRef.current = activeListId;
-        onSelectList(remainingActive[0].id);
+        onSelectList(remainingActive[0].id, { stayOnListsTab: true });
       }
     },
     onDeleteSuccess: (result) => {
@@ -351,7 +351,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         const nextOwned = remainingActive.find((l) => l.isOwner !== false);
         if (nextOwned) {
           previousActiveOnRemoveSharedRef.current = activeListId;
-          onSelectList(nextOwned.id);
+          onSelectList(nextOwned.id, { stayOnListsTab: true });
         }
       }
     },

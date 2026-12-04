@@ -67,6 +67,67 @@ appId: io.christran.synx
     timeout: 15000
 - assertVisible: "Maestro Smoke Task"
 
+# Verify fire-and-close task edit, subtask add/edit/remove, and optimistic delete (#303)
+# while the task sits clearly at the top of the list (away from the floating tab bar).
+- tapOn: "Maestro Smoke Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- tapOn: "Task description"
+- eraseText: 25
+- inputText: "Maestro Edited Task"
+- hideKeyboard
+- tapOn: "Save task"
+- extendedWaitUntil:
+    visible: "Maestro Edited Task"
+    timeout: 15000
+
+- tapOn: "Add or manage subtasks for Maestro Edited Task"
+- extendedWaitUntil:
+    visible: "New subtask text"
+    timeout: 10000
+- tapOn: "New subtask text"
+- inputText: "Maestro Subtask"
+- hideKeyboard
+- tapOn: "Add subtask"
+- extendedWaitUntil:
+    visible: "Maestro Subtask"
+    timeout: 15000
+- tapOn: "Edit subtask Maestro Subtask"
+- extendedWaitUntil:
+    visible: "Edit Subtask"
+    timeout: 10000
+- tapOn: "Subtask title"
+- eraseText: 20
+- inputText: "Maestro Edited Sub"
+- hideKeyboard
+- tapOn: "Save subtask"
+- extendedWaitUntil:
+    visible: "Maestro Edited Sub"
+    timeout: 15000
+- tapOn: "Remove subtask Maestro Edited Sub"
+- extendedWaitUntil:
+    notVisible: "Maestro Edited Sub"
+    timeout: 15000
+- tapOn: "Done"
+
+- tapOn: "Maestro Edited Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Delete task"
+    timeout: 10000
+- tapOn: "Delete task"
+- extendedWaitUntil:
+    visible: "Are you sure you want to delete.*"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "Maestro Edited Task"
+    timeout: 15000
+
 # Verify Bi-weekly recurrence option in TaskModal (#301).
 - tapOn: "Add task"
 - tapOn: "What needs to be done.*"
@@ -101,50 +162,82 @@ appId: io.christran.synx
     visible: "Submit report"
     timeout: 15000
 
-# Verify fire-and-close edit, optimistic subtask add/remove, and optimistic delete (#303).
-- tapOn: "Maestro Smoke Task"
+# Verify fire-and-close list edit and instant share-mode toggle (#303).
+- tapOn: "List options for Maestro Smoke List"
 - extendedWaitUntil:
-    visible: "Edit Task"
+    visible: "Edit Maestro Smoke List"
     timeout: 10000
-- tapOn: "Task description"
-- inputText: " Updated"
-- hideKeyboard
-- tapOn: "Save task"
+- tapOn: "Edit Maestro Smoke List"
 - extendedWaitUntil:
-    visible: "Maestro Smoke Task Updated"
+    visible: "Edit List Details"
+    timeout: 10000
+- tapOn: "Maestro Smoke List"
+- eraseText: 25
+- inputText: "Maestro Smoke List v2"
+- hideKeyboard
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Maestro Smoke List v2"
     timeout: 15000
 
-- tapOn: "Add or manage subtasks for Maestro Smoke Task Updated"
+- tapOn: "List options for Maestro Smoke List v2"
 - extendedWaitUntil:
-    visible: "New subtask text"
+    visible: "Share Maestro Smoke List v2"
     timeout: 10000
-- tapOn: "New subtask text"
-- inputText: "Maestro Subtask"
-- hideKeyboard
-- tapOn: "Add subtask"
+- tapOn: "Share Maestro Smoke List v2"
 - extendedWaitUntil:
-    visible: "Maestro Subtask"
-    timeout: 15000
-- tapOn: "Remove subtask Maestro Subtask"
+    visible: "Share List Access"
+    timeout: 10000
+- tapOn: "View-Only"
 - extendedWaitUntil:
-    notVisible: "Maestro Subtask"
-    timeout: 15000
-- tapOn: "Done"
+    notVisible: "This list is Private.*"
+    timeout: 10000
+- tapOn: "Private"
+- extendedWaitUntil:
+    visible: "This list is Private.*"
+    timeout: 10000
+- tapOn: "Close"
 
-- tapOn: "Maestro Smoke Task Updated"
+# Verify CalendarScreen fire-and-close task creation (#303).
+- tapOn: "Calendar"
 - extendedWaitUntil:
-    visible: "Edit Task"
+    visible: "Add task for selected date"
     timeout: 10000
+- tapOn: "Add task for selected date"
+- tapOn: "What needs to be done.*"
+- inputText: "Maestro Calendar Task"
 - hideKeyboard
+- tapOn: "Create task"
+- scrollUntilVisible:
+    element: "Maestro Calendar Task"
+    direction: DOWN
+    timeout: 15000
+
+# Verify optimistic archive & unarchive on ListsScreen (#303).
+- tapOn: "Lists"
 - extendedWaitUntil:
-    visible: "Delete task"
+    visible: "Actions for Maestro Smoke List v2"
+    timeout: 15000
+- tapOn: "Actions for Maestro Smoke List v2"
+- extendedWaitUntil:
+    visible: "Archive Maestro Smoke List v2"
     timeout: 10000
-- tapOn: "Delete task"
+- tapOn: "Archive Maestro Smoke List v2"
+- scrollUntilVisible:
+    element: "Archived \\(1\\).*"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Archived \\(1\\).*"
+- scrollUntilVisible:
+    element: "Actions for Maestro Smoke List v2"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Actions for Maestro Smoke List v2"
 - extendedWaitUntil:
-    visible: "Are you sure you want to delete.*"
+    visible: "Unarchive Maestro Smoke List v2"
     timeout: 10000
-- tapOn: "Delete"
+- tapOn: "Unarchive Maestro Smoke List v2"
 - extendedWaitUntil:
-    notVisible: "Maestro Smoke Task Updated"
+    visible: "Actions for Maestro Smoke List v2"
     timeout: 15000
 

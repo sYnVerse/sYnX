@@ -32,9 +32,13 @@ type DeleteTaskResult = {
   message?: string;
   skipped?: boolean;
 };
+type RemovedTodoEntry = { item: TodoItem; index: number };
+type RemovedNestedSubtaskEntry = { parentId: string; item: TodoItem; index: number };
 type DeleteTaskContext = {
   id: string;
-  previousTodos?: TodoItem[];
+  removedItems?: RemovedTodoEntry[];
+  removedNested?: RemovedNestedSubtaskEntry[];
+  previousPendingDelete?: boolean;
   deletesDirectly: boolean;
   skipped?: boolean;
 };
@@ -58,6 +62,68 @@ function removeTaskFromTodosCache(
         ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== targetId) }
         : t
     );
+}
+
+function captureRemovedTodosForTask(
+  list: TodoItem[] | undefined,
+  targetId: string
+): {
+  removedItems: RemovedTodoEntry[];
+  removedNested: RemovedNestedSubtaskEntry[];
+} {
+  const removedItems: RemovedTodoEntry[] = [];
+  const removedNested: RemovedNestedSubtaskEntry[] = [];
+  if (!list) return { removedItems, removedNested };
+  list.forEach((item, index) => {
+    if (item.id === targetId || item.parentId === targetId) {
+      removedItems.push({ item, index });
+    } else if (item.subtasks) {
+      item.subtasks.forEach((sub, subIdx) => {
+        if (sub.id === targetId) {
+          removedNested.push({ parentId: item.id, item: sub, index: subIdx });
+        }
+      });
+    }
+  });
+  return { removedItems, removedNested };
+}
+
+function insertAtClampedIndex<T>(items: T[], entry: T, index: number): T[] {
+  const next = [...items];
+  const targetIdx = Math.max(0, Math.min(index, next.length));
+  next.splice(targetIdx, 0, entry);
+  return next;
+}
+
+function restoreRemovedTodosInCache(
+  old: TodoItem[] | undefined,
+  removedItems: RemovedTodoEntry[] = [],
+  removedNested: RemovedNestedSubtaskEntry[] = []
+): TodoItem[] | undefined {
+  if (removedItems.length === 0 && removedNested.length === 0) return old;
+  let next = old ? [...old] : [];
+  for (const { item, index } of removedItems) {
+    if (!next.some((existing) => existing.id === item.id)) {
+      next = insertAtClampedIndex(next, item, index);
+    }
+  }
+  if (removedNested.length > 0) {
+    next = next.map((parent) => {
+      const missing = removedNested.filter(
+        (n) =>
+          n.parentId === parent.id &&
+          Array.isArray(parent.subtasks) &&
+          !parent.subtasks.some((s) => s.id === n.item.id)
+      );
+      if (missing.length === 0 || !parent.subtasks) return parent;
+      let subtasks = [...parent.subtasks];
+      for (const n of missing) {
+        subtasks = insertAtClampedIndex(subtasks, n.item, n.index);
+      }
+      return { ...parent, subtasks };
+    });
+  }
+  return next;
 }
 
 function reconcileCreatedTodoInCache(
@@ -123,19 +189,23 @@ export function useTaskMutations(listId: string) {
         return { id, deletesDirectly: true, skipped: true };
       }
       triggerImpactHaptic(hapticsEnabled);
-      const previousTodos = listId
+      const currentTodos = listId
         ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
         : undefined;
       const listMeta = listId
         ? queryClient.getQueryData<TodoList>(["list_meta", listId])
         : undefined;
-      const cachedTask = findTodoInCache(previousTodos, id);
+      const cachedTask = findTodoInCache(currentTodos, id);
       const deletesDirectly =
         typeof vars === "object" && typeof vars.deletesDirectly === "boolean"
           ? vars.deletesDirectly
           : listMeta
             ? listMeta.isOwner !== false || Boolean(cachedTask?.canDeleteDirectly)
             : true;
+      const { removedItems, removedNested } = deletesDirectly
+        ? captureRemovedTodosForTask(currentTodos, id)
+        : { removedItems: [], removedNested: [] };
+      const previousPendingDelete = cachedTask?.pendingDelete;
 
       const applyOptimisticDelete = () => {
         if (!listId) return;
@@ -155,7 +225,13 @@ export function useTaskMutations(listId: string) {
         await queryClient.cancelQueries({ queryKey: ["todos", listId] });
         applyOptimisticDelete();
       }
-      return { id, previousTodos, deletesDirectly };
+      return {
+        id,
+        removedItems,
+        removedNested,
+        previousPendingDelete,
+        deletesDirectly,
+      };
     },
     onSuccess: (result, _vars, context) => {
       if (result.skipped) return;
@@ -164,8 +240,10 @@ export function useTaskMutations(listId: string) {
           result.message || "Delete request sent. The list owner must approve it.",
           "info"
         );
-        if (context?.deletesDirectly && context.previousTodos !== undefined && listId) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], context.previousTodos);
+        if (context?.deletesDirectly && listId) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            restoreRemovedTodosInCache(old, context.removedItems, context.removedNested)
+          );
         }
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
           patchTodosCache(old, result.id, (item) => ({ ...item, pendingDelete: true }))
@@ -183,10 +261,23 @@ export function useTaskMutations(listId: string) {
       queryClient.invalidateQueries({ queryKey: ["todos", listId] });
       queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
     },
-    onError: (e, _vars, context) => {
+    onError: (e, vars, context) => {
       if (context?.skipped) return;
-      if (listId && context?.previousTodos !== undefined) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], context.previousTodos);
+      const id = typeof vars === "string" ? vars : vars.id;
+      if (listId && context) {
+        if (context.deletesDirectly) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            restoreRemovedTodosInCache(old, context.removedItems, context.removedNested)
+          );
+          queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+        } else {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, id, (item) => ({
+              ...item,
+              pendingDelete: context.previousPendingDelete,
+            }))
+          );
+        }
       }
       onMutationError(e, "Couldn't delete task");
     },

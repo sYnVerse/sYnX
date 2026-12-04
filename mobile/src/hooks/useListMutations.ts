@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
-import type { ShareMode, TodoList } from "../shared";
+import { getSharedNameNotice, type ShareMode, type TodoList } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { getErrorMessage, triggerErrorHaptic, triggerImpactHaptic } from "../utils/feedback";
@@ -21,28 +21,31 @@ export interface UseListMutationsOptions {
   onRemoveSharedErrorRollback?: (id: string) => void;
 }
 
-type ListCacheSnapshot = {
-  previousListsAll: TodoList[] | undefined;
-  previousListsArchived: TodoList[] | undefined;
-  previousListMeta: TodoList | undefined;
-};
-
 type UpdateListVars = { id: string; name: string; category?: string | null };
-type UpdateListContext = ListCacheSnapshot & { fallbackList?: TodoList };
+type UpdateListBaseline = { name: string; category: string | null };
+type UpdateListContext = { id: string; seq: number; fallbackList?: TodoList };
 
-type ShareModeVars = { id: string; shareMode: ShareMode };
+type ShareModeVars = { id: string; shareMode: ShareMode; notifySharedName?: boolean };
+type ShareModeBaseline = { shareMode: ShareMode };
 type ShareModeContext = { id: string; seq: number };
 
-type ArchiveListResult = { id: string; archivedAt: number };
-type ArchiveListContext = ListCacheSnapshot & { id: string };
+type TargetedListRemovalSnapshot = {
+  listItem?: TodoList;
+  activeIndex: number;
+  archivedIndex: number;
+  prevMetaArchived?: boolean;
+  prevMetaArchivedAt?: number | null;
+};
 
-type UnarchiveListContext = ListCacheSnapshot & { id: string };
+type ArchiveListResult = { id: string; archivedAt: number };
+type ArchiveListContext = TargetedListRemovalSnapshot & { id: string };
+type UnarchiveListContext = TargetedListRemovalSnapshot & { id: string };
 
 type DeleteListVars = string | { id: string; deletesDirectly?: boolean };
 type DeleteListResult = { id: string; pendingApproval: boolean; message?: string };
-type DeleteListContext = ListCacheSnapshot & { id: string; deletesDirectly: boolean };
+type DeleteListContext = TargetedListRemovalSnapshot & { id: string; deletesDirectly: boolean };
 
-type RemoveSharedContext = ListCacheSnapshot & { id: string };
+type RemoveSharedContext = TargetedListRemovalSnapshot & { id: string };
 
 function patchListEntry(
   list: TodoList,
@@ -52,39 +55,62 @@ function patchListEntry(
   return list.id === id ? { ...list, ...patch } : list;
 }
 
+function insertListAtClampedIndex(
+  items: TodoList[] | undefined,
+  entry: TodoList | undefined,
+  index: number
+): TodoList[] | undefined {
+  if (!entry || index < 0) return items;
+  if (!items) return [entry];
+  if (items.some((l) => l.id === entry.id)) return items;
+  const next = [...items];
+  const clamped = Math.max(0, Math.min(index, next.length));
+  next.splice(clamped, 0, entry);
+  return next;
+}
+
 /**
  * Optimistic mutations for list metadata, sharing mode, archiving, unarchiving,
- * owner deletion, and removing shared lists, with multi-cache rollback and tap-time haptics.
+ * owner deletion, and removing shared lists, with sequence-guarded field updates,
+ * targeted single-list rollbacks, and tap-time haptics.
  */
 export function useListMutations(options?: UseListMutationsOptions) {
   const { hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
   const queryClient = useQueryClient();
 
+  const updateSeqByIdRef = useRef<Map<string, number>>(new Map());
+  const updateInFlightByIdRef = useRef<Map<string, number>>(new Map());
+  const updateBaselineByIdRef = useRef<Map<string, UpdateListBaseline>>(new Map());
+
   const shareModeSeqByIdRef = useRef<Map<string, number>>(new Map());
   const shareModeInFlightByIdRef = useRef<Map<string, number>>(new Map());
-  const shareModeBaselineByIdRef = useRef<Map<string, ListCacheSnapshot>>(new Map());
+  const shareModeBaselineByIdRef = useRef<Map<string, ShareModeBaseline>>(new Map());
 
-  const captureListSnapshot = (id: string): ListCacheSnapshot => ({
-    previousListsAll: queryClient.getQueryData<TodoList[]>(["lists", "all"]),
-    previousListsArchived: queryClient.getQueryData<TodoList[]>(["lists", "archived"]),
-    previousListMeta: queryClient.getQueryData<TodoList>(["list_meta", id]),
-  });
+  const findCachedList = (id: string): TodoList | undefined => {
+    const all = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+    const archived = queryClient.getQueryData<TodoList[]>(["lists", "archived"]);
+    const meta = queryClient.getQueryData<TodoList>(["list_meta", id]);
+    return all?.find((l) => l.id === id) ?? archived?.find((l) => l.id === id) ?? meta;
+  };
 
-  const restoreListSnapshot = (id: string, snapshot: ListCacheSnapshot | undefined) => {
-    if (!snapshot) return;
-    queryClient.setQueryData<TodoList[] | undefined>(
-      ["lists", "all"],
-      snapshot.previousListsAll
-    );
-    queryClient.setQueryData<TodoList[] | undefined>(
-      ["lists", "archived"],
-      snapshot.previousListsArchived
-    );
-    queryClient.setQueryData<TodoList | undefined>(
-      ["list_meta", id],
-      snapshot.previousListMeta
-    );
+  const captureTargetedListSnapshot = (id: string): TargetedListRemovalSnapshot => {
+    const all = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+    const archived = queryClient.getQueryData<TodoList[]>(["lists", "archived"]);
+    const meta = queryClient.getQueryData<TodoList>(["list_meta", id]);
+    const activeIndex = all ? all.findIndex((l) => l.id === id) : -1;
+    const archivedIndex = archived ? archived.findIndex((l) => l.id === id) : -1;
+    const listItem =
+      (activeIndex >= 0 ? all?.[activeIndex] : undefined) ??
+      (archivedIndex >= 0 ? archived?.[archivedIndex] : undefined) ??
+      meta;
+    return {
+      listItem,
+      activeIndex,
+      archivedIndex,
+      prevMetaArchived: meta?.isArchived,
+      prevMetaArchivedAt: meta?.archivedAt ?? null,
+    };
   };
 
   const updateListMutation = useMutation<
@@ -99,11 +125,18 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
     onMutate: async ({ id, name, category }) => {
       triggerImpactHaptic(hapticsEnabled);
-      const snapshot = captureListSnapshot(id);
-      const target =
-        snapshot.previousListsAll?.find((l) => l.id === id) ??
-        snapshot.previousListsArchived?.find((l) => l.id === id) ??
-        snapshot.previousListMeta;
+      const seq = (updateSeqByIdRef.current.get(id) ?? 0) + 1;
+      updateSeqByIdRef.current.set(id, seq);
+
+      const target = findCachedList(id);
+      const prevCount = updateInFlightByIdRef.current.get(id) ?? 0;
+      if (!updateBaselineByIdRef.current.has(id) && target) {
+        updateBaselineByIdRef.current.set(id, {
+          name: target.name,
+          category: target.category ?? null,
+        });
+      }
+      updateInFlightByIdRef.current.set(id, prevCount + 1);
 
       const applyPatch = () => {
         const nextCategory = category ?? null;
@@ -121,16 +154,32 @@ export function useListMutations(options?: UseListMutationsOptions) {
       applyPatch();
       await queryClient.cancelQueries({ queryKey: ["lists"] });
       await queryClient.cancelQueries({ queryKey: ["list_meta", id] });
-      applyPatch();
+      if (updateSeqByIdRef.current.get(id) === seq) {
+        applyPatch();
+      }
 
       return {
-        ...snapshot,
+        id,
+        seq,
         fallbackList: target
           ? { ...target, name, category: category ?? null }
           : undefined,
       };
     },
     onSuccess: (updatedList, variables, context) => {
+      const nextName = updatedList?.name ?? variables.name;
+      const nextCategory =
+        updatedList !== undefined
+          ? (updatedList.category ?? null)
+          : (variables.category ?? null);
+      if (updateBaselineByIdRef.current.has(variables.id)) {
+        updateBaselineByIdRef.current.set(variables.id, {
+          name: nextName,
+          category: nextCategory,
+        });
+      }
+      if (context?.seq !== updateSeqByIdRef.current.get(variables.id)) return;
+
       const nextPatch: Partial<TodoList> = updatedList
         ? updatedList
         : { name: variables.name, category: variables.category ?? null };
@@ -157,9 +206,48 @@ export function useListMutations(options?: UseListMutationsOptions) {
       options?.onUpdateSuccess?.(resolved);
     },
     onError: (e, variables, context) => {
-      restoreListSnapshot(variables.id, context);
+      if (context?.seq !== updateSeqByIdRef.current.get(variables.id)) return;
+      const baseline = updateBaselineByIdRef.current.get(variables.id);
+      if (baseline) {
+        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+          old
+            ? old.map((l) =>
+                patchListEntry(l, variables.id, {
+                  name: baseline.name,
+                  category: baseline.category,
+                })
+              )
+            : old
+        );
+        queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+          old
+            ? old.map((l) =>
+                patchListEntry(l, variables.id, {
+                  name: baseline.name,
+                  category: baseline.category,
+                })
+              )
+            : old
+        );
+        queryClient.setQueryData<TodoList>(["list_meta", variables.id], (old) =>
+          old
+            ? { ...old, name: baseline.name, category: baseline.category }
+            : old
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
+      queryClient.invalidateQueries({ queryKey: ["list_meta", variables.id] });
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't update list"));
+    },
+    onSettled: (_data, _error, variables) => {
+      const nextCount = Math.max(0, (updateInFlightByIdRef.current.get(variables.id) ?? 1) - 1);
+      if (nextCount === 0) {
+        updateInFlightByIdRef.current.delete(variables.id);
+        updateBaselineByIdRef.current.delete(variables.id);
+      } else {
+        updateInFlightByIdRef.current.set(variables.id, nextCount);
+      }
     },
   });
 
@@ -175,7 +263,10 @@ export function useListMutations(options?: UseListMutationsOptions) {
 
       const prevCount = shareModeInFlightByIdRef.current.get(id) ?? 0;
       if (!shareModeBaselineByIdRef.current.has(id)) {
-        shareModeBaselineByIdRef.current.set(id, captureListSnapshot(id));
+        const target = findCachedList(id);
+        shareModeBaselineByIdRef.current.set(id, {
+          shareMode: target?.shareMode ?? "private",
+        });
       }
       shareModeInFlightByIdRef.current.set(id, prevCount + 1);
 
@@ -200,37 +291,44 @@ export function useListMutations(options?: UseListMutationsOptions) {
       return { id, seq };
     },
     onSuccess: (updatedList, variables, context) => {
-      const existingBaseline = shareModeBaselineByIdRef.current.get(variables.id);
-      if (updatedList && existingBaseline) {
+      if (updatedList && shareModeBaselineByIdRef.current.has(variables.id)) {
         shareModeBaselineByIdRef.current.set(variables.id, {
-          previousListsAll: existingBaseline.previousListsAll?.map((l) =>
-            l.id === updatedList.id ? { ...l, ...updatedList } : l
-          ),
-          previousListsArchived: existingBaseline.previousListsArchived?.map((l) =>
-            l.id === updatedList.id ? { ...l, ...updatedList } : l
-          ),
-          previousListMeta: existingBaseline.previousListMeta
-            ? { ...existingBaseline.previousListMeta, ...updatedList }
-            : updatedList,
+          shareMode: updatedList.shareMode,
         });
       }
       if (context?.seq !== shareModeSeqByIdRef.current.get(variables.id)) return;
       if (updatedList) {
         queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
-          old ? old.map((l) => (l.id === updatedList.id ? updatedList : l)) : old
+          old ? old.map((l) => (l.id === updatedList.id ? { ...l, ...updatedList } : l)) : old
         );
         queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
-          old ? old.map((l) => (l.id === updatedList.id ? updatedList : l)) : old
+          old ? old.map((l) => (l.id === updatedList.id ? { ...l, ...updatedList } : l)) : old
         );
-        queryClient.setQueryData<TodoList>(["list_meta", updatedList.id], updatedList);
+        queryClient.setQueryData<TodoList>(["list_meta", updatedList.id], (old) =>
+          old ? { ...old, ...updatedList } : updatedList
+        );
         queryClient.invalidateQueries({ queryKey: ["lists"] });
         queryClient.invalidateQueries({ queryKey: ["list_meta", updatedList.id] });
+        if (variables.notifySharedName && updatedList.shareMode && updatedList.shareMode !== "private") {
+          showSuccess(getSharedNameNotice(updatedList.shareMode));
+        }
         options?.onShareModeSuccess?.(updatedList);
       }
     },
     onError: (e, variables, context) => {
       if (context?.seq !== shareModeSeqByIdRef.current.get(variables.id)) return;
-      restoreListSnapshot(variables.id, shareModeBaselineByIdRef.current.get(variables.id));
+      const baseline = shareModeBaselineByIdRef.current.get(variables.id);
+      if (baseline) {
+        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+          old ? old.map((l) => patchListEntry(l, variables.id, { shareMode: baseline.shareMode })) : old
+        );
+        queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+          old ? old.map((l) => patchListEntry(l, variables.id, { shareMode: baseline.shareMode })) : old
+        );
+        queryClient.setQueryData<TodoList>(["list_meta", variables.id], (old) =>
+          old ? { ...old, shareMode: baseline.shareMode } : old
+        );
+      }
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't update sharing"));
     },
@@ -257,13 +355,11 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
     onMutate: async (id: string) => {
       triggerImpactHaptic(hapticsEnabled);
-      const snapshot = captureListSnapshot(id);
-      const target =
-        snapshot.previousListsAll?.find((l) => l.id === id) ?? snapshot.previousListMeta;
+      const snapshot = captureTargetedListSnapshot(id);
+      const target = snapshot.listItem;
       const optimisticArchivedAt = Date.now();
-      const remainingActive = snapshot.previousListsAll
-        ? snapshot.previousListsAll.filter((l) => l.id !== id)
-        : [];
+      const all = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+      const remainingActive = all ? all.filter((l) => l.id !== id) : [];
 
       const applyArchive = () => {
         queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
@@ -307,7 +403,26 @@ export function useListMutations(options?: UseListMutationsOptions) {
       options?.onArchiveSuccess?.(archivedId);
     },
     onError: (e, id, context) => {
-      restoreListSnapshot(id, context);
+      if (context) {
+        queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+          old ? old.filter((l) => l.id !== id) : old
+        );
+        if (context.listItem && context.activeIndex >= 0) {
+          queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+            insertListAtClampedIndex(old, context.listItem, context.activeIndex)
+          );
+        }
+        queryClient.setQueryData<TodoList>(["list_meta", id], (old) =>
+          old
+            ? {
+                ...old,
+                isArchived: Boolean(context.prevMetaArchived),
+                archivedAt: context.prevMetaArchivedAt ?? null,
+              }
+            : old
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
       options?.onArchiveErrorRollback?.(id);
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't archive list"));
@@ -321,9 +436,8 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
     onMutate: async (id: string) => {
       triggerImpactHaptic(hapticsEnabled);
-      const snapshot = captureListSnapshot(id);
-      const target =
-        snapshot.previousListsArchived?.find((l) => l.id === id) ?? snapshot.previousListMeta;
+      const snapshot = captureTargetedListSnapshot(id);
+      const target = snapshot.listItem;
 
       const applyUnarchive = () => {
         queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
@@ -360,7 +474,26 @@ export function useListMutations(options?: UseListMutationsOptions) {
       options?.onUnarchiveSuccess?.(unarchivedId);
     },
     onError: (e, id, context) => {
-      restoreListSnapshot(id, context);
+      if (context) {
+        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+          old ? old.filter((l) => l.id !== id) : old
+        );
+        if (context.listItem && context.archivedIndex >= 0) {
+          queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+            insertListAtClampedIndex(old, context.listItem, context.archivedIndex)
+          );
+        }
+        queryClient.setQueryData<TodoList>(["list_meta", id], (old) =>
+          old
+            ? {
+                ...old,
+                isArchived: context.prevMetaArchived ?? true,
+                archivedAt: context.prevMetaArchivedAt ?? null,
+              }
+            : old
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't unarchive list"));
     },
@@ -384,21 +517,15 @@ export function useListMutations(options?: UseListMutationsOptions) {
     onMutate: async (vars: DeleteListVars) => {
       triggerImpactHaptic(hapticsEnabled);
       const id = typeof vars === "string" ? vars : vars.id;
-      const snapshot = captureListSnapshot(id);
-      const target =
-        snapshot.previousListsAll?.find((l) => l.id === id) ??
-        snapshot.previousListsArchived?.find((l) => l.id === id) ??
-        snapshot.previousListMeta;
+      const snapshot = captureTargetedListSnapshot(id);
       const deletesDirectly =
         typeof vars === "object" && typeof vars.deletesDirectly === "boolean"
           ? vars.deletesDirectly
-          : target
-            ? target.isOwner !== false
+          : snapshot.listItem
+            ? snapshot.listItem.isOwner !== false
             : true;
-      const remainingActive =
-        deletesDirectly && snapshot.previousListsAll
-          ? snapshot.previousListsAll.filter((l) => l.id !== id)
-          : (snapshot.previousListsAll ?? []);
+      const all = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+      const remainingActive = deletesDirectly && all ? all.filter((l) => l.id !== id) : (all ?? []);
 
       if (deletesDirectly) {
         const applyDelete = () => {
@@ -419,7 +546,16 @@ export function useListMutations(options?: UseListMutationsOptions) {
     onSuccess: (result, _vars, context) => {
       if (result.pendingApproval) {
         if (context?.deletesDirectly) {
-          restoreListSnapshot(result.id, context);
+          if (context.listItem && context.activeIndex >= 0) {
+            queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+              insertListAtClampedIndex(old, context.listItem, context.activeIndex)
+            );
+          }
+          if (context.listItem && context.archivedIndex >= 0) {
+            queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+              insertListAtClampedIndex(old, context.listItem, context.archivedIndex)
+            );
+          }
         }
         queryClient.invalidateQueries({ queryKey: ["delete-requests", result.id] });
         options?.onDeleteSuccess?.(result);
@@ -437,7 +573,19 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
     onError: (e, vars, context) => {
       const id = typeof vars === "string" ? vars : vars.id;
-      restoreListSnapshot(id, context);
+      if (context?.deletesDirectly) {
+        if (context.listItem && context.activeIndex >= 0) {
+          queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+            insertListAtClampedIndex(old, context.listItem, context.activeIndex)
+          );
+        }
+        if (context.listItem && context.archivedIndex >= 0) {
+          queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+            insertListAtClampedIndex(old, context.listItem, context.archivedIndex)
+          );
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
       options?.onDeleteErrorRollback?.(id);
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't delete list"));
@@ -451,10 +599,9 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
     onMutate: async (id: string) => {
       triggerImpactHaptic(hapticsEnabled);
-      const snapshot = captureListSnapshot(id);
-      const remainingActive = snapshot.previousListsAll
-        ? snapshot.previousListsAll.filter((l) => l.id !== id)
-        : [];
+      const snapshot = captureTargetedListSnapshot(id);
+      const all = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+      const remainingActive = all ? all.filter((l) => l.id !== id) : [];
       const applyRemove = () => {
         queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
           old ? old.filter((l) => l.id !== id) : old
@@ -474,7 +621,19 @@ export function useListMutations(options?: UseListMutationsOptions) {
       options?.onRemoveSharedSuccess?.(removedId);
     },
     onError: (e, id, context) => {
-      restoreListSnapshot(id, context);
+      if (context) {
+        if (context.listItem && context.activeIndex >= 0) {
+          queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+            insertListAtClampedIndex(old, context.listItem, context.activeIndex)
+          );
+        }
+        if (context.listItem && context.archivedIndex >= 0) {
+          queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+            insertListAtClampedIndex(old, context.listItem, context.archivedIndex)
+          );
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
       options?.onRemoveSharedErrorRollback?.(id);
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't remove shared list"));

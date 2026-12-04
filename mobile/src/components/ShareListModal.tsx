@@ -215,10 +215,11 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                   ]}
                   onPress={() => {
                     const makingPublic = isMakingListPublic(resolvedList.shareMode || "private", mode);
-                    shareModeMutation.mutate(
-                      { id: resolvedList.id, shareMode: mode },
-                      makingPublic ? { onSuccess: () => showSuccess(getSharedNameNotice(mode)) } : undefined
-                    );
+                    shareModeMutation.mutate({
+                      id: resolvedList.id,
+                      shareMode: mode,
+                      notifySharedName: makingPublic,
+                    });
                   }}
                 >
                   <Icon size={16} color={isSelected ? theme.accent : theme.textMuted} />

@@ -361,6 +361,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const { archiveSuggestionsEnabled, dismissedListIds } = useArchivePreferences();
   const isListNowCompleted = useMemo(() => isListCompleted(rawTodos), [rawTodos]);
   const archiveStateSettled = Boolean(listMeta && todosSettled);
+  const isMountedRef = React.useRef(true);
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const {
     archiveListMutation,
     unarchiveListMutation,
@@ -370,9 +377,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       await clearDismissedArchivePromptForList(archivedId);
       if (pinnedConfig?.listId === archivedId) {
         await setPinnedWidgetConfig(null);
-        setPinnedConfig(null);
+        if (isMountedRef.current) {
+          setPinnedConfig(null);
+        }
         await syncPinnedList(null);
       }
+      showToast("List archived", "info");
+      if (isMountedRef.current) {
+        onGoToMyLists?.() ?? onSwitchLists?.();
+      }
+    },
+    onUnarchiveSuccess: () => {
+      showToast("List unarchived", "success");
     },
     onDeleteSuccess: async (result) => {
       if (result.pendingApproval) {
@@ -384,8 +400,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
       if (pinnedConfig?.listId === result.id) {
         await setPinnedWidgetConfig(null);
-        setPinnedConfig(null);
+        if (isMountedRef.current) {
+          setPinnedConfig(null);
+        }
         await syncPinnedList(null);
+      }
+      showToast("List deleted", "info");
+      if (isMountedRef.current) {
+        onGoToMyLists?.() ?? onSwitchLists?.();
       }
     },
   });
@@ -447,12 +469,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     if (!listMeta || archivePending) return;
     if (listMeta.isArchived) {
       unarchiveListMutation.mutate(listId);
-      showToast("List unarchived", "success");
     } else {
       setArchivePromptListId(null);
       archiveListMutation.mutate(listId);
-      showToast("List archived", "info");
-      onGoToMyLists?.() ?? onSwitchLists?.();
     }
   };
 
@@ -1356,10 +1375,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   id: listId,
                   deletesDirectly: isListOwner,
                 });
-                if (isListOwner) {
-                  showToast("List deleted", "info");
-                  onGoToMyLists?.() ?? onSwitchLists?.();
-                }
               },
             },
           ]);

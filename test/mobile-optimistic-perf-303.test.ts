@@ -6,6 +6,7 @@ import ShareListModalSource from "../mobile/src/components/ShareListModal.tsx?ra
 import TaskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
 import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import TasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
+import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import CalendarScreenSource from "../mobile/src/screens/CalendarScreen.tsx?raw";
 
 const harness = vi.hoisted(() => {
@@ -369,7 +370,7 @@ import { useTaskMutations } from "../mobile/src/hooks/useTaskMutations";
 import { useSubtaskMutations } from "../mobile/src/hooks/useSubtaskMutations";
 import { useListMutations, type UseListMutationsOptions } from "../mobile/src/hooks/useListMutations";
 import { isTempTodoId } from "../mobile/src/utils/optimisticIds";
-import type { TodoItem, TodoList } from "../shared";
+import { getSharedNameNotice, type TodoItem, type TodoList } from "../shared";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -653,6 +654,68 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       expect(mocks.haptics.notificationAsync).toHaveBeenCalledWith("error");
     });
 
+    it("preserves concurrent optimistic creates and sibling edits when direct delete fails and rolls back", async () => {
+      const siblingTask: TodoItem = {
+        ...baseTask,
+        id: "todo-sibling",
+        text: "Sibling original",
+        createdAt: 1002,
+      };
+      queryClient.setQueryData(["todos", "list-1"], [baseTask, childSubtask, siblingTask]);
+
+      const dDelete = createDeferred<{ data: { pendingApproval: boolean } }>();
+      const dCreate = createDeferred<{ data: { todo: TodoItem; unarchivedList: boolean } }>();
+      const dUpdate = createDeferred<{ data: { todo: TodoItem } }>();
+      mocks.apiClient.delete.mockImplementationOnce(() => dDelete.promise);
+      mocks.apiClient.post.mockImplementationOnce(() => dCreate.promise);
+      mocks.apiClient.put.mockImplementationOnce(() => dUpdate.promise);
+
+      const getHooks = mountAllHooks();
+      getHooks().taskApi.deleteMutation.mutate({ id: "todo-1", deletesDirectly: true });
+      getHooks().taskApi.createMutation.mutate({
+        text: "Concurrent new task",
+        priority: "high",
+        recurrence: "none",
+      });
+      getHooks().taskApi.updateMutation.mutate({
+        id: "todo-sibling",
+        payload: { text: "Sibling edited concurrently" },
+      });
+      await flushAsync();
+
+      // Only the deleted task/subtask should disappear; concurrent create & edit remain
+      const during = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+      expect(during.some((t) => t.id === "todo-1")).toBe(false);
+      expect(during.some((t) => t.text === "Concurrent new task")).toBe(true);
+      expect(during.find((t) => t.id === "todo-sibling")?.text).toBe("Sibling edited concurrently");
+
+      // Delete fails -> restores only todo-1 and childSubtask without wiping concurrent temp_ or sibling edit
+      dDelete.reject({ response: { data: { error: "Delete failed" } } });
+      await flushAsync();
+
+      const afterRollback = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+      expect(afterRollback.some((t) => t.id === "todo-1")).toBe(true);
+      expect(afterRollback.some((t) => t.id === "sub-1")).toBe(true);
+      expect(afterRollback.some((t) => t.text === "Concurrent new task")).toBe(true);
+      expect(afterRollback.find((t) => t.id === "todo-sibling")?.text).toBe(
+        "Sibling edited concurrently"
+      );
+
+      // Settle remaining deferred requests cleanly
+      dCreate.resolve({
+        data: {
+          todo: { ...baseTask, id: "todo-new-server", text: "Concurrent new task" },
+          unarchivedList: false,
+        },
+      });
+      dUpdate.resolve({
+        data: {
+          todo: { ...siblingTask, text: "Sibling edited concurrently" },
+        },
+      });
+      await flushAsync();
+    });
+
     it("restores task and shows Delete requested if server unexpectedly requires approval", async () => {
       const deferred = createDeferred<{ data: { pendingApproval: boolean; message: string } }>();
       mocks.apiClient.delete.mockImplementationOnce(() => deferred.promise);
@@ -785,6 +848,37 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
         queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.some((t) => t.id === "sub-1")
       ).toBe(true);
       expect(mocks.haptics.notificationAsync).toHaveBeenCalledWith("error");
+    });
+
+    it("preserves concurrent optimistic subtask adds when removeSubtaskMutation fails and rolls back", async () => {
+      const dDelete = createDeferred<{ data: { pendingApproval: boolean } }>();
+      const dAdd = createDeferred<{ data: { todo: TodoItem } }>();
+      mocks.apiClient.delete.mockImplementationOnce(() => dDelete.promise);
+      mocks.apiClient.post.mockImplementationOnce(() => dAdd.promise);
+
+      const getHooks = mountAllHooks();
+      getHooks().subtaskApi.removeSubtaskMutation.mutate("sub-1");
+      getHooks().subtaskApi.addSubtaskMutation.mutate({
+        text: "Concurrent subtask",
+        durationMinutes: null,
+      });
+      await flushAsync();
+
+      const during = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+      expect(during.some((t) => t.id === "sub-1")).toBe(false);
+      expect(during.some((t) => t.text === "Concurrent subtask")).toBe(true);
+
+      dDelete.reject({ response: { data: { error: "Delete failed" } } });
+      await flushAsync();
+
+      const afterRollback = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
+      expect(afterRollback.some((t) => t.id === "sub-1")).toBe(true);
+      expect(afterRollback.some((t) => t.text === "Concurrent subtask")).toBe(true);
+
+      dAdd.resolve({
+        data: { todo: { ...childSubtask, id: "sub-concurrent-server", text: "Concurrent subtask" } },
+      });
+      await flushAsync();
     });
   });
 
@@ -941,6 +1035,125 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       ).toBe(true);
       expect(mocks.haptics.notificationAsync).toHaveBeenCalledWith("error");
     });
+
+    it("guards updateListMutation per list so stale failure never clobbers newer edit or concurrent list edits", async () => {
+      const u1 = createDeferred<{ data: { list: TodoList } }>();
+      const u2 = createDeferred<{ data: { list: TodoList } }>();
+      mocks.apiClient.put
+        .mockImplementationOnce(() => u1.promise)
+        .mockImplementationOnce(() => u2.promise);
+
+      const getHooks = mountAllHooks();
+      getHooks().listApi.updateListMutation.mutate({
+        id: "list-1",
+        name: "First Draft",
+        category: null,
+      });
+      getHooks().listApi.updateListMutation.mutate({
+        id: "list-1",
+        name: "Second Draft",
+        category: "Work",
+      });
+      // Concurrent edit to list-2 in cache while list-1 updates are in flight
+      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+        old ? old.map((l) => (l.id === "list-2" ? { ...l, name: "Edited List 2" } : l)) : old
+      );
+      await flushAsync();
+
+      // Earlier request fails while newer request is still in flight -> must NOT overwrite Second Draft or List 2
+      u1.reject({ response: { data: { error: "Stale timeout" } } });
+      await flushAsync();
+      expect(
+        queryClient.getQueryData<TodoList[]>(["lists", "all"])?.find((l) => l.id === "list-1")?.name
+      ).toBe("Second Draft");
+      expect(mocks.showError).not.toHaveBeenCalled();
+
+      // Latest request fails -> rolls back list-1 to baseline ("Personal") while preserving list-2 edit
+      u2.reject({ response: { data: { error: "Update failed" } } });
+      await flushAsync();
+      const after = queryClient.getQueryData<TodoList[]>(["lists", "all"])!;
+      expect(after.find((l) => l.id === "list-1")?.name).toBe("Personal");
+      expect(after.find((l) => l.id === "list-2")?.name).toBe("Edited List 2");
+    });
+
+    it("guards notifySharedName toast inside shareModeMutation and delivers it even if ShareListModal unmounts", async () => {
+      const dSlowPublic = createDeferred<{ data: { list: TodoList } }>();
+      const dFastPrivate = createDeferred<{ data: { list: TodoList } }>();
+      mocks.apiClient.put
+        .mockImplementationOnce(() => dSlowPublic.promise)
+        .mockImplementationOnce(() => dFastPrivate.promise);
+
+      let showShareModal = true;
+      let listMutationsRef!: ReturnType<typeof useListMutations>;
+      const ShareProbe = () => {
+        listMutationsRef = useListMutations();
+        return null;
+      };
+      const rerender = harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          showShareModal ? harness.reactMock.createElement(ShareProbe, null) : null
+        )
+      );
+
+      // Rapid toggle: public_read (slow) then private (fast)
+      listMutationsRef.shareModeMutation.mutate({
+        id: "list-1",
+        shareMode: "public_read",
+        notifySharedName: true,
+      });
+      listMutationsRef.shareModeMutation.mutate({
+        id: "list-1",
+        shareMode: "private",
+        notifySharedName: false,
+      });
+      await flushAsync();
+
+      dFastPrivate.resolve({ data: { list: { ...baseList, shareMode: "private" } } });
+      await flushAsync();
+      dSlowPublic.resolve({ data: { list: { ...baseList, shareMode: "public_read" } } });
+      await flushAsync();
+      // Stale public_read response must NOT fire the public share notice toast
+      expect(mocks.showSuccess).not.toHaveBeenCalled();
+
+      // Single public_read toggle followed by immediate unmount must still deliver the notice toast
+      const dUnmountPublic = createDeferred<{ data: { list: TodoList } }>();
+      mocks.apiClient.put.mockImplementationOnce(() => dUnmountPublic.promise);
+      listMutationsRef.shareModeMutation.mutate({
+        id: "list-1",
+        shareMode: "public_read",
+        notifySharedName: true,
+      });
+      showShareModal = false;
+      rerender();
+      await flushAsync();
+
+      dUnmountPublic.resolve({ data: { list: { ...baseList, shareMode: "public_read" } } });
+      await flushAsync();
+      expect(mocks.showSuccess).toHaveBeenCalledWith(getSharedNameNotice("public_read"));
+    });
+
+    it("preserves concurrent list edits when deleteListMutation or archiveListMutation rolls back", async () => {
+      const dDelete = createDeferred<{ data: { pendingApproval: boolean } }>();
+      mocks.apiClient.delete.mockImplementationOnce(() => dDelete.promise);
+
+      const getHooks = mountAllHooks();
+      getHooks().listApi.deleteListMutation.mutate({ id: "list-1", deletesDirectly: true });
+      await flushAsync();
+
+      // Concurrent change to list-2 while list-1 delete is in flight
+      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+        old ? old.map((l) => (l.id === "list-2" ? { ...l, name: "Renamed Shared" } : l)) : old
+      );
+
+      dDelete.reject({ response: { data: { error: "Delete failed" } } });
+      await flushAsync();
+
+      const restored = queryClient.getQueryData<TodoList[]>(["lists", "all"])!;
+      expect(restored.some((l) => l.id === "list-1")).toBe(true);
+      expect(restored.find((l) => l.id === "list-2")?.name).toBe("Renamed Shared");
+    });
   });
 
   describe("source wiring guards (#303)", () => {
@@ -950,6 +1163,7 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       expect(EditListModalSource).toContain("updateListMutation.mutate(");
       expect(EditListModalSource).not.toContain("disabled={!editName.trim() || updateListMutation.isPending}");
       expect(ShareListModalSource).toContain("useListMutations");
+      expect(ShareListModalSource).toContain("notifySharedName: makingPublic");
       expect(ShareListModalSource).not.toContain("disabled={shareModeMutation.isPending}");
       expect(TasksScreenSource).toContain("createMutation.mutate(task)");
       expect(TasksScreenSource).toContain("updateMutation.mutate({ id: editingTask.id, payload: updated })");
@@ -959,6 +1173,20 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       expect(CalendarScreenSource).not.toContain("await createMutation.mutateAsync");
       expect(TaskRowSource).toContain("isTempTodoId(item.id)");
       expect(TaskBreakdownModalSource).toContain("isTempTodoId(st.id)");
+    });
+
+    it("keeps ListsScreen on the Lists tab on optimistic active-list delete/remove and settles TasksScreen navigation on server success", () => {
+      expect(ListsScreenSource).toContain("onSelectList(remainingActive[0].id, { stayOnListsTab: true })");
+      expect(ListsScreenSource).toContain("onSelectList(nextOwned.id, { stayOnListsTab: true })");
+
+      // TasksScreen must defer navigation & settled list toasts until useListMutations success callbacks
+      const archiveHandlerMatch = TasksScreenSource.match(
+        /const handleArchiveOrUnarchiveActiveList = \(\) => \{([\s\S]*?)\n {2}\};/
+      );
+      expect(archiveHandlerMatch?.[1]).toBeDefined();
+      expect(archiveHandlerMatch![1]).not.toContain("showToast");
+      expect(archiveHandlerMatch![1]).not.toContain("onGoToMyLists");
+      expect(TasksScreenSource).toContain("isMountedRef.current");
     });
   });
 });

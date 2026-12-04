@@ -42,7 +42,9 @@ type RemoveSubtaskResult = {
 type RemoveSubtaskContext = {
   id: string;
   listId?: string;
-  previousTodos?: TodoItem[];
+  removedItem?: { item: TodoItem; index: number } | null;
+  removedNested?: { parentId: string; item: TodoItem; index: number } | null;
+  previousPendingDelete?: boolean;
   deletesDirectly: boolean;
   skipped?: boolean;
 };
@@ -95,6 +97,60 @@ function removeSubtaskFromCache(
         ? { ...item, subtasks: item.subtasks.filter((st) => st.id !== targetId) }
         : item
     );
+}
+
+function captureRemovedSubtask(
+  list: TodoItem[] | undefined,
+  targetId: string
+): {
+  removedItem: { item: TodoItem; index: number } | null;
+  removedNested: { parentId: string; item: TodoItem; index: number } | null;
+} {
+  let removedItem: { item: TodoItem; index: number } | null = null;
+  let removedNested: { parentId: string; item: TodoItem; index: number } | null = null;
+  if (!list) return { removedItem, removedNested };
+  list.forEach((item, index) => {
+    if (item.id === targetId) {
+      removedItem = { item, index };
+    }
+    if (item.subtasks) {
+      item.subtasks.forEach((st, subIdx) => {
+        if (st.id === targetId) {
+          removedNested = { parentId: item.id, item: st, index: subIdx };
+        }
+      });
+    }
+  });
+  return { removedItem, removedNested };
+}
+
+function restoreRemovedSubtaskInCache(
+  old: TodoItem[] | undefined,
+  removedItem: { item: TodoItem; index: number } | null | undefined,
+  removedNested: { parentId: string; item: TodoItem; index: number } | null | undefined
+): TodoItem[] | undefined {
+  if (!removedItem && !removedNested) return old;
+  let next = old ? [...old] : [];
+  if (removedItem && !next.some((t) => t.id === removedItem.item.id)) {
+    const idx = Math.max(0, Math.min(removedItem.index, next.length));
+    next.splice(idx, 0, removedItem.item);
+  }
+  if (removedNested) {
+    next = next.map((parent) => {
+      if (
+        parent.id !== removedNested.parentId ||
+        !Array.isArray(parent.subtasks) ||
+        parent.subtasks.some((s) => s.id === removedNested.item.id)
+      ) {
+        return parent;
+      }
+      const subtasks = [...parent.subtasks];
+      const idx = Math.max(0, Math.min(removedNested.index, subtasks.length));
+      subtasks.splice(idx, 0, removedNested.item);
+      return { ...parent, subtasks };
+    });
+  }
+  return next;
 }
 
 function reconcileCreatedSubtaskInCache(
@@ -261,12 +317,16 @@ export function useSubtaskMutations(
         return { id, listId, deletesDirectly: true, skipped: true };
       }
       triggerImpactHaptic(hapticsEnabled);
-      const previousTodos = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+      const currentTodos = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
       const listMeta = queryClient.getQueryData<TodoList>(["list_meta", listId]);
-      const cached = findTodoInCache(previousTodos, id);
+      const cached = findTodoInCache(currentTodos, id);
       const deletesDirectly = listMeta
         ? listMeta.isOwner !== false || Boolean(cached?.canDeleteDirectly)
         : true;
+      const { removedItem, removedNested } = deletesDirectly
+        ? captureRemovedSubtask(currentTodos, id)
+        : { removedItem: null, removedNested: null };
+      const previousPendingDelete = cached?.pendingDelete;
 
       const applyRemove = () => {
         if (deletesDirectly) {
@@ -283,7 +343,14 @@ export function useSubtaskMutations(
       applyRemove();
       await queryClient.cancelQueries({ queryKey: ["todos", listId] });
       applyRemove();
-      return { id, listId, previousTodos, deletesDirectly };
+      return {
+        id,
+        listId,
+        removedItem,
+        removedNested,
+        previousPendingDelete,
+        deletesDirectly,
+      };
     },
     onSuccess: (result, _vars, context) => {
       if (result.skipped) return;
@@ -293,8 +360,10 @@ export function useSubtaskMutations(
           result.message || "Delete request sent. The list owner must approve it.",
           "info"
         );
-        if (listId && context?.deletesDirectly && context.previousTodos !== undefined) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], context.previousTodos);
+        if (listId && context?.deletesDirectly) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            restoreRemovedSubtaskInCache(old, context.removedItem, context.removedNested)
+          );
         }
         if (listId) {
           queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
@@ -311,10 +380,23 @@ export function useSubtaskMutations(
         queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
       }
     },
-    onError: (e, _vars, context) => {
+    onError: (e, id, context) => {
       if (context?.skipped) return;
-      if (context?.listId && context.previousTodos !== undefined) {
-        queryClient.setQueryData<TodoItem[]>(["todos", context.listId], context.previousTodos);
+      const listId = context?.listId;
+      if (listId) {
+        if (context.deletesDirectly) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            restoreRemovedSubtaskInCache(old, context.removedItem, context.removedNested)
+          );
+          queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+        } else {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, id, (item) => ({
+              ...item,
+              pendingDelete: context.previousPendingDelete,
+            }))
+          );
+        }
       }
       onErr(e, "Couldn't remove subtask");
     },
