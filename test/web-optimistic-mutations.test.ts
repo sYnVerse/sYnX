@@ -598,12 +598,16 @@ describe("web optimistic mutations (#170)", () => {
   it("reverts rename and priority optimistically when saving fails, and keeps updated state on success", async () => {
     // 1) Rename rollback on failure
     const item = mountTodoItem();
-    const getEditButton = () =>
-      findElements(currentTree, (el) => el.type === "button" && el.props["aria-label"] === "Edit task")[0];
+    const getMoreButton = () =>
+      findElements(currentTree, (el) => el.type === "button" && el.props["data-testid"] === "task-more-actions")[0];
+    const getRenameMenuItem = () =>
+      findElements(currentTree, (el) => el.type === "button" && el.props.role === "menuitem" && textOf(el) === "Rename")[0];
     const getTitleSpan = () =>
       findElements(currentTree, (el) => el.props["data-testid"] === "task-title")[0];
 
-    getEditButton().props.onClick();
+    getMoreButton().props.onClick();
+    await flushMicrotasks();
+    getRenameMenuItem().props.onClick();
     await flushMicrotasks();
 
     const editInput = findElements(currentTree, (el) => el.type === "input" && el.props.type === "text")[0];

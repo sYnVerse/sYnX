@@ -5,6 +5,11 @@ import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import { formatActivityWhen, priorityConfig } from "~/features/list/format";
+import {
+  QUICK_REMINDER_PRESETS,
+  getTaskDeleteConfirmMessage,
+  getTaskDeleteLabel,
+} from "~/features/list/task-row-badges";
 import { TASK_DURATION_PRESETS } from "~/features/list/components/pickers";
 import { useOptimisticField } from "~/features/list/hooks/useOptimisticField";
 import {
@@ -158,6 +163,8 @@ export function EditTaskModal({
   const deleteFetcher = useFetcher();
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } =
     useContext(GuestContext);
+  const deleteNeedsApproval =
+    isLoggedIn && Boolean(listOwnerId) && listOwnerId !== currentUserId && !todo.canDeleteDirectly;
   const startField = useOptimisticField<
     number | null,
     { success?: boolean; todo?: Todo; error?: string }
@@ -381,15 +388,18 @@ export function EditTaskModal({
   };
 
   const handleDelete = () => {
-    if (!canEdit) return;
-    const message = isSubtask
-      ? "Delete this subtask?"
-      : subtasks.length > 0
-        ? "Are you sure you want to delete this task and its subtasks?"
-        : "Are you sure you want to delete this task?";
+    if (!canEdit || todo.pendingDelete) return;
+    const message = getTaskDeleteConfirmMessage({
+      isSubtask,
+      hasSubtasks: subtasks.length > 0,
+      deleteNeedsApproval,
+    });
     if (confirm(message)) {
       if (!isLoggedIn) onGuestAction("delete", { id: todo.id });
       deleteFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
+      if (deleteNeedsApproval) {
+        onNotify?.("Delete request sent to list owner for approval");
+      }
       onClose();
     }
   };
@@ -559,6 +569,21 @@ export function EditTaskModal({
                     </button>
                   )}
                 </div>
+                {canEdit && canSetReminders && (
+                  <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Quick reminder presets">
+                    {QUICK_REMINDER_PRESETS.map((preset) => (
+                      <button
+                        key={preset.minutes}
+                        type="button"
+                        onClick={() => setDateTime(getDatetimeInputValue(Date.now() + preset.minutes * 60_000))}
+                        aria-label={preset.ariaLabel}
+                        className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-themeAccentBg hover:border-themeAccentRing hover:text-themeAccentText transition cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {canEdit && !canSetReminders && (
                   <p className="text-[10px] text-slate-500">
                     {GUEST_REMINDER_HINT} on shared lists.
@@ -801,26 +826,36 @@ export function EditTaskModal({
 
           <div className="flex items-center justify-between gap-3 mt-2 pt-3 border-t border-white/[0.06]">
             {canEdit ? (
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="text-xs font-semibold text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-1"
-              >
-                <svg
-                  className="w-3.5 h-3.5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth="2"
+              todo.pendingDelete ? (
+                <span
+                  className="text-[10px] bg-amber-500/15 text-amber-300 px-2.5 py-1.5 rounded-lg font-bold uppercase tracking-wider border border-amber-400/25"
+                  title="Waiting for the list owner to approve deletion"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                  />
-                </svg>
-                Delete
-              </button>
+                  Delete requested
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  aria-label={getTaskDeleteLabel(deleteNeedsApproval)}
+                  className="text-xs font-semibold text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-1"
+                >
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                  {deleteNeedsApproval ? getTaskDeleteLabel(true) : "Delete"}
+                </button>
+              )
             ) : (
               <span className="text-[10px] text-slate-500 font-medium px-1">View only</span>
             )}

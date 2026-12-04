@@ -50,9 +50,9 @@ test.describe("List page smoke tests", () => {
     await expect(taskItem).toBeVisible();
     await expect(taskItem.locator("button[data-checked='true']")).toBeVisible();
 
-    // Delete the task
-    await taskItem.hover();
-    await taskItem.getByRole("button", { name: "Delete task" }).click();
+    // Delete the task via ••• menu
+    await taskItem.getByTestId("task-more-actions").click();
+    await page.getByRole("menuitem", { name: "Delete task" }).click();
     await expect(page.getByText("Buy milk")).not.toBeVisible();
     await expect(page.getByRole("button", { name: /Completed tasks/ })).not.toBeVisible();
   });

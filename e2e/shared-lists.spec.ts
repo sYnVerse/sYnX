@@ -135,21 +135,29 @@ test.describe("Shared Lists Suite", () => {
     await addTask(collabPage, "Collaborator Task");
     await expect(collabPage.locator("ul.space-y-2 li", { hasText: "Collaborator Task" })).toBeVisible();
 
-    // Collaborator can delete their own task directly
+    // Collaborator can delete their own task directly via ••• menu
     const collabOwnTask = collabPage.locator("ul.space-y-2 li", { hasText: "Collaborator Task" });
-    await collabOwnTask.hover();
-    await collabOwnTask.getByTitle("Delete task").click();
+    await collabOwnTask.getByTestId("task-more-actions").click();
+    await collabPage.getByRole("menuitem", { name: "Delete task" }).click();
     await expect(collabPage.locator("ul.space-y-2 li", { hasText: "Collaborator Task" })).not.toBeVisible();
 
     // Collaborator attempts to delete Owner's task -> sends request to owner
     const ownerTaskItem = collabPage.locator("ul.space-y-2 li", { hasText: "Owner Critical Task" });
-    await ownerTaskItem.hover();
-    const requestDeleteBtn = ownerTaskItem.getByTitle("Request delete (owner must approve)");
+    await ownerTaskItem.getByTestId("task-more-actions").click();
+    const requestDeleteBtn = collabPage.getByRole("menuitem", {
+      name: "Request delete (owner must approve)",
+    });
     await expect(requestDeleteBtn).toBeVisible();
     await requestDeleteBtn.click();
 
     // Task now shows "Delete requested" badge
     await expect(ownerTaskItem.getByText("Delete requested")).toBeVisible();
+
+    // Reopening details modal for a pending-delete task shows "Delete requested" too
+    await ownerTaskItem.getByTestId("task-title").click();
+    const detailsDialog = collabPage.getByRole("dialog");
+    await expect(detailsDialog.getByText("Delete requested")).toBeVisible();
+    await detailsDialog.getByRole("button", { name: "Close", exact: true }).click();
 
     // 3. Owner handles delete request (Decline first)
     await ownerPage.goto(`/${listId}`);
@@ -160,11 +168,19 @@ test.describe("Shared Lists Suite", () => {
     await expect(deleteRequestsSection).not.toBeVisible();
     await expect(ownerPage.locator("ul.space-y-2 li", { hasText: "Owner Critical Task" })).toBeVisible();
 
-    // Collaborator requests delete again
+    // Collaborator requests delete again via EditTaskModal (#291 shared-list delete wording)
     await collabPage.goto(`/${listId}`);
     await waitForHydration(collabPage);
-    await collabPage.locator("ul.space-y-2 li", { hasText: "Owner Critical Task" }).hover();
-    await collabPage.locator("ul.space-y-2 li", { hasText: "Owner Critical Task" }).getByTitle("Request delete (owner must approve)").click();
+    await collabPage
+      .locator("ul.space-y-2 li", { hasText: "Owner Critical Task" })
+      .getByTestId("task-title")
+      .click();
+    const modalDialog = collabPage.getByRole("dialog");
+    await expect(
+      modalDialog.getByRole("button", { name: "Request delete (owner must approve)" })
+    ).toBeVisible();
+    collabPage.once("dialog", (d) => d.accept());
+    await modalDialog.getByRole("button", { name: "Request delete (owner must approve)" }).click();
     await expect(collabPage.locator("ul.space-y-2 li", { hasText: "Owner Critical Task" }).getByText("Delete requested")).toBeVisible();
 
     // Owner approves the delete request
