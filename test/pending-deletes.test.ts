@@ -443,5 +443,67 @@ describe("pending delete requests (collaborative lists)", () => {
       const list = await db.prepare("SELECT id FROM lists WHERE id = ?").bind(listId).first();
       expect(list).not.toBeNull();
     });
+
+    it("promotes legacy open subtasks before clearing a collaborator's own completed parent (#283)", async () => {
+      const listId = "list-collab-clear-orphan";
+      await seedCollaborativeList(listId);
+      await seedTodo("parent-done", listId, "Completed parent", {
+        createdBy: collaboratorId,
+        completed: true,
+      });
+      await seedTodo("sub-open-legacy", listId, "Open legacy sub", {
+        createdBy: collaboratorId,
+        parentId: "parent-done",
+        completed: false,
+      });
+
+      const result = await requestOrPerformDelete(db, {
+        listId,
+        userId: collaboratorId,
+        isOwner: false,
+        canEdit: true,
+        targetType: "clear_completed",
+      });
+      expect(result.kind).toBe("deleted");
+      expect(await todoExists("parent-done")).toBe(false);
+      expect(await todoExists("sub-open-legacy")).toBe(true);
+      const rescued = await db
+        .prepare("SELECT parent_id FROM todos WHERE id = ?")
+        .bind("sub-open-legacy")
+        .first<{ parent_id: string | null }>();
+      expect(rescued?.parent_id).toBeNull();
+    });
+
+    it("prunes stray subtask delete requests when a parent delete is approved (#283)", async () => {
+      const listId = "list-approve-prune-sub";
+      await seedCollaborativeList(listId);
+      await seedTodo("parent-1", listId, "Parent");
+      await seedTodo("sub-1", listId, "Sub", { parentId: "parent-1" });
+
+      const subReq = await requestOrPerformDelete(db, {
+        listId,
+        userId: collaboratorId,
+        isOwner: false,
+        canEdit: true,
+        targetType: "task",
+        targetId: "sub-1",
+      });
+      const parentReq = await requestOrPerformDelete(db, {
+        listId,
+        userId: collaboratorId,
+        isOwner: false,
+        canEdit: true,
+        targetType: "task",
+        targetId: "parent-1",
+      });
+      expect(subReq.kind).toBe("requested");
+      expect(parentReq.kind).toBe("requested");
+      if (parentReq.kind !== "requested") return;
+
+      await approvePendingDelete(db, parentReq.requestId, ownerId);
+      expect(await todoExists("parent-1")).toBe(false);
+      expect(await todoExists("sub-1")).toBe(false);
+      expect(await listPendingDeletesForList(db, listId)).toHaveLength(0);
+    });
   });
 });

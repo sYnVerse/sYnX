@@ -488,4 +488,45 @@ describe("check-off requests from widgets and reminders (#225)", () => {
     expect(outcome).toBe("prompted");
     expect(mocks.alertCalls).toHaveLength(1);
   });
+
+  it("blocks reopening a subtask when its cached parent is completed (#283)", () => {
+    const doneParent = makeTodo({ id: "p-done", text: "Done Parent", completed: true });
+    const doneSub = makeTodo({
+      id: "s-done",
+      parentId: "p-done",
+      text: "Done Sub",
+      completed: true,
+    });
+    mocks.queryClient.setQueryData(["todos", "list-1"], [doneParent, doneSub]);
+
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    setCompleted(doneSub, false);
+
+    expect(mocks.apiPost).not.toHaveBeenCalled();
+    expect(mocks.showError).toHaveBeenCalledWith("Reopen the parent task first.");
+  });
+
+  it("prompts for open subtasks when a stale cache complete gets HTTP 409 open_subtasks (#283)", async () => {
+    const staleParent = makeTodo({ id: "p-stale", text: "Stale Parent", completed: false });
+    mocks.queryClient.setQueryData(["todos", "list-1"], [staleParent]);
+
+    const { setCompleted } = useSetTodoCompleted("list-1");
+    mocks.apiPost.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { error: "This task has 2 open subtasks", code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    });
+    const invalidateSpy = vi.spyOn(mocks.queryClient, "invalidateQueries");
+
+    setCompleted(staleParent, true);
+    await mocks.lastMutationPromise;
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+    expect(mocks.showError).not.toHaveBeenCalled();
+    expect(mocks.alertCalls).toHaveLength(1);
+    expect(mocks.alertCalls[0].title).toBe("Complete subtasks too?");
+    expect(mocks.alertCalls[0].message).toContain("2 incomplete subtasks");
+  });
 });

@@ -16,6 +16,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },
+      {
+        type: "FIX",
+        text: "Completing a parent task from the calendar view now asks what to do with open subtasks too, repeating tasks reset their subtasks for each new cycle, and Clearing Completed or reopening subtasks keeps parents and subtasks cleanly in sync.",
+      },
     ],
   },
   {
