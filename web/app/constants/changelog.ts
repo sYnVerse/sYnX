@@ -21,6 +21,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the task input.",
       },
       {
+        type: "IMPR",
+        text: "Simplified task and subtask rows on web: metadata badges are only shown when set and open the task details modal on click, with a ••• menu for Edit details, Rename, and Delete, plus quick reminder presets in the details modal.",
+      },
+      {
         type: "FIX",
         text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },

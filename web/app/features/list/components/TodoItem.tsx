@@ -8,7 +8,6 @@ import {
   DEFAULT_TASK_SORT_MODE,
   canMoveTaskInDirection,
   formatElapsedTimerLabel,
-  formatRecurrenceLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
   splitCompletedTasks,
@@ -17,8 +16,9 @@ import {
 } from "@synx/shared";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { useOptimisticField } from "../hooks/useOptimisticField";
-import { ReminderPicker } from "./ReminderPicker";
-import { DurationPicker, PriorityPicker, RecurrencePicker } from "./pickers";
+import { priorityConfig } from "../format";
+import { getTaskDeleteLabel, getTaskRowBadges } from "../task-row-badges";
+import { FloatingPopover } from "./FloatingPopover";
 import { CompletedSectionToggle } from "./CompletedSectionToggle";
 
 export function renderHighlightedText(text: string, query: string) {
@@ -133,6 +133,8 @@ export function TodoItem({
   const [showCompletedSubtasks, setShowCompletedSubtasks] = useState(false);
   const [subtaskText, setSubtaskText] = useState("");
   const subtaskInputRef = useRef<HTMLInputElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(todo.text);
@@ -369,6 +371,12 @@ export function TodoItem({
   };
 
   const checkboxDisabled = !canEdit || (isRecurring && isToggling) || cannotReopenUnderCompletedParent;
+  const rowBadges = getTaskRowBadges(todo, { isSubtask });
+  const canShowMoreMenu = Boolean(
+    onOpenDetails ||
+      (canEditText && !optimisticCompleted && !isEditing) ||
+      (canEdit && !todo.pendingDelete)
+  );
 
   return (
     <div className="flex flex-col w-full relative">
@@ -519,21 +527,69 @@ export function TodoItem({
           </div>
         )}
 
-        {/* Badges and actions: their own wrapping row under the title on narrow
-            screens, so they can't squeeze the title; inline on wide screens. */}
+        {/* Badges and actions: compact clickable details badges, timer, subtask/order controls, and ••• menu */}
         <div
-          className={`flex flex-wrap items-center gap-2 basis-full empty:hidden lg:basis-auto lg:flex-nowrap lg:shrink-0 lg:gap-3 lg:pl-0 ${
+          className={`flex flex-wrap items-center gap-2 basis-full empty:hidden lg:basis-auto lg:flex-nowrap lg:shrink-0 lg:gap-2.5 lg:pl-0 ${
             isSubtask ? "pl-6 sm:pl-7" : "pl-7 sm:pl-8"
           }`}
         >
-        {/* Duration Badge & Picker */}
-        {canEdit && !optimisticCompleted ? (
-          <DurationPicker currentDurationMinutes={todo.durationMinutes} todoId={todo.id} />
-        ) : todo.durationMinutes ? (
-          <span className="text-[10px] bg-themeAccentBg text-themeAccentText px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border border-themeAccentRing/30">
-            ⏱ {todo.durationMinutes}m
-          </span>
-        ) : null}
+        {rowBadges.map((badge) => {
+          const badgeClassName =
+            badge.kind === "priority" && badge.priority
+              ? `text-[10px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors ${priorityConfig[badge.priority].bg} ${priorityConfig[badge.priority].border} ${priorityConfig[badge.priority].color}`
+              : badge.kind === "reminder"
+              ? `text-[10px] font-semibold flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ${
+                  badge.reminderSent
+                    ? "bg-slate-800/80 border-slate-700/60 text-slate-400"
+                    : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300"
+                }`
+              : badge.kind === "recurrence"
+              ? "text-[9px] bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 border border-themeAccentText/20"
+              : "text-[10px] bg-themeAccentBg text-themeAccentText px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border border-themeAccentRing/30";
+
+          const content = (
+            <>
+              {badge.kind === "priority" && badge.priority && (
+                <span className={`w-1.5 h-1.5 rounded-full ${priorityConfig[badge.priority].dot}`} />
+              )}
+              {badge.kind === "reminder" && (
+                <svg className="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              )}
+              <span className={badge.kind === "reminder" ? "max-w-[5.5rem] truncate" : undefined}>
+                {badge.label}
+              </span>
+            </>
+          );
+
+          if (onOpenDetails) {
+            return (
+              <button
+                key={badge.kind}
+                type="button"
+                data-testid={badge.testId}
+                onClick={() => onOpenDetails(todo)}
+                title={badge.title}
+                aria-label={badge.ariaLabel}
+                className={`${badgeClassName} hover:brightness-110 cursor-pointer`}
+              >
+                {content}
+              </button>
+            );
+          }
+
+          return (
+            <span
+              key={badge.kind}
+              data-testid={badge.testId}
+              title={badge.title}
+              className={badgeClassName}
+            >
+              {content}
+            </span>
+          );
+        })}
 
         {/* Task Timer Start / Running Pill */}
         {canEdit && !optimisticCompleted && (
@@ -555,18 +611,11 @@ export function TodoItem({
               onClick={() => handleToggleTimer(Date.now())}
               aria-label="Start task timer"
               title="Start task timer"
-              className="lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 text-[11px] font-semibold px-1.5 py-0.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10 border border-transparent hover:border-emerald-400/25 transition-all duration-200 cursor-pointer flex items-center gap-1"
+              className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10 border border-transparent hover:border-emerald-400/25 transition-all duration-200 cursor-pointer flex items-center gap-1"
             >
               ▶
             </button>
           )
-        )}
-
-        {/* Recurrence Indicator (for parent tasks only) */}
-        {!isSubtask && todo.recurrence && todo.recurrence !== "none" && (
-          <span className="text-[9px] bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 border border-themeAccentText/20">
-            🔄 {formatRecurrenceLabel(todo.recurrence)}
-          </span>
         )}
 
         {todo.pendingDelete && (
@@ -588,14 +637,6 @@ export function TodoItem({
           </span>
         )}
 
-        {canEdit && <PriorityPicker currentPriority={todo.priority || "none"} todoId={todo.id} onNotify={onNotify} />}
-        {canEdit && !optimisticCompleted && !isSubtask && <ReminderPicker todo={todo} />}
-
-        {/* Recurrence Picker dropdown (only for parent tasks) */}
-        {canEdit && canSetReminders && !isSubtask && !optimisticCompleted && (
-          <RecurrencePicker currentRecurrence={todo.recurrence || "none"} todoId={todo.id} />
-        )}
-
         {/* Add Subtask Button (only for parent tasks) */}
         {canEdit && !isSubtask && !optimisticCompleted && (
           <button
@@ -606,33 +647,6 @@ export function TodoItem({
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </button>
-        )}
-
-        {canEditText && !optimisticCompleted && !isEditing && (
-          <button
-            type="button"
-            onClick={() => {
-              setEditText(optimisticText);
-              setIsEditing(true);
-            }}
-            className="lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 text-slate-500 hover:text-themeAccentText transition-all duration-200 p-1 rounded-lg hover:bg-white/[0.04] cursor-pointer"
-            title="Edit task"
-            aria-label="Edit task"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-              />
             </svg>
           </button>
         )}
@@ -680,38 +694,82 @@ export function TodoItem({
           </div>
         )}
 
-        {canEdit && !todo.pendingDelete && (
-          <deleteFetcher.Form
-            method="post"
-            onSubmit={() => {
-              if (!isLoggedIn) {
-                onGuestAction("delete", { id: todo.id });
-              }
-            }}
-          >
-            <input type="hidden" name="id" value={todo.id} />
-            <input type="hidden" name="intent" value="delete" />
+        {canShowMoreMenu && (
+          <>
             <button
-              type="submit"
-              className="lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 text-slate-500 hover:text-rose-400 transition-all duration-200 p-1 rounded-lg hover:bg-rose-500/10 cursor-pointer"
-              aria-label={deleteNeedsApproval ? "Request delete (owner must approve)" : "Delete task"}
-              title={deleteNeedsApproval ? "Request delete (owner must approve)" : "Delete task"}
+              ref={moreButtonRef}
+              type="button"
+              data-testid="task-more-actions"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label="More actions"
+              title="More actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className="text-slate-400 hover:text-slate-100 p-1 rounded-lg hover:bg-white/[0.06] transition-all cursor-pointer"
             >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth="2"
+              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM18 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+            </button>
+
+            <FloatingPopover
+              open={menuOpen}
+              onClose={() => setMenuOpen(false)}
+              triggerRef={moreButtonRef}
+              className="bg-themeSidebar backdrop-blur-xl border border-themeBorder rounded-lg shadow-2xl py-1 min-w-[190px] flex flex-col animate-fade-in"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-              />
-            </svg>
-          </button>
-          </deleteFetcher.Form>
+              <div role="menu" aria-label={`Actions for ${optimisticText}`} className="flex flex-col">
+                {onOpenDetails && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenDetails(todo);
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-themeCardHover transition-colors cursor-pointer"
+                  >
+                    Edit details
+                  </button>
+                )}
+                {canEditText && !optimisticCompleted && !isEditing && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setEditText(optimisticText);
+                      setIsEditing(true);
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-themeCardHover transition-colors cursor-pointer"
+                  >
+                    Rename
+                  </button>
+                )}
+                {canEdit && !todo.pendingDelete && (
+                  <deleteFetcher.Form
+                    method="post"
+                    onSubmit={() => {
+                      setMenuOpen(false);
+                      if (!isLoggedIn) {
+                        onGuestAction("delete", { id: todo.id });
+                      }
+                    }}
+                  >
+                    <input type="hidden" name="id" value={todo.id} />
+                    <input type="hidden" name="intent" value="delete" />
+                    <button
+                      type="submit"
+                      role="menuitem"
+                      className="w-full text-left px-3 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      {getTaskDeleteLabel(deleteNeedsApproval)}
+                    </button>
+                  </deleteFetcher.Form>
+                )}
+              </div>
+            </FloatingPopover>
+          </>
         )}
         </div>
       </li>

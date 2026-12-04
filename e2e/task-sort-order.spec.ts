@@ -93,15 +93,17 @@ test.describe("Issue #212 Custom Manual sort order & tied-group reordering (Web)
         .locator('div.pl-6 li [data-testid="task-title"]'),
     ).toHaveText(["Sub One", "Sub Two"]);
 
-    // 4. Switch to Priority: promote "Task Alpha" to High, verify tied-only move behavior
+    // 4. Switch to Priority: promote "Task Alpha" to High via details modal, verify tied-only move behavior
     await page.getByLabel("Sort by").selectOption("priority");
     await expect(switchHint).toBeVisible();
 
-    const alphaPriorityBtn = alphaRow.getByRole("button", { name: "None", exact: true });
-    await alphaPriorityBtn.click();
+    await alphaRow.getByTestId("task-title").click();
+    const detailsDialog = page.getByRole("dialog");
+    await expect(detailsDialog).toBeVisible();
+    await detailsDialog.getByRole("button", { name: "High", exact: true }).click();
     await Promise.all([
       page.waitForResponse((res) => res.request().method() === "POST" && res.ok()),
-      page.getByRole("button", { name: "High", exact: true }).click(),
+      detailsDialog.getByRole("button", { name: "Save Changes" }).click(),
     ]);
 
     await expect(topLevelTitles).toHaveText(["Task Alpha", "Task Beta", "Task Gamma"]);
