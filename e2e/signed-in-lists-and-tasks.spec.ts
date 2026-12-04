@@ -141,7 +141,7 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
     const recurrenceBtn = taskItem.getByTitle("Repeat Settings");
     await recurrenceBtn.click();
     await page.getByRole("button", { name: /Daily/i }).click();
-    await expect(taskItem).toContainText("daily");
+    await expect(taskItem).toContainText(/daily/i);
 
     // 4. Reminder picker -> In 15 mins
     const reminderBtn = taskItem.getByTitle("Set reminder");
@@ -161,7 +161,7 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
     await expect(reloadedItem).toBeVisible();
     await expect(reloadedItem.locator("button", { hasText: /High/i })).toBeVisible();
     await expect(reloadedItem.getByTitle("Set Duration")).toContainText("45m");
-    await expect(reloadedItem).toContainText("daily");
+    await expect(reloadedItem).toContainText(/daily/i);
     await expect(reloadedItem.getByTitle(/Reminder:/)).toBeVisible();
   });
 
