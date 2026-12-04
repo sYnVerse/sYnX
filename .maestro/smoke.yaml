@@ -119,6 +119,9 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Edit Task"
     timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
 - hideKeyboard
 - extendedWaitUntil:
     visible: "Delete task"
