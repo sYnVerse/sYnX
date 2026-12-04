@@ -342,7 +342,7 @@ async function notifyOwnerOfDeleteRequest(
         {
           title: "Delete request",
           body: `Someone asked to delete ${summary} on "${list.name}"`,
-          data: { listId, type: "delete_request" },
+          data: { listId, accountUserId: list.owner_id, type: "delete_request" },
         },
         env
       )

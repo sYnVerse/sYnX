@@ -275,6 +275,7 @@ export default {
                   data: {
                     todoId: reminder.id,
                     listId: reminder.listId,
+                    accountUserId: reminder.userId,
                     tag: reminderNotificationIdentifier(reminder.id),
                     ...(reminder.recurrence && reminder.recurrence !== "none"
                       ? { recurrence: reminder.recurrence }

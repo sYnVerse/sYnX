@@ -1,0 +1,145 @@
+appId: io.christran.synx
+---
+# Mobile E2E multi-account switcher & sign-out chooser test (#270)
+- launchApp:
+    clearState: true
+
+# Fresh installs show the welcome tour on the signed-out screen first.
+- extendedWaitUntil:
+    visible: "Welcome to sYnX"
+    timeout: 30000
+- tapOn: "Skip"
+
+# Sign in Account 1
+- extendedWaitUntil:
+    visible: "Test Sign In"
+    timeout: 30000
+- tapOn: "Test Sign In"
+
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    text: "Not now"
+    optional: true
+- tapOn:
+    text: "Not now"
+    optional: true
+
+# Create a task on Account 1
+- extendedWaitUntil:
+    visible: "Add task"
+    timeout: 15000
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Account One Task"
+- hideKeyboard
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Account One Task"
+    timeout: 15000
+
+# Open Settings -> Add Account 2
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Add Test Account"
+    direction: DOWN
+- tapOn: "Add Test Account"
+
+- extendedWaitUntil:
+    visible: "Add task"
+    timeout: 15000
+- assertNotVisible: "Account One Task"
+
+# Create a task on Account 2
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Account Two Task"
+- hideKeyboard
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Account Two Task"
+    timeout: 15000
+
+# Open Settings -> Add Account 3
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Add Test Account"
+    direction: DOWN
+- tapOn: "Add Test Account"
+- extendedWaitUntil:
+    visible: "Add task"
+    timeout: 15000
+
+# Go to Settings -> verify Accounts (3/5) and switch back to Account 1
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "ACCOUNTS (3/5)"
+    direction: DOWN
+- assertVisible: "ACCOUNTS (3/5)"
+- scrollUntilVisible:
+    element: "mobile-e2e@e2e.local"
+    direction: DOWN
+- tapOn: "mobile-e2e@e2e.local"
+- extendedWaitUntil:
+    visible: "Account One Task"
+    timeout: 15000
+- assertVisible: "Account One Task"
+
+# Sign out Account 1 (2 remaining: Account 2 & Account 3) -> Choose an account screen
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Log Out of sYnID"
+    direction: DOWN
+- tapOn: "Log Out of sYnID"
+- extendedWaitUntil:
+    visible: "Log Out"
+    timeout: 10000
+- tapOn: "Log Out"
+
+- extendedWaitUntil:
+    visible: "Choose an account"
+    timeout: 15000
+- assertVisible: "mobile-e2e-2@e2e.local"
+- assertVisible: "mobile-e2e-3@e2e.local"
+- assertNotVisible: "mobile-e2e@e2e.local"
+
+# Select Account 2 -> lands on Account Two Task
+- tapOn: "mobile-e2e-2@e2e.local"
+- extendedWaitUntil:
+    visible: "Account Two Task"
+    timeout: 15000
+- assertVisible: "Account Two Task"
+
+# Sign out Account 2 (1 remaining: Account 3) -> auto-switches straight into Account 3
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Log Out of sYnID"
+    direction: DOWN
+- tapOn: "Log Out of sYnID"
+- extendedWaitUntil:
+    visible: "Log Out"
+    timeout: 10000
+- tapOn: "Log Out"
+
+- extendedWaitUntil:
+    visible: "Add task"
+    timeout: 15000
+- assertNotVisible: "Choose an account"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "mobile-e2e-3@e2e.local"
+    timeout: 15000
+
+# Sign out last Account 3 (0 remaining) -> returns to signed-out screen
+- scrollUntilVisible:
+    element: "Log Out of sYnID"
+    direction: DOWN
+- tapOn: "Log Out of sYnID"
+- extendedWaitUntil:
+    visible: "Log Out"
+    timeout: 10000
+- tapOn: "Log Out"
+
+- extendedWaitUntil:
+    visible: "Sign In with sYnID"
+    timeout: 15000

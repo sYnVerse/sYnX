@@ -10,6 +10,7 @@ import { requestTaskCompletePrompt } from "./taskCompleteRequests";
 export interface NotifyOpenSubtasksParams {
   todoId: string;
   listId?: string;
+  accountUserId?: string;
   taskText?: string;
   openCount?: number;
   /** When false, always schedules the follow-up notification instead of deep-linking immediately. */
@@ -24,6 +25,7 @@ export interface NotifyOpenSubtasksParams {
 export async function notifyOpenSubtasksForTask({
   todoId,
   listId,
+  accountUserId,
   taskText,
   openCount,
   openInAppIfActive = true,
@@ -46,6 +48,7 @@ export async function notifyOpenSubtasksForTask({
           kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
           todoId,
           ...(listId ? { listId } : {}),
+          ...(accountUserId ? { accountUserId } : {}),
         },
       },
       trigger: Platform.OS === "android" ? { channelId: "task_reminders" } : null,

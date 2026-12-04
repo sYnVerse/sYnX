@@ -18,6 +18,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) across the task sheet, Smart Quick Add, and calendar sync.",
       },
       {
+        type: "NEW",
+        text: "Stay signed in to up to 5 accounts at once, switch accounts from Settings, and keep receiving push reminders for all signed-in accounts; signing out auto-switches when one account remains or lets you choose when multiple remain.",
+      },
+      {
         type: "IMPR",
         text: "Outdated native installs now show a full-screen update gate that opens the store or the latest preview download, instead of a dismissible in-app card.",
       },

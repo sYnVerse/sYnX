@@ -1,6 +1,14 @@
 import { data, href, redirect } from "react-router";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { getAuthSettings, serializeGuestSessionCookie } from "@synx/backend/services/auth.server";
+import {
+  getAuthSettings,
+  parseAccountVaultCookie,
+  serializeGuestSessionCookie,
+} from "@synx/backend/services/auth.server";
+import {
+  listVaultAccounts,
+  type WebAccountSummary,
+} from "@synx/backend/services/account-vault.server";
 import { getRequestWebAuth } from "@synx/backend/services/auth-context.server";
 import {
   DEFAULT_DISPLAY_NAME,
@@ -389,11 +397,36 @@ export const loader = async ({ request, params, context }: { request: Request; p
     }
   }
 
+  let signedInAccounts: WebAccountSummary[] = [];
+  if (isLoggedIn) {
+    const activeSummary: WebAccountSummary = {
+      userId,
+      email,
+      displayName: settings.displayName,
+      avatarUrl: settings.avatarUrl ?? null,
+    };
+    const vaultId = parseAccountVaultCookie(request);
+    if (vaultId && db) {
+      try {
+        const vaultAccounts = await listVaultAccounts(db, vaultId);
+        signedInAccounts = vaultAccounts.some((acc) => acc.userId === userId)
+          ? vaultAccounts
+          : [activeSummary, ...vaultAccounts];
+      } catch (e) {
+        console.error("Failed to load signed-in vault accounts:", e);
+        signedInAccounts = [activeSummary];
+      }
+    } else {
+      signedInAccounts = [activeSummary];
+    }
+  }
+
   const responsePayload = {
     userId,
     email,
     isLoggedIn,
     settings,
+    signedInAccounts,
     lists: listsWithTodos,
     activeListId: activeListId || userId,
     todos,

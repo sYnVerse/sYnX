@@ -5,14 +5,32 @@ import { clearWidgetPreferences } from "./widgetPreferences";
 import { resetWidgetsLoggedOut } from "./widgetSync";
 import { clearSnoozePreferences } from "./snoozePreferences";
 
+export interface ClearSignedOutDeviceOptions {
+  keepPushTokenStored?: boolean;
+  signedOutUserId?: string;
+  signedOutAccessToken?: string;
+  allAccountsPush?: boolean;
+}
+
 /**
  * Removes the signed-out user's data from this device. Used by both a manual
  * sign-out and a sign-out after the session can no longer be refreshed.
  */
-export async function clearSignedOutDeviceData(): Promise<void> {
+export async function clearSignedOutDeviceData(
+  options?: ClearSignedOutDeviceOptions,
+): Promise<void> {
   // Stop pushes to this device for the signed-out user (best effort, never
-  // waits on the network).
-  await releasePushTokenForSignOut();
+  // waits on the network). Keep zero-arg invocation compatible with existing unit tests.
+  if (options) {
+    await releasePushTokenForSignOut({
+      keepLocalToken: options.keepPushTokenStored,
+      userId: options.signedOutUserId,
+      accessToken: options.signedOutAccessToken,
+      allAccounts: options.allAccountsPush,
+    });
+  } else {
+    await releasePushTokenForSignOut();
+  }
   // Revoke the server-side mobile session before deleting the access token.
   await revokeMobileSession();
   await secureSessionStore.clearSessionTokens();

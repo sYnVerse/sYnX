@@ -1,8 +1,16 @@
 import type { Route } from "./+types/callback";
 import { href, redirect } from "react-router";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
-import { getAuthClient, getAuthSettings, parseSafeRedirectTo, verifyAccessToken } from "@synx/backend/services/auth.server";
+import {
+  getAuthClient,
+  getAuthSettings,
+  parseAccountVaultCookie,
+  parseSafeRedirectTo,
+  serializeAccountVaultCookie,
+  verifyAccessToken,
+} from "@synx/backend/services/auth.server";
 import { createAuthSession } from "@synx/backend/services/auth-sessions.server";
+import { generateVaultId, upsertVaultAccount } from "@synx/backend/services/account-vault.server";
 import { syncProviderProfile } from "@synx/backend/services/provider-profile.server";
 import {
   clearPkceCookie,
@@ -74,6 +82,29 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
     const headers = new Headers();
     // Always clear the short-lived PKCE cookie after a successful exchange.
     headers.append("Set-Cookie", clearPkce);
+
+    if (env.DB) {
+      const vaultId = parseAccountVaultCookie(request) || generateVaultId();
+      const upsert = await upsertVaultAccount(env.DB, {
+        vaultId,
+        userId: verified.userId,
+        email: verified.email,
+        displayName: null,
+        accessToken: access,
+        refreshToken: refresh ?? null,
+        sessionId,
+        updatedAt: Date.now(),
+      });
+      if (!upsert.ok && challenge.addAccount) {
+        return redirect("/?accountLimit=1", {
+          headers: {
+            "Set-Cookie": clearPkce,
+          },
+        });
+      }
+      headers.append("Set-Cookie", serializeAccountVaultCookie(request.url, vaultId));
+    }
+
     headers.append("Set-Cookie", serializeAuthSessionCookie(request.url, access));
     if (refresh) {
       headers.append("Set-Cookie", serializeAuthRefreshCookie(request.url, refresh));
@@ -94,6 +125,8 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
     let targetLocation = href("/");
     if (safeDestination && safeDestination !== href("/")) {
       targetLocation = `${href("/")}?redirectTo=${encodeURIComponent(safeDestination)}`;
+    } else if (challenge.addAccount) {
+      targetLocation = `${href("/")}?switched=1`;
     }
 
     // Send the browser to / (which the mobile app has never claimed).

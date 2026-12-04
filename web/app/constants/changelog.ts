@@ -17,6 +17,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) in pickers and Smart Quick Add.",
       },
       {
+        type: "NEW",
+        text: "Stay signed in to up to 5 accounts at once and switch between them from Profile Settings; signing out auto-switches when one account remains or prompts you to pick when multiple remain.",
+      },
+      {
         type: "IMPR",
         text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the task input.",
       },

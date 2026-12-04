@@ -81,6 +81,7 @@ export default function TodoPage({
     email,
     isLoggedIn,
     settings,
+    signedInAccounts = [],
     lists: serverLists,
     activeListId,
     stats,
@@ -331,6 +332,23 @@ export default function TodoPage({
   useEffect(() => {
     showToastRef.current = showToast;
   });
+
+  useEffect(() => {
+    if (isIndexRedirecting || typeof window === "undefined") return;
+    const params = new URLSearchParams(location.search);
+    const hasSwitched = shouldSuppressGuestImportPromptForSearch(location.search);
+    const hasAccountLimit = params.get("accountLimit") === "1";
+    if (!hasSwitched && !hasAccountLimit) return;
+
+    if (hasAccountLimit) {
+      showToastRef.current("You can sign in to up to 5 accounts at once.", { durationMs: 4000 });
+    }
+    params.delete("switched");
+    params.delete("accountLimit");
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+  }, [isIndexRedirecting, location.search]);
 
   useEffect(() => {
     const isBusy = guestImportFetcher.state !== "idle";
@@ -1483,6 +1501,7 @@ export default function TodoPage({
           acceptNameSuggestion={acceptNameSuggestion}
           dismissNameSuggestion={dismissNameSuggestion}
           isLoggedIn={isLoggedIn}
+          signedInAccounts={signedInAccounts}
           homeTimeZoneInput={homeTimeZoneInput}
           setHomeTimeZoneInput={setHomeTimeZoneInput}
           timeZoneOptions={timeZoneOptions}

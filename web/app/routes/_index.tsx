@@ -1,6 +1,7 @@
 import type { Route } from "./+types/_index";
 import { useEffect } from "react";
-import { href, useLoaderData, useNavigate } from "react-router";
+import { href, useLoaderData, useLocation, useNavigate } from "react-router";
+import { shouldSuppressGuestImportPromptForSearch } from "~/features/list/guest-import-dismissal";
 import { parseSafeRedirectTo } from "@synx/backend/services/auth.server";
 import { getRequestWebAuth } from "@synx/backend/services/auth-context.server";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
@@ -155,6 +156,7 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
         avatarUrl: null,
         suggestedDisplayName: null,
       },
+      signedInAccounts: [],
       lists: [],
       activeListId: currentId || userId,
       todos: [],
@@ -182,15 +184,26 @@ export const action = async (args: Route.ActionArgs) => {
 
 export default function Index() {
   const navigate = useNavigate();
+  const location = useLocation();
   const loaderData = useLoaderData<typeof listLoader>();
   const activeListId = loaderData?.activeListId;
 
   useEffect(() => {
     if (activeListId) {
       // Softly sync client-side route without triggering a document navigation
-      navigate(href("/:id", { id: activeListId }), { replace: true });
+      const params = new URLSearchParams(location.search);
+      const forward = new URLSearchParams();
+      if (shouldSuppressGuestImportPromptForSearch(location.search)) {
+        forward.set("switched", "1");
+      }
+      if (params.get("accountLimit") === "1") {
+        forward.set("accountLimit", "1");
+      }
+      const qs = forward.toString();
+      const target = href("/:id", { id: activeListId });
+      navigate(qs ? `${target}?${qs}` : target, { replace: true });
     }
-  }, [navigate, activeListId]);
+  }, [navigate, activeListId, location.search]);
 
   return <TodoPage isIndexRedirecting={Boolean(activeListId)} />;
 }

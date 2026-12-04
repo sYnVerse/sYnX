@@ -15,10 +15,12 @@ import {
   getPushPermissionStatus,
   markContextualReminderNudgeShown,
   markSoftAskDeclined,
+  registerPushTokenForAllAccounts,
   registerPushTokenIfPermitted,
   requestAndRegisterPush,
   shouldShowSoftAsk,
 } from "../services/notifications";
+import { setPushRegistrationHandler } from "../services/accountSwitchBridge";
 import {
   checkCalendarPermissions,
   clearCalendarSoftAskDeclined,
@@ -87,6 +89,11 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
     if (status === "granted") {
       await registerPushTokenIfPermitted();
     }
+  }, []);
+
+  useEffect(() => {
+    setPushRegistrationHandler((accounts) => registerPushTokenForAllAccounts(accounts));
+    return () => setPushRegistrationHandler(null);
   }, []);
 
   const openSoftAskIfNeeded = useCallback(async (opts?: { contextualReminder?: boolean }) => {

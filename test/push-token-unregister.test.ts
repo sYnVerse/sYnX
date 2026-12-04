@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { action as devicesAction } from "../backend/api/v1/devices";
 import { isInvalidTokenResponse, sendFCMPushNotification } from "../backend/services/fcm.server";
+import { mintLocalTestToken } from "../backend/services/auth.server";
 import { REMINDER_NOTIFICATION_CATEGORY } from "../shared";
 
 async function makeTempServiceAccountJson(): Promise<string> {
@@ -33,15 +34,7 @@ describe("push token unregister", () => {
 
   beforeEach(async () => {
     db = env.DB;
-    await db.exec(`
-      CREATE TABLE IF NOT EXISTS device_tokens (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        token TEXT NOT NULL UNIQUE,
-        platform TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-    `.replace(/\n/g, " "));
+    await db.exec("DELETE FROM device_tokens");
   });
 
   afterEach(async () => {
@@ -137,6 +130,19 @@ describe("push token unregister", () => {
         },
       });
 
+      const okWithAccount = await sendFCMPushNotification(
+        "fcm-token-1",
+        {
+          title: "Work",
+          body: "Pay rent",
+          categoryId: REMINDER_NOTIFICATION_CATEGORY,
+          data: { todoId: "todo-9", listId: "list-9", accountUserId: "user-b", tag: "reminder_todo-9" },
+        },
+        { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson }
+      );
+      expect(okWithAccount).toBe(true);
+      expect((sentPayloads[1] as any).message.data.accountUserId).toBe("user-b");
+
       const okWithoutCategory = await sendFCMPushNotification(
         "fcm-token-1",
         {
@@ -147,7 +153,7 @@ describe("push token unregister", () => {
         { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson }
       );
       expect(okWithoutCategory).toBe(true);
-      expect(sentPayloads[1]).toEqual({
+      expect(sentPayloads[2]).toEqual({
         message: {
           token: "fcm-token-1",
           notification: {
@@ -167,5 +173,76 @@ describe("push token unregister", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it("allows multiple users to share one device push token and scopes single-account unregister (#270)", async () => {
+    const localEnv = { ...env, ALLOW_DEV_TEST_AUTH: "true" };
+    const tokenA = mintLocalTestToken({ userId: "user-a", email: "a@e2e.local" });
+    const tokenB = mintLocalTestToken({ userId: "user-b", email: "b@e2e.local" });
+
+    const registerFor = async (bearer: string) => {
+      const request = new Request("http://127.0.0.1:8787/api/v1/devices", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify({ token: "shared-fcm-token", platform: "android" }),
+      });
+      return devicesAction({
+        request,
+        context: { cloudflare: { env: localEnv } } as any,
+        params: {},
+      } as any) as Promise<Response>;
+    };
+
+    expect((await registerFor(tokenA)).status).toBe(201);
+    expect((await registerFor(tokenB)).status).toBe(201);
+
+    const registered = await db
+      .prepare("SELECT user_id, token FROM device_tokens WHERE token = ? ORDER BY user_id ASC")
+      .bind("shared-fcm-token")
+      .all<{ user_id: string; token: string }>();
+    expect(registered.results).toEqual([
+      { user_id: "user-a", token: "shared-fcm-token" },
+      { user_id: "user-b", token: "shared-fcm-token" },
+    ]);
+
+    // Unregistering only user-a (by explicit userId even without valid session) keeps user-b registered
+    const delA = await devicesAction({
+      request: new Request("https://synx.test/api/v1/devices", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "shared-fcm-token", userId: "user-a" }),
+      }),
+      context: { cloudflare: { env } },
+      params: {},
+    } as any);
+    expect(delA.status).toBe(204);
+
+    const afterDelA = await db
+      .prepare("SELECT user_id FROM device_tokens WHERE token = ?")
+      .bind("shared-fcm-token")
+      .all<{ user_id: string }>();
+    expect(afterDelA.results).toEqual([{ user_id: "user-b" }]);
+
+    // Register user-a again, then test allAccounts=true clears both rows
+    expect((await registerFor(tokenA)).status).toBe(201);
+    const delAll = await devicesAction({
+      request: new Request("https://synx.test/api/v1/devices", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "shared-fcm-token", allAccounts: true }),
+      }),
+      context: { cloudflare: { env } },
+      params: {},
+    } as any);
+    expect(delAll.status).toBe(204);
+
+    const afterDelAll = await db
+      .prepare("SELECT user_id FROM device_tokens WHERE token = ?")
+      .bind("shared-fcm-token")
+      .all<{ user_id: string }>();
+    expect(afterDelAll.results).toEqual([]);
   });
 });

@@ -91,6 +91,7 @@ export interface ReminderNotificationActionPayload {
   notificationId: string;
   todoId: string;
   listId?: string;
+  accountUserId?: string;
   recurrence?: string;
   title?: string;
   body?: string;
@@ -161,12 +162,14 @@ export function extractReminderNotificationActionPayload(
   if (!todoId) return null;
 
   const recurrence = nonEmptyString(data?.recurrence);
+  const accountUserId = nonEmptyString(data?.accountUserId);
 
   return {
     actionIdentifier,
     notificationId,
     todoId,
     listId: nonEmptyString(data?.listId),
+    ...(accountUserId ? { accountUserId } : {}),
     ...(recurrence ? { recurrence } : {}),
     title: nonEmptyString(content?.title) ?? nonEmptyString(data?.title),
     body:
@@ -181,6 +184,7 @@ export type PendingNotificationOp =
       kind: "complete";
       todoId: string;
       listId?: string;
+      accountUserId?: string;
       completed: true;
       at: number;
       expectedReminderAt?: number | null;
@@ -189,6 +193,7 @@ export type PendingNotificationOp =
       kind: "snooze";
       todoId: string;
       listId?: string;
+      accountUserId?: string;
       reminderAt: number;
       title?: string;
       body?: string;
@@ -204,6 +209,7 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
     if (!item) continue;
     const todoId = nonEmptyString(item.todoId);
     const listId = nonEmptyString(item.listId);
+    const accountUserId = nonEmptyString(item.accountUserId);
     const at = typeof item.at === "number" && Number.isFinite(item.at) ? item.at : null;
     if (!todoId || at === null) continue;
 
@@ -217,6 +223,7 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
         kind: "complete",
         todoId,
         ...(listId ? { listId } : {}),
+        ...(accountUserId ? { accountUserId } : {}),
         completed: true,
         at,
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
@@ -232,6 +239,7 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
         kind: "snooze",
         todoId,
         ...(listId ? { listId } : {}),
+        ...(accountUserId ? { accountUserId } : {}),
         reminderAt: item.reminderAt,
         ...(title ? { title } : {}),
         ...(body ? { body } : {}),
@@ -322,6 +330,7 @@ export interface SubtaskPromptNotificationTap {
   notificationId: string;
   todoId: string;
   listId?: string;
+  accountUserId?: string;
 }
 
 /**
@@ -346,9 +355,62 @@ export function extractSubtaskPromptNotificationTap(
   const todoId = nonEmptyString(data.todoId);
   if (!todoId) return null;
   const listId = nonEmptyString(data.listId);
+  const accountUserId = nonEmptyString(data.accountUserId);
   return {
     notificationId: typeof request?.identifier === "string" ? request.identifier : "",
     todoId,
     ...(listId ? { listId } : {}),
+    ...(accountUserId ? { accountUserId } : {}),
+  };
+}
+
+export interface NotificationTapTarget {
+  notificationId: string;
+  accountUserId?: string;
+  listId?: string;
+  todoId?: string;
+}
+
+/**
+ * Extracts account/list/task navigation metadata from a default notification tap
+ * (when the user taps the notification body rather than Complete/Snooze buttons).
+ */
+export function extractNotificationTapTarget(rawEvent: unknown): NotificationTapTarget | null {
+  const root = asRecord(rawEvent);
+  if (!root) return null;
+  const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
+  if (!event) return null;
+  const actionIdentifier = nonEmptyString(event.actionIdentifier);
+  if (
+    !actionIdentifier ||
+    actionIdentifier === REMINDER_ACTION_COMPLETE ||
+    actionIdentifier === REMINDER_ACTION_SNOOZE
+  ) {
+    return null;
+  }
+
+  const notification = asRecord(event.notification);
+  const request = asRecord(notification?.request);
+  const content = asRecord(request?.content);
+  let data = asRecord(content?.data);
+  if (!data && typeof content?.dataString === "string") {
+    try {
+      data = asRecord(JSON.parse(content.dataString));
+    } catch {
+      data = null;
+    }
+  }
+  if (!data) return null;
+
+  const accountUserId = nonEmptyString(data.accountUserId);
+  const listId = nonEmptyString(data.listId);
+  const todoId = nonEmptyString(data.todoId);
+  if (!accountUserId && !listId && !todoId) return null;
+
+  return {
+    notificationId: typeof request?.identifier === "string" ? request.identifier : "",
+    ...(accountUserId ? { accountUserId } : {}),
+    ...(listId ? { listId } : {}),
+    ...(todoId ? { todoId } : {}),
   };
 }

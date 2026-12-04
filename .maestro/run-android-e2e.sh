@@ -104,3 +104,5 @@ LIST_ID="$LIST_ID" node -e '
     console.log("Verified only middle widget task completed");
   })().catch((e) => { console.error(e); process.exit(1); });
 '
+
+maestro test .maestro/account-switcher.yaml --debug-output /tmp/maestro-debug/account-switcher
