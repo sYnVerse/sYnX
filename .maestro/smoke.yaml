@@ -73,7 +73,9 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Edit Task"
     timeout: 10000
-- tapOn: "Task description"
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
 - eraseText: 25
 - inputText: "Maestro Edited Task"
 - hideKeyboard
@@ -97,7 +99,9 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Edit Subtask"
     timeout: 10000
-- tapOn: "Subtask title"
+- tapOn:
+    text: "Subtask title"
+    point: "95%,50%"
 - eraseText: 20
 - inputText: "Maestro Edited Sub"
 - hideKeyboard
@@ -171,7 +175,9 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Edit List Details"
     timeout: 10000
-- tapOn: "Maestro Smoke List"
+- tapOn:
+    text: "Maestro Smoke List"
+    point: "95%,50%"
 - eraseText: 25
 - inputText: "Maestro Smoke List v2"
 - hideKeyboard
@@ -238,6 +244,7 @@ appId: io.christran.synx
     timeout: 10000
 - tapOn: "Unarchive Maestro Smoke List v2"
 - extendedWaitUntil:
-    visible: "Actions for Maestro Smoke List v2"
+    notVisible: "Archived \\(1\\).*"
     timeout: 15000
+- assertVisible: "Actions for Maestro Smoke List v2"
 
