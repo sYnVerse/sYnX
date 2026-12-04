@@ -98,7 +98,10 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
     // Expand completed subtasks toggle and uncomplete
     await completedSubtaskToggle.click();
     await expect(subtaskItem).toBeVisible();
-    await subtaskItem.locator("button[data-checked]").click();
+    await Promise.all([
+      page.waitForResponse((resp) => resp.request().method() === "POST" && resp.ok()),
+      subtaskItem.locator("button[data-checked]").click(),
+    ]);
     await expect(subtaskItem).toBeVisible();
 
     // 5. Delete subtask via ••• menu

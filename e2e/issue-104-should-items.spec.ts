@@ -35,8 +35,9 @@ test.describe("Issue #104 Should items (Web)", () => {
     const savedRow = page.locator("li", { hasText: rawPhrase });
     await expect(savedRow).toBeVisible();
     await expect(savedRow.locator('[data-testid="task-title"]')).toHaveText(rawPhrase);
-    await expect(savedRow).toContainText("None");
-    await expect(savedRow.locator('button[title^="Reminder: "]')).toHaveCount(0);
+    await expect(savedRow.getByTestId("task-badge-priority")).toHaveCount(0);
+    await expect(savedRow.getByTestId("task-badge-duration")).toHaveCount(0);
+    await expect(savedRow.getByTestId("task-badge-reminder")).toHaveCount(0);
 
     // Reload preserves disabled preference, then turning back ON resumes chip detection
     await page.reload();
