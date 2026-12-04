@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
-import type { FetcherWithComponents } from "react-router";
+import { useCallback, useMemo } from "react";
 import { readStoredValue, useHydrated, useStoredValue, writeStoredValue } from "~/client-storage";
 import {
   applyOptimisticReorder,
@@ -11,28 +10,13 @@ import {
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import type { GuestActionPayload } from "~/guest-context";
 import { GUEST_STORAGE_KEY, parseGuestLists, type GuestList } from "../guest-lists";
-
-function parseMigratableGuestLists(raw: string): GuestList[] | null {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed.filter((gList: { name?: string; todos?: unknown[] }) => {
-      const listName = (gList.name || "My Tasks").trim();
-      const hasTodos = Array.isArray(gList.todos) && gList.todos.length > 0;
-      return !(listName === "My Tasks" && !hasTodos);
-    });
-  } catch (e) {
-    console.error("Failed to migrate guest lists:", e);
-    return null;
-  }
-}
+import { parseImportableGuestLists } from "../guest-import-dismissal";
 
 interface UseGuestListsOptions {
   isLoggedIn: boolean;
   userId: string;
   serverLists: GuestList[];
   activeListId: string | undefined;
-  listFetcher: FetcherWithComponents<unknown>;
   isIndexRedirecting?: boolean;
 }
 
@@ -41,7 +25,6 @@ export function useGuestLists({
   userId,
   serverLists,
   activeListId,
-  listFetcher,
   isIndexRedirecting = false,
 }: UseGuestListsOptions) {
   const hydrated = useHydrated();
@@ -53,23 +36,14 @@ export function useGuestLists({
     [hydrated, isLoggedIn, storedGuestLists, userId]
   );
 
-  // After signing in, move any guest lists into the account once.
-  // Skip during the transient _index redirect so migration submits against $id.
-  const submitListFetcher = listFetcher.submit;
-  useEffect(() => {
-    if (!isLoggedIn || isIndexRedirecting) return;
-    const raw = readStoredValue(GUEST_STORAGE_KEY);
-    if (!raw) return;
-    const validLists = parseMigratableGuestLists(raw);
-    if (!validLists) return;
-    if (validLists.length > 0) {
-      const form = new FormData();
-      form.append("intent", "migrateGuestLists");
-      form.append("guestLists", JSON.stringify(validLists));
-      submitListFetcher(form, { method: "post" });
-    }
-    writeStoredValue(GUEST_STORAGE_KEY, null);
-  }, [isLoggedIn, isIndexRedirecting, userId, submitListFetcher]);
+  // Importable guest lists present in localStorage once signed in (prompted cleanly in UI).
+  const importableGuestLists = useMemo(
+    () =>
+      hydrated && isLoggedIn && !isIndexRedirecting
+        ? parseImportableGuestLists(storedGuestLists)
+        : [],
+    [hydrated, isLoggedIn, isIndexRedirecting, storedGuestLists]
+  );
 
   const isSharedServerList = serverLists.some((l) => l.id === activeListId && l.owner_id !== userId);
   const lists = isLoggedIn || isSharedServerList ? serverLists : guestLists;
@@ -362,6 +336,7 @@ export function useGuestLists({
   return {
     hydrated,
     guestLists,
+    importableGuestLists,
     lists,
     activeListMeta,
     effectiveActiveListId,
