@@ -100,3 +100,47 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Submit report"
     timeout: 15000
+
+# Verify fire-and-close edit, optimistic subtask add/remove, and optimistic delete (#303).
+- tapOn: "Edit task Maestro Smoke Task"
+- extendedWaitUntil:
+    visible: "Save task"
+    timeout: 10000
+- tapOn: "Task description"
+- inputText: " Updated"
+- hideKeyboard
+- tapOn: "Save task"
+- extendedWaitUntil:
+    visible: "Maestro Smoke Task Updated"
+    timeout: 15000
+
+- tapOn: "Add or manage subtasks for Maestro Smoke Task Updated"
+- extendedWaitUntil:
+    visible: "New subtask text"
+    timeout: 10000
+- tapOn: "New subtask text"
+- inputText: "Maestro Subtask"
+- hideKeyboard
+- tapOn: "Add subtask"
+- extendedWaitUntil:
+    visible: "Maestro Subtask"
+    timeout: 15000
+- tapOn: "Remove subtask Maestro Subtask"
+- extendedWaitUntil:
+    notVisible: "Maestro Subtask"
+    timeout: 15000
+- tapOn: "Done"
+
+- tapOn: "Edit task Maestro Smoke Task Updated"
+- extendedWaitUntil:
+    visible: "Delete task"
+    timeout: 10000
+- tapOn: "Delete task"
+- extendedWaitUntil:
+    visible: "Are you sure you want to delete.*"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "Maestro Smoke Task Updated"
+    timeout: 15000
+

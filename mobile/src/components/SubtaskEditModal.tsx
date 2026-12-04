@@ -67,27 +67,40 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
     }
   };
 
-  const handleSave = async () => {
+  const handleSave = () => {
     const trimmed = text.trim();
     if (!subtask || !trimmed || saving) return;
 
-    triggerImpactHaptic();
     const parsedMinutes = parseSubtaskDurationMinutes(durationText);
     const durationMinutes = parsedMinutes === undefined ? null : parsedMinutes;
 
-    setSaving(true);
     try {
-      await onSave({
+      const result = onSave({
         id: subtask.id,
         text: trimmed,
         durationMinutes,
       });
+      if (result && typeof (result as Promise<void>).then === "function") {
+        triggerImpactHaptic();
+        setSaving(true);
+        (result as Promise<void>)
+          .then(() => {
+            onClose();
+          })
+          .catch((e) => {
+            triggerErrorHaptic(hapticsEnabled);
+            showError(getErrorMessage(e, "Couldn't save subtask"));
+          })
+          .finally(() => {
+            setSaving(false);
+          });
+        return;
+      }
       onClose();
     } catch (e) {
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't save subtask"));
     }
-    setSaving(false);
   };
 
   if (!visible || !subtask) return null;

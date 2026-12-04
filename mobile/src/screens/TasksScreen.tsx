@@ -68,11 +68,12 @@ import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBotto
 import { listOwnershipLabel, priorityColor } from "../utils/format";
 import { completeTaskFromRequest, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useStartTodo } from "../hooks/useStartTodo";
+import { useListMutations } from "../hooks/useListMutations";
 import { useTaskMutations } from "../hooks/useTaskMutations";
 import { syncActiveList, syncPinnedList } from "../services/widgetSync";
 import { getPinnedWidgetConfig, setPinnedWidgetConfig, type PinnedWidgetConfig } from "../services/widgetPreferences";
 import { useToast } from "../context/ToastContext";
-import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { isTempTodoId } from "../utils/optimisticIds";
 
 export interface TasksScreenProps {
   listId: string;
@@ -133,7 +134,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   onSwitchLists,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
-  const { showToast, showError } = useToast();
+  const { showToast } = useToast();
   const insets = useSafeAreaInsets();
   const fabBottom = getFabBottomOffset(insets.bottom);
   const queryClient = useQueryClient();
@@ -360,8 +361,36 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const { archiveSuggestionsEnabled, dismissedListIds } = useArchivePreferences();
   const isListNowCompleted = useMemo(() => isListCompleted(rawTodos), [rawTodos]);
   const archiveStateSettled = Boolean(listMeta && todosSettled);
+  const {
+    archiveListMutation,
+    unarchiveListMutation,
+    deleteListMutation: deleteActiveListMutation,
+  } = useListMutations({
+    onArchiveSuccess: async (archivedId) => {
+      await clearDismissedArchivePromptForList(archivedId);
+      if (pinnedConfig?.listId === archivedId) {
+        await setPinnedWidgetConfig(null);
+        setPinnedConfig(null);
+        await syncPinnedList(null);
+      }
+    },
+    onDeleteSuccess: async (result) => {
+      if (result.pendingApproval) {
+        showToast(
+          result.message || "Delete request sent. The list owner must approve it.",
+          "success"
+        );
+        return;
+      }
+      if (pinnedConfig?.listId === result.id) {
+        await setPinnedWidgetConfig(null);
+        setPinnedConfig(null);
+        await syncPinnedList(null);
+      }
+    },
+  });
   const [archivePromptListId, setArchivePromptListId] = useState<string | null>(null);
-  const [archivePending, setArchivePending] = useState(false);
+  const archivePending = archiveListMutation.isPending || unarchiveListMutation.isPending;
   const [prevArchiveCheck, setPrevArchiveCheck] = useState<{
     listId: string;
     completed: boolean;
@@ -414,50 +443,16 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     }
   }, [archiveStateSettled, isListNowCompleted, dismissedListIds, listId]);
 
-  const handleArchiveOrUnarchiveActiveList = async () => {
+  const handleArchiveOrUnarchiveActiveList = () => {
     if (!listMeta || archivePending) return;
-    setArchivePending(true);
-    triggerImpactHaptic();
-    const currentlyArchived = Boolean(listMeta.isArchived);
-    try {
-      if (currentlyArchived) {
-        await apiClient.delete(`/api/v1/lists/${listId}/archive`);
-        queryClient.setQueryData<TodoList>(["list_meta", listId], (old) =>
-          old ? { ...old, isArchived: false, archivedAt: null } : old
-        );
-        queryClient.invalidateQueries({ queryKey: ["lists"] });
-        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] });
-        showToast("List unarchived", "success");
-      } else {
-        await apiClient.post(`/api/v1/lists/${listId}/archive`);
-        setArchivePromptListId(null);
-        await clearDismissedArchivePromptForList(listId);
-        if (pinnedConfig?.listId === listId) {
-          await setPinnedWidgetConfig(null);
-          setPinnedConfig(null);
-          await syncPinnedList(null);
-        }
-        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
-          old ? old.filter((l) => l.id !== listId) : []
-        );
-        queryClient.setQueryData<TodoList>(["list_meta", listId], (old) =>
-          old ? { ...old, isArchived: true, archivedAt: Date.now() } : old
-        );
-        queryClient.invalidateQueries({ queryKey: ["lists"] });
-        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] });
-        showToast("List archived", "info");
-        onGoToMyLists?.() ?? onSwitchLists?.();
-      }
-    } catch (e) {
-      triggerErrorHaptic(hapticsEnabled);
-      showError(
-        getErrorMessage(
-          e,
-          currentlyArchived ? "Couldn't unarchive list" : "Couldn't archive list"
-        )
-      );
-    } finally {
-      setArchivePending(false);
+    if (listMeta.isArchived) {
+      unarchiveListMutation.mutate(listId);
+      showToast("List unarchived", "success");
+    } else {
+      setArchivePromptListId(null);
+      archiveListMutation.mutate(listId);
+      showToast("List archived", "info");
+      onGoToMyLists?.() ?? onSwitchLists?.();
     }
   };
 
@@ -559,11 +554,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [hasRunningTimer]);
   const handleToggleStart = React.useCallback(
     (task: TodoItem, at: number) => {
-      triggerImpactHaptic();
+      if (isTempTodoId(task.id)) return;
       setTimerNow(at);
       toggleStartTodo(task, at);
     },
-    [toggleStartTodo, triggerImpactHaptic]
+    [toggleStartTodo]
   );
   const {
     createMutation,
@@ -581,9 +576,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const commitPriorityChange = React.useCallback(
     (task: TodoItem, nextPriority: PriorityLevel) => {
+      if (isTempTodoId(task.id)) return;
       const currentPriority = (task.priority || "none") as PriorityLevel;
       if (currentPriority === nextPriority) return;
-      triggerImpactHaptic();
       const previous = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
       updateMutation.mutate(
         { id: task.id, payload: { priority: nextPriority } },
@@ -600,7 +595,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         applyOptimisticTaskPriority(old, task.id, nextPriority)
       );
     },
-    [listId, queryClient, triggerImpactHaptic, updateMutation]
+    [listId, queryClient, updateMutation]
   );
 
   const handleReorderDragStart = React.useCallback(
@@ -672,6 +667,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       setDraggingTask(null);
       setDragPreviewPriority(null);
       setDragPreviewLabel(null);
+      if (isTempTodoId(task.id)) return;
 
       if (taskSortMode === "priority") {
         const outcome = resolvePriorityModeDragOutcome(activeTopLevelTasks, task.id, dy);
@@ -705,7 +701,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, []);
 
   const handleDeleteTask = (task: TodoItem) => {
-    if (!canEdit || task.pendingDelete) return;
+    if (!canEdit || task.pendingDelete || isTempTodoId(task.id)) return;
     triggerImpactHaptic();
     // Collaborators delete tasks they added right away; others need approval.
     const deletesDirectly = isOwner || Boolean(task.canDeleteDirectly);
@@ -718,7 +714,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       {
         text: deletesDirectly ? "Delete" : "Send request",
         style: "destructive",
-        onPress: () => deleteMutation.mutate(task.id),
+        onPress: () => deleteMutation.mutate({ id: task.id, deletesDirectly }),
       },
     ]);
   };
@@ -1247,8 +1243,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 onToggleCompleted={(task) => setCompleted(task)}
                 onToggleStart={canEdit ? handleToggleStart : undefined}
                 now={timerNow}
-                onEdit={setEditingTask}
-                onOpenSubtasks={setSelectedTaskForBreakdown}
+                onEdit={(task) => {
+                  if (isTempTodoId(task.id)) return;
+                  setEditingTask(task);
+                }}
+                onOpenSubtasks={(task) => {
+                  if (isTempTodoId(task.id)) return;
+                  setSelectedTaskForBreakdown(task);
+                }}
               />
             )
           }
@@ -1273,9 +1275,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <TaskModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onSave={async (task) => {
+        onSave={(task) => {
           if (!canEdit) return;
-          await createMutation.mutateAsync(task);
+          createMutation.mutate(task);
         }}
       />
 
@@ -1289,12 +1291,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         initialDurationMinutes={editingTask?.durationMinutes}
         initialReminderAt={editingTask?.reminderAt}
         onClose={() => setEditingTask(null)}
-        onSave={async (updated) => {
-          if (editingTask && canEdit) {
-            await updateMutation.mutateAsync({ id: editingTask.id, payload: updated });
+        onSave={(updated) => {
+          if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
+            updateMutation.mutate({ id: editingTask.id, payload: updated });
           }
         }}
-        onDelete={async () => {
+        onDelete={() => {
           if (editingTask) {
             handleDeleteTask(editingTask);
           }
@@ -1349,42 +1351,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             {
               text: isListOwner ? "Delete" : "Send request",
               style: "destructive",
-              onPress: async () => {
-                let resData: { pendingApproval?: boolean; message?: string } | undefined;
-                try {
-                  const res = await apiClient.delete(`/api/v1/lists/${listId}`);
-                  resData = res.data;
-                } catch (e) {
-                  triggerErrorHaptic(hapticsEnabled);
-                  showError(getErrorMessage(e, "Couldn't delete list"));
-                  return;
+              onPress: () => {
+                deleteActiveListMutation.mutate({
+                  id: listId,
+                  deletesDirectly: isListOwner,
+                });
+                if (isListOwner) {
+                  showToast("List deleted", "info");
+                  onGoToMyLists?.() ?? onSwitchLists?.();
                 }
-                if (resData?.pendingApproval) {
-                  showToast(
-                    resData?.message || "Delete request sent. The list owner must approve it.",
-                    "success"
-                  );
-                  queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
-                  return;
-                }
-                if (pinnedConfig?.listId === listId) {
-                  try {
-                    await setPinnedWidgetConfig(null);
-                    setPinnedConfig(null);
-                    await syncPinnedList(null);
-                  } catch (e) {
-                    triggerErrorHaptic(hapticsEnabled);
-                    showError(getErrorMessage(e, "Couldn't delete list"));
-                    return;
-                  }
-                }
-                queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
-                  old ? old.filter((l) => l.id !== listId) : []
-                );
-                queryClient.invalidateQueries({ queryKey: ["lists"] });
-                queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-                showToast("List deleted", "info");
-                onGoToMyLists?.() ?? onSwitchLists?.();
               },
             },
           ]);

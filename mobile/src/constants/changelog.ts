@@ -30,6 +30,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the new-task sheet.",
       },
       {
+        type: "IMPR",
+        text: "Creating, editing, and deleting tasks, subtasks, and lists now update on screen immediately with tap-time haptics instead of waiting on a network round-trip.",
+      },
+      {
         type: "FIX",
         text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
       },

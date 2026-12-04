@@ -21,6 +21,7 @@ import { useTheme } from "../context/ThemeContext";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
 import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import { formatReminderPillLabel, priorityColor } from "../utils/format";
+import { isTempTodoId } from "../utils/optimisticIds";
 
 export interface TaskRowProps {
   item: TodoItem;
@@ -79,7 +80,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 }) => {
   const { theme } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
-  const isDragEnabled = canDragReorder || canDragPriority;
+  const isOptimisticPending = isTempTodoId(item.id);
+  const isDragEnabled = !isOptimisticPending && (canDragReorder || canDragPriority);
   const activeDragging = isDraggingReorder || isDraggingPriority;
 
   // The drag handle reads the latest handlers from the gesture object, so the PanResponder is
@@ -144,7 +146,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     >
       <TouchableOpacity
         activeOpacity={0.8}
-        disabled={activeDragging}
+        disabled={activeDragging || isOptimisticPending}
         style={[
           styles.todoCard,
           {
@@ -154,25 +156,26 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             borderLeftWidth: hasPriorityStripe ? 4 : 1,
             borderLeftColor: hasPriorityStripe ? priorityColor(prio, theme) : theme.cardBorder,
           },
+          isOptimisticPending && { opacity: 0.72 },
         ]}
         onPress={() => onEdit(item)}
         accessibilityRole="button"
         accessibilityLabel={`Edit task ${item.text}`}
       >
       <TouchableOpacity
-        disabled={!canEdit}
+        disabled={!canEdit || isOptimisticPending}
         style={[
           styles.checkboxHit,
-          (!canEdit || isPending) && { opacity: canEdit ? 0.85 : 0.7 },
+          (!canEdit || isPending || isOptimisticPending) && { opacity: canEdit ? 0.85 : 0.7 },
         ]}
         onPress={() => {
-          if (!canEdit) return;
+          if (!canEdit || isOptimisticPending) return;
           onToggleCompleted(item);
         }}
         accessibilityRole="checkbox"
         accessibilityState={{
           checked: item.completed,
-          disabled: !canEdit,
+          disabled: !canEdit || isOptimisticPending,
         }}
         accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -202,7 +205,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
         <View style={styles.badgeRow}>
           {item.startedAt && !item.completed ? (
-            canEdit && onToggleStart ? (
+            canEdit && onToggleStart && !isOptimisticPending ? (
               <TouchableOpacity
                 style={[styles.pillBadge, { backgroundColor: theme.accent }]}
                 onPress={() => onToggleStart(item, Date.now())}
@@ -269,8 +272,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
           {subtaskCount > 0 && (
             <TouchableOpacity
+              disabled={isOptimisticPending}
               style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
-              onPress={() => onOpenSubtasks(item)}
+              onPress={() => {
+                if (isOptimisticPending) return;
+                onOpenSubtasks(item);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Manage ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
               hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -322,8 +329,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
       {canEdit && !item.completed && !item.startedAt && onToggleStart ? (
         <TouchableOpacity
+          disabled={isOptimisticPending}
           style={styles.actionBtn}
-          onPress={() => onToggleStart(item, Date.now())}
+          onPress={() => {
+            if (isOptimisticPending) return;
+            onToggleStart(item, Date.now());
+          }}
           accessibilityRole="button"
           accessibilityLabel={`Start timer for ${item.text}`}
           hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -334,8 +345,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
       {canEdit && (
         <TouchableOpacity
+          disabled={isOptimisticPending}
           style={styles.actionBtn}
-          onPress={() => onOpenSubtasks(item)}
+          onPress={() => {
+            if (isOptimisticPending) return;
+            onOpenSubtasks(item);
+          }}
           accessibilityRole="button"
           accessibilityLabel={`Add or manage subtasks for ${item.text}`}
           hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}

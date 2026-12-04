@@ -6,13 +6,8 @@ import {
   TextInput,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
-  Platform,
 } from "react-native";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Haptics from "expo-haptics";
-import { apiClient } from "../api/client";
 import {
   TodoList,
   PRESET_CATEGORIES,
@@ -22,12 +17,12 @@ import {
 } from "../shared";
 import { buildCategorizedListName } from "../shared/mobile-ux";
 import { useTheme } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
+import { useListMutations } from "../hooks/useListMutations";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { setListTaskSortOverride } from "../services/taskSortPreferences";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { stripLeadingCategoryEmoji } from "../utils/format";
-import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { triggerImpactHaptic } from "../utils/feedback";
 import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
 import { MobileModal } from "./MobileModal";
 
@@ -46,10 +41,9 @@ interface EditListContentProps {
 
 const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSuccess }) => {
   const { theme, hapticsEnabled } = useTheme();
-  const { showError, showSuccess } = useToast();
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
   const taskSortPrefs = useTaskSortPreferences();
+  const { updateListMutation } = useListMutations({ onUpdateSuccess: onSuccess });
 
   const matchingCat = list.category ? PRESET_CATEGORIES.find((c) => c.name === list.category) : null;
   const initialCategory = matchingCat || (list.category ? PRESET_CATEGORIES.find((c) => c.name === "Custom") : null);
@@ -82,42 +76,8 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
     ...TASK_SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
   ];
 
-  const triggerImpactHaptic = () => {
-    if (hapticsEnabled && Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
-  };
-
-  const updateListMutation = useMutation({
-    mutationFn: async ({ id, name, category }: { id: string; name: string; category?: string | null }) => {
-      const res = await apiClient.put(`/api/v1/lists/${id}`, { name, category });
-      return res.data?.list as TodoList | undefined;
-    },
-    onSuccess: (updatedList, variables) => {
-      triggerImpactHaptic();
-      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) => {
-        if (!old) return [];
-        return old.map((l) =>
-          l.id === variables.id ? { ...l, name: variables.name, category: variables.category ?? null } : l
-        );
-      });
-      queryClient.setQueryData<TodoList>(["list_meta", variables.id], (old) =>
-        old ? { ...old, name: variables.name, category: variables.category ?? null } : updatedList
-      );
-      queryClient.invalidateQueries({ queryKey: ["lists"] });
-      queryClient.invalidateQueries({ queryKey: ["list_meta", variables.id] });
-      showSuccess("List updated");
-      onSuccess?.(updatedList ?? { ...list, name: variables.name, category: variables.category ?? null });
-      onClose();
-    },
-    onError: (e) => {
-      triggerErrorHaptic(hapticsEnabled);
-      showError(getErrorMessage(e, "Couldn't update list"));
-    },
-  });
-
   const handleUpdateList = () => {
-    if (!editName.trim() || updateListMutation.isPending) return;
+    if (!editName.trim()) return;
     const categoryName = editCategory
       ? editCategory.name === "Custom"
         ? editCustomCategoryText.trim() || "Custom"
@@ -133,10 +93,10 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
       name: fullName,
       category: categoryName,
     });
+    onClose();
   };
 
   const requestClose = () => {
-    if (updateListMutation.isPending) return;
     confirmDiscardIfNeeded(isDirty, onClose);
   };
 
@@ -169,7 +129,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
               },
             ]}
             onPress={() => {
-              triggerImpactHaptic();
+              triggerImpactHaptic(hapticsEnabled);
               setEditCategory(null);
             }}
           >
@@ -198,7 +158,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
                   },
                 ]}
                 onPress={() => {
-                  triggerImpactHaptic();
+                  triggerImpactHaptic(hapticsEnabled);
                   setEditCategory(cat);
                 }}
               >
@@ -272,7 +232,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
                   },
                 ]}
                 onPress={() => {
-                  triggerImpactHaptic();
+                  triggerImpactHaptic(hapticsEnabled);
                   setEditSortOverride(opt.value);
                 }}
               >
@@ -297,16 +257,12 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
             style={[
               styles.createBtn,
               { backgroundColor: theme.accent },
-              (!editName.trim() || updateListMutation.isPending) && { opacity: 0.5 },
+              !editName.trim() && { opacity: 0.5 },
             ]}
             onPress={handleUpdateList}
-            disabled={!editName.trim() || updateListMutation.isPending}
+            disabled={!editName.trim()}
           >
-            {updateListMutation.isPending ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.createBtnText}>Save</Text>
-            )}
+            <Text style={styles.createBtnText}>Save</Text>
           </TouchableOpacity>
         </View>
     </MobileModal>
