@@ -57,7 +57,7 @@ appId: io.christran.synx
     timeout: 15000
 - tapOn: "Add task"
 
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Maestro Smoke Task"
 - hideKeyboard
 - tapOn: "Create task"
@@ -69,7 +69,7 @@ appId: io.christran.synx
 
 # Verify Bi-weekly recurrence option in TaskModal (#301).
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Maestro Repeat Task"
 - hideKeyboard
 - tapOn: "Recurrence Bi-weekly"
@@ -81,7 +81,7 @@ appId: io.christran.synx
 
 # Verify Smart Quick Add custom recurrence (#301).
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Water plants every 3 days"
 - hideKeyboard
 - tapOn: "Create task"
@@ -89,3 +89,14 @@ appId: io.christran.synx
     visible: "Water plants"
     timeout: 15000
 - assertVisible: "Every 3 days"
+
+# Verify Smart Quick Add natural priority phrase (#267).
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Submit report high priority"
+- hideKeyboard
+- assertVisible: "🔴 High"
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Submit report"
+    timeout: 15000

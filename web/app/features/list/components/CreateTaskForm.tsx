@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { href, type FetcherWithComponents } from "react-router";
 import { GUEST_REMINDER_HINT, type GuestActionPayload } from "~/guest-context";
+import { getTaskInputPlaceholder } from "@synx/shared/quick-add";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import { requestNotificationPermission } from "../format";
 import type { GuestList } from "../guest-lists";
@@ -216,7 +217,7 @@ export function CreateTaskForm({
             }}
             maxLength={MAX_TASK_TEXT_LENGTH}
             className="w-full min-w-0 rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 shadow-inner px-4 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus:border-themeAccentRing/50 transition-all duration-200"
-            placeholder="What needs to be done?"
+            placeholder={getTaskInputPlaceholder(smartQuickAddEnabled)}
             autoComplete="off"
           />
         </div>

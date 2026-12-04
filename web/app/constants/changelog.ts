@@ -17,6 +17,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) in pickers and Smart Quick Add.",
       },
       {
+        type: "IMPR",
+        text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the task input.",
+      },
+      {
         type: "FIX",
         text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },

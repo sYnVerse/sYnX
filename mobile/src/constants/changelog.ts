@@ -22,6 +22,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "Outdated native installs now show a full-screen update gate that opens the store or the latest preview download, instead of a dismissible in-app card.",
       },
       {
+        type: "IMPR",
+        text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the new-task sheet.",
+      },
+      {
         type: "FIX",
         text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
       },

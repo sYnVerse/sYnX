@@ -114,4 +114,42 @@ test.describe("Web smart quick add (#101)", () => {
     const customRow = page.locator("li", { hasText: "Water plants" });
     await expect(customRow).toContainText(/every 3 days/i);
   });
+
+  test("natural priority words and Smart Quick Add placeholder hint toggle (#267)", async ({ page }) => {
+    const user = createTestUser("natural_prio");
+    await signInAs(page, user);
+
+    const taskInput = page.getByPlaceholder("What needs to be done? (e.g. tomorrow 3pm high priority)");
+    await expect(taskInput).toBeVisible();
+
+    await taskInput.fill("Pay rent tomorrow 3pm high priority");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toHaveCount(2);
+    await taskInput.press("Enter");
+    await expect(taskInput).toHaveValue("");
+
+    const highRow = page.locator("li", { hasText: "Pay rent" });
+    await expect(highRow).toContainText(/high/i);
+    await expect(highRow).not.toContainText(/high priority/i);
+
+    await taskInput.fill("Fix leak urgent");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["🔴 High"]);
+    await taskInput.press("Enter");
+    const urgentRow = page.locator("li", { hasText: "Fix leak" });
+    await expect(urgentRow).toContainText(/high/i);
+
+    await taskInput.fill("Read book low");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["🟢 Low"]);
+    // Dismissing the priority chip restores the literal word
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toHaveCount(0);
+    await taskInput.press("Enter");
+    await expect(page.locator("li", { hasText: "Read book low" })).toBeVisible();
+
+    // Toggling Smart Quick Add off switches back to the plain placeholder
+    await page.getByTitle("Profile, Statistics & Themes").click();
+    await page.locator('[data-testid="smart-quick-add-toggle"]').click();
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByPlaceholder("What needs to be done?", { exact: true })).toBeVisible();
+  });
 });
