@@ -9,8 +9,14 @@ import {
   MOBILE_ACCESS_TOKEN_KEY,
   MOBILE_REFRESH_TOKEN_KEY,
   MOBILE_SESSION_ID_KEY,
+  MOBILE_ACCOUNTS_STORE_KEY,
+  createEmptyMobileAccountStore,
   createSessionRefreshController,
+  parseMobileAccountStore,
+  serializeMobileAccountStore,
   shouldSignOutAfterRefreshFailure,
+  updateMobileAccountTokens,
+  type MobileAccountStore,
   type SessionTokenStore,
 } from "../shared/mobile-session";
 import { getRuntimeDevTestAuthConfig } from "./devTestAuth";
@@ -41,11 +47,51 @@ declare module "axios" {
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
+export async function readMobileAccountStore(): Promise<MobileAccountStore> {
+  try {
+    const raw = await SecureStore.getItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
+    return parseMobileAccountStore(raw);
+  } catch {
+    return createEmptyMobileAccountStore();
+  }
+}
+
+export async function writeMobileAccountStore(store: MobileAccountStore): Promise<void> {
+  if (store.accounts.length === 0) {
+    await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
+    return;
+  }
+  await SecureStore.setItemAsync(MOBILE_ACCOUNTS_STORE_KEY, serializeMobileAccountStore(store));
+}
+
+export async function syncActiveAccountTokenPatch(patch: {
+  accessToken?: string;
+  refreshToken?: string | null;
+  sessionId?: string | null;
+}): Promise<void> {
+  try {
+    const store = await readMobileAccountStore();
+    if (!store.activeUserId) return;
+    const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
+    if (nextStore !== store) {
+      await writeMobileAccountStore(nextStore);
+    }
+  } catch {
+    // Best-effort sync with multi-account store.
+  }
+}
+
 export const secureSessionStore: SessionTokenStore = {
   getAccessToken: () => SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY),
   getRefreshToken: () => SecureStore.getItemAsync(MOBILE_REFRESH_TOKEN_KEY),
-  setAccessToken: (token) => SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, token),
-  setRefreshToken: (token) => SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, token),
+  setAccessToken: async (token) => {
+    await SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, token);
+    await syncActiveAccountTokenPatch({ accessToken: token });
+  },
+  setRefreshToken: async (token) => {
+    await SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, token);
+    await syncActiveAccountTokenPatch({ refreshToken: token });
+  },
   clearSessionTokens: async () => {
     await SecureStore.deleteItemAsync(MOBILE_ACCESS_TOKEN_KEY);
     await SecureStore.deleteItemAsync(MOBILE_REFRESH_TOKEN_KEY);
@@ -120,9 +166,11 @@ apiClient.interceptors.request.use(
       config.headers["X-sYnX-Emergency-Launch"] = "1";
     }
 
-    const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (!config.headers.Authorization) {
+      const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
     }
     return config;
   },
@@ -249,6 +297,7 @@ export async function registerMobileSession(accessToken?: string): Promise<strin
         : null;
     if (sessionId) {
       await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
+      await syncActiveAccountTokenPatch({ sessionId });
     }
     return sessionId;
   } catch (err) {
@@ -264,16 +313,23 @@ export async function registerMobileSession(accessToken?: string): Promise<strin
 }
 
 /**
- * Revokes the mobile app's server-side session in D1 while the bearer token
+ * Revokes a mobile app's server-side session in D1 while the bearer token
  * is still available, before local SecureStore tokens are wiped.
  */
-export async function revokeMobileSession(): Promise<void> {
+export async function revokeMobileSession(overrides?: {
+  accessToken?: string;
+  sessionId?: string | null;
+}): Promise<void> {
   if (DEV_TEST_AUTH_ENABLED) return;
   try {
-    const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
+    const token =
+      overrides?.accessToken ?? (await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY));
     if (!token || token.startsWith("e2e_test_session:")) return;
 
-    const sessionId = await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
+    const sessionId =
+      overrides && "sessionId" in overrides
+        ? overrides.sessionId
+        : await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
     await apiClient.post(
       "/api/v1/sessions/revoke",
       sessionId ? { sessionId } : {},

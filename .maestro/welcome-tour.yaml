@@ -60,7 +60,8 @@ appId: io.christran.synx
     element:
       text: "Welcome tour"
     direction: DOWN
-    timeout: 20000
+    speed: 70
+    timeout: 45000
     centerElement: true
 - waitForAnimationToEnd:
     timeout: 2000

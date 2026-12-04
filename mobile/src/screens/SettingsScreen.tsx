@@ -44,7 +44,8 @@ import {
   type UpdateState,
 } from "../services/updates";
 import { useAuth } from "../context/AuthContext";
-import { apiClient } from "../api/client";
+import { apiClient, DEV_TEST_AUTH_ENABLED } from "../api/client";
+import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 import {
   getPushPermissionStatus,
   hasStoredPushToken,
@@ -152,7 +153,7 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, onRegisterActions }) => {
-  const { logout, user } = useAuth();
+  const { logout, logoutAll, user, accounts, switchAccount, addAccount, addTestAccount } = useAuth();
   const { theme, themeMode, setThemeMode, hapticsEnabled, setHapticsEnabled } = useTheme();
   const { appDefault: taskSortMode } = useTaskSortPreferences();
   const smartQuickAddEnabled = useQuickAddPreferences();
@@ -257,6 +258,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
   });
 
   useEffect(() => {
+    hydrated.current = false;
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
     async function loadSettings() {
       try {
         const res = await apiClient.get("/api/v1/settings");
@@ -333,7 +339,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
       hydrated.current = true;
     }
     loadSettings();
-  }, [refreshPushState]);
+  }, [refreshPushState, user?.userId]);
 
   useEffect(() => subscribeHomeTimeZone(setHomeTimeZoneState), []);
 
@@ -834,6 +840,44 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
     ]);
   };
 
+  const confirmLogoutAll = () => {
+    triggerImpact();
+    Alert.alert(
+      "Sign out of all accounts?",
+      "All signed-in accounts on this device will be removed.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign Out All",
+          style: "destructive",
+          onPress: () => logoutAll(),
+        },
+      ],
+    );
+  };
+
+  const handleAddAccountPress = () => {
+    triggerImpact();
+    if (accounts.length >= MAX_MOBILE_ACCOUNTS) {
+      showError(`You can sign in to up to ${MAX_MOBILE_ACCOUNTS} accounts at once.`);
+      return;
+    }
+    addAccount().catch((e) => {
+      showError(getErrorMessage(e, "Failed to add account."));
+    });
+  };
+
+  const handleAddTestAccountPress = () => {
+    triggerImpact();
+    if (accounts.length >= MAX_MOBILE_ACCOUNTS) {
+      showError(`You can sign in to up to ${MAX_MOBILE_ACCOUNTS} accounts at once.`);
+      return;
+    }
+    addTestAccount().catch((e) => {
+      showError(getErrorMessage(e, "Failed to add test account."));
+    });
+  };
+
   const themeOptions: { mode: ThemeMode; label: string; preview: string; previewBorder?: boolean }[] = [
     { mode: "system", label: "System", preview: "auto" },
     { mode: "dark", label: "Modern Glass Dark", preview: "#0F172A" },
@@ -953,6 +997,113 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
         <Text style={[styles.hint, { color: theme.textMuted }]}>
           Shown on lists you share. Your email is never shared with others.
         </Text>
+
+        {/* Signed-in Accounts Switcher (#270) */}
+        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>
+          ACCOUNTS ({Math.max(accounts.length, user ? 1 : 0)}/{MAX_MOBILE_ACCOUNTS})
+        </Text>
+        <View style={{ gap: 8, marginTop: 6 }}>
+          {(accounts.length > 0
+            ? accounts
+            : user
+              ? [
+                  {
+                    userId: user.userId,
+                    email: user.email,
+                    displayName: displayName.trim() || null,
+                    accessToken: "",
+                    refreshToken: null,
+                    updatedAt: 0,
+                  },
+                ]
+              : []
+          ).map((acc) => {
+            const isActive = acc.userId === user?.userId;
+            return (
+              <TouchableOpacity
+                key={acc.userId}
+                testID={
+                  isActive
+                    ? "settings-active-account-row"
+                    : `settings-switch-account-${acc.userId}`
+                }
+                disabled={isActive}
+                onPress={() => {
+                  triggerImpact();
+                  void switchAccount(acc.userId);
+                }}
+                style={[
+                  styles.switcherRow,
+                  {
+                    backgroundColor: isActive ? theme.accentLight : theme.inputBg,
+                    borderColor: isActive ? theme.accent : theme.inputBorder,
+                  },
+                ]}
+                accessibilityRole={isActive ? "text" : "button"}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.switcherTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+                    {acc.displayName?.trim() || acc.email}
+                  </Text>
+                  <Text style={[styles.switcherEmail, { color: theme.textMuted }]} numberOfLines={1}>
+                    {acc.email}
+                  </Text>
+                </View>
+                {isActive ? (
+                  <View style={[styles.activeBadge, { backgroundColor: theme.accent }]}>
+                    <Text style={styles.activeBadgeText}>Active</Text>
+                  </View>
+                ) : (
+                  <Text style={[styles.switchLabel, { color: theme.accent }]}>Switch</Text>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+
+          <TouchableOpacity
+            testID="settings-add-account-btn"
+            style={[
+              styles.linkBtn,
+              {
+                borderColor: theme.inputBorder,
+                backgroundColor: theme.inputBg,
+                opacity: accounts.length >= MAX_MOBILE_ACCOUNTS ? 0.5 : 1,
+              },
+            ]}
+            disabled={accounts.length >= MAX_MOBILE_ACCOUNTS}
+            onPress={handleAddAccountPress}
+            accessibilityRole="button"
+            accessibilityLabel="Add Account"
+          >
+            <Text style={[styles.linkBtnText, { color: theme.accent }]}>
+              {accounts.length >= MAX_MOBILE_ACCOUNTS
+                ? `Maximum ${MAX_MOBILE_ACCOUNTS} Accounts Reached`
+                : "+ Add Account"}
+            </Text>
+          </TouchableOpacity>
+
+          {DEV_TEST_AUTH_ENABLED ? (
+            <TouchableOpacity
+              testID="settings-add-test-account-btn"
+              style={[
+                styles.linkBtn,
+                {
+                  borderColor: theme.inputBorder,
+                  backgroundColor: theme.inputBg,
+                  opacity: accounts.length >= MAX_MOBILE_ACCOUNTS ? 0.5 : 1,
+                },
+              ]}
+              disabled={accounts.length >= MAX_MOBILE_ACCOUNTS}
+              onPress={handleAddTestAccountPress}
+              accessibilityRole="button"
+              accessibilityLabel="Add Test Account"
+            >
+              <Text style={[styles.linkBtnText, { color: theme.accent }]}>
+                Add Test Account
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
 
         <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>HOME TIME ZONE</Text>
         <Text style={[styles.label, { color: theme.textPrimary }]} accessibilityLabel="Home time zone">
@@ -1836,6 +1987,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
         <LogOut size={18} color="#FFFFFF" />
         <Text style={styles.logoutText}>Log Out of sYnID</Text>
       </TouchableOpacity>
+
+      {accounts.length >= 2 ? (
+        <TouchableOpacity
+          testID="settings-sign-out-all-btn"
+          style={[
+            styles.logoutAllBtn,
+            { borderColor: theme.danger, backgroundColor: "transparent" },
+          ]}
+          onPress={confirmLogoutAll}
+          accessibilityRole="button"
+          accessibilityLabel="Sign out of all accounts"
+        >
+          <Text style={[styles.logoutAllText, { color: theme.danger }]}>
+            Sign Out of All Accounts ({accounts.length})
+          </Text>
+        </TouchableOpacity>
+      ) : null}
     </ScrollView>
   );
 };
@@ -2021,6 +2189,53 @@ const styles = StyleSheet.create({
   logoutText: {
     color: "#FFFFFF",
     fontSize: typography.md,
+    fontWeight: "700",
+  },
+  logoutAllBtn: {
+    marginTop: 4,
+    marginBottom: 20,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  logoutAllText: {
+    fontSize: typography.sm,
+    fontWeight: "700",
+  },
+  switcherRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 10,
+  },
+  switcherTitle: {
+    fontSize: typography.sm,
+    fontWeight: "700",
+  },
+  switcherEmail: {
+    fontSize: typography.xs,
+    marginTop: 1,
+  },
+  activeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  activeBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  switchLabel: {
+    fontSize: typography.xs,
     fontWeight: "700",
   },
   calendarTargetRow: {

@@ -22,6 +22,8 @@ import { getLastActiveListId, setLastActiveListId } from "../services/widgetPref
 import { syncActiveList } from "../services/widgetSync";
 import { completeWelcomeForNewInstall, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
 import { subscribeToTaskCompleteRequests } from "../services/taskCompleteRequests";
+import { setNotificationNavigationHandler } from "../services/accountSwitchBridge";
+import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
   const res = await apiClient.get("/api/v1/lists");
@@ -39,7 +41,19 @@ async function fetchOrCreateActiveListId(): Promise<string> {
 }
 
 const MainAppContent: React.FC = () => {
-  const { token, login, loginWithTestAccount, isLoading } = useAuth();
+  const {
+    token,
+    user,
+    accounts,
+    needsAccountSelection,
+    login,
+    addAccount,
+    loginWithTestAccount,
+    addTestAccount,
+    switchAccount,
+    logoutAll,
+    isLoading,
+  } = useAuth();
   const { theme } = useTheme();
   const [testLoginError, setTestLoginError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -130,6 +144,23 @@ const MainAppContent: React.FC = () => {
 
   // Reminder Complete on a task with open subtasks asks the app to show the question.
   useEffect(() => subscribeToTaskCompleteRequests(handleDeepLink), [handleDeepLink]);
+
+  useEffect(() => {
+    setNotificationNavigationHandler((target) => {
+      if (target.listId) {
+        applyDeepLinkedList(target.listId);
+        if (target.todoId) {
+          setNewTaskRequest(null);
+          setOpenTaskRequest({
+            id: Date.now(),
+            listId: target.listId,
+            taskId: target.todoId,
+          });
+        }
+      }
+    });
+    return () => setNotificationNavigationHandler(null);
+  }, [applyDeepLinkedList]);
 
   useEffect(() => {
     Linking.getInitialURL().then((url) => {
@@ -345,6 +376,7 @@ const MainAppContent: React.FC = () => {
     setPrevToken(token);
     if (!token) {
       setActiveListId(null);
+      setActiveTab("tasks");
       setListError(null);
       setListLoading(false);
     }
@@ -352,16 +384,34 @@ const MainAppContent: React.FC = () => {
 
   const isSignedIn = Boolean(token);
   const wasSignedInRef = useRef(false);
+  const prevActiveUserIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isSignedIn) {
       wasSignedInRef.current = false;
+      prevActiveUserIdRef.current = null;
       activeListIdRef.current = null;
       return;
     }
+    const nextUserId = user?.userId ?? null;
     if (!wasSignedInRef.current) {
       wasSignedInRef.current = true;
+      prevActiveUserIdRef.current = nextUserId;
       void resolveActiveList();
       return;
+    }
+    if (nextUserId && prevActiveUserIdRef.current && nextUserId !== prevActiveUserIdRef.current) {
+      prevActiveUserIdRef.current = nextUserId;
+      pendingDeepLinkListIdRef.current = null;
+      setPendingDeepLinkListId(null);
+      activeListIdRef.current = null;
+      setActiveListId(null);
+      setActiveTab("tasks");
+      queryClient.clear();
+      void setLastActiveListId(null).then(() => resolveActiveList());
+      return;
+    }
+    if (nextUserId && !prevActiveUserIdRef.current) {
+      prevActiveUserIdRef.current = nextUserId;
     }
     // Token refreshed (e.g. silent refresh on app resume) while already signed in:
     // refresh cached data in the background without unmounting active screens or drafts.
@@ -371,7 +421,7 @@ const MainAppContent: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["todos", currentListId] });
       queryClient.invalidateQueries({ queryKey: ["list_meta", currentListId] });
     }
-  }, [isSignedIn, token, resolveActiveList, queryClient]);
+  }, [isSignedIn, token, user?.userId, resolveActiveList, queryClient, setPendingDeepLinkListId]);
 
   const selectOwnedOrOtherList = (id: string, options?: { stayOnListsTab?: boolean }) => {
     // Explicit user selection clears deep-link priority.
@@ -426,6 +476,16 @@ const MainAppContent: React.FC = () => {
     }
   };
 
+  const handleAddTestAccount = async () => {
+    if (!DEV_TEST_AUTH_ENABLED) return;
+    setTestLoginError(null);
+    try {
+      await addTestAccount();
+    } catch (e: any) {
+      setTestLoginError(e?.response?.data?.error || e?.message || "Test sign in failed.");
+    }
+  };
+
   if (isLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.bg }]}>
@@ -436,6 +496,101 @@ const MainAppContent: React.FC = () => {
   }
 
   if (!token) {
+    if (needsAccountSelection) {
+      return (
+        <SafeAreaView
+          testID="mobile-account-select-screen"
+          style={[styles.centered, { backgroundColor: theme.bg }]}
+        >
+          <Text style={[styles.title, { color: theme.textPrimary }]}>Choose an account</Text>
+          <Text style={[styles.subtitle, { color: theme.textMuted }]} maxFontSizeMultiplier={1.4}>
+            Select which signed-in account to continue with.
+          </Text>
+          <View style={styles.accountSelectList}>
+            {accounts.map((acc) => (
+              <TouchableOpacity
+                key={acc.userId}
+                testID={`select-account-btn-${acc.userId}`}
+                style={[
+                  styles.accountSelectCard,
+                  { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+                ]}
+                onPress={() => {
+                  void switchAccount(acc.userId);
+                }}
+                accessibilityRole="button"
+              >
+                <View style={styles.accountSelectInfo}>
+                  <Text
+                    style={[styles.accountSelectName, { color: theme.textPrimary }]}
+                    numberOfLines={1}
+                  >
+                    {acc.displayName?.trim() || acc.email}
+                  </Text>
+                  <Text
+                    style={[styles.accountSelectEmail, { color: theme.textMuted }]}
+                    numberOfLines={1}
+                  >
+                    {acc.email}
+                  </Text>
+                </View>
+                <Text style={[styles.accountSelectAction, { color: theme.accent }]}>
+                  Continue
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {accounts.length < MAX_MOBILE_ACCOUNTS ? (
+            <>
+              <TouchableOpacity
+                testID="select-add-account-btn"
+                style={[
+                  styles.testLoginBtn,
+                  { borderColor: theme.cardBorder, backgroundColor: theme.surface, width: "100%", maxWidth: 360 },
+                ]}
+                onPress={addAccount}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
+                  Add Another Account
+                </Text>
+              </TouchableOpacity>
+              {DEV_TEST_AUTH_ENABLED ? (
+                <TouchableOpacity
+                  testID="select-add-test-account-btn"
+                  style={[
+                    styles.testLoginBtn,
+                    { borderColor: theme.cardBorder, backgroundColor: theme.surface, width: "100%", maxWidth: 360 },
+                  ]}
+                  onPress={handleAddTestAccount}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
+                    Add Test Account
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </>
+          ) : null}
+          <TouchableOpacity
+            testID="select-sign-out-all-btn"
+            style={[
+              styles.testLoginBtn,
+              { borderColor: theme.danger, backgroundColor: "transparent", width: "100%", maxWidth: 360, marginTop: 16 },
+            ]}
+            onPress={() => {
+              void logoutAll();
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.testLoginBtnText, { color: theme.danger }]}>
+              Sign Out of All Accounts
+            </Text>
+          </TouchableOpacity>
+        </SafeAreaView>
+      );
+    }
+
     return (
       <SafeAreaView style={[styles.centered, { backgroundColor: theme.bg }]}>
         <Text style={[styles.title, { color: theme.textPrimary }]}>sYnX</Text>
@@ -615,5 +770,36 @@ const styles = StyleSheet.create({
   loadingText: {
     fontSize: 15,
     fontWeight: "500",
+  },
+  accountSelectList: {
+    width: "100%",
+    maxWidth: 360,
+    gap: 10,
+    marginBottom: 8,
+  },
+  accountSelectCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 12,
+  },
+  accountSelectInfo: {
+    flex: 1,
+  },
+  accountSelectName: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  accountSelectEmail: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  accountSelectAction: {
+    fontSize: 13,
+    fontWeight: "700",
   },
 });

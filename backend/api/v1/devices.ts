@@ -7,43 +7,87 @@ import { RegisterDeviceTokenSchema } from "@synx/shared";
 /** FCM and APNs tokens are a few hundred characters at most. */
 const MAX_PUSH_TOKEN_LENGTH = 1024;
 
-/** Reads the push token from a DELETE request's JSON body or `?token=` query. */
-async function readPushTokenForDelete(request: Request): Promise<string | null> {
-  let candidate: unknown = new URL(request.url).searchParams.get("token");
-  if (!candidate) {
-    try {
-      const body = (await request.json()) as { token?: unknown } | null;
-      candidate = body?.token;
-    } catch {
-      candidate = null;
-    }
-  }
-  if (typeof candidate !== "string") return null;
-  const token = candidate.trim();
-  if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return null;
-  return token;
+/** Parsed DELETE payload for unregistering one or all accounts for a device token. */
+interface PushDeleteRequest {
+  token: string;
+  userId?: string;
+  allAccounts?: boolean;
 }
 
-export async function action({  request, context  }: ApiRouteArgs) {
+/** Reads push token + optional account scope from query params or JSON body. */
+async function readPushDeleteRequest(request: Request): Promise<PushDeleteRequest | null> {
+  const params = new URL(request.url).searchParams;
+  let tokenCandidate: unknown = params.get("token");
+  let userIdCandidate: unknown = params.get("userId");
+  let allAccountsCandidate: unknown =
+    params.get("allAccounts") === "true" || params.get("allAccounts") === "1"
+      ? true
+      : undefined;
+
+  let body: { token?: unknown; userId?: unknown; allAccounts?: unknown } | null = null;
+  if (!tokenCandidate || !userIdCandidate || allAccountsCandidate === undefined) {
+    try {
+      body = (await request.json()) as {
+        token?: unknown;
+        userId?: unknown;
+        allAccounts?: unknown;
+      } | null;
+    } catch {
+      body = null;
+    }
+  }
+
+  if (!tokenCandidate && body) {
+    tokenCandidate = body.token;
+  }
+  if (!userIdCandidate && body) {
+    userIdCandidate = body.userId;
+  }
+  if (allAccountsCandidate === undefined && body && typeof body.allAccounts === "boolean") {
+    allAccountsCandidate = body.allAccounts;
+  }
+
+  if (typeof tokenCandidate !== "string") return null;
+  const token = tokenCandidate.trim();
+  if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return null;
+
+  const userId =
+    typeof userIdCandidate === "string" && userIdCandidate.trim().length > 0
+      ? userIdCandidate.trim()
+      : undefined;
+
+  return {
+    token,
+    ...(userId ? { userId } : {}),
+    ...(allAccountsCandidate ? { allAccounts: true } : {}),
+  };
+}
+
+export async function action({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
   const db = env.DB as D1Database;
 
   if (request.method === "DELETE") {
     // Unregistering must work after the session has expired (sign-out, forced
     // sign-out), so the device's push token is enough on its own. With a valid
-    // session the delete is also scoped to that user. Always 204, so a client
-    // never retries.
-    const token = await readPushTokenForDelete(request);
-    if (token) {
+    // session (or explicit userId for an expired multi-account slot), delete is
+    // scoped to that user unless allAccounts is true. Always 204.
+    const parsed = await readPushDeleteRequest(request);
+    if (parsed) {
       try {
-        const user = await getRequestApiAuth(request, context).catch(() => null);
-        if (user) {
-          await db
-            .prepare("DELETE FROM device_tokens WHERE token = ? AND user_id = ?")
-            .bind(token, user.userId)
-            .run();
+        if (parsed.allAccounts) {
+          await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(parsed.token).run();
         } else {
-          await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(token).run();
+          const user = await getRequestApiAuth(request, context).catch(() => null);
+          const targetUserId = user?.userId ?? parsed.userId;
+          if (targetUserId) {
+            await db
+              .prepare("DELETE FROM device_tokens WHERE token = ? AND user_id = ?")
+              .bind(parsed.token, targetUserId)
+              .run();
+          } else {
+            await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(parsed.token).run();
+          }
         }
       } catch (err) {
         console.error("[devices] Failed to unregister push token:", err);
@@ -68,8 +112,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
         .prepare(
           `INSERT INTO device_tokens (id, user_id, token, platform, updated_at)
            VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(token) DO UPDATE SET
-             user_id = excluded.user_id,
+           ON CONFLICT(user_id, token) DO UPDATE SET
              platform = excluded.platform,
              updated_at = excluded.updated_at`
         )

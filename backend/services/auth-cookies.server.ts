@@ -6,6 +6,7 @@
 export const AUTH_SESSION_COOKIE = "synx_auth_session";
 export const AUTH_REFRESH_COOKIE = "synx_refresh_session";
 export const AUTH_SESSION_ID_COOKIE = "synx_session_id";
+export const ACCOUNT_VAULT_COOKIE = "synx_account_vault";
 export const GUEST_SESSION_COOKIE = "guest_session";
 export const ACCESS_TOKEN_MAX_AGE_SECONDS = 15 * 60; // 15 minutes (900s)
 export const REFRESH_TOKEN_MAX_AGE_SECONDS = 14 * 24 * 60 * 60; // 14 days (1,209,600s)
@@ -46,6 +47,7 @@ export type OAuthPkceChallenge = {
   state: string;
   verifier: string;
   redirectTo?: string;
+  addAccount?: boolean;
 };
 
 /**
@@ -68,7 +70,9 @@ export function parseSafeRedirectTo(raw: string | null | undefined): string | un
       pathname === "/login" ||
       pathname === "/logout" ||
       pathname === "/callback" ||
-      pathname === "/mobile/callback"
+      pathname === "/mobile/callback" ||
+      pathname === "/accounts/switch" ||
+      pathname === "/accounts/select"
     ) {
       return undefined;
     }
@@ -123,12 +127,15 @@ export function serializePkceCookie(
   challenge: OAuthPkceChallenge,
   maxAge: number = PKCE_MAX_AGE_SECONDS,
 ): string {
-  const payload: { state: string; verifier: string; redirectTo?: string } = {
+  const payload: { state: string; verifier: string; redirectTo?: string; addAccount?: boolean } = {
     state: challenge.state,
     verifier: challenge.verifier,
   };
   if (challenge.redirectTo) {
     payload.redirectTo = challenge.redirectTo;
+  }
+  if (challenge.addAccount) {
+    payload.addAccount = true;
   }
   return `${PKCE_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(payload))}; ${getPkceCookieAttributes(requestUrl, maxAge)}`;
 }
@@ -173,6 +180,18 @@ export function clearAuthSessionIdCookie(requestUrl: string): string {
   return `${AUTH_SESSION_ID_COOKIE}=; ${getHostOnlyCookieAttributes(requestUrl, 0)}`;
 }
 
+export function serializeAccountVaultCookie(
+  requestUrl: string,
+  vaultId: string,
+  maxAge: number = REFRESH_TOKEN_MAX_AGE_SECONDS,
+): string {
+  return `${ACCOUNT_VAULT_COOKIE}=${encodeURIComponent(vaultId)}; ${getHostOnlyCookieAttributes(requestUrl, maxAge)}`;
+}
+
+export function clearAccountVaultCookie(requestUrl: string): string {
+  return `${ACCOUNT_VAULT_COOKIE}=; ${getHostOnlyCookieAttributes(requestUrl, 0)}`;
+}
+
 export function serializeGuestSessionCookie(
   requestUrl: string,
   guestId: string,
@@ -211,6 +230,10 @@ export function parseSessionIdCookie(request: Request): string | null {
   return parseCookieValue(request.headers.get("Cookie"), AUTH_SESSION_ID_COOKIE);
 }
 
+export function parseAccountVaultCookie(request: Request): string | null {
+  return parseCookieValue(request.headers.get("Cookie"), ACCOUNT_VAULT_COOKIE);
+}
+
 export function parseGuestSessionCookie(request: Request): string | null {
   return parseCookieValue(request.headers.get("Cookie"), GUEST_SESSION_COOKIE);
 }
@@ -224,6 +247,7 @@ export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
       state?: unknown;
       verifier?: unknown;
       redirectTo?: unknown;
+      addAccount?: unknown;
     };
     if (
       typeof parsed.state !== "string" ||
@@ -242,6 +266,9 @@ export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
     );
     if (safeRedirect) {
       challenge.redirectTo = safeRedirect;
+    }
+    if (parsed.addAccount === true) {
+      challenge.addAccount = true;
     }
     return challenge;
   } catch {
