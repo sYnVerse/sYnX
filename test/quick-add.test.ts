@@ -139,14 +139,76 @@ describe("shared/quick-add parser (#98)", () => {
         expected: { title: "Pay mortgage", recurrence: "monthly", reminderWall: null },
       },
       {
-        name: "out-of-scope every weekday and every other week stay literal",
+        name: "out-of-scope every weekday stays literal",
         input: "Standup every weekday",
         expected: { title: "Standup every weekday", recurrence: null },
       },
       {
-        name: "out-of-scope every other week stays literal",
+        name: "every other week sets biweekly recurrence",
         input: "1:1 every other week",
-        expected: { title: "1:1 every other week", recurrence: null },
+        expected: { title: "1:1", recurrence: "biweekly", reminderWall: null },
+      },
+      {
+        name: "biweekly and bi-weekly set biweekly recurrence",
+        input: "Pay bills bi-weekly at 9am",
+        expected: {
+          title: "Pay bills",
+          recurrence: "biweekly",
+          reminderWall: { year: 2026, month: 11, day: 7, hour: 9, minute: 0 },
+        },
+      },
+      {
+        name: "biweekly word form without hyphen",
+        input: "Team retrospective biweekly",
+        expected: { title: "Team retrospective", recurrence: "biweekly", reminderWall: null },
+      },
+      {
+        name: "every other weekday sets biweekly and next matching weekday",
+        input: "1:1 every other Monday",
+        expected: {
+          title: "1:1",
+          recurrence: "biweekly",
+          reminderWall: { year: 2026, month: 11, day: 9, hour: 9, minute: 0 },
+        },
+      },
+      {
+        name: "every 2 weeks normalizes to biweekly",
+        input: "Sprint review every 2 weeks",
+        expected: { title: "Sprint review", recurrence: "biweekly", reminderWall: null },
+      },
+      {
+        name: "every 3 days custom interval with time",
+        input: "Water plants every 3 days at 5pm",
+        expected: {
+          title: "Water plants",
+          recurrence: "every:3:days",
+          reminderWall: { year: 2026, month: 11, day: 6, hour: 17, minute: 0 },
+        },
+      },
+      {
+        name: "every 6 months custom interval",
+        input: "Dentist checkup every 6 months",
+        expected: { title: "Dentist checkup", recurrence: "every:6:months", reminderWall: null },
+      },
+      {
+        name: "yearly / annually / every year normalize to every:1:years",
+        input: "Renew passport yearly",
+        expected: { title: "Renew passport", recurrence: "every:1:years", reminderWall: null },
+      },
+      {
+        name: "every 2 years custom interval",
+        input: "Eye exam every 2 years",
+        expected: { title: "Eye exam", recurrence: "every:2:years", reminderWall: null },
+      },
+      {
+        name: "every 1 day normalizes to daily",
+        input: "Stretch every 1 day",
+        expected: { title: "Stretch", recurrence: "daily", reminderWall: null },
+      },
+      {
+        name: "out-of-bounds custom interval stays literal",
+        input: "Archive logs every 500 days",
+        expected: { title: "Archive logs every 500 days", recurrence: null },
       },
       {
         name: "month name with no day or time is ignored",

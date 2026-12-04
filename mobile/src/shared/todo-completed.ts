@@ -1,4 +1,5 @@
 import { addCalendarInterval, getLocalTimeZone, isValidTimeZone } from "./time-zone";
+import { parseRecurrence } from "./recurrence";
 import type { SubtaskCompletionAction } from "./index";
 
 /** Toast message shown when another device or queued offline op already completed this occurrence. */
@@ -12,11 +13,10 @@ export function isRecurring(recurrence?: string | null): boolean {
 /**
  * Next reminder timestamp for a recurrence pattern.
  *
- * With a valid IANA `timeZone`, daily/weekly/monthly repeats keep the same
+ * With a valid IANA `timeZone`, daily/weekly/bi-weekly/monthly/custom repeats keep the same
  * local clock time across daylight saving changes (9:00 AM stays 9:00 AM),
- * and monthly repeats clamp to the end of shorter months (Jan 31 → Feb 28/29).
- * Without one, repeats advance on the UTC calendar: a fixed 24 hours / 7 days,
- * which matches the behavior before time zones were known.
+ * and month/year repeats clamp to the end of shorter months (Jan 31 → Feb 28/29).
+ * Without one, repeats advance on the UTC calendar.
  */
 export function nextReminderAt(
   currentReminderAt: number | undefined | null,
@@ -25,15 +25,16 @@ export function nextReminderAt(
 ): number {
   const current = currentReminderAt || Date.now();
   const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
-  const step =
-    recurrence === "daily"
-      ? { unit: "day" as const, amount: 1 }
-      : recurrence === "weekly"
-        ? { unit: "day" as const, amount: 7 }
-        : recurrence === "monthly"
-          ? { unit: "month" as const, amount: 1 }
-          : null;
-  if (!step) return current;
+  const parsed = parseRecurrence(recurrence);
+  if (!parsed || parsed.kind !== "interval") return current;
+  const step: { unit: "day" | "month"; amount: number } =
+    parsed.unit === "days"
+      ? { unit: "day", amount: parsed.interval }
+      : parsed.unit === "weeks"
+        ? { unit: "day", amount: parsed.interval * 7 }
+        : parsed.unit === "months"
+          ? { unit: "month", amount: parsed.interval }
+          : { unit: "month", amount: parsed.interval * 12 };
   try {
     return addCalendarInterval(current, step.unit, step.amount, zone);
   } catch {
@@ -41,7 +42,7 @@ export function nextReminderAt(
     const oneDay = 24 * 60 * 60 * 1000;
     if (step.unit === "day") return current + step.amount * oneDay;
     const date = new Date(current);
-    date.setUTCMonth(date.getUTCMonth() + 1);
+    date.setUTCMonth(date.getUTCMonth() + step.amount);
     return date.getTime();
   }
 }

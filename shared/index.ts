@@ -1,4 +1,9 @@
 import * as v from "valibot";
+import {
+  isValidRecurrence,
+  normalizeRecurrence,
+  type RecurrencePattern,
+} from "./recurrence";
 
 // Share mode enum definition
 export type ShareMode = "private" | "public_read" | "public_edit";
@@ -10,10 +15,12 @@ export type PriorityLevel = "low" | "medium" | "high" | "none";
 
 export const PriorityLevelSchema = v.picklist(["low", "medium", "high", "none"]);
 
-// Recurrence enum definition
-export type RecurrencePattern = "none" | "daily" | "weekly" | "monthly";
-
-export const RecurrencePatternSchema = v.picklist(["none", "daily", "weekly", "monthly"]);
+// Recurrence schema definition (presets + every:<N>:<unit> custom intervals)
+export const RecurrencePatternSchema = v.pipe(
+  v.string(),
+  v.check((value) => isValidRecurrence(value), "Invalid recurrence pattern"),
+  v.transform((value) => normalizeRecurrence(value)!)
+);
 
 // Todo item data structure
 export interface TodoItem {
@@ -336,6 +343,8 @@ export * from "./mobile-ux";
 export * from "./mobile-version";
 
 export * from "./phone-carriers";
+
+export * from "./recurrence";
 
 export * from "./reminder-notifications";
 

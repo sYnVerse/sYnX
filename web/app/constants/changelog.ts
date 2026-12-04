@@ -13,6 +13,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
       },
       {
+        type: "NEW",
+        text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) in pickers and Smart Quick Add.",
+      },
+      {
         type: "FIX",
         text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
       },

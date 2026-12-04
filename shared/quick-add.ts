@@ -1,5 +1,6 @@
 import * as chronoEn from "chrono-node/en";
 import type { PriorityLevel, RecurrencePattern } from "./index";
+import { normalizeCustomRecurrence, type CustomRecurrenceUnit } from "./recurrence";
 import {
   addCalendarInterval,
   fromWallClock,
@@ -273,18 +274,33 @@ function findDurationMatch(
   return null;
 }
 
+const QUICK_ADD_RECURRENCE_UNIT_MAP: Record<string, CustomRecurrenceUnit> = {
+  day: "days",
+  days: "days",
+  week: "weeks",
+  weeks: "weeks",
+  month: "months",
+  months: "months",
+  year: "years",
+  years: "years",
+};
+
+const WEEKDAY_PATTERN =
+  "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
+
 function findRecurrenceMatch(
   workText: string,
   dismissed: Set<string>
 ): { recurrence: RecurrencePattern; weekday: number | null; match: QuickAddMatch } | null {
-  const regex =
-    /(?:^|(?<=[\s({,]))(every\s+(?:other\s+week\b|weekday\b|(?:(day|week|month|sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)))|everyday|daily|weekly|monthly)(?=$|[\s)\]},.!?;:])/gi;
+  const regex = new RegExp(
+    `(?:^|(?<=[\\s({,]))(every\\s+(?:weekday\\b|other\\s+(?:week\\b|(${WEEKDAY_PATTERN}))|(\\d+)\\s+(days?|weeks?|months?|years?)|(day|week|month|year|${WEEKDAY_PATTERN}))|everyday|bi-?weekly|daily|weekly|monthly|yearly|annually)(?=$|[\\s)\\]},.!?;:])`,
+    "gi"
+  );
   let m: RegExpExecArray | null;
   while ((m = regex.exec(workText)) !== null) {
     const raw = m[1];
     const lower = raw.toLowerCase();
-    // Explicitly out of scope per spec.
-    if (/^every\s+(?:other\s+week|weekday)\b/.test(lower)) continue;
+    if (/^every\s+weekday\b/.test(lower)) continue;
 
     let recurrence: RecurrencePattern | null = null;
     let weekday: number | null = null;
@@ -293,10 +309,30 @@ function findRecurrenceMatch(
       recurrence = "daily";
     } else if (lower === "weekly" || /^every\s+week$/.test(lower)) {
       recurrence = "weekly";
+    } else if (
+      lower === "biweekly" ||
+      lower === "bi-weekly" ||
+      /^every\s+other\s+week$/.test(lower)
+    ) {
+      recurrence = "biweekly";
     } else if (lower === "monthly" || /^every\s+month$/.test(lower)) {
       recurrence = "monthly";
+    } else if (lower === "yearly" || lower === "annually" || /^every\s+year$/.test(lower)) {
+      recurrence = "every:1:years";
     } else if (m[2]) {
       const wd = WEEKDAY_NAMES[m[2].toLowerCase()];
+      if (wd !== undefined) {
+        recurrence = "biweekly";
+        weekday = wd;
+      }
+    } else if (m[3] && m[4]) {
+      const amount = Number(m[3]);
+      const unit = QUICK_ADD_RECURRENCE_UNIT_MAP[m[4].toLowerCase()];
+      if (unit) {
+        recurrence = normalizeCustomRecurrence(amount, unit);
+      }
+    } else if (m[5]) {
+      const wd = WEEKDAY_NAMES[m[5].toLowerCase()];
       if (wd !== undefined) {
         recurrence = "weekly";
         weekday = wd;
@@ -687,7 +723,7 @@ export function parseQuickAdd(
     // mis-parsed as dates by chrono.
     const dateWorkChars = [...workChars];
     const currentWork = dateWorkChars.join("");
-    const outOfScopeRegex = /(?:^|(?<=[\s({,]))every\s+(?:other\s+week|weekday)(?=$|[\s)\]},.!?;:])/gi;
+    const outOfScopeRegex = /(?:^|(?<=[\s({,]))every\s+(?:weekday|\d+\s+(?:days?|weeks?|months?|years?))(?=$|[\s)\]},.!?;:])/gi;
     let ignored: RegExpExecArray | null;
     while ((ignored = outOfScopeRegex.exec(currentWork)) !== null) {
       maskSpan(dateWorkChars, ignored.index, ignored.index + ignored[0].length);

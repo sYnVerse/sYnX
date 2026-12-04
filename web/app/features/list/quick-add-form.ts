@@ -1,5 +1,6 @@
 import { parseQuickAdd, type QuickAddMatchKind } from "@synx/shared/quick-add";
 import {
+  formatRecurrenceLabel,
   formatReminderPillLabel,
   getLocalTimeZone,
   type PriorityLevel,
@@ -42,12 +43,6 @@ const PRIORITY_CHIP_LABELS: Record<Exclude<PriorityLevel, "none">, string> = {
   high: "🔴 High",
   medium: "🟡 Medium",
   low: "🟢 Low",
-};
-
-const RECURRENCE_CHIP_LABELS: Record<Exclude<RecurrencePattern, "none">, string> = {
-  daily: "🔁 Daily",
-  weekly: "🔁 Weekly",
-  monthly: "🔁 Monthly",
 };
 
 /** Format a local Date into YYYY-MM-DD for calendar quick-add baseDay anchoring. */
@@ -111,7 +106,7 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
         key: `recurrence:${m.start}:${m.end}`,
         kind: "recurrence",
         dismissToken: `recurrence:${m.text}`,
-        label: RECURRENCE_CHIP_LABELS[parsed.recurrence],
+        label: `🔁 ${formatRecurrenceLabel(parsed.recurrence)}`,
       });
     } else if (m.kind === "priority") {
       if (manualPriority !== null || !parsed.priority || parsed.priority === "none") continue;

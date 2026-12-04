@@ -1,4 +1,5 @@
 import type { ListActionContext } from "./context";
+import { formatRecurrenceLabel, normalizeRecurrence } from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 
@@ -133,8 +134,14 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
     hasOwnership,
     activeShareMode,
   } = ctx;
-  const id = formData.get("id") as string;
-  const recurrence = formData.get("recurrence") as "none" | "daily" | "weekly" | "monthly";
+  const id = formData.get("id");
+  const recurrence = normalizeRecurrence(formData.get("recurrence"));
+  if (typeof id !== "string" || !id) {
+    return Response.json({ error: "Invalid task id" }, { status: 400 });
+  }
+  if (!recurrence) {
+    return Response.json({ error: "Invalid recurrence" }, { status: 400 });
+  }
   await todoManager.updateRecurrence(id, recurrence);
   scheduleActivityLog({
     listId: activeListId,
@@ -143,7 +150,7 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
     actorId: userId,
     isOwner: hasOwnership,
     shareMode: activeShareMode,
-    summary: `Repeat → ${recurrence}`,
+    summary: `Repeat → ${formatRecurrenceLabel(recurrence)}`,
   });
   return { success: true };
 }

@@ -1,4 +1,4 @@
-import { TodoItem, TodoList } from "./index";
+import { TodoItem, TodoList, type RecurrencePattern } from "./index";
 import {
   formatWidgetReminderLabel,
   listOwnershipLabel,
@@ -19,7 +19,7 @@ export interface WidgetTaskItem {
   text: string;
   completed: boolean;
   priority: "high" | "medium" | "low" | "none";
-  recurrence: "none" | "daily" | "weekly" | "monthly";
+  recurrence: RecurrencePattern;
   reminderAt?: number;
   reminderLabel?: string;
   isOverdue?: boolean;

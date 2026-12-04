@@ -6,6 +6,7 @@ import {
   applySetCompletedLocal,
   applySetCompletedWithSubtasksLocal,
   applyStartTodoLocal,
+  normalizeRecurrence,
 } from "@synx/shared";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import type { GuestActionPayload } from "~/guest-context";
@@ -127,7 +128,7 @@ export function useGuestLists({
           reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
           reminderSent: payload.reminderAt ? false : undefined,
           parentId: targetParentId ?? undefined,
-          recurrence: payload.recurrence || "none",
+          recurrence: normalizeRecurrence(payload.recurrence || "none") ?? "none",
           durationMinutes: payload.durationMinutes ?? undefined,
           sortOrder: nextSortOrder,
         };
@@ -262,11 +263,12 @@ export function useGuestLists({
         break;
       }
       case "updateRecurrence": {
+        const nextRecurrence = normalizeRecurrence(payload.recurrence || "none") ?? "none";
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
           return {
             ...l,
-            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, recurrence: payload.recurrence || "none" } : t)),
+            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, recurrence: nextRecurrence } : t)),
           };
         });
         break;

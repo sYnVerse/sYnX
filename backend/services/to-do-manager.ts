@@ -1,7 +1,9 @@
 import {
   nextReminderAt,
+  normalizeRecurrence,
   type CompletionExportRow,
   type CompletionSource,
+  type RecurrencePattern,
   type TaskCompletionEntry,
   type TaskCompletionStats,
 } from "@synx/shared";
@@ -23,7 +25,7 @@ export interface Todo {
   /** Signed-in user ID who created/set the reminder (falls back to list owner when omitted). */
   reminderUserId?: string;
   parentId?: string;
-  recurrence?: "none" | "daily" | "weekly" | "monthly";
+  recurrence?: RecurrencePattern;
   durationMinutes?: number;
   /** Epoch ms when the active timer was started (null/undefined when idle). */
   startedAt?: number;
@@ -588,7 +590,7 @@ export class TodoManager {
       reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
       reminderUserId: t.reminder_user_id || undefined,
       parentId: t.parent_id || undefined,
-      recurrence: (t.recurrence || "none") as "none" | "daily" | "weekly" | "monthly",
+      recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
       durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
       startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
       startedBy: t.started_by || undefined,
@@ -692,11 +694,15 @@ export class TodoManager {
     priority: "low" | "medium" | "high" | "none" = "none",
     reminderAt?: number | null,
     parentId?: string,
-    recurrence: "none" | "daily" | "weekly" | "monthly" = "none",
+    recurrence: RecurrencePattern = "none",
     durationMinutes: number | null = null,
     reminderUserId?: string | null,
     createdBy?: string | null,
   ): Promise<Todo> {
+    const normalizedRecurrence = normalizeRecurrence(recurrence);
+    if (!normalizedRecurrence) {
+      throw new Error(`Invalid recurrence pattern: ${String(recurrence)}`);
+    }
     if (parentId) {
       await validateSubtaskParent(this.db, this.listId, parentId);
     }
@@ -731,7 +737,7 @@ export class TodoManager {
         reminderAt ? 0 : null,
         effectiveReminderUserId,
         parentId ?? null,
-        recurrence,
+        normalizedRecurrence,
         durationMinutes,
         createdBy ?? null,
         sortOrder
@@ -748,7 +754,7 @@ export class TodoManager {
       reminderSent: reminderAt ? false : undefined,
       reminderUserId: effectiveReminderUserId || undefined,
       parentId,
-      recurrence,
+      recurrence: normalizedRecurrence,
       durationMinutes: durationMinutes !== null && durationMinutes !== undefined ? durationMinutes : undefined,
       sortOrder,
       createdBy: createdBy || undefined,
@@ -1511,8 +1517,12 @@ export class TodoManager {
    * @param recurrence - The new recurrence setting
    * @returns Promise containing the updated Todo item
    */
-  async updateRecurrence(id: string, recurrence: "none" | "daily" | "weekly" | "monthly"): Promise<Todo> {
-    await this.db.prepare("UPDATE todos SET recurrence = ? WHERE id = ? AND list_id = ?").bind(recurrence, id, this.listId).run();
+  async updateRecurrence(id: string, recurrence: RecurrencePattern): Promise<Todo> {
+    const normalized = normalizeRecurrence(recurrence);
+    if (!normalized) {
+      throw new Error(`Invalid recurrence pattern: ${String(recurrence)}`);
+    }
+    await this.db.prepare("UPDATE todos SET recurrence = ? WHERE id = ? AND list_id = ?").bind(normalized, id, this.listId).run();
     const todo = await this.db.prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?").bind(id, this.listId).first<TodoRow>();
     if (!todo) {
       throw new Error(`Todo with id ${id} not found in this list`);

@@ -1,4 +1,5 @@
 import type { ListActionContext } from "./context";
+import { normalizeRecurrence } from "@synx/shared";
 import { taskTextError, TASK_LIMIT_ERROR } from "@synx/shared/write-limits";
 import { GUEST_REMINDER_DENIAL, isListFull } from "@synx/backend/services/guest-access.server";
 import { getUserTimeZone } from "@synx/backend/services/user-profile.server";
@@ -33,7 +34,14 @@ export async function handleCreateTask(ctx: ListActionContext) {
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
   const parentId = (formData.get("parentId") as string) || undefined;
-  const recurrence = (formData.get("recurrence") as "none" | "daily" | "weekly" | "monthly") || "none";
+  const rawRecurrence = formData.get("recurrence");
+  const recurrence =
+    rawRecurrence === null || rawRecurrence === ""
+      ? "none"
+      : normalizeRecurrence(rawRecurrence);
+  if (!recurrence) {
+    return Response.json({ error: "Invalid recurrence" }, { status: 400 });
+  }
   const durationMinutesVal = formData.get("durationMinutes");
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
 

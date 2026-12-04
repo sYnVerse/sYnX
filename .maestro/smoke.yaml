@@ -66,3 +66,15 @@ appId: io.christran.synx
     visible: "Maestro Smoke Task"
     timeout: 15000
 - assertVisible: "Maestro Smoke Task"
+
+# Verify Bi-weekly recurrence option in TaskModal (#301).
+- tapOn: "Add task"
+- tapOn: "What needs to be done?"
+- inputText: "Maestro Biweekly Task"
+- hideKeyboard
+- tapOn: "Recurrence Bi-weekly"
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Maestro Biweekly Task"
+    timeout: 15000
+- assertVisible: "Bi-weekly"

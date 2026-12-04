@@ -52,6 +52,32 @@ describe("web quick add form helper (#101)", () => {
     ]);
   });
 
+  it("parses bi-weekly and custom recurrence intervals into formatted chips (#301)", () => {
+    const biweekly = computeWebQuickAddState({
+      text: "Pay rent every other week",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+    expect(biweekly.effectiveRecurrence).toBe("biweekly");
+    expect(biweekly.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Bi-weekly");
+
+    const custom = computeWebQuickAddState({
+      text: "Renew annually",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+    expect(custom.effectiveRecurrence).toBe("every:1:years");
+    expect(custom.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Yearly");
+  });
+
   it("supports calendar baseDay anchoring and explicit date overrides", () => {
     const timeOnly = computeWebQuickAddState({
       text: "2pm standup",

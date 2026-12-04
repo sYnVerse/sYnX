@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { env } from "cloudflare:test";
 import { TodoManager } from "../backend/services/to-do-manager";
 import { getUserTimeZone, setUserTimeZone } from "../backend/services/user-profile.server";
-import { nextReminderAt } from "../shared";
+import {
+  formatRecurrenceLabel,
+  nextReminderAt,
+  normalizeCustomRecurrence,
+  parseRecurrence,
+} from "../shared";
 
 const LA = "America/Los_Angeles";
 const HOUR = 60 * 60 * 1000;
@@ -47,6 +52,54 @@ describe("recurring reminders keep their local clock time across DST", () => {
 
     const jan31 = Date.parse("2027-01-31T09:00:00-08:00");
     expect(wall(nextReminderAt(jan31, "monthly", LA))).toBe("Sun, Feb 28, 09:00");
+  });
+
+  it("biweekly and custom day/week/month/year intervals preserve local time and clamp month ends", () => {
+    // Biweekly across Nov 1, 2026 fall-back advances 14 calendar days and keeps 9:00 AM (+1h).
+    const monOct26 = Date.parse("2026-10-26T09:00:00-07:00");
+    const biweekly = nextReminderAt(monOct26, "biweekly", LA);
+    expect(wall(biweekly)).toBe("Mon, Nov 9, 09:00");
+    expect(biweekly - monOct26).toBe(14 * DAY + HOUR);
+    expect(nextReminderAt(monOct26, "biweekly")).toBe(monOct26 + 14 * DAY);
+
+    // Custom days & weeks
+    expect(wall(nextReminderAt(monOct26, "every:3:days", LA))).toBe("Thu, Oct 29, 09:00");
+    expect(wall(nextReminderAt(monOct26, "every:3:weeks", LA))).toBe("Mon, Nov 16, 09:00");
+
+    // Multi-month clamping (Dec 31 + 2 months -> Feb 28 non-leap, Feb 29 leap)
+    const dec31 = Date.parse("2026-12-31T09:00:00-08:00");
+    expect(wall(nextReminderAt(dec31, "every:2:months", LA))).toBe("Sun, Feb 28, 09:00");
+    const dec31Leap = Date.parse("2027-12-31T09:00:00-08:00");
+    expect(wall(nextReminderAt(dec31Leap, "every:2:months", LA))).toBe("Tue, Feb 29, 09:00");
+
+    // Yearly leap-day clamping (Feb 29, 2028 -> Feb 28, 2029)
+    const feb29 = Date.parse("2028-02-29T09:00:00-08:00");
+    expect(wall(nextReminderAt(feb29, "every:1:years", LA))).toBe("Wed, Feb 28, 09:00");
+  });
+
+  it("normalizes canonical custom intervals, enforces bounds, and formats labels cleanly", () => {
+    expect(normalizeCustomRecurrence(1, "days")).toBe("daily");
+    expect(normalizeCustomRecurrence(1, "weeks")).toBe("weekly");
+    expect(normalizeCustomRecurrence(2, "weeks")).toBe("biweekly");
+    expect(normalizeCustomRecurrence(1, "months")).toBe("monthly");
+    expect(normalizeCustomRecurrence(1, "years")).toBe("every:1:years");
+    expect(normalizeCustomRecurrence(3, "months")).toBe("every:3:months");
+    expect(normalizeCustomRecurrence(0, "days")).toBeNull();
+    expect(normalizeCustomRecurrence(366, "days")).toBeNull();
+    expect(normalizeCustomRecurrence(53, "weeks")).toBeNull();
+    expect(normalizeCustomRecurrence(37, "months")).toBeNull();
+    expect(normalizeCustomRecurrence(11, "years")).toBeNull();
+
+    expect(parseRecurrence("every:2:weeks")).toEqual({
+      kind: "interval",
+      interval: 2,
+      unit: "weeks",
+      canonical: "biweekly",
+    });
+    expect(formatRecurrenceLabel("biweekly")).toBe("Bi-weekly");
+    expect(formatRecurrenceLabel("every:1:years")).toBe("Yearly");
+    expect(formatRecurrenceLabel("every:3:days")).toBe("Every 3 days");
+    expect(formatRecurrenceLabel("every:2:months")).toBe("Every 2 months");
   });
 });
 
