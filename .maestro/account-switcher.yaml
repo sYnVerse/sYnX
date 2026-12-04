@@ -43,6 +43,9 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Add Test Account"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - tapOn: "Add Test Account"
 
 - extendedWaitUntil:
@@ -65,6 +68,9 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Add Test Account"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - tapOn: "Add Test Account"
 - extendedWaitUntil:
     visible: "Add task"
@@ -75,10 +81,16 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "ACCOUNTS (3/5)"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - assertVisible: "ACCOUNTS (3/5)"
 - scrollUntilVisible:
     element: "mobile-e2e@e2e.local"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - tapOn: "mobile-e2e@e2e.local"
 - extendedWaitUntil:
     visible: "Account One Task"
@@ -90,6 +102,9 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Log Out of sYnID"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - tapOn: "Log Out of sYnID"
 - extendedWaitUntil:
     visible: "Log Out"
@@ -115,6 +130,9 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Log Out of sYnID"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - tapOn: "Log Out of sYnID"
 - extendedWaitUntil:
     visible: "Log Out"
@@ -134,6 +152,9 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Log Out of sYnID"
     direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
 - tapOn: "Log Out of sYnID"
 - extendedWaitUntil:
     visible: "Log Out"
