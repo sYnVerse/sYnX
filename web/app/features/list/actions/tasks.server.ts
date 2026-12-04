@@ -5,7 +5,14 @@ import { getUserTimeZone } from "@synx/backend/services/user-profile.server";
 import { unarchiveListIfArchivedOnTaskAdd } from "@synx/backend/services/list-archives.server";
 import { requestOrPerformDelete } from "@synx/backend/services/pending-deletes.server";
 import { deleteRequestActivitySummary } from "@synx/backend/services/list-activity.server";
-import { MAX_STAT_DURATION_SECONDS, setCompletionDuration } from "@synx/backend/services/to-do-manager";
+import {
+  CompletionAttributionError,
+  InvalidSubtaskParentError,
+  MAX_STAT_DURATION_SECONDS,
+  OpenSubtasksError,
+  setCompletionDuration,
+  validateSubtaskParent,
+} from "@synx/backend/services/to-do-manager";
 
 export async function handleCreateTask(ctx: ListActionContext) {
   const {
@@ -38,11 +45,19 @@ export async function handleCreateTask(ctx: ListActionContext) {
     return Response.json({ error: GUEST_REMINDER_DENIAL }, { status: 403 });
   }
   if (parentId) {
-    const parent = await db
-      .prepare("SELECT 1 FROM todos WHERE id = ? AND list_id = ?")
-      .bind(parentId, activeListId)
-      .first();
-    if (!parent) return Response.json({ error: "Parent task not found" }, { status: 400 });
+    try {
+      await validateSubtaskParent(db, activeListId, parentId);
+    } catch (err) {
+      if (err instanceof InvalidSubtaskParentError) {
+        return Response.json(
+          err.reason === "parent_not_found"
+            ? { error: err.message }
+            : { error: err.message, code: err.reason },
+          { status: err.statusCode }
+        );
+      }
+      throw err;
+    }
   }
   if (await isListFull(db, activeListId)) {
     return Response.json({ error: TASK_LIMIT_ERROR }, { status: 400 });
@@ -103,13 +118,30 @@ export async function handleToggleTask(ctx: ListActionContext) {
     tzUserId ? getUserTimeZone(db, tzUserId) : undefined,
     isLoggedIn && userId !== tzUserId ? getUserTimeZone(db, userId) : undefined,
   ]);
-  const todo = await todoManager.toggle(id, {
-    timeZone,
-    completerTimeZone: isLoggedIn && userId !== tzUserId ? (completerTimeZone ?? null) : timeZone,
-    userId: isLoggedIn ? userId : undefined,
-    isOwner: hasOwnership,
-    source: "web",
-  });
+  let todo: Awaited<ReturnType<typeof todoManager.toggle>>;
+  try {
+    todo = await todoManager.toggle(id, {
+      timeZone,
+      completerTimeZone: isLoggedIn && userId !== tzUserId ? (completerTimeZone ?? null) : timeZone,
+      userId: isLoggedIn ? userId : undefined,
+      isOwner: hasOwnership,
+      source: "web",
+    });
+  } catch (err) {
+    if (err instanceof CompletionAttributionError) {
+      return Response.json({ error: err.message }, { status: 403 });
+    }
+    if (err instanceof OpenSubtasksError) {
+      return Response.json(
+        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
+        { status: 409 }
+      );
+    }
+    if (err instanceof InvalidSubtaskParentError) {
+      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
+    }
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -165,14 +197,32 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     tzUserId ? getUserTimeZone(db, tzUserId) : undefined,
     isLoggedIn && userId !== tzUserId ? getUserTimeZone(db, userId) : undefined,
   ]);
-  const { todo, rescheduled, updatedSubtasks, completion } = await todoManager.setCompleted(id, completed, {
-    timeZone,
-    completerTimeZone: isLoggedIn && userId !== tzUserId ? (completerTimeZone ?? null) : timeZone,
-    subtaskAction,
-    userId: isLoggedIn ? userId : undefined,
-    isOwner: hasOwnership,
-    source: "web",
-  });
+  let result: Awaited<ReturnType<typeof todoManager.setCompleted>>;
+  try {
+    result = await todoManager.setCompleted(id, completed, {
+      timeZone,
+      completerTimeZone: isLoggedIn && userId !== tzUserId ? (completerTimeZone ?? null) : timeZone,
+      subtaskAction,
+      userId: isLoggedIn ? userId : undefined,
+      isOwner: hasOwnership,
+      source: "web",
+    });
+  } catch (err) {
+    if (err instanceof CompletionAttributionError) {
+      return Response.json({ error: err.message }, { status: 403 });
+    }
+    if (err instanceof OpenSubtasksError) {
+      return Response.json(
+        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
+        { status: 409 }
+      );
+    }
+    if (err instanceof InvalidSubtaskParentError) {
+      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
+    }
+    throw err;
+  }
+  const { todo, rescheduled, updatedSubtasks, completion } = result;
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,

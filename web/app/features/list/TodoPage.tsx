@@ -509,6 +509,7 @@ export default function TodoPage({
     promptState: subtaskPromptState,
     isSlowPending: isSubtaskCompletionSlowPending,
     maybePromptForCompletion,
+    promptForOpenSubtasks,
     confirmSubtaskCompletion,
     cancelSubtaskCompletion,
   } = useSubtaskCompletionPrompt({
@@ -1236,6 +1237,8 @@ export default function TodoPage({
                 activeListId={activeListId || ""}
                 canEdit={canEdit}
                 onNotify={showToast}
+                onBeforeSetCompleted={maybePromptForCompletion}
+                onOpenSubtasksError={promptForOpenSubtasks}
                 onTaskCompleted={handleTaskCompletedFeedback}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
@@ -1263,6 +1266,7 @@ export default function TodoPage({
                       canEdit={canEdit}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
+                      onOpenSubtasksError={promptForOpenSubtasks}
                       onTaskCompleted={handleTaskCompletedFeedback}
                       onOpenDetails={(t) => setDetailsTodoId(t.id)}
                       completionStatsByTodoId={completionStatsByTodoId}
@@ -1301,6 +1305,7 @@ export default function TodoPage({
                       canEdit={canEdit}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
+                      onOpenSubtasksError={promptForOpenSubtasks}
                       onTaskCompleted={handleTaskCompletedFeedback}
                       onOpenDetails={(t) => setDetailsTodoId(t.id)}
                       completionStatsByTodoId={completionStatsByTodoId}

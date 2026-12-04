@@ -122,11 +122,19 @@ export function useSubtaskCompletionPrompt({
     setPromptState(null);
   }, []);
 
+  const promptForOpenSubtasks = useCallback((todo: Todo, openSubtaskCount: number) => {
+    setPromptState({
+      todo,
+      incompleteCount: Math.max(1, openSubtaskCount),
+    });
+  }, []);
+
   return {
     optimisticTodos,
     promptState,
     isSlowPending: completionField.isSlowPending,
     maybePromptForCompletion,
+    promptForOpenSubtasks,
     confirmSubtaskCompletion,
     cancelSubtaskCompletion,
   };
