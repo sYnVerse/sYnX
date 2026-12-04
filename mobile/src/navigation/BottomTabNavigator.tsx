@@ -518,7 +518,6 @@ const MainAppContent: React.FC = () => {
                   void switchAccount(acc.userId);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={`Continue as ${acc.displayName || acc.email}`}
               >
                 <View style={styles.accountSelectInfo}>
                   <Text

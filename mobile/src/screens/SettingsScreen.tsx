@@ -1040,11 +1040,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
                   },
                 ]}
                 accessibilityRole={isActive ? "text" : "button"}
-                accessibilityLabel={
-                  isActive
-                    ? `Active account ${acc.email}`
-                    : `Switch to account ${acc.displayName || acc.email}`
-                }
               >
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.switcherTitle, { color: theme.textPrimary }]} numberOfLines={1}>
