@@ -95,8 +95,8 @@ appId: io.christran.synx
 - tapOn: "What needs to be done.*"
 - inputText: "Submit report high priority"
 - hideKeyboard
+- assertVisible: "🔴 High"
 - tapOn: "Create task"
 - extendedWaitUntil:
     visible: "Submit report"
     timeout: 15000
-- assertVisible: "High"
