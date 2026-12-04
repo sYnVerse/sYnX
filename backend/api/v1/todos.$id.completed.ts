@@ -1,7 +1,12 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { CompletionAttributionError, TodoManager } from "../../services/to-do-manager";
+import {
+  CompletionAttributionError,
+  InvalidSubtaskParentError,
+  OpenSubtasksError,
+  TodoManager,
+} from "../../services/to-do-manager";
 import { getListAccess } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
 import { getUserTimeZone } from "../../services/user-profile.server";
@@ -100,6 +105,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   } catch (err) {
     if (err instanceof CompletionAttributionError) {
       return Response.json({ error: err.message }, { status: 403 });
+    }
+    if (err instanceof OpenSubtasksError) {
+      return Response.json(
+        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
+        { status: 409 }
+      );
+    }
+    if (err instanceof InvalidSubtaskParentError) {
+      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
     }
     throw err;
   }

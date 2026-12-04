@@ -18,6 +18,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "FIX",
+        text: "Completing a parent task from the calendar view now asks what to do with open subtasks too, repeating tasks reset their subtasks for each new cycle, and Clearing Completed or reopening subtasks keeps parents and subtasks cleanly in sync.",
+      },
+      {
+        type: "FIX",
         text: "Completing the same repeating task occurrence from two devices or offline replays no longer advances the schedule twice.",
       },
     ],

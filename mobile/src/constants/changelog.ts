@@ -31,6 +31,14 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "FIX",
+        text: "Repeating tasks now reset their subtasks for each new cycle, subtasks can no longer be added or reopened under a completed parent task, and stale parent completions prompt cleanly for open subtasks.",
+      },
+      {
+        type: "FIX",
+        text: "Completing a task from a reminder notification or home screen widget now checks the server first when online, so newly added open subtasks or already-finished tasks are respected.",
+      },
+      {
+        type: "FIX",
         text: "Completing the same repeating task occurrence from two devices, a widget, or an offline replay no longer advances the schedule twice.",
       },
     ],

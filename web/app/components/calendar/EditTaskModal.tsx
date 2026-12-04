@@ -352,7 +352,12 @@ export function EditTaskModal({
 
   const handleDelete = () => {
     if (!canEdit) return;
-    if (confirm(isSubtask ? "Delete this subtask?" : "Are you sure you want to delete this task?")) {
+    const message = isSubtask
+      ? "Delete this subtask?"
+      : subtasks.length > 0
+        ? "Are you sure you want to delete this task and its subtasks?"
+        : "Are you sure you want to delete this task?";
+    if (confirm(message)) {
       if (!isLoggedIn) onGuestAction("delete", { id: todo.id });
       deleteFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
       onClose();

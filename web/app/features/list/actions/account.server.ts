@@ -5,7 +5,7 @@ import {
   deleteRequestActivitySummary,
   listActivityForOwner,
 } from "@synx/backend/services/list-activity.server";
-import { remapGuestTodoIds } from "@synx/backend/services/guest-migration";
+import { prepareGuestMigrationTodos } from "@synx/backend/services/guest-migration";
 import {
   sanitizeDisplayNameInput,
   setUserTimeZone,
@@ -76,32 +76,38 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
             .bind(newListId, listName, userId, Number(gList.created_at) || Date.now(), category)
             .run();
 
-          // Fresh ids for the whole list first, so subtask parentId links within the list stay valid.
-          const remappedIds = remapGuestTodoIds(todos);
-
-          for (const [index, todo] of todos.entries()) {
-            const { id: todoId, parentId: mappedParentId } = remappedIds[index];
-            const sortOrder =
-              typeof todo.sortOrder === "number" && Number.isFinite(todo.sortOrder)
-                ? Math.round(todo.sortOrder)
-                : index;
-            await db.prepare(
-              "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            ).bind(
-              todoId,
-              newListId,
-              todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
-              todo.completed ? 1 : 0,
-              todo.createdAt || Date.now(),
-              todo.priority && todo.priority !== "none" ? todo.priority : null,
-              todo.reminderAt ?? null,
-              todo.reminderSent ? 1 : (todo.reminderAt ? 0 : null),
-              todo.reminderAt ? userId : null,
-              mappedParentId,
-              todo.recurrence || "none",
-              userId,
-              sortOrder
-            ).run();
+          // Fresh ids parents-first (no nested/dangling subtasks) inserted in batches.
+          const prepared = prepareGuestMigrationTodos(todos);
+          const statements: D1PreparedStatement[] = prepared.map(
+            ({ todo, id: todoId, parentId: mappedParentId }, index) => {
+              const sortOrder =
+                typeof todo.sortOrder === "number" && Number.isFinite(todo.sortOrder)
+                  ? Math.round(todo.sortOrder)
+                  : index;
+              return db
+                .prepare(
+                  "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                )
+                .bind(
+                  todoId,
+                  newListId,
+                  todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
+                  todo.completed ? 1 : 0,
+                  todo.createdAt || Date.now(),
+                  todo.priority && todo.priority !== "none" ? todo.priority : null,
+                  todo.reminderAt ?? null,
+                  todo.reminderSent ? 1 : todo.reminderAt ? 0 : null,
+                  todo.reminderAt ? userId : null,
+                  mappedParentId,
+                  todo.recurrence || "none",
+                  userId,
+                  sortOrder
+                );
+            }
+          );
+          const BATCH_SIZE = 50;
+          for (let i = 0; i < statements.length; i += BATCH_SIZE) {
+            await db.batch(statements.slice(i, i + BATCH_SIZE));
           }
         }
       } catch (e) {

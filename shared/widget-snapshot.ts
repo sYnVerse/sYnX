@@ -456,17 +456,21 @@ function sanitizeWidgetValue(value: unknown): unknown {
 /** Result of replaying one queued widget checkoff against the API. */
 export type WidgetReplayOutcome =
   | { op: WidgetPendingOp; status: "applied"; todo?: TodoItem }
+  | { op: WidgetPendingOp; status: "open_subtasks"; openSubtaskCount?: number }
   | { op: WidgetPendingOp; status: "rejected" }
   | { op: WidgetPendingOp; status: "retry" };
 
 /**
- * Classifies a failed replay. Client errors other than 401/408/426/429 (for example
- * the task was deleted, or edit access was removed) can never succeed, so they
- * are dropped. Everything else (offline, timeouts, server errors, an expired
- * session, or a temporary Upgrade Required) stays queued and is retried on the
- * next drain — including after the user installs a required native update.
+ * Classifies a failed replay. HTTP 409 `open_subtasks` requires user input in-app;
+ * other client errors outside 401/408/426/429 (for example the task was deleted,
+ * or edit access was removed) can never succeed, so they are dropped. Everything
+ * else stays queued and is retried on the next drain.
  */
-export function classifyWidgetReplayError(status: number | undefined | null): "rejected" | "retry" {
+export function classifyWidgetReplayError(
+  status: number | undefined | null,
+  errorCode?: string | null
+): "open_subtasks" | "rejected" | "retry" {
+  if (status === 409 && errorCode === "open_subtasks") return "open_subtasks";
   if (typeof status !== "number") return "retry";
   if (status === 401 || status === 408 || status === 426 || status === 429) return "retry";
   return status >= 400 && status < 500 ? "rejected" : "retry";

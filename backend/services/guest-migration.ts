@@ -27,3 +27,44 @@ export function remapGuestTodoIds(
     parentId: typeof todo.parentId === "string" ? (idMap.get(todo.parentId) ?? null) : null,
   }));
 }
+
+/**
+ * Prepares guest todos for D1 migration: assigns fresh IDs, flattens any nested
+ * grandchildren (depth > 1 or cycle), promotes open subtasks whose parent is completed
+ * to top-level, and sorts top-level parents before subtasks so FK constraints succeed.
+ */
+export function prepareGuestMigrationTodos<
+  T extends GuestTodoIds & { completed?: unknown },
+>(
+  todos: readonly T[],
+  newId: () => string = () => crypto.randomUUID(),
+): Array<{ todo: T; id: string; parentId: string | null }> {
+  const remapped = remapGuestTodoIds(todos, newId);
+  const byId = new Map<string, { todo: T; id: string; parentId: string | null }>();
+  const entries = todos.map((todo, index) => {
+    const entry = {
+      todo,
+      id: remapped[index].id,
+      parentId: remapped[index].parentId,
+    };
+    byId.set(entry.id, entry);
+    return entry;
+  });
+
+  // Flatten nested/cyclic links and promote open subtasks under completed parents.
+  const normalized = entries.map((entry) => {
+    if (!entry.parentId) return entry;
+    const parent = byId.get(entry.parentId);
+    if (!parent || parent.id === entry.id || parent.parentId !== null) {
+      return { ...entry, parentId: null };
+    }
+    if (parent.todo.completed && !entry.todo.completed) {
+      return { ...entry, parentId: null };
+    }
+    return entry;
+  });
+
+  const parents = normalized.filter((e) => e.parentId === null);
+  const subtasks = normalized.filter((e) => e.parentId !== null);
+  return [...parents, ...subtasks];
+}

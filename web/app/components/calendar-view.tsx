@@ -21,6 +21,8 @@ interface CalendarViewProps {
   activeListId: string;
   canEdit?: boolean;
   onNotify?: (message: string) => void;
+  onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
+  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -37,6 +39,8 @@ export function CalendarView({
   activeListId,
   canEdit = true,
   onNotify,
+  onBeforeSetCompleted,
+  onOpenSubtasksError,
   onTaskCompleted,
   completionStatsByTodoId,
   timerNow = 0,
@@ -50,7 +54,10 @@ export function CalendarView({
     alreadyCompleted?: boolean;
     completion?: CompletionSummary | null;
     error?: string;
+    code?: string;
+    openSubtaskCount?: number;
   }>();
+  const lastToggledTodoRef = useRef<Todo | null>(null);
   const timerFetcher = useFetcher<{ success?: boolean; todo?: Todo; error?: string }>();
   // Guests' own lists live in localStorage, so their changes go through
   // onGuestAction as well as the server (which ignores them). Guests on
@@ -129,6 +136,12 @@ export function CalendarView({
     const data = fetcher.data;
     if (!data) return;
     if (data.error) {
+      if (data.code === "open_subtasks" && onOpenSubtasksError && lastToggledTodoRef.current) {
+        const target = lastToggledTodoRef.current;
+        lastToggledTodoRef.current = null;
+        onOpenSubtasksError(target, data.openSubtaskCount ?? 1);
+        return;
+      }
       onNotify?.(data.error);
       return;
     }
@@ -160,7 +173,7 @@ export function CalendarView({
         onNotify?.(formatRescheduledToast(data.todo.reminderAt));
       }
     }
-  }, [fetcher.state, fetcher.data, onNotify, onTaskCompleted]);
+  }, [fetcher.state, fetcher.data, onNotify, onOpenSubtasksError, onTaskCompleted]);
 
   // Month navigation helpers
   const handlePrevMonth = () => {
@@ -338,6 +351,10 @@ export function CalendarView({
     if (!current) return;
     const nextCompleted = !current.completed;
     const recurring = Boolean(current.recurrence && current.recurrence !== "none");
+    if (onBeforeSetCompleted?.(current, nextCompleted)) {
+      return;
+    }
+    lastToggledTodoRef.current = current;
     if (!isLoggedIn) {
       onGuestAction("setCompleted", { id: todoId, completed: nextCompleted });
     }

@@ -1,7 +1,11 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager } from "../../services/to-do-manager";
+import {
+  InvalidSubtaskParentError,
+  TodoManager,
+  validateSubtaskParent,
+} from "../../services/to-do-manager";
 import * as v from "valibot";
 import { CreateTodoSchema, canDeleteTaskDirectly } from "@synx/shared";
 
@@ -84,13 +88,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
       return Response.json({ error: textError }, { status: 400 });
     }
     if (parsed.parentId) {
-      const parent = await db
-        .prepare("SELECT 1 FROM todos WHERE id = ? AND list_id = ?")
-        .bind(parsed.parentId, parsed.listId)
-        .first();
-      if (!parent) {
-        return Response.json({ error: "Parent task not found" }, { status: 400 });
-      }
+      await validateSubtaskParent(db, parsed.listId, parsed.parentId);
     }
     if (await isListFull(db, parsed.listId)) {
       return Response.json({ error: TASK_LIMIT_ERROR }, { status: 400 });
@@ -132,6 +130,14 @@ export async function action({  request, context  }: ApiRouteArgs) {
 
     return Response.json({ success: true, todo, unarchivedList }, { status: 201 });
   } catch (err: unknown) {
+    if (err instanceof InvalidSubtaskParentError) {
+      return Response.json(
+        err.reason === "parent_not_found"
+          ? { error: err.message }
+          : { error: err.message, code: err.reason },
+        { status: err.statusCode }
+      );
+    }
     const message = err instanceof Error ? err.message : "";
     return Response.json({ error: message || "Invalid request payload" }, { status: 400 });
   }

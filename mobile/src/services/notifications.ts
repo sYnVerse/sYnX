@@ -25,9 +25,6 @@ import {
   shouldPromptSubtaskCompletion,
   getIncompleteSubtasks,
   buildCompleteTaskDeepLink,
-  SUBTASK_PROMPT_NOTIFICATION_KIND,
-  subtaskPromptNotificationIdentifier,
-  formatSubtaskPromptNotification,
   extractSubtaskPromptNotificationTap,
   type PushPermissionStatus,
   type PendingNotificationOp,
@@ -36,6 +33,7 @@ import {
 import { reconcileTasksWithNativeCalendar, syncTaskToNativeCalendar } from "./calendar";
 import { getCachedListName } from "./listNames";
 import { readSnoozeMinutesForNotification } from "./snoozePreferences";
+import { notifyOpenSubtasksForTask } from "./subtaskPromptNotification";
 import { syncAllWidgets } from "./widgetSync";
 import { QUERY_CACHE_STORAGE_KEY } from "./storage";
 import { requestTaskCompletePrompt } from "./taskCompleteRequests";
@@ -529,30 +527,15 @@ async function askAboutOpenSubtasks(
     await Notifications.dismissNotificationAsync(payload.notificationId).catch(() => {});
   }
   const listId = payload.listId ?? local?.todo.listId;
-  if (local && AppState.currentState === "active" && listId) {
-    requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, payload.todoId));
-    return;
-  }
   const openCount = local ? getIncompleteSubtasks(local.todo, local.listTodos).length : undefined;
-  const copy = formatSubtaskPromptNotification(
+  await notifyOpenSubtasksForTask({
+    todoId: payload.todoId,
+    listId,
     // The reminder's title may be the list name, so only name the task when it's known.
-    local ? local.todo.text || payload.title : undefined,
-    openCount
-  );
-  await Notifications.scheduleNotificationAsync({
-    identifier: subtaskPromptNotificationIdentifier(payload.todoId),
-    content: {
-      title: copy.title,
-      body: copy.body,
-      sound: false,
-      data: {
-        kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
-        todoId: payload.todoId,
-        ...(listId ? { listId } : {}),
-      },
-    },
-    trigger: Platform.OS === "android" ? { channelId: "task_reminders" } : null,
-  }).catch(() => {});
+    taskText: local ? local.todo.text || payload.title : undefined,
+    openCount,
+    openInAppIfActive: Boolean(local),
+  });
 }
 
 /**
@@ -697,20 +680,44 @@ export async function handleReminderNotificationAction(
   }
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
-    // Never complete subtasks without asking: a one-time task with open subtasks
-    // goes to the in-app question instead. The decision uses this phone's data;
-    // if the task isn't saved here, the server is asked first. If the server
-    // can't be reached (offline, error, or too slow) nothing is checked off, and
-    // the follow-up notification lets the user decide in the app.
-    let local = await findTodoLocally(queryClient, payload.listId, payload.todoId);
-    if (!local) {
-      const fromServer = await fetchTodoFromServer(payload.listId, payload.todoId);
-      if (fromServer.status === "failed") {
+    // Always check the server when online so stale local caches cannot miss open
+    // subtasks added elsewhere or complete an already-completed/deleted task. If
+    // the server can't be reached, fall back safely to the phone's cached copy; if
+    // neither has the task, post the follow-up notification instead of guessing.
+    const cachedLocal = await findTodoLocally(queryClient, payload.listId, payload.todoId);
+    const effectiveListId = payload.listId ?? cachedLocal?.todo.listId;
+    let local: LocalTodoLookup | undefined;
+    if (effectiveListId) {
+      const fromServer = await fetchTodoFromServer(effectiveListId, payload.todoId);
+      if (fromServer.status === "missing") {
+        await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
+        invalidateTodoCaches(queryClient, effectiveListId);
+        await syncAllWidgets(queryClient).catch(() => {});
+        return true;
+      }
+      if (fromServer.status === "found") {
+        local = fromServer.lookup;
+        if (!isRepeatingTaskRecurrence(local.todo.recurrence) && local.todo.completed) {
+          await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
+          await applySyncedTodoSideEffects(local.todo, effectiveListId, queryClient);
+          return true;
+        }
+      } else {
+        // Offline / error / timeout: fall back to cached local state when present.
+        if (!cachedLocal) {
+          await askAboutOpenSubtasks(payload, undefined);
+          return true;
+        }
+        local = cachedLocal;
+      }
+    } else {
+      if (!cachedLocal) {
         await askAboutOpenSubtasks(payload, undefined);
         return true;
       }
-      if (fromServer.status === "found") local = fromServer.lookup;
+      local = cachedLocal;
     }
+
     if (local && shouldPromptSubtaskCompletion(local.todo, true, local.listTodos)) {
       await askAboutOpenSubtasks(payload, local);
       return true;
@@ -720,7 +727,7 @@ export async function handleReminderNotificationAction(
     const expectedReminderAt = isRepeat ? (local?.todo.reminderAt ?? null) : undefined;
 
     await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
-    patchTodoInQueryCaches(queryClient, payload.listId, payload.todoId, (item) =>
+    patchTodoInQueryCaches(queryClient, effectiveListId, payload.todoId, (item) =>
       applySetCompletedLocal(item, true).todo
     );
 
@@ -730,14 +737,34 @@ export async function handleReminderNotificationAction(
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       });
       const updatedTodo = res.data?.todo as TodoItem | undefined;
-      await applySyncedTodoSideEffects(updatedTodo, payload.listId, queryClient);
+      await applySyncedTodoSideEffects(updatedTodo, effectiveListId, queryClient);
     } catch (err: unknown) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (classifyWidgetReplayError(status) === "retry") {
+      const responseData = (
+        err as { response?: { status?: number; data?: { code?: string; openSubtaskCount?: number } } }
+      )?.response;
+      const classification = classifyWidgetReplayError(
+        responseData?.status,
+        responseData?.data?.code
+      );
+      if (classification === "open_subtasks") {
+        invalidateTodoCaches(queryClient, effectiveListId);
+        await syncAllWidgets(queryClient).catch(() => {});
+        await notifyOpenSubtasksForTask({
+          todoId: payload.todoId,
+          listId: effectiveListId,
+          taskText: local?.todo.text ?? payload.title,
+          openCount:
+            typeof responseData?.data?.openSubtaskCount === "number"
+              ? responseData.data.openSubtaskCount
+              : undefined,
+        });
+        return true;
+      }
+      if (classification === "retry") {
         await queuePendingNotificationOp({
           kind: "complete",
           todoId: payload.todoId,
-          ...(payload.listId ? { listId: payload.listId } : {}),
+          ...(effectiveListId ? { listId: effectiveListId } : {}),
           completed: true,
           at: now,
           ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
@@ -807,13 +834,34 @@ export async function handleReminderNotificationAction(
 
 type ReplayOutcome = {
   op: PendingNotificationOp;
-  status: "applied" | "rejected" | "retry";
+  status: "applied" | "open_subtasks" | "rejected" | "retry";
   todo?: TodoItem;
+  openSubtaskCount?: number;
 };
 
 async function replayPendingNotificationOp(op: PendingNotificationOp): Promise<ReplayOutcome> {
   try {
     if (op.kind === "complete") {
+      if (op.listId) {
+        const fromServer = await fetchTodoFromServer(op.listId, op.todoId);
+        if (fromServer.status === "missing") {
+          return { op, status: "rejected" };
+        }
+        if (fromServer.status === "found") {
+          const { todo, listTodos } = fromServer.lookup;
+          if (!isRepeatingTaskRecurrence(todo.recurrence) && todo.completed) {
+            return { op, status: "applied", todo };
+          }
+          if (shouldPromptSubtaskCompletion(todo, true, listTodos)) {
+            return {
+              op,
+              status: "open_subtasks",
+              todo,
+              openSubtaskCount: getIncompleteSubtasks(todo, listTodos).length,
+            };
+          }
+        }
+      }
       const res = await apiClient.post(`/api/v1/todos/${op.todoId}/completed`, {
         completed: true,
         ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
@@ -837,8 +885,24 @@ async function replayPendingNotificationOp(op: PendingNotificationOp): Promise<R
     }
     return { op, status: "applied", todo };
   } catch (err: unknown) {
-    const statusCode = (err as { response?: { status?: number } })?.response?.status;
-    return { op, status: classifyWidgetReplayError(statusCode) };
+    const responseData = (
+      err as { response?: { status?: number; data?: { code?: string; openSubtaskCount?: number } } }
+    )?.response;
+    const classified = classifyWidgetReplayError(
+      responseData?.status,
+      responseData?.data?.code
+    );
+    if (classified === "open_subtasks") {
+      return {
+        op,
+        status: "open_subtasks",
+        openSubtaskCount:
+          typeof responseData?.data?.openSubtaskCount === "number"
+            ? responseData.data.openSubtaskCount
+            : undefined,
+      };
+    }
+    return { op, status: classified };
   }
 }
 
@@ -881,7 +945,14 @@ export async function drainAndReplayPendingNotificationOps(
 
       const appliedTodos: TodoItem[] = [];
       const touchedListIds = new Set<string>();
+      const openSubtaskOutcomes: ReplayOutcome[] = [];
       for (const outcome of outcomes) {
+        if (outcome.status === "open_subtasks") {
+          const listId = outcome.todo?.listId ?? outcome.op.listId;
+          if (listId) touchedListIds.add(listId);
+          openSubtaskOutcomes.push(outcome);
+          continue;
+        }
         if (outcome.status !== "applied") continue;
         const listId = outcome.todo?.listId ?? outcome.op.listId;
         if (listId) touchedListIds.add(listId);
@@ -905,8 +976,16 @@ export async function drainAndReplayPendingNotificationOps(
           queryClient ? (listId) => getCachedListName(queryClient, listId) : undefined
         ).catch(() => 0);
       }
-      if (outcomes.some((o) => o.status === "applied")) {
+      if (outcomes.some((o) => o.status === "applied" || o.status === "open_subtasks")) {
         await syncAllWidgets(queryClient).catch(() => {});
+      }
+      for (const outcome of openSubtaskOutcomes) {
+        await notifyOpenSubtasksForTask({
+          todoId: outcome.op.todoId,
+          listId: outcome.todo?.listId ?? outcome.op.listId,
+          taskText: outcome.todo?.text,
+          openCount: outcome.openSubtaskCount,
+        });
       }
     } while (drainNotificationOpsRequestedWhileBusy);
   } catch (e) {

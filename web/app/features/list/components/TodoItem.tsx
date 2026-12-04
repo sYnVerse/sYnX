@@ -53,9 +53,11 @@ export interface TodoItemProps {
   todo: Todo;
   subtasks?: Todo[];
   isSubtask?: boolean;
+  parentCompleted?: boolean;
   canEdit?: boolean;
   onNotify?: (message: string) => void;
   onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
+  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -79,9 +81,11 @@ export function TodoItem({
   todo,
   subtasks = [],
   isSubtask = false,
+  parentCompleted = false,
   canEdit = true,
   onNotify,
   onBeforeSetCompleted,
+  onOpenSubtasksError,
   onTaskCompleted,
   onOpenDetails,
   completionStatsByTodoId,
@@ -192,11 +196,20 @@ export function TodoItem({
       rescheduled?: boolean;
       completion?: CompletionSummary | null;
       error?: string;
+      code?: string;
+      openSubtaskCount?: number;
     }
   >({
     serverValue: todo.completed,
     fetcherKey: `todo-toggle-${todo.id}`,
     onError: onNotify,
+    onErrorData: (data) => {
+      if (data.code === "open_subtasks" && onOpenSubtasksError) {
+        onOpenSubtasksError(todo, data.openSubtaskCount ?? 1);
+        return true;
+      }
+      return false;
+    },
     onSuccess: handleToggleSuccess,
   });
 
@@ -261,7 +274,7 @@ export function TodoItem({
 
   const handleAddSubtask = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subtaskText.trim() || !canEdit) return;
+    if (!subtaskText.trim() || !canEdit || optimisticCompleted) return;
     if (!isLoggedIn) {
       onGuestAction("create", { text: subtaskText.trim(), parentId: todo.id, priority: "none" });
     }
@@ -278,11 +291,20 @@ export function TodoItem({
     setShowAddSubtask(false);
   };
 
+  const cannotReopenUnderCompletedParent = Boolean(isSubtask && parentCompleted && optimisticCompleted);
+
   const handleToggleAction = () => {
     if (!canEdit || (isRecurring && isToggling)) return;
+    if (cannotReopenUnderCompletedParent) {
+      onNotify?.("Reopen the parent task first.");
+      return;
+    }
     const nextCompleted = !optimisticCompleted;
     if (onBeforeSetCompleted?.(todo, nextCompleted)) {
       return;
+    }
+    if (nextCompleted && !isRecurring) {
+      setShowAddSubtask(false);
     }
     if (!isLoggedIn) {
       onGuestAction("setCompleted", { id: todo.id, completed: nextCompleted });
@@ -345,7 +367,7 @@ export function TodoItem({
     }
   };
 
-  const checkboxDisabled = !canEdit || (isRecurring && isToggling);
+  const checkboxDisabled = !canEdit || (isRecurring && isToggling) || cannotReopenUnderCompletedParent;
 
   return (
     <div className="flex flex-col w-full relative">
@@ -368,6 +390,7 @@ export function TodoItem({
             type="submit"
             disabled={checkboxDisabled}
             aria-busy={isToggling}
+            title={cannotReopenUnderCompletedParent ? "Reopen the parent task first" : undefined}
             className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? "cursor-pointer" : "cursor-default opacity-80"}
               ${isSubtask ? "w-4 h-4 border-slate-700" : "w-5 h-5 border-slate-700"}
               ${!checkboxDisabled ? "hover:border-themeAccentFrom" : ""}
@@ -693,7 +716,7 @@ export function TodoItem({
       </li>
 
       {/* Render subtasks underneath the parent */}
-      {!isSubtask && (subtasks.length > 0 || showAddSubtask) && (
+      {!isSubtask && (subtasks.length > 0 || (showAddSubtask && !optimisticCompleted)) && (
         <div className="pl-6 mt-1 flex flex-col gap-1 border-l border-white/[0.04] ml-5">
           {activeSubtasks.map((sub) => {
             const subUp = canMoveTaskInDirection(activeSubtasks, sub.id, "up", sortBy);
@@ -703,8 +726,10 @@ export function TodoItem({
                 key={sub.id}
                 todo={sub}
                 isSubtask={true}
+                parentCompleted={optimisticCompleted}
                 canEdit={canEdit}
                 onNotify={onNotify}
+                onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 completionStatsByTodoId={completionStatsByTodoId}
@@ -744,8 +769,10 @@ export function TodoItem({
                 key={sub.id}
                 todo={sub}
                 isSubtask={true}
+                parentCompleted={optimisticCompleted}
                 canEdit={canEdit}
                 onNotify={onNotify}
+                onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 completionStatsByTodoId={completionStatsByTodoId}
@@ -756,7 +783,7 @@ export function TodoItem({
             ))}
 
           {/* Inline Add Subtask Input Form */}
-          {showAddSubtask && (
+          {showAddSubtask && !optimisticCompleted && (
             <form onSubmit={handleAddSubtask} className="flex items-center gap-2 py-1 px-2">
               <input
                 ref={subtaskInputRef}

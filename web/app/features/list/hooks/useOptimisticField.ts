@@ -24,6 +24,8 @@ export interface UseOptimisticFieldOptions<TValue, TData extends OptimisticActio
   fetcherKey: string;
   /** Invoked when a write fails or returns an error so the revert is never silent. */
   onError?: (message: string) => void;
+  /** Optional handler receiving structured error responses; returning true suppresses onError toast. */
+  onErrorData?: (data: TData) => boolean;
   /** Invoked once when an in-flight write settles cleanly with `{ success: true }`. */
   onSuccess?: (data: TData) => void;
   /** Override slow-pending threshold (ms) for tests; defaults to 10s. */
@@ -39,6 +41,7 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
   serverValue,
   fetcherKey,
   onError,
+  onErrorData,
   onSuccess,
   slowPendingMs = SLOW_PENDING_THRESHOLD_MS,
 }: UseOptimisticFieldOptions<TValue, TData>) {
@@ -56,10 +59,12 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
   const handledSeqRef = useRef(0);
   const activeSeqRef = useRef<number | null>(null);
   const onErrorRef = useRef(onError);
+  const onErrorDataRef = useRef(onErrorData);
   const onSuccessRef = useRef(onSuccess);
 
   useEffect(() => {
     onErrorRef.current = onError;
+    onErrorDataRef.current = onErrorData;
     onSuccessRef.current = onSuccess;
   });
 
@@ -81,7 +86,9 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
 
     const data = fetcher.data as TData | undefined;
     if (data?.error) {
-      onErrorRef.current?.(formatSaveError(data.error));
+      if (!onErrorDataRef.current?.(data)) {
+        onErrorRef.current?.(formatSaveError(data.error));
+      }
     } else if (!data || data.success !== true) {
       onErrorRef.current?.(ROLLBACK_ERROR_MESSAGE);
     } else {
