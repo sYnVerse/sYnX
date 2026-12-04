@@ -4,6 +4,7 @@ import {
   buildUpNextWidgetSnapshot,
   buildProgressWidgetSnapshot,
   applyWidgetTaskCompletion,
+  classifyWidgetReplayError,
   extractPendingWidgetOps,
   extractReplayableWidgetOps,
   reconcileWidgetPendingOps,
@@ -581,5 +582,16 @@ describe("widgets follow the list's task sort", () => {
     expect(remaining).toHaveLength(2);
     expect(remaining.some((o) => o.opId === "op-1")).toBe(true);
     expect(remaining.some((o) => o.opId === "op-2")).toBe(false);
+  });
+
+  it("classifies 409 open_subtasks separately from permanent rejections and transient retries (#285)", () => {
+    expect(classifyWidgetReplayError(409, "open_subtasks")).toBe("open_subtasks");
+    expect(classifyWidgetReplayError(409, "parent_completed")).toBe("rejected");
+    expect(classifyWidgetReplayError(409)).toBe("rejected");
+    expect(classifyWidgetReplayError(404)).toBe("rejected");
+    expect(classifyWidgetReplayError(401)).toBe("retry");
+    expect(classifyWidgetReplayError(429)).toBe("retry");
+    expect(classifyWidgetReplayError(503)).toBe("retry");
+    expect(classifyWidgetReplayError(undefined)).toBe("retry");
   });
 });
