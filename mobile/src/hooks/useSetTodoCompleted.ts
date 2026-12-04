@@ -22,6 +22,7 @@ import { useTheme } from "../context/ThemeContext";
 import { syncTaskToNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { isTempTodoId } from "../utils/optimisticIds";
 
 export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
 
@@ -367,6 +368,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
         );
       };
 
+      if (hapticsEnabled && Platform.OS !== "web") {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
       applyOptimistic();
       if (listId) {
         await queryClient.cancelQueries({ queryKey: ["todos", listId] });
@@ -425,9 +429,6 @@ export function useSetTodoCompleted(listId: string | undefined) {
         advanceTaskBaseline(baselineByIdRef.current, vars.id, data.todo);
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
-      if (hapticsEnabled && Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      }
       if (listId && data?.todo) {
         queryClient.invalidateQueries({ queryKey: ["todo-completions", data.todo.id] }).catch(() => {});
         const updatedSubtasks = data.updatedSubtasks ?? [];
@@ -570,6 +571,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         >,
       completed?: boolean
     ) => {
+      if (isTempTodoId(todo.id)) return;
       const desired = completed ?? !todo.completed;
       const inFlightDesired = inFlightDesiredByIdRef.current.get(todo.id);
       if (inFlightDesired !== undefined && inFlightDesired === desired) {

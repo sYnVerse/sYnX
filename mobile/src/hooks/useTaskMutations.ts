@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
-import { applyOptimisticReorder, type TodoItem } from "../shared";
+import { applyOptimisticReorder, type TodoItem, type TodoList } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { syncTaskToNativeCalendar, removeTaskFromNativeCalendar } from "../services/calendar";
@@ -12,6 +12,7 @@ import {
   triggerImpactHaptic,
   triggerSuccessHaptic,
 } from "../utils/feedback";
+import { createTempTodoId, isTempTodoId } from "../utils/optimisticIds";
 import {
   advanceTaskBaseline,
   findTodoInCache,
@@ -23,7 +24,128 @@ import {
 } from "./useSetTodoCompleted";
 
 type UpdateTaskVars = { id: string; payload: any };
-type UpdateTaskContext = { seq: number };
+type UpdateTaskContext = { seq: number; skipped?: boolean };
+type DeleteTaskVars = string | { id: string; deletesDirectly?: boolean };
+type DeleteTaskResult = {
+  id: string;
+  pendingApproval: boolean;
+  message?: string;
+  skipped?: boolean;
+};
+type RemovedTodoEntry = { item: TodoItem; index: number };
+type RemovedNestedSubtaskEntry = { parentId: string; item: TodoItem; index: number };
+type DeleteTaskContext = {
+  id: string;
+  removedItems?: RemovedTodoEntry[];
+  removedNested?: RemovedNestedSubtaskEntry[];
+  previousPendingDelete?: boolean;
+  deletesDirectly: boolean;
+  skipped?: boolean;
+};
+type CreateTaskResult = {
+  todo: TodoItem;
+  unarchivedList: boolean;
+};
+type CreateTaskContext = {
+  tempId: string;
+};
+
+function removeTaskFromTodosCache(
+  old: TodoItem[] | undefined,
+  targetId: string
+): TodoItem[] | undefined {
+  if (!old) return old;
+  return old
+    .filter((t) => t.id !== targetId && t.parentId !== targetId)
+    .map((t) =>
+      t.subtasks?.some((s) => s.id === targetId)
+        ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== targetId) }
+        : t
+    );
+}
+
+function captureRemovedTodosForTask(
+  list: TodoItem[] | undefined,
+  targetId: string
+): {
+  removedItems: RemovedTodoEntry[];
+  removedNested: RemovedNestedSubtaskEntry[];
+} {
+  const removedItems: RemovedTodoEntry[] = [];
+  const removedNested: RemovedNestedSubtaskEntry[] = [];
+  if (!list) return { removedItems, removedNested };
+  list.forEach((item, index) => {
+    if (item.id === targetId || item.parentId === targetId) {
+      removedItems.push({ item, index });
+    } else if (item.subtasks) {
+      item.subtasks.forEach((sub, subIdx) => {
+        if (sub.id === targetId) {
+          removedNested.push({ parentId: item.id, item: sub, index: subIdx });
+        }
+      });
+    }
+  });
+  return { removedItems, removedNested };
+}
+
+function insertAtClampedIndex<T>(items: T[], entry: T, index: number): T[] {
+  const next = [...items];
+  const targetIdx = Math.max(0, Math.min(index, next.length));
+  next.splice(targetIdx, 0, entry);
+  return next;
+}
+
+function restoreRemovedTodosInCache(
+  old: TodoItem[] | undefined,
+  removedItems: RemovedTodoEntry[] = [],
+  removedNested: RemovedNestedSubtaskEntry[] = []
+): TodoItem[] | undefined {
+  if (removedItems.length === 0 && removedNested.length === 0) return old;
+  let next = old ? [...old] : [];
+  for (const { item, index } of removedItems) {
+    if (!next.some((existing) => existing.id === item.id)) {
+      next = insertAtClampedIndex(next, item, index);
+    }
+  }
+  if (removedNested.length > 0) {
+    next = next.map((parent) => {
+      const missing = removedNested.filter(
+        (n) =>
+          n.parentId === parent.id &&
+          Array.isArray(parent.subtasks) &&
+          !parent.subtasks.some((s) => s.id === n.item.id)
+      );
+      if (missing.length === 0 || !parent.subtasks) return parent;
+      let subtasks = [...parent.subtasks];
+      for (const n of missing) {
+        subtasks = insertAtClampedIndex(subtasks, n.item, n.index);
+      }
+      return { ...parent, subtasks };
+    });
+  }
+  return next;
+}
+
+function reconcileCreatedTodoInCache(
+  old: TodoItem[] | undefined,
+  tempId: string | undefined,
+  createdTodo: TodoItem
+): TodoItem[] {
+  if (!old) return [createdTodo];
+  if (old.some((t) => t.id === createdTodo.id)) {
+    return old
+      .filter((t) => t.id !== tempId)
+      .map((t) =>
+        t.id === createdTodo.id
+          ? { ...t, ...createdTodo, subtasks: t.subtasks ?? createdTodo.subtasks }
+          : t
+      );
+  }
+  if (tempId && old.some((t) => t.id === tempId)) {
+    return old.map((t) => (t.id === tempId ? createdTodo : t));
+  }
+  return [...old, createdTodo];
+}
 
 /**
  * Create, update, delete and delete-request review for one list's tasks, with
@@ -48,8 +170,12 @@ export function useTaskMutations(listId: string) {
     showError(getErrorMessage(error, fallback));
   };
 
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
+  const deleteMutation = useMutation<DeleteTaskResult, unknown, DeleteTaskVars, DeleteTaskContext>({
+    mutationFn: async (vars: DeleteTaskVars) => {
+      const id = typeof vars === "string" ? vars : vars.id;
+      if (isTempTodoId(id)) {
+        return { id, pendingApproval: false, skipped: true };
+      }
       const res = await apiClient.delete(`/api/v1/todos/${id}`);
       return {
         id,
@@ -57,17 +183,70 @@ export function useTaskMutations(listId: string) {
         message: res.data?.message as string | undefined,
       };
     },
-    onSuccess: (result) => {
+    onMutate: async (vars) => {
+      const id = typeof vars === "string" ? vars : vars.id;
+      if (isTempTodoId(id)) {
+        return { id, deletesDirectly: true, skipped: true };
+      }
       triggerImpactHaptic(hapticsEnabled);
+      const currentTodos = listId
+        ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
+        : undefined;
+      const listMeta = listId
+        ? queryClient.getQueryData<TodoList>(["list_meta", listId])
+        : undefined;
+      const cachedTask = findTodoInCache(currentTodos, id);
+      const deletesDirectly =
+        typeof vars === "object" && typeof vars.deletesDirectly === "boolean"
+          ? vars.deletesDirectly
+          : listMeta
+            ? listMeta.isOwner !== false || Boolean(cachedTask?.canDeleteDirectly)
+            : true;
+      const { removedItems, removedNested } = deletesDirectly
+        ? captureRemovedTodosForTask(currentTodos, id)
+        : { removedItems: [], removedNested: [] };
+      const previousPendingDelete = cachedTask?.pendingDelete;
+
+      const applyOptimisticDelete = () => {
+        if (!listId) return;
+        if (deletesDirectly) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            removeTaskFromTodosCache(old, id)
+          );
+        } else {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, id, (item) => ({ ...item, pendingDelete: true }))
+          );
+        }
+      };
+
+      applyOptimisticDelete();
+      if (listId) {
+        await queryClient.cancelQueries({ queryKey: ["todos", listId] });
+        applyOptimisticDelete();
+      }
+      return {
+        id,
+        removedItems,
+        removedNested,
+        previousPendingDelete,
+        deletesDirectly,
+      };
+    },
+    onSuccess: (result, _vars, context) => {
+      if (result.skipped) return;
       if (result.pendingApproval) {
         showToast(
           result.message || "Delete request sent. The list owner must approve it.",
           "info"
         );
+        if (context?.deletesDirectly && listId) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            restoreRemovedTodosInCache(old, context.removedItems, context.removedNested)
+          );
+        }
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          old
-            ? old.map((t) => (t.id === result.id ? { ...t, pendingDelete: true } : t))
-            : []
+          patchTodosCache(old, result.id, (item) => ({ ...item, pendingDelete: true }))
         );
         queryClient.invalidateQueries({ queryKey: ["todos", listId] });
         queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
@@ -75,14 +254,33 @@ export function useTaskMutations(listId: string) {
       }
       if (result.id) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          old ? old.filter((t) => t.id !== result.id && t.parentId !== result.id) : []
+          removeTaskFromTodosCache(old, result.id)
         );
         removeTaskFromNativeCalendar(result.id).catch(() => {});
       }
       queryClient.invalidateQueries({ queryKey: ["todos", listId] });
       queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
     },
-    onError: (e) => onMutationError(e, "Couldn't delete task"),
+    onError: (e, vars, context) => {
+      if (context?.skipped) return;
+      const id = typeof vars === "string" ? vars : vars.id;
+      if (listId && context) {
+        if (context.deletesDirectly) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            restoreRemovedTodosInCache(old, context.removedItems, context.removedNested)
+          );
+          queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+        } else {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, id, (item) => ({
+              ...item,
+              pendingDelete: context.previousPendingDelete,
+            }))
+          );
+        }
+      }
+      onMutationError(e, "Couldn't delete task");
+    },
   });
 
   const reviewDeleteMutation = useMutation({
@@ -96,8 +294,10 @@ export function useTaskMutations(listId: string) {
       const res = await apiClient.post(`/api/v1/delete-requests/${requestId}`, { decision });
       return res.data as { decision: string; listId?: string; targetType?: string };
     },
-    onSuccess: (data) => {
+    onMutate: () => {
       triggerSuccessHaptic(hapticsEnabled);
+    },
+    onSuccess: (data) => {
       showSuccess(data.decision === "approve" ? "Delete approved" : "Delete declined");
       queryClient.invalidateQueries({ queryKey: ["todos", listId] });
       queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
@@ -109,7 +309,7 @@ export function useTaskMutations(listId: string) {
     onError: (e) => onMutationError(e, "Couldn't update delete request"),
   });
 
-  const createMutation = useMutation({
+  const createMutation = useMutation<CreateTaskResult, unknown, any, CreateTaskContext>({
     mutationFn: async (newTodo: any) => {
       const res = await apiClient.post("/api/v1/todos", { ...newTodo, listId });
       return {
@@ -117,11 +317,41 @@ export function useTaskMutations(listId: string) {
         unarchivedList: Boolean(res.data?.unarchivedList),
       };
     },
-    onSuccess: ({ todo: createdTodo, unarchivedList }) => {
+    onMutate: async (newTodo: any) => {
       triggerSuccessHaptic(hapticsEnabled);
+      const tempId = createTempTodoId();
+      const optimisticTodo: TodoItem = {
+        id: tempId,
+        listId,
+        parentId: newTodo?.parentId ?? null,
+        text: typeof newTodo?.text === "string" ? newTodo.text : "",
+        completed: false,
+        priority: newTodo?.priority ?? "none",
+        recurrence: newTodo?.recurrence ?? "none",
+        reminderAt: newTodo?.reminderAt ?? undefined,
+        reminderSent: false,
+        durationMinutes: newTodo?.durationMinutes ?? null,
+        canDeleteDirectly: true,
+        createdAt: Date.now(),
+      };
+      const applyOptimisticCreate = () => {
+        if (!listId) return;
+        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) => {
+          if (!old) return [optimisticTodo];
+          return old.some((t) => t.id === tempId) ? old : [...old, optimisticTodo];
+        });
+      };
+      applyOptimisticCreate();
+      if (listId) {
+        await queryClient.cancelQueries({ queryKey: ["todos", listId] });
+        applyOptimisticCreate();
+      }
+      return { tempId };
+    },
+    onSuccess: ({ todo: createdTodo, unarchivedList }, _vars, context) => {
       if (createdTodo) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          old ? [...old, createdTodo] : [createdTodo]
+          reconcileCreatedTodoInCache(old, context?.tempId, createdTodo)
         );
         syncTaskToNativeCalendar(createdTodo, {
           listName: getCachedListName(queryClient, createdTodo.listId),
@@ -138,15 +368,43 @@ export function useTaskMutations(listId: string) {
       }
       queryClient.invalidateQueries({ queryKey: ["todos", listId] });
     },
-    onError: (e) => onMutationError(e, "Couldn't create task"),
+    onError: (e, _vars, context) => {
+      if (listId && context?.tempId) {
+        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+          removeTaskFromTodosCache(old, context.tempId)
+        );
+      }
+      onMutationError(e, "Couldn't create task");
+    },
   });
 
   const updateMutation = useMutation<TodoItem, unknown, UpdateTaskVars, UpdateTaskContext>({
     mutationFn: async ({ id, payload }: UpdateTaskVars) => {
+      if (isTempTodoId(id)) {
+        const cached = listId
+          ? findTodoInCache(queryClient.getQueryData<TodoItem[]>(["todos", listId]), id)
+          : undefined;
+        return (
+          cached ?? {
+            id,
+            listId,
+            text: "",
+            completed: false,
+            priority: "none",
+            recurrence: "none",
+            reminderSent: false,
+            createdAt: Date.now(),
+          }
+        );
+      }
       const res = await apiClient.put(`/api/v1/todos/${id}`, payload);
       return res.data.todo as TodoItem;
     },
     onMutate: async ({ id, payload }) => {
+      if (isTempTodoId(id)) {
+        return { seq: 0, skipped: true };
+      }
+      triggerSuccessHaptic(hapticsEnabled);
       const seq = (seqByIdRef.current.get(id) ?? 0) + 1;
       seqByIdRef.current.set(id, seq);
       const prevCount = inFlightCountByIdRef.current.get(id) ?? 0;
@@ -187,11 +445,11 @@ export function useTaskMutations(listId: string) {
       return { seq };
     },
     onSuccess: (updatedTodo, vars, context) => {
+      if (context?.skipped) return;
       if (updatedTodo) {
         advanceTaskBaseline(baselineByIdRef.current, vars.id, updatedTodo);
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
-      triggerSuccessHaptic(hapticsEnabled);
       if (updatedTodo && listId) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
           patchTodosCache(old, updatedTodo.id, (item) => ({
@@ -209,6 +467,7 @@ export function useTaskMutations(listId: string) {
       }
     },
     onError: (error, vars, context) => {
+      if (context?.skipped) return;
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
       const baseline = baselineByIdRef.current.get(vars.id);
       if (listId && baseline) {
@@ -230,6 +489,7 @@ export function useTaskMutations(listId: string) {
       showError(formatRollbackError(error));
     },
     onSettled: (_data, _error, vars, context) => {
+      if (context?.skipped) return;
       totalUpdateInFlightRef.current = Math.max(0, totalUpdateInFlightRef.current - 1);
       const nextCount = Math.max(0, (inFlightCountByIdRef.current.get(vars.id) ?? 1) - 1);
       if (nextCount === 0) {
@@ -249,7 +509,7 @@ export function useTaskMutations(listId: string) {
   });
 
   type ReorderTasksVars = { orderedIds: string[]; parentId?: string | null };
-  type ReorderTasksContext = { previousTodos?: TodoItem[]; seq: number };
+  type ReorderTasksContext = { previousTodos?: TodoItem[]; seq: number; skipped?: boolean };
   const reorderSeqRef = useRef(0);
 
   const reorderMutation = useMutation<
@@ -259,6 +519,7 @@ export function useTaskMutations(listId: string) {
     ReorderTasksContext
   >({
     mutationFn: async ({ orderedIds, parentId = null }: ReorderTasksVars) => {
+      if (orderedIds.some(isTempTodoId)) return undefined;
       const res = await apiClient.post("/api/v1/todos/reorder", {
         listId,
         parentId,
@@ -267,6 +528,10 @@ export function useTaskMutations(listId: string) {
       return res.data?.todos as TodoItem[] | undefined;
     },
     onMutate: async ({ orderedIds, parentId = null }) => {
+      if (orderedIds.some(isTempTodoId)) {
+        return { seq: 0, skipped: true };
+      }
+      triggerSuccessHaptic(hapticsEnabled);
       reorderSeqRef.current += 1;
       const seq = reorderSeqRef.current;
       const previousTodos = listId
@@ -286,8 +551,8 @@ export function useTaskMutations(listId: string) {
       return { previousTodos, seq };
     },
     onSuccess: (todos, _vars, context) => {
+      if (context?.skipped) return;
       if (context?.seq !== reorderSeqRef.current) return;
-      triggerSuccessHaptic(hapticsEnabled);
       if (listId && todos) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], todos);
       }
@@ -297,6 +562,7 @@ export function useTaskMutations(listId: string) {
       }
     },
     onError: (e, _vars, context) => {
+      if (context?.skipped) return;
       if (context?.seq !== reorderSeqRef.current) return;
       if (listId && context.previousTodos !== undefined) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], context.previousTodos);

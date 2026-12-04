@@ -47,6 +47,7 @@ import { useQuickAddPreferences } from "../hooks/useQuickAddPreferences";
 import { getTaskInputPlaceholder } from "../shared/quick-add";
 import { computeQuickAddFormState } from "../utils/quickAddForm";
 import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
+import { isTempTodoId } from "../utils/optimisticIds";
 import { MobileModal } from "./MobileModal";
 
 interface TaskModalProps {
@@ -194,7 +195,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       const res = await apiClient.get(`/api/v1/todos/${taskId}/completions?limit=20`);
       return (res.data?.stats as TaskCompletionStats | undefined) ?? null;
     },
-    enabled: Boolean(visible && isEditing && taskId),
+    enabled: Boolean(visible && isEditing && taskId && !isTempTodoId(taskId)),
   });
   const parsedEst = parseInt(durationMinutes.trim().replace(/\D/g, ""), 10);
   const statsLine = isEditing
@@ -266,9 +267,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     !normalizeCustomRecurrence(parsedCustomRecurrenceInterval, customUnit);
   const saveDisabled = !text.trim() || saving || customRecurrenceInvalid;
 
-  const handleSave = async (saveNow: number) => {
+  const handleSave = (saveNow: number) => {
     if (saveDisabled) return;
-    triggerHaptic();
     const reminderAt = quickState.resolveEffectiveReminderAt(saveNow);
     const cleanDur = durationMinutes.trim();
     const parsedDur = cleanDur ? parseInt(cleanDur.replace(/\D/g, ""), 10) : NaN;
@@ -276,25 +276,43 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const resolvedDurationMinutes = isNaN(parsedDur) ? null : parsedDur;
     const shouldAskReminder = reminderAt != null && quickState.reminderTouchedEffective;
 
-    setSaving(true);
+    const finishSuccess = () => {
+      onClose();
+      // Contextual soft-ask when user first sets a reminder after declining
+      if (shouldAskReminder) {
+        maybeAskOnReminder().catch(() => {});
+      }
+    };
+
     try {
-      await onSave({
+      const result = onSave({
         text: quickState.effectiveTitle || text.trim(),
         priority,
         reminderAt: reminderAt as any,
         recurrence,
         durationMinutes: resolvedDurationMinutes,
       });
-      onClose();
-      // Contextual soft-ask when user first sets a reminder after declining
-      if (shouldAskReminder) {
-        maybeAskOnReminder().catch(() => {});
+      if (result && typeof (result as Promise<void>).then === "function") {
+        triggerHaptic();
+        setSaving(true);
+        (result as Promise<void>)
+          .then(() => {
+            finishSuccess();
+          })
+          .catch((e) => {
+            triggerErrorHaptic();
+            showError(getErrorMessage(e, "Couldn't save task"));
+          })
+          .finally(() => {
+            setSaving(false);
+          });
+        return;
       }
+      finishSuccess();
     } catch (e) {
       triggerErrorHaptic();
       showError(getErrorMessage(e, "Couldn't save task"));
     }
-    setSaving(false);
   };
 
   const isDirty =
@@ -758,7 +776,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 { backgroundColor: theme.accent, opacity: saveDisabled ? 0.6 : 1 },
               ]}
               onPress={() => {
-                void handleSave(Date.now());
+                handleSave(Date.now());
               }}
               disabled={saveDisabled}
               accessibilityRole="button"
