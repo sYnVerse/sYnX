@@ -558,23 +558,23 @@ describe("widgets follow the list's task sort", () => {
     expect(res.updatedTasks.find((t) => t.id === "run-rec")?.isRunning).toBeUndefined();
   });
 
-  it("preserves opId across extractPendingWidgetOps, reconcileWidgetPendingOps, and removeHandledWidgetOps", () => {
+  it("preserves opId and expectedReminderAt across extract, reconcile, and removeHandledWidgetOps (#286)", () => {
     const ops = extractPendingWidgetOps({
       pendingOps: [
-        { todoId: "t-1", listId: "list-1", completed: true, at: 1000, opId: "op-1" },
-        { todoId: "t-1", listId: "list-1", completed: true, at: 2000, opId: "op-2" },
+        { todoId: "t-1", listId: "list-1", completed: true, at: 1000, opId: "op-1", expectedReminderAt: 5000 },
+        { todoId: "t-1", listId: "list-1", completed: true, at: 2000, opId: "op-2", expectedReminderAt: 6000 },
         { todoId: "t-2", listId: "list-1", completed: true, at: 1500 },
       ],
     });
     expect(ops).toEqual([
-      { todoId: "t-1", listId: "list-1", completed: true, at: 1000, opId: "op-1" },
-      { todoId: "t-1", listId: "list-1", completed: true, at: 2000, opId: "op-2" },
+      { todoId: "t-1", listId: "list-1", completed: true, at: 1000, opId: "op-1", expectedReminderAt: 5000 },
+      { todoId: "t-1", listId: "list-1", completed: true, at: 2000, opId: "op-2", expectedReminderAt: 6000 },
       { todoId: "t-2", listId: "list-1", completed: true, at: 1500 },
     ]);
 
     const reconciled = reconcileWidgetPendingOps(ops);
     expect(reconciled).toEqual([
-      { todoId: "t-1", listId: "list-1", completed: true, at: 2000, opId: "op-2" },
+      { todoId: "t-1", listId: "list-1", completed: true, at: 2000, opId: "op-2", expectedReminderAt: 6000 },
       { todoId: "t-2", listId: "list-1", completed: true, at: 1500 },
     ]);
 
@@ -582,6 +582,15 @@ describe("widgets follow the list's task sort", () => {
     expect(remaining).toHaveLength(2);
     expect(remaining.some((o) => o.opId === "op-1")).toBe(true);
     expect(remaining.some((o) => o.opId === "op-2")).toBe(false);
+
+    const rebuilt = extractReplayableWidgetOps({
+      listId: "list-1",
+      pendingOps: [],
+      tasks: [{ id: "rec-1", text: "Repeat", completed: true, reminderAt: 9000, pendingCompletedAt: 1234 }],
+    });
+    expect(rebuilt).toEqual([
+      { todoId: "rec-1", listId: "list-1", completed: true, at: 1234, expectedReminderAt: 9000 },
+    ]);
   });
 
   it("classifies 409 open_subtasks separately from permanent rejections and transient retries (#285)", () => {

@@ -4,6 +4,7 @@ import { GuestContext } from "~/guest-context";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import {
+  ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   DEFAULT_TASK_SORT_MODE,
   canMoveTaskInDirection,
   formatElapsedTimerLabel,
@@ -150,16 +151,22 @@ export function TodoItem({
       success?: boolean;
       todo?: Todo;
       rescheduled?: boolean;
+      alreadyCompleted?: boolean;
       completion?: CompletionSummary | null;
       error?: string;
     }) => {
       const eventKey = data.completion?.id
         ? `c:${data.completion.id}`
         : data.todo
-        ? `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:${Boolean(data.rescheduled)}`
+        ? `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:${Boolean(data.rescheduled)}:${Boolean(data.alreadyCompleted)}`
         : null;
       if (eventKey && lastRescheduleToastKey.current === eventKey) return;
       if (eventKey) lastRescheduleToastKey.current = eventKey;
+
+      if (data.alreadyCompleted) {
+        onNotify?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE);
+        return;
+      }
 
       if (data.rescheduled && data.todo?.reminderAt) {
         setFlashComplete(true);
@@ -306,6 +313,9 @@ export function TodoItem({
       intent: "setCompleted",
       id: todo.id,
       completed: String(nextCompleted),
+      ...(nextCompleted && isRecurring
+        ? { expectedReminderAt: todo.reminderAt != null ? String(todo.reminderAt) : "" }
+        : {}),
     });
   };
 

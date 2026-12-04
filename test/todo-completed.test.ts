@@ -20,6 +20,7 @@ describe("setCompleted / mark-done idempotency", () => {
   });
 
   afterEach(async () => {
+    await db.exec("DELETE FROM task_completions");
     await db.exec("DELETE FROM todos");
     await db.exec("DELETE FROM lists");
   });
@@ -128,5 +129,102 @@ describe("setCompleted / mark-done idempotency", () => {
     expect(promotedRow?.durationMinutes).toBe(30);
     expect(doneRow?.parentId).toBe(parent.id);
     expect(doneRow?.completed).toBe(true);
+  });
+
+  it("prevents double-advancing a repeating task when completed twice or replayed late (#286)", async () => {
+    const startReminder = Date.UTC(2026, 11, 1, 9, 0, 0);
+    const todo = await manager.create(
+      "Standup",
+      "none",
+      startReminder,
+      undefined,
+      "daily",
+      undefined,
+      "user-1",
+      "user-1"
+    );
+
+    const t1 = Date.now() - 60_000;
+    const first = await manager.setCompleted(todo.id, true, {
+      userId: "user-1",
+      completedAt: t1,
+      expectedReminderAt: startReminder,
+      source: "web",
+    });
+    expect(first.rescheduled).toBe(true);
+    expect(first.alreadyCompleted).toBeFalsy();
+    const expectedNext = startReminder + 24 * 60 * 60 * 1000;
+    expect(first.todo.reminderAt).toBe(expectedNext);
+
+    // Second user/device holding the old expectedReminderAt gets alreadyCompleted=true and no second advance
+    const duplicate = await manager.setCompleted(todo.id, true, {
+      userId: "user-2",
+      completedAt: t1 + 5_000,
+      expectedReminderAt: startReminder,
+      source: "app",
+    });
+    expect(duplicate.rescheduled).toBe(false);
+    expect(duplicate.alreadyCompleted).toBe(true);
+    expect(duplicate.completion).toBeNull();
+    expect(duplicate.todo.reminderAt).toBe(expectedNext);
+
+    // Late offline replay (even without expectedReminderAt) with completedAt <= latest.completed_at is ignored
+    const lateReplay = await manager.setCompleted(todo.id, true, {
+      userId: "user-2",
+      completedAt: t1,
+      source: "widget",
+    });
+    expect(lateReplay.rescheduled).toBe(false);
+    expect(lateReplay.alreadyCompleted).toBe(true);
+    expect(lateReplay.todo.reminderAt).toBe(expectedNext);
+
+    const completions = await db
+      .prepare("SELECT id FROM task_completions WHERE todo_id = ? AND voided_at IS NULL")
+      .bind(todo.id)
+      .all();
+    expect(completions.results).toHaveLength(1);
+  });
+
+  it("handles concurrent completions of the same repeating occurrence cleanly (#286)", async () => {
+    const startReminder = Date.UTC(2026, 11, 2, 9, 0, 0);
+    const todo = await manager.create(
+      "Concurrent repeat",
+      "none",
+      startReminder,
+      undefined,
+      "daily",
+      undefined,
+      "user-1",
+      "user-1"
+    );
+    const now = Date.now();
+    const results = await Promise.all([
+      manager.setCompleted(todo.id, true, {
+        userId: "user-1",
+        completedAt: now,
+        expectedReminderAt: startReminder,
+        source: "web",
+      }),
+      manager.setCompleted(todo.id, true, {
+        userId: "user-2",
+        completedAt: now,
+        expectedReminderAt: startReminder,
+        source: "app",
+      }),
+    ]);
+
+    const rescheduledCount = results.filter((r) => r.rescheduled).length;
+    const alreadyCount = results.filter((r) => r.alreadyCompleted).length;
+    expect(rescheduledCount).toBe(1);
+    expect(alreadyCount).toBe(1);
+
+    const stored = (await manager.list()).find((t) => t.id === todo.id);
+    expect(stored?.reminderAt).toBe(startReminder + 24 * 60 * 60 * 1000);
+
+    const completions = await db
+      .prepare("SELECT id FROM task_completions WHERE todo_id = ? AND voided_at IS NULL")
+      .bind(todo.id)
+      .all();
+    expect(completions.results).toHaveLength(1);
   });
 });

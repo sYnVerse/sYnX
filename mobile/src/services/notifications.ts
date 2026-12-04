@@ -723,6 +723,9 @@ export async function handleReminderNotificationAction(
       return true;
     }
 
+    const isRepeat = Boolean(local && isRepeatingTaskRecurrence(local.todo.recurrence));
+    const expectedReminderAt = isRepeat ? (local?.todo.reminderAt ?? null) : undefined;
+
     await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
     patchTodoInQueryCaches(queryClient, effectiveListId, payload.todoId, (item) =>
       applySetCompletedLocal(item, true).todo
@@ -731,6 +734,7 @@ export async function handleReminderNotificationAction(
     try {
       const res = await apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, {
         completed: true,
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       });
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       await applySyncedTodoSideEffects(updatedTodo, effectiveListId, queryClient);
@@ -763,6 +767,7 @@ export async function handleReminderNotificationAction(
           ...(effectiveListId ? { listId: effectiveListId } : {}),
           completed: true,
           at: now,
+          ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         });
       }
     }
@@ -859,6 +864,7 @@ async function replayPendingNotificationOp(op: PendingNotificationOp): Promise<R
       }
       const res = await apiClient.post(`/api/v1/todos/${op.todoId}/completed`, {
         completed: true,
+        ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
       });
       return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
     }

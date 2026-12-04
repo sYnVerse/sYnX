@@ -183,6 +183,7 @@ export type PendingNotificationOp =
       listId?: string;
       completed: true;
       at: number;
+      expectedReminderAt?: number | null;
     }
   | {
       kind: "snooze";
@@ -207,12 +208,18 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
     if (!todoId || at === null) continue;
 
     if (item.kind === "complete" && item.completed === true) {
+      const expectedReminderAt =
+        (typeof item.expectedReminderAt === "number" && Number.isFinite(item.expectedReminderAt)) ||
+        item.expectedReminderAt === null
+          ? item.expectedReminderAt
+          : undefined;
       ops.push({
         kind: "complete",
         todoId,
         ...(listId ? { listId } : {}),
         completed: true,
         at,
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       });
     } else if (
       item.kind === "snooze" &&
@@ -254,6 +261,13 @@ export function reconcilePendingNotificationOps(
 function sameNotificationOp(a: PendingNotificationOp, b: PendingNotificationOp): boolean {
   if (a.kind !== b.kind || a.todoId !== b.todoId || a.at !== b.at) {
     return false;
+  }
+  if (a.kind === "complete" && b.kind === "complete") {
+    return (
+      a.expectedReminderAt === undefined ||
+      b.expectedReminderAt === undefined ||
+      a.expectedReminderAt === b.expectedReminderAt
+    );
   }
   if (a.kind === "snooze" && b.kind === "snooze") {
     return a.reminderAt === b.reminderAt;

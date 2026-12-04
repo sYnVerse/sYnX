@@ -3,6 +3,7 @@ import { useFetcher } from "react-router";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import {
+  ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   applySetCompletedLocal,
   applyStartTodoLocal,
   formatElapsedTimerLabel,
@@ -50,6 +51,7 @@ export function CalendarView({
     success?: boolean;
     todo?: Todo;
     rescheduled?: boolean;
+    alreadyCompleted?: boolean;
     completion?: CompletionSummary | null;
     error?: string;
     code?: string;
@@ -141,6 +143,13 @@ export function CalendarView({
         return;
       }
       onNotify?.(data.error);
+      return;
+    }
+    if (data.alreadyCompleted && data.todo) {
+      const key = `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:already`;
+      if (lastRescheduleToastKey.current === key) return;
+      lastRescheduleToastKey.current = key;
+      onNotify?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE);
       return;
     }
     if (data.todo && (data.rescheduled || data.todo.completed)) {
@@ -341,6 +350,7 @@ export function CalendarView({
     const current = todos.find((t) => t.id === todoId);
     if (!current) return;
     const nextCompleted = !current.completed;
+    const recurring = Boolean(current.recurrence && current.recurrence !== "none");
     if (onBeforeSetCompleted?.(current, nextCompleted)) {
       return;
     }
@@ -353,6 +363,9 @@ export function CalendarView({
         intent: "setCompleted",
         id: todoId,
         completed: String(nextCompleted),
+        ...(nextCompleted && recurring
+          ? { expectedReminderAt: current.reminderAt != null ? String(current.reminderAt) : "" }
+          : {}),
       },
       { method: "post" }
     );

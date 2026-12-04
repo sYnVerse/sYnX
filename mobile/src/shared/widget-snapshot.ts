@@ -40,6 +40,7 @@ export interface WidgetPendingOp {
   completed: boolean;
   at: number;
   opId?: string;
+  expectedReminderAt?: number | null;
 }
 
 export interface ListWidgetSnapshot {
@@ -317,6 +318,12 @@ export function extractPendingWidgetOps(rawProps: { pendingOps?: unknown } | Rec
       if (typeof item.opId === "string" && item.opId.trim().length > 0) {
         op.opId = item.opId;
       }
+      if (
+        (typeof item.expectedReminderAt === "number" && Number.isFinite(item.expectedReminderAt)) ||
+        item.expectedReminderAt === null
+      ) {
+        op.expectedReminderAt = item.expectedReminderAt;
+      }
       ops.push(op);
     }
   }
@@ -357,6 +364,9 @@ export function extractReplayableWidgetOps(
         listId,
         completed: true,
         at: task.pendingCompletedAt,
+        ...(typeof task.reminderAt === "number" && Number.isFinite(task.reminderAt)
+          ? { expectedReminderAt: task.reminderAt }
+          : {}),
       });
     }
   }
@@ -472,7 +482,10 @@ function sameWidgetOp(a: WidgetPendingOp, b: WidgetPendingOp): boolean {
     a.listId === b.listId &&
     a.completed === b.completed &&
     a.at === b.at &&
-    (a.opId ?? undefined) === (b.opId ?? undefined)
+    (a.opId ?? undefined) === (b.opId ?? undefined) &&
+    (a.expectedReminderAt === undefined ||
+      b.expectedReminderAt === undefined ||
+      a.expectedReminderAt === b.expectedReminderAt)
   );
 }
 

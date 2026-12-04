@@ -198,10 +198,15 @@ export function buildWidgetReplayPayload(op: WidgetPendingOp): {
   completedAt: number;
   source: 'widget';
   opId?: string;
+  expectedReminderAt?: number | null;
 } {
-  return op.opId
-    ? { completed: op.completed, completedAt: op.at, source: 'widget', opId: op.opId }
-    : { completed: op.completed, completedAt: op.at, source: 'widget' };
+  return {
+    completed: op.completed,
+    completedAt: op.at,
+    source: 'widget',
+    ...(op.opId ? { opId: op.opId } : {}),
+    ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
+  };
 }
 
 const WIDGET_SERVER_CHECK_TIMEOUT_MS = 5000;

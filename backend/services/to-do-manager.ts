@@ -553,18 +553,24 @@ export class TodoManager {
     }
   }
 
-  private async runBatch(statements: D1PreparedStatement[]): Promise<void> {
-    if (statements.length === 0) return;
+  private async runBatch(
+    statements: D1PreparedStatement[]
+  ): Promise<Array<{ meta?: { changes?: number } }>> {
+    if (statements.length === 0) return [];
     if (typeof this.db.batch === "function") {
       const results = await this.db.batch(statements);
       for (const r of results) {
         this.assertRunSucceeded(r);
       }
-      return;
+      return results as Array<{ meta?: { changes?: number } }>;
     }
+    const results: Array<{ meta?: { changes?: number } }> = [];
     for (const stmt of statements) {
-      this.assertRunSucceeded(await stmt.run());
+      const res = await stmt.run();
+      this.assertRunSucceeded(res);
+      results.push(res as { meta?: { changes?: number } });
     }
+    return results;
   }
 
   /**
@@ -756,6 +762,7 @@ export class TodoManager {
     timeZone?: string;
     source: CompletionSource;
     opId: string | null;
+    onlyWhenReminderAt?: number;
   }): { stmt: D1PreparedStatement; summary: CompletionSummary } {
     const completionId = crypto.randomUUID();
     const startedAt =
@@ -780,31 +787,60 @@ export class TodoManager {
         ? Number(params.todo.duration_minutes)
         : null;
 
-    const stmt = this.db
-      .prepare(
-        `INSERT INTO task_completions (
-          id, todo_id, list_id, task_text, user_id, started_by, started_at,
-          completed_at, duration_seconds, reminder_at, previous_reminder_sent,
-          estimated_minutes, time_zone, source, op_id, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
-      )
-      .bind(
-        completionId,
-        params.todo.id,
-        this.listId,
-        params.todo.text,
-        params.userId,
-        startedBy,
-        startedAt,
-        params.completedAt,
-        durationSeconds,
-        prevReminderAt,
-        prevReminderSent,
-        estimatedMinutes,
-        params.timeZone ?? null,
-        params.source,
-        params.opId
-      );
+    const baseBindings = [
+      completionId,
+      params.todo.id,
+      this.listId,
+      params.todo.text,
+      params.userId,
+      startedBy,
+      startedAt,
+      params.completedAt,
+      durationSeconds,
+      prevReminderAt,
+      prevReminderSent,
+      estimatedMinutes,
+      params.timeZone ?? null,
+      params.source,
+      params.opId,
+    ];
+
+    const stmt =
+      params.onlyWhenReminderAt !== undefined
+        ? this.db
+            .prepare(
+              `INSERT INTO task_completions (
+                id, todo_id, list_id, task_text, user_id, started_by, started_at,
+                completed_at, duration_seconds, reminder_at, previous_reminder_sent,
+                estimated_minutes, time_zone, source, op_id, voided_at
+              )
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
+              WHERE EXISTS (
+                SELECT 1 FROM todos WHERE id = ? AND list_id = ? AND reminder_at = ?
+              )
+                AND NOT EXISTS (
+                  SELECT 1 FROM task_completions
+                  WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL AND reminder_at IS ?
+                )`
+            )
+            .bind(
+              ...baseBindings,
+              params.todo.id,
+              this.listId,
+              params.onlyWhenReminderAt,
+              params.todo.id,
+              this.listId,
+              prevReminderAt
+            )
+        : this.db
+            .prepare(
+              `INSERT INTO task_completions (
+                id, todo_id, list_id, task_text, user_id, started_by, started_at,
+                completed_at, duration_seconds, reminder_at, previous_reminder_sent,
+                estimated_minutes, time_zone, source, op_id, voided_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+            )
+            .bind(...baseBindings);
 
     return {
       stmt,
@@ -854,12 +890,14 @@ export class TodoManager {
       userId?: string;
       isOwner?: boolean;
       completedAt?: number;
+      expectedReminderAt?: number | null;
       source?: CompletionSource;
       opId?: string;
     } = {}
   ): Promise<{
     todo: Todo;
     rescheduled: boolean;
+    alreadyCompleted?: boolean;
     updatedSubtasks?: Todo[];
     completion?: CompletionSummary | null;
   }> {
@@ -920,39 +958,100 @@ export class TodoManager {
     const executeBatchIdempotent = async (
       stmts: D1PreparedStatement[],
       pendingCompletion: CompletionSummary | null
-    ): Promise<CompletionSummary | null | "idempotent_hit"> => {
+    ): Promise<{ summary: CompletionSummary | null; idempotentHit: boolean; firstChanges?: number }> => {
       try {
-        await this.runBatch(stmts);
-        return pendingCompletion;
+        const results = await this.runBatch(stmts);
+        return {
+          summary: pendingCompletion,
+          idempotentHit: false,
+          firstChanges: results[0]?.meta?.changes,
+        };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (opId && /UNIQUE constraint failed.*op_id/i.test(msg)) {
-          return "idempotent_hit";
+          return { summary: null, idempotentHit: true };
         }
         throw err;
       }
     };
 
     if (completed && isRecurring) {
-      const currentReminder = todo.reminder_at ? Number(todo.reminder_at) : serverNow;
+      const currentReminderAt =
+        todo.reminder_at !== null && todo.reminder_at !== undefined
+          ? Number(todo.reminder_at)
+          : null;
+
+      if (
+        options.expectedReminderAt !== undefined &&
+        (options.expectedReminderAt ?? null) !== currentReminderAt
+      ) {
+        return {
+          todo: this.mapRow(todo),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      const latestCompletion = await this.db
+        .prepare(
+          `SELECT completed_at FROM task_completions
+           WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
+           ORDER BY completed_at DESC
+           LIMIT 1`
+        )
+        .bind(id, this.listId)
+        .first<{ completed_at: number }>();
+      if (latestCompletion && effectiveCompletedAt <= Number(latestCompletion.completed_at)) {
+        return {
+          todo: this.mapRow(todo),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      const currentReminder = currentReminderAt ?? serverNow;
       const nextReminder = nextReminderAt(currentReminder, String(recurrence), options.timeZone);
       const descendants = await this.loadDescendantRows(id);
       const rowsToReset = descendants.filter(
         (r) => Boolean(r.completed) || r.started_at != null || r.started_by != null
       );
 
-      const stmts: D1PreparedStatement[] = [
-        this.db
-          .prepare(
-            "UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?"
-          )
-          .bind(nextReminder, id, this.listId),
-        ...rowsToReset.map((row) =>
-          this.db
-            .prepare("UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?")
-            .bind(row.id, this.listId)
-        ),
-      ];
+      const updateStmt =
+        currentReminderAt !== null
+          ? this.db
+              .prepare(
+                "UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ? AND reminder_at = ?"
+              )
+              .bind(nextReminder, id, this.listId, currentReminderAt)
+          : this.db
+              .prepare(
+                "UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ? AND reminder_at IS NULL"
+              )
+              .bind(nextReminder, id, this.listId);
+
+      // Execute the conditional parent UPDATE first so a losing concurrent race
+      // (0 rows matched) never logs a duplicate completion or resets subtasks.
+      const updateResults = await this.runBatch([updateStmt]);
+      const parentChanges = updateResults[0]?.meta?.changes;
+      if (typeof parentChanges === "number" && parentChanges === 0) {
+        const currentRow = await this.db
+          .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+          .bind(id, this.listId)
+          .first<TodoRow>();
+        if (!currentRow) {
+          throw new Error(`Todo with id ${id} not found in this list`);
+        }
+        return {
+          todo: this.mapRow(currentRow),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      const followUpStmts: D1PreparedStatement[] = [];
       let pendingCompletion: CompletionSummary | null = null;
       if (canLog && options.userId) {
         const prepared = this.prepareCompletionInsert({
@@ -962,12 +1061,25 @@ export class TodoManager {
           timeZone: completionTimeZone,
           source,
           opId,
+          onlyWhenReminderAt: nextReminder,
         });
-        stmts.push(prepared.stmt);
+        followUpStmts.push(prepared.stmt);
         pendingCompletion = prepared.summary;
       }
+      for (const row of rowsToReset) {
+        followUpStmts.push(
+          this.db
+            .prepare(
+              "UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?"
+            )
+            .bind(row.id, this.listId)
+        );
+      }
 
-      const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
+      const batchOutcome =
+        followUpStmts.length > 0
+          ? await executeBatchIdempotent(followUpStmts, pendingCompletion)
+          : { summary: null, idempotentHit: false };
       const updated = await this.db
         .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
         .bind(id, this.listId)
@@ -975,7 +1087,7 @@ export class TodoManager {
       if (!updated) {
         throw new Error(`Todo with id ${id} not found in this list`);
       }
-      if (batchOutcome === "idempotent_hit" && opId) {
+      if (batchOutcome.idempotentHit && opId) {
         const existing = await this.db
           .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
           .bind(opId)
@@ -1007,7 +1119,7 @@ export class TodoManager {
         todo: this.mapRow(updated),
         rescheduled: true,
         ...(updatedSubtasks ? { updatedSubtasks } : {}),
-        completion: batchOutcome === "idempotent_hit" ? null : batchOutcome,
+        completion: batchOutcome.idempotentHit ? null : batchOutcome.summary,
       };
     }
 
@@ -1101,7 +1213,7 @@ export class TodoManager {
         }
 
         const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
-        if (batchOutcome === "idempotent_hit" && opId) {
+        if (batchOutcome.idempotentHit && opId) {
           const existing = await this.db
             .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
             .bind(opId)
@@ -1124,7 +1236,7 @@ export class TodoManager {
               : null,
           };
         }
-        completionSummary = batchOutcome === "idempotent_hit" ? null : batchOutcome;
+        completionSummary = batchOutcome.idempotentHit ? null : batchOutcome.summary;
       }
     } else if (currentlyCompleted) {
       // Undo of a completed one-time task: void latest completion row and restore timer.

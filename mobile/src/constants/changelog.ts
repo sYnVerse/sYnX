@@ -37,6 +37,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Completing a task from a reminder notification or home screen widget now checks the server first when online, so newly added open subtasks or already-finished tasks are respected.",
       },
+      {
+        type: "FIX",
+        text: "Completing the same repeating task occurrence from two devices, a widget, or an offline replay no longer advances the schedule twice.",
+      },
     ],
   },
   {

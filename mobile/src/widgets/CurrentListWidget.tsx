@@ -395,6 +395,9 @@ export function CurrentListWidget(
                           completed: true,
                           at: now,
                           opId,
+                          ...(isRecurring
+                            ? { expectedReminderAt: currentTask.reminderAt ?? null }
+                            : {}),
                         },
                       ];
                       return {

@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 import { Alert, Platform } from "react-native";
 import { apiClient } from "../api/client";
 import {
+  ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   QUICK_PICK_DURATION_MINUTES,
   SubtaskCompletionAction,
   TodoItem,
@@ -223,10 +224,12 @@ type SetCompletedVars = {
   id: string;
   completed: boolean;
   subtaskAction?: SubtaskCompletionAction;
+  expectedReminderAt?: number | null;
 };
 type SetCompletedResult = {
   todo: TodoItem;
   rescheduled: boolean;
+  alreadyCompleted?: boolean;
   updatedSubtasks?: TodoItem[];
   completion?: { id: string; durationSeconds: number | null } | null;
 };
@@ -303,8 +306,17 @@ export function useSetTodoCompleted(listId: string | undefined) {
     SetCompletedVars,
     SetCompletedContext
   >({
-    mutationFn: async ({ id, completed, subtaskAction }: SetCompletedVars) => {
-      const body = subtaskAction ? { completed, subtaskAction } : { completed };
+    mutationFn: async ({
+      id,
+      completed,
+      subtaskAction,
+      expectedReminderAt,
+    }: SetCompletedVars) => {
+      const body = {
+        completed,
+        ...(subtaskAction ? { subtaskAction } : {}),
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+      };
       const res = await apiClient.post(`/api/v1/todos/${id}/completed`, body);
       return res.data as SetCompletedResult;
     },
@@ -467,6 +479,10 @@ export function useSetTodoCompleted(listId: string | undefined) {
           syncTaskToNativeCalendar(st, { listName }).catch(() => {});
         }
       }
+      if (data?.alreadyCompleted) {
+        showToast?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE, "info");
+        return;
+      }
       const completion = data?.completion;
       const quickPickActions: ToastAction[] = [];
       if (vars.completed && completion && completion.durationSeconds === null) {
@@ -549,7 +565,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
   const setCompleted = useCallback(
     (
       todo: Pick<TodoItem, "id" | "completed"> &
-        Partial<Pick<TodoItem, "parentId" | "pendingDelete" | "recurrence" | "subtasks">>,
+        Partial<
+          Pick<TodoItem, "parentId" | "pendingDelete" | "recurrence" | "reminderAt" | "subtasks">
+        >,
       completed?: boolean
     ) => {
       const desired = completed ?? !todo.completed;
@@ -590,7 +608,13 @@ export function useSetTodoCompleted(listId: string | undefined) {
       }
 
       inFlightDesiredByIdRef.current.set(todo.id, desired);
-      mutation.mutate({ id: todo.id, completed: desired });
+      const expectedReminderAt =
+        desired && isRecurring(todo.recurrence) ? (todo.reminderAt ?? null) : undefined;
+      mutation.mutate({
+        id: todo.id,
+        completed: desired,
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+      });
     },
     [hapticsEnabled, listId, mutation, queryClient, showError]
   );

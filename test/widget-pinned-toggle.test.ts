@@ -728,9 +728,9 @@ describe("widget check-off on a task with open subtasks opens the app to ask (#2
       expect(extractPendingWidgetOps(afterDaily)).toMatchObject([
         { todoId: "p-daily", completed: true, at: baseNow + 2000 },
       ]);
-      // The queued op carries no subtask choice, so the server leaves subtasks alone.
+      // The queued op carries expectedReminderAt for occurrence matching, and no subtaskAction.
       expect(Object.keys(extractPendingWidgetOps(afterDaily)[0]).sort()).toEqual(
-        ["at", "completed", "listId", "opId", "todoId"]
+        ["at", "completed", "expectedReminderAt", "listId", "opId", "todoId"]
       );
     });
 

@@ -259,6 +259,7 @@ export const SetTodoCompletedSchema = v.object({
   completed: v.boolean(),
   subtaskAction: v.optional(SubtaskCompletionActionSchema),
   completedAt: v.optional(v.number()),
+  expectedReminderAt: v.optional(v.nullable(v.number())),
   source: v.optional(CompletionSourceSchema),
   opId: v.optional(v.string()),
 });

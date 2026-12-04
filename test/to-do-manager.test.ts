@@ -731,6 +731,54 @@ describe("TodoManager", () => {
       expect(selfUndid.undone).toBe(true);
     });
 
+    it("returns alreadyCompleted=true on /api/v1/todos/:id/completed when expectedReminderAt is stale (#286)", async () => {
+      const startReminder = Date.UTC(2026, 11, 2, 10, 0, 0);
+      const task = await manager.create("Daily API check", "none", startReminder, undefined, "daily");
+
+      const callCompleted = async (completedAt: number, expectedReminderAt: number) => {
+        const req = new Request(`http://localhost/api/v1/todos/${task.id}/completed`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: "synx_auth_session=e2e_test_session:test-user:test@example.com",
+          },
+          body: JSON.stringify({ completed: true, completedAt, expectedReminderAt }),
+        });
+        const ctx = new RouterContextProvider();
+        ctx.set(cloudflareContext, {
+          env: { ...env, ALLOW_DEV_TEST_AUTH: "true" } as unknown as typeof env,
+          ctx: {} as ExecutionContext,
+        });
+        return completedRouteAction({
+          request: req,
+          params: { id: task.id },
+          context: ctx,
+        } as unknown as Parameters<typeof completedRouteAction>[0]);
+      };
+
+      const now = Date.now();
+      const firstRes = await callCompleted(now - 2000, startReminder);
+      expect(firstRes.status).toBe(200);
+      const firstJson = (await firstRes.json()) as {
+        rescheduled: boolean;
+        alreadyCompleted: boolean;
+        todo: { reminderAt: number };
+      };
+      expect(firstJson.rescheduled).toBe(true);
+      expect(firstJson.alreadyCompleted).toBe(false);
+
+      const secondRes = await callCompleted(now, startReminder);
+      expect(secondRes.status).toBe(200);
+      const secondJson = (await secondRes.json()) as {
+        rescheduled: boolean;
+        alreadyCompleted: boolean;
+        todo: { reminderAt: number };
+      };
+      expect(secondJson.rescheduled).toBe(false);
+      expect(secondJson.alreadyCompleted).toBe(true);
+      expect(secondJson.todo.reminderAt).toBe(firstJson.todo.reminderAt);
+    });
+
     it("rejects completing a non-recurring parent with open subtasks unless subtaskAction is set (#283)", async () => {
       const parent = await manager.create("Parent with sub");
       const sub = await manager.create("Open sub", "none", undefined, parent.id);
@@ -814,6 +862,52 @@ describe("TodoManager", () => {
       const storedSub = (await manager.list()).find((t) => t.id === sub.id);
       expect(storedSub?.completed).toBe(false);
       expect(storedSub?.startedAt).toBeUndefined();
+    });
+
+    it("does not reset subtasks or log completion when a concurrent repeating race loses (#283/#286)", async () => {
+      const day1 = Date.UTC(2026, 11, 2, 10, 0, 0);
+      const day2 = Date.UTC(2026, 11, 3, 10, 0, 0);
+      const parent = await manager.create("Concurrent repeat", "none", day1, undefined, "daily");
+      const sub = await manager.create("Cycle step", "none", undefined, parent.id);
+      await manager.setCompleted(sub.id, true, { userId: "test-user" });
+
+      // Simulate another worker advancing the parent between our SELECT and conditional UPDATE.
+      const internal = manager as unknown as {
+        runBatch: (stmts: D1PreparedStatement[]) => Promise<D1Result[]>;
+      };
+      const origRunBatch = internal.runBatch.bind(manager);
+      let injectedWinner = false;
+      internal.runBatch = async (stmts) => {
+        if (!injectedWinner) {
+          injectedWinner = true;
+          await env.DB.prepare("UPDATE todos SET reminder_at = ? WHERE id = ? AND list_id = ?")
+            .bind(day2, parent.id, listId)
+            .run();
+        }
+        return origRunBatch(stmts);
+      };
+
+      const loserResult = await manager.setCompleted(parent.id, true, {
+        userId: "test-user",
+        expectedReminderAt: day1,
+      });
+      internal.runBatch = origRunBatch;
+
+      expect(loserResult.rescheduled).toBe(false);
+      expect(loserResult.alreadyCompleted).toBe(true);
+      expect(loserResult.completion).toBeNull();
+      expect(loserResult.updatedSubtasks).toBeUndefined();
+      expect(loserResult.todo.reminderAt).toBe(day2);
+
+      const storedSub = (await manager.list()).find((t) => t.id === sub.id);
+      expect(storedSub?.completed).toBe(true);
+
+      const { results: completions } = await env.DB.prepare(
+        "SELECT id FROM task_completions WHERE todo_id = ? AND voided_at IS NULL"
+      )
+        .bind(parent.id)
+        .all();
+      expect(completions).toHaveLength(0);
     });
 
     it("promotes legacy open subtasks under a completed parent during clearCompleted (#283)", async () => {
