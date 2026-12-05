@@ -124,4 +124,45 @@ describe("update-android-download-url script", () => {
       )
     ).rejects.toThrow(/Cloudflare secrets API HTTP 500/);
   });
+
+  it("rejects expired or non-FINISHED builds in fetchExpoBuildArtifactUrl", async () => {
+    const expiredFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        data: {
+          builds: {
+            byId: {
+              status: "FINISHED",
+              expirationDate: "2025-01-01T00:00:00.000Z",
+              artifacts: { buildUrl: "https://expo.dev/artifacts/eas/expired.apk" },
+            },
+          },
+        },
+      }),
+      text: async () => "",
+    }));
+
+    await expect(
+      resolveDownloadUrl({ BUILD_ID: "build-old", EXPO_TOKEN: "expo-token" }, expiredFetch as any)
+    ).rejects.toThrow(/expired/);
+
+    const unfinishedFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        data: {
+          builds: {
+            byId: {
+              status: "IN_PROGRESS",
+              artifacts: { buildUrl: "https://expo.dev/artifacts/eas/in-progress.apk" },
+            },
+          },
+        },
+      }),
+      text: async () => "",
+    }));
+
+    await expect(
+      resolveDownloadUrl({ BUILD_ID: "build-running", EXPO_TOKEN: "expo-token" }, unfinishedFetch as any)
+    ).rejects.toThrow(/IN_PROGRESS/);
+  });
 });

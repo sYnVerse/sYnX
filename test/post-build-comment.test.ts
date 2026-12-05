@@ -175,12 +175,12 @@ describe("post-build-comment script", () => {
       expect(output).toContain("Commit `aaaa111`");
     });
 
-    it("uses direct APK artifact URL for link and QR code when BUILD_ARTIFACT_URL is set", () => {
+    it("uses direct APK artifact URL for link and QR code while keeping the Expo build page link when BUILD_ARTIFACT_URL is set", () => {
       const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
       const output = body({
         BUILD_ID: "bld-555-666",
         BUILD_STATUS: "success",
-        BUILD_ARTIFACT_URL: apkUrl,
+        BUILD_ARTIFACT_URL: `  ${apkUrl}  `,
         APP_VERSION: "3.9.0",
         APP_BUILD_VERSION: "31",
         RUNTIME_VERSION: "native-runtime-abc",
@@ -189,10 +189,27 @@ describe("post-build-comment script", () => {
 
       expect(output).toContain(`**[Download APK](${apkUrl})**`);
       expect(output).toContain(encodeURIComponent(apkUrl));
-      expect(output).not.toContain("expo.dev/accounts/chris-tran/projects/synx/builds");
+      expect(output).toContain(
+        "- **Expo Build**: [bld-555-](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-555-666)"
+      );
     });
 
-    it("uses direct APK artifact URL for Base Preview Build in OTA comments when MATCHED_BUILD_ARTIFACT_URL is set", () => {
+    it("falls back to Expo build page when BUILD_ARTIFACT_URL is whitespace or invalid", () => {
+      const output = body({
+        BUILD_ID: "bld-555-666",
+        BUILD_STATUS: "success",
+        BUILD_ARTIFACT_URL: "   ",
+        APP_VERSION: "3.9.0",
+        APP_BUILD_VERSION: "31",
+      });
+
+      expect(output).toContain(
+        "**[Open build page to install or download the APK](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-555-666)**"
+      );
+      expect(output).not.toContain("**[Download APK]");
+    });
+
+    it("includes both build page and direct APK download link for Base Preview Build in OTA comments when MATCHED_BUILD_ARTIFACT_URL is set", () => {
       const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
       const output = body({
         UPDATE_ID: "grp-456-abc",
@@ -202,33 +219,138 @@ describe("post-build-comment script", () => {
         MATCHED_BUILD_ARTIFACT_URL: apkUrl,
       });
 
-      expect(output).toContain(`- **Base Preview Build**: [build-11](${apkUrl})`);
-      expect(output).not.toContain("expo.dev/accounts/chris-tran/projects/synx/builds");
+      expect(output).toContain(
+        `- **Base Preview Build**: [build-11](https://expo.dev/accounts/chris-tran/projects/synx/builds/build-111-222) ([Download APK](${apkUrl}))`
+      );
+    });
+
+    it("renders Base Preview Build safely when MATCHED_BUILD_ARTIFACT_URL is set without MATCHED_BUILD_ID", () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
+      const output = body({
+        UPDATE_ID: "grp-456-abc",
+        UPDATES_JSON: JSON.stringify([{ runtimeVersion: "rt-123" }]),
+        RUNTIME_VERSION: "rt-123",
+        MATCHED_BUILD_ID: "",
+        MATCHED_BUILD_ARTIFACT_URL: apkUrl,
+      });
+
+      expect(output).toContain(`- **Base Preview Build**: [Download APK](${apkUrl})`);
+      expect(output).not.toContain("[](https://");
     });
   });
 
   describe("fetchBuildArtifactUrl", () => {
-    it("extracts artifacts.buildUrl from eas build:view --json", () => {
+    it("extracts artifacts.buildUrl from Expo GraphQL API", async () => {
       const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
-      const execMock = vi.fn().mockReturnValue(
-        JSON.stringify({ id: "bld-1", artifacts: { buildUrl: apkUrl } })
-      );
+      const fetchMock = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              builds: {
+                byId: {
+                  id: "bld-1",
+                  status: "FINISHED",
+                  expirationDate: new Date(Date.now() + 86_400_000).toISOString(),
+                  artifacts: { buildUrl: apkUrl },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      ) as unknown as typeof fetch;
 
-      expect(fetchBuildArtifactUrl("bld-1", execMock)).toBe(apkUrl);
-      expect(execMock).toHaveBeenCalledWith(
-        "eas",
-        ["build:view", "bld-1", "--json"],
-        expect.objectContaining({ encoding: "utf8" })
+      await expect(
+        fetchBuildArtifactUrl("bld-1", { EXPO_TOKEN: "expo-tok" }, fetchMock)
+      ).resolves.toBe(apkUrl);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://api.expo.dev/graphql",
+        expect.objectContaining({ method: "POST" })
       );
     });
 
-    it("returns null gracefully when eas build:view fails", () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const execMock = vi.fn().mockImplementation(() => {
-        throw new Error("eas not found");
-      });
+    it("falls back to artifacts.applicationArchiveUrl when buildUrl is absent", async () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/fallback-archive.apk";
+      const fetchMock = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              builds: {
+                byId: {
+                  id: "bld-2",
+                  status: "FINISHED",
+                  artifacts: { applicationArchiveUrl: apkUrl },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      ) as unknown as typeof fetch;
 
-      expect(fetchBuildArtifactUrl("bld-1", execMock)).toBeNull();
+      await expect(
+        fetchBuildArtifactUrl("bld-2", { EXPO_ACCESS_TOKEN: "expo-tok" }, fetchMock)
+      ).resolves.toBe(apkUrl);
+    });
+
+    it("returns null gracefully when build artifact is expired or not FINISHED", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const expiredFetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              builds: {
+                byId: {
+                  id: "bld-old",
+                  status: "FINISHED",
+                  expirationDate: "2025-01-01T00:00:00.000Z",
+                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/expired.apk" },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      ) as unknown as typeof fetch;
+
+      await expect(
+        fetchBuildArtifactUrl("bld-old", { EXPO_TOKEN: "expo-tok" }, expiredFetch)
+      ).resolves.toBeNull();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("expired"));
+
+      const unfinishedFetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              builds: {
+                byId: {
+                  id: "bld-err",
+                  status: "ERRORED",
+                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/errored.apk" },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      ) as unknown as typeof fetch;
+
+      await expect(
+        fetchBuildArtifactUrl("bld-err", { EXPO_TOKEN: "expo-tok" }, unfinishedFetch)
+      ).resolves.toBeNull();
+    });
+
+    it("returns null gracefully when EXPO_TOKEN is missing, buildId is empty, or GraphQL fails", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn(async () => new Response("Internal Error", { status: 500 })) as unknown as typeof fetch;
+
+      await expect(fetchBuildArtifactUrl("", { EXPO_TOKEN: "expo-tok" }, fetchMock)).resolves.toBeNull();
+      await expect(fetchBuildArtifactUrl("bld-1", {}, fetchMock)).resolves.toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await expect(
+        fetchBuildArtifactUrl("bld-1", { EXPO_TOKEN: "expo-tok" }, fetchMock)
+      ).resolves.toBeNull();
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Could not resolve artifact URL"));
     });
   });
@@ -580,6 +702,114 @@ describe("post-build-comment script", () => {
           mockFetch
         )
       ).rejects.toThrow(/401 Unauthorized/);
+    });
+
+    it("resolves direct APK artifact URL via Expo GraphQL when main() comments on an APK build", async () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/direct-preview-build.apk";
+      let postedComment = "";
+
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "https://api.expo.dev/graphql") {
+          return new Response(
+            JSON.stringify({
+              data: {
+                builds: {
+                  byId: {
+                    id: "bld-900",
+                    status: "FINISHED",
+                    artifacts: { buildUrl: apkUrl },
+                  },
+                },
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url === "https://api.github.com/repos/sYnVerse/sYnX/commits/deadbeef1234/pulls") {
+          return new Response(JSON.stringify([{ number: 312, merged_at: null }]), { status: 200 });
+        }
+        if (url === "https://api.github.com/repos/sYnVerse/sYnX/issues/312/comments") {
+          postedComment = JSON.parse(String(init?.body)).body;
+          return new Response(
+            JSON.stringify({ html_url: "https://github.com/sYnVerse/sYnX/pull/312#issuecomment-1" }),
+            { status: 201 }
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      }) as unknown as typeof fetch;
+
+      await main(
+        {
+          SYNX_GITHUB_COMMENT_TOKEN: "ghp_test",
+          EXPO_TOKEN: "expo_tok",
+          COMMIT_SHA: "deadbeef1234",
+          BUILD_ID: "bld-900",
+          BUILD_STATUS: "success",
+          APP_VERSION: "4.1.0",
+          APP_BUILD_VERSION: "32",
+        },
+        { fetchImpl: fetchMock }
+      );
+
+      expect(postedComment).toContain(`**[Download APK](${apkUrl})**`);
+      expect(postedComment).toContain(encodeURIComponent(apkUrl));
+      expect(postedComment).toContain(
+        "- **Expo Build**: [bld-900](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-900)"
+      );
+    });
+
+    it("resolves MATCHED_BUILD_ID artifact URL via Expo GraphQL when main() comments on an OTA update", async () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/matched-preview-build.apk";
+      let postedComment = "";
+
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "https://api.expo.dev/graphql") {
+          return new Response(
+            JSON.stringify({
+              data: {
+                builds: {
+                  byId: {
+                    id: "bld-matched-1",
+                    status: "FINISHED",
+                    artifacts: { buildUrl: apkUrl },
+                  },
+                },
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url === "https://api.github.com/repos/sYnVerse/sYnX/commits/deadbeef1234/pulls") {
+          return new Response(JSON.stringify([{ number: 312, merged_at: null }]), { status: 200 });
+        }
+        if (url === "https://api.github.com/repos/sYnVerse/sYnX/issues/312/comments") {
+          postedComment = JSON.parse(String(init?.body)).body;
+          return new Response(
+            JSON.stringify({ html_url: "https://github.com/sYnVerse/sYnX/pull/312#issuecomment-2" }),
+            { status: 201 }
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      }) as unknown as typeof fetch;
+
+      await main(
+        {
+          SYNX_GITHUB_COMMENT_TOKEN: "ghp_test",
+          EXPO_TOKEN: "expo_tok",
+          COMMIT_SHA: "deadbeef1234",
+          UPDATE_ID: "grp-ota-1",
+          UPDATES_JSON: JSON.stringify([{ runtimeVersion: "fp-ota-1" }]),
+          FINGERPRINT_HASH: "fp-ota-1",
+          MATCHED_BUILD_ID: "bld-matched-1",
+        },
+        { fetchImpl: fetchMock }
+      );
+
+      expect(postedComment).toContain(
+        `- **Base Preview Build**: [bld-matc](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-matched-1) ([Download APK](${apkUrl}))`
+      );
     });
   });
 });

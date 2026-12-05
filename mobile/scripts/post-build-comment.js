@@ -15,29 +15,37 @@
  * 2. `SYNX_GITHUB_COMMENT_TOKEN` — fallback fine-grained PAT for local runs or
  *    environments without GitHub App keys.
  *
+ * Artifact download lookup:
+ * - `EXPO_TOKEN` (or `EXPO_ACCESS_TOKEN`) — provided by EAS Workflows to resolve
+ *   direct `.apk` URLs (`artifacts.buildUrl`) via the Expo GraphQL API. Falls
+ *   back to the Expo build page URL when unavailable or expired.
+ * - Optional `BUILD_ARTIFACT_URL` / `MATCHED_BUILD_ARTIFACT_URL` overrides.
+ *
  * Skips (without failing the workflow) when no credentials are configured.
  */
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const { fetchExpoBuildArtifactUrl, isValidHttpUrl } = require("./update-android-download-url");
 
 const DEFAULT_REPO = "sYnVerse/sYnX";
 const INVALID_PRIVATE_KEY_CODE = "INVALID_GITHUB_APP_PRIVATE_KEY";
 const EXPO_BUILDS = "https://expo.dev/accounts/chris-tran/projects/synx/builds";
 const GITHUB_API_BASE = "https://api.github.com";
 
-function fetchBuildArtifactUrl(buildId, exec) {
-  if (!buildId) return null;
+async function fetchBuildArtifactUrl(buildId, env = process.env, fetchImpl = globalThis.fetch) {
+  const normalizedBuildId = typeof buildId === "string" ? buildId.trim() : "";
+  if (!normalizedBuildId) return null;
+  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
+  if (!token) {
+    console.warn(
+      `EXPO_TOKEN not set; skipping direct artifact URL lookup for build ${normalizedBuildId}.`
+    );
+    return null;
+  }
   try {
-    const run = exec || require("child_process").execFileSync;
-    const raw = run("eas", ["build:view", buildId, "--json"], {
-      encoding: "utf8",
-      timeout: 15000,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const parsed = JSON.parse(raw);
-    return parsed?.artifacts?.buildUrl || parsed?.artifacts?.applicationArchiveUrl || null;
+    return await fetchExpoBuildArtifactUrl(normalizedBuildId, env, fetchImpl);
   } catch (err) {
-    console.warn(`Could not resolve artifact URL for build ${buildId}: ${err.message}`);
+    console.warn(`Could not resolve artifact URL for build ${normalizedBuildId}: ${err.message}`);
     return null;
   }
 }
@@ -232,10 +240,16 @@ function hasAuthCredentials(env = process.env) {
   return Boolean((appId && privateKey) || pat);
 }
 
-async function gh(path, init = {}, env = process.env, tokenOverride = null) {
+async function gh(
+  path,
+  init = {},
+  env = process.env,
+  tokenOverride = null,
+  fetchImpl = globalThis.fetch
+) {
   const repo = env.GITHUB_REPOSITORY || DEFAULT_REPO;
   const token = tokenOverride || env.SYNX_GITHUB_COMMENT_TOKEN;
-  const res = await fetch(`${GITHUB_API_BASE}/repos/${repo}${path}`, {
+  const res = await fetchImpl(`${GITHUB_API_BASE}/repos/${repo}${path}`, {
     ...init,
     headers: {
       ...githubHeaders(token, { "Content-Type": "application/json" }),
@@ -262,6 +276,20 @@ function parseUpdateRuntimeVersion(updatesJson) {
   return null;
 }
 
+function formatBasePreviewBuildLine(matchedBuildId, matchedBuildArtifactUrl, expoBuilds) {
+  const matchedPageUrl = matchedBuildId ? `${expoBuilds}/${matchedBuildId}` : null;
+  if (matchedBuildId && matchedBuildArtifactUrl) {
+    return `- **Base Preview Build**: [${matchedBuildId.slice(0, 8)}](${matchedPageUrl}) ([Download APK](${matchedBuildArtifactUrl}))`;
+  }
+  if (matchedBuildId) {
+    return `- **Base Preview Build**: [${matchedBuildId.slice(0, 8)}](${matchedPageUrl})`;
+  }
+  if (matchedBuildArtifactUrl) {
+    return `- **Base Preview Build**: [Download APK](${matchedBuildArtifactUrl})`;
+  }
+  return null;
+}
+
 function body(env = process.env) {
   const expoBuilds = EXPO_BUILDS;
   const {
@@ -283,13 +311,27 @@ function body(env = process.env) {
     MATCHED_BUILD_ARTIFACT_URL,
   } = env;
 
+  const buildId = typeof BUILD_ID === "string" ? BUILD_ID.trim() : "";
+  const matchedBuildId = typeof MATCHED_BUILD_ID === "string" ? MATCHED_BUILD_ID.trim() : "";
+  const buildArtifactUrl =
+    typeof BUILD_ARTIFACT_URL === "string" && isValidHttpUrl(BUILD_ARTIFACT_URL)
+      ? BUILD_ARTIFACT_URL.trim()
+      : "";
+  const matchedBuildArtifactUrl =
+    typeof MATCHED_BUILD_ARTIFACT_URL === "string" && isValidHttpUrl(MATCHED_BUILD_ARTIFACT_URL)
+      ? MATCHED_BUILD_ARTIFACT_URL.trim()
+      : "";
+
   const publishedRuntime = parseUpdateRuntimeVersion(UPDATES_JSON);
   const expectedRuntime = MATCHED_RUNTIME_VERSION || FINGERPRINT_HASH || RUNTIME_VERSION;
   const runtimeVersion = publishedRuntime || expectedRuntime;
   const commitShort = (COMMIT_SHA || "").slice(0, 7);
 
-  const matchedBuildUrl =
-    MATCHED_BUILD_ARTIFACT_URL || (MATCHED_BUILD_ID ? `${expoBuilds}/${MATCHED_BUILD_ID}` : null);
+  const basePreviewBuildLine = formatBasePreviewBuildLine(
+    matchedBuildId,
+    matchedBuildArtifactUrl,
+    expoBuilds
+  );
 
   // 1. Successful OTA update published
   if (UPDATE_ID) {
@@ -302,7 +344,7 @@ function body(env = process.env) {
         `- **Published Runtime**: \`${publishedRuntime}\``,
         `- **Expected Runtime (Preview APK)**: \`${expectedRuntime}\``,
         `- **Update Group ID**: \`${UPDATE_ID}\``,
-        matchedBuildUrl ? `- **Base Preview Build**: [${MATCHED_BUILD_ID.slice(0, 8)}](${matchedBuildUrl})` : null,
+        basePreviewBuildLine,
         "",
         "⚠️ **Warning**: The published update targets a runtime version that does not match the native preview APK. Installed preview devices will not download this update.",
       ];
@@ -318,7 +360,7 @@ function body(env = process.env) {
       `- **Channel**: \`${UPDATE_CHANNEL || "preview"}\``,
       runtimeVersion ? `- **Runtime Version**: \`${runtimeVersion}\`` : null,
       `- **Update Group ID**: \`${UPDATE_ID}\``,
-      matchedBuildUrl ? `- **Base Preview Build**: [${MATCHED_BUILD_ID.slice(0, 8)}](${matchedBuildUrl})` : null,
+      basePreviewBuildLine,
       "",
       "Devices running the preview build will automatically receive this update on next app launch, or you can check immediately via **Settings > About & Release Notes > Check for updates**.",
     ];
@@ -343,14 +385,14 @@ function body(env = process.env) {
   }
 
   // 3. Android APK build succeeded or failed
-  const ok = BUILD_STATUS === "success" && BUILD_ID;
-  const buildPageUrl = BUILD_ID ? `${expoBuilds}/${BUILD_ID}` : null;
-  const downloadUrl = BUILD_ARTIFACT_URL || buildPageUrl;
+  const ok = BUILD_STATUS === "success" && Boolean(buildId);
+  const buildPageUrl = buildId ? `${expoBuilds}/${buildId}` : null;
+  const downloadUrl = buildArtifactUrl || buildPageUrl;
   const qrUrl = downloadUrl
     ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(downloadUrl)}`
     : null;
   const version = APP_VERSION ? `v${APP_VERSION}${APP_BUILD_VERSION ? ` (${APP_BUILD_VERSION})` : ""}` : "";
-  const linkLabel = BUILD_ARTIFACT_URL
+  const linkLabel = buildArtifactUrl
     ? "Download APK"
     : "Open build page to install or download the APK";
 
@@ -371,8 +413,15 @@ function body(env = process.env) {
         WORKFLOW_URL ? `[Workflow run](${WORKFLOW_URL})` : null,
       ];
 
+  const hasSecondaryBuildLink = Boolean(ok && buildArtifactUrl && buildPageUrl);
+  if (hasSecondaryBuildLink) {
+    lines.push("", `- **Expo Build**: [${buildId.slice(0, 8)}](${buildPageUrl})`);
+  }
   if (runtimeVersion) {
-    lines.push("", `- Native Runtime Fingerprint: \`${runtimeVersion}\``);
+    if (!hasSecondaryBuildLink) {
+      lines.push("");
+    }
+    lines.push(`- Native Runtime Fingerprint: \`${runtimeVersion}\``);
   }
   if (commitShort) {
     lines.push("", `Commit \`${commitShort}\``);
@@ -380,7 +429,7 @@ function body(env = process.env) {
   return lines.filter((l) => l !== null).join("\n");
 }
 
-async function main(env = process.env) {
+async function main(env = process.env, deps = {}) {
   if (!hasAuthCredentials(env)) {
     console.warn(
       "Neither GitHub App credentials (SYNX_GITHUB_APP_ID / SYNX_GITHUB_APP_PRIVATE_KEY) nor SYNX_GITHUB_COMMENT_TOKEN not set; skipping GitHub comment."
@@ -392,20 +441,37 @@ async function main(env = process.env) {
     console.warn("No commit SHA (manual run?); skipping GitHub comment.");
     return;
   }
-  const auth = await getInstallationToken(env);
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
+  const fsImpl = deps.fsImpl || fs;
+  const auth = await getInstallationToken(env, fetchImpl, fsImpl);
   if (!auth) {
     console.warn("GitHub credentials unavailable; skipping GitHub comment.");
     return;
   }
   const token = auth.token;
   const resolvedEnv = { ...env };
-  if (resolvedEnv.BUILD_STATUS === "success" && resolvedEnv.BUILD_ID && !resolvedEnv.BUILD_ARTIFACT_URL) {
-    resolvedEnv.BUILD_ARTIFACT_URL = fetchBuildArtifactUrl(resolvedEnv.BUILD_ID) || "";
+  const resolveArtifact =
+    deps.resolveArtifactUrl ||
+    ((id, targetEnv) => fetchBuildArtifactUrl(id, targetEnv, fetchImpl));
+  if (
+    resolvedEnv.BUILD_STATUS === "success" &&
+    typeof resolvedEnv.BUILD_ID === "string" &&
+    resolvedEnv.BUILD_ID.trim() &&
+    !isValidHttpUrl(resolvedEnv.BUILD_ARTIFACT_URL)
+  ) {
+    resolvedEnv.BUILD_ARTIFACT_URL =
+      (await resolveArtifact(resolvedEnv.BUILD_ID, resolvedEnv)) || "";
   }
-  if (resolvedEnv.UPDATE_ID && resolvedEnv.MATCHED_BUILD_ID && !resolvedEnv.MATCHED_BUILD_ARTIFACT_URL) {
-    resolvedEnv.MATCHED_BUILD_ARTIFACT_URL = fetchBuildArtifactUrl(resolvedEnv.MATCHED_BUILD_ID) || "";
+  if (
+    resolvedEnv.UPDATE_ID &&
+    typeof resolvedEnv.MATCHED_BUILD_ID === "string" &&
+    resolvedEnv.MATCHED_BUILD_ID.trim() &&
+    !isValidHttpUrl(resolvedEnv.MATCHED_BUILD_ARTIFACT_URL)
+  ) {
+    resolvedEnv.MATCHED_BUILD_ARTIFACT_URL =
+      (await resolveArtifact(resolvedEnv.MATCHED_BUILD_ID, resolvedEnv)) || "";
   }
-  const pulls = await gh(`/commits/${commitSha}/pulls`, {}, resolvedEnv, token);
+  const pulls = await gh(`/commits/${commitSha}/pulls`, {}, resolvedEnv, token, fetchImpl);
   const pr = pulls.find((p) => p.merged_at) || pulls[0];
   const commentBody = body(resolvedEnv);
   if (pr) {
@@ -413,7 +479,8 @@ async function main(env = process.env) {
       `/issues/${pr.number}/comments`,
       { method: "POST", body: JSON.stringify({ body: commentBody }) },
       resolvedEnv,
-      token
+      token,
+      fetchImpl
     );
     console.log(`Commented on pull request (${auth.source}): ${c.html_url}`);
   } else {
@@ -421,7 +488,8 @@ async function main(env = process.env) {
       `/commits/${commitSha}/comments`,
       { method: "POST", body: JSON.stringify({ body: commentBody }) },
       resolvedEnv,
-      token
+      token,
+      fetchImpl
     );
     console.log(`Commented on commit (${auth.source}): ${c.html_url}`);
   }

@@ -83,6 +83,7 @@ jobs:
     # - Preferred (posts as sYnVerse-Gemini[bot]): SYNX_GITHUB_APP_ID,
     #   SYNX_GITHUB_APP_PRIVATE_KEY, and optional SYNX_GITHUB_APP_INSTALLATION_ID
     # - Fallback: SYNX_GITHUB_COMMENT_TOKEN
+    # - EXPO_TOKEN is provided by EAS for resolving direct APK artifact URLs via GraphQL
     environment: preview
     env:
       BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
