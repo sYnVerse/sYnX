@@ -513,6 +513,13 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
     await syncAllWidgets(qc);
     expect(getPinnedSnapshot().listId).toBe("");
+    expect(getPinnedSnapshot().isLoggedIn).toBe(true);
+
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
+    mocks.getAccessToken.mockResolvedValueOnce(null);
+    await syncAllWidgets(qc);
+    expect(getPinnedSnapshot().listId).toBe("");
+    expect(getPinnedSnapshot().isLoggedIn).toBe(false);
   });
 
   it("checks the server before replaying widget check-off and restores the row open when open subtasks exist (#285)", async () => {

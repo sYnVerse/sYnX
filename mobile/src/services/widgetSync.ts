@@ -589,6 +589,14 @@ export async function syncActiveList(
   }
 }
 
+async function buildEmptyPinnedSnapshot(): Promise<ListWidgetSnapshot> {
+  const token = await secureSessionStore.getAccessToken().catch(() => null);
+  return {
+    ...initialPinnedSnapshot,
+    isLoggedIn: Boolean(token),
+  };
+}
+
 /**
  * Syncs the pinned list to PinnedListWidget snapshot.
  * Pass listId: null to reset PinnedListWidget to its empty/unpinned state.
@@ -602,14 +610,14 @@ export async function syncPinnedList(
 ): Promise<void> {
   try {
     if (listId === null) {
-      pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
+      pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 
     const pinnedConfig = await getPinnedWidgetConfig();
     const targetId = listId || pinnedConfig?.listId;
     if (!targetId) {
-      pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
+      pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 
@@ -618,7 +626,7 @@ export async function syncPinnedList(
 
     if (meta.isArchived) {
       await setPinnedWidgetConfig(null);
-      pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
+      pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 

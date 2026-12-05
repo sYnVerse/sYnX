@@ -30,6 +30,12 @@ describe("switching the Pinned List widget's list (#108)", () => {
     expect(pinnedWidgetSource).toContain("target={`open:synx://list/${props.listId}`}");
   });
 
+  it("routes the signed-in unpinned state CTA to the pick link instead of the generic root link", () => {
+    expect(pinnedWidgetSource).toContain("const isUnpinnedSignedIn = Boolean(props?.isLoggedIn && !props?.listId);");
+    expect(pinnedWidgetSource).toContain(`isUnpinnedSignedIn ? 'open:${PICK_PINNED_LIST_URL}' : 'open:synx://'`);
+    expect(pinnedWidgetSource).toContain("isUnpinnedSignedIn ? 'Choose a list' : 'Open sYnX'");
+  });
+
   it("leaves the Active List widget without a switch button", () => {
     expect(currentWidgetSource).not.toContain("pick-pinned-list");
   });
