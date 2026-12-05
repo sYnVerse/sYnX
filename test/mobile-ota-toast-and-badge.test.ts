@@ -271,11 +271,6 @@ const harness = vi.hoisted(() => {
 const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
   const appStateListeners: ((s: string) => void)[] = [];
-  const makeComp = (name: string) => {
-    const C = ({ children, ...p }: any) => harness.reactMock.createElement(name, p, children);
-    (C as any).displayName = name;
-    return C;
-  };
   const icon = (name: string) => () => harness.reactMock.createElement(name, {});
 
   return {
@@ -290,16 +285,16 @@ const mocks = vi.hoisted(() => {
           return { remove: vi.fn() };
         }),
       },
-      View: makeComp("View"),
-      Text: makeComp("Text"),
-      TouchableOpacity: makeComp("TouchableOpacity"),
-      ActivityIndicator: makeComp("ActivityIndicator"),
+      View: "View",
+      Text: "Text",
+      TouchableOpacity: "TouchableOpacity",
+      ActivityIndicator: "ActivityIndicator",
       Alert: { alert: vi.fn() },
       Animated: {
         Value: class {
           setValue() {}
         },
-        View: makeComp("AnimatedView"),
+        View: "AnimatedView",
         timing: () => ({ start: (cb?: () => void) => cb?.() }),
       },
       StyleSheet: { create: (s: any) => s },
@@ -372,10 +367,10 @@ vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 vi.mock("expo-linking", () => mocks.linking);
 vi.mock("../node_modules/expo-linking", () => mocks.linking);
-vi.mock("expo-blur", () => ({ BlurView: ({ children, ...p }: any) => harness.reactMock.createElement("BlurView", p, children) }));
+vi.mock("expo-blur", () => ({ BlurView: "BlurView" }));
 vi.mock("expo-haptics", () => ({ impactAsync: vi.fn(async () => {}), ImpactFeedbackStyle: { Light: "light" } }));
 vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaView: ({ children, ...p }: any) => harness.reactMock.createElement("SafeAreaView", p, children),
+  SafeAreaView: "SafeAreaView",
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 vi.mock("lucide-react-native", () => mocks.icons);

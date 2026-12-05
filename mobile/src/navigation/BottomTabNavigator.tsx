@@ -92,7 +92,7 @@ const MainAppContent: React.FC = () => {
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState);
   const [appOpenSeq, setAppOpenSeq] = useState(1);
-  const promptedOpenSeqRef = useRef<number | null>(null);
+  const promptedOpenKeyRef = useRef<string | null>(null);
   const otaToastShownRef = useRef(false);
   const appStateRef = useRef(AppState.currentState);
   const activeListIdRef = useRef<string | null>(null);
@@ -346,13 +346,14 @@ const MainAppContent: React.FC = () => {
       skippedUpdateId: updateState.skippedOtaUpdateId,
       isNativeBlocking: updateState.nativeUpdate.isBlocking,
     });
-    if (!canShow || promptedOpenSeqRef.current === appOpenSeq) {
+    const pendingId = updateState.pendingUpdateId;
+    const promptKey = `${appOpenSeq}:${pendingId ?? "__pending__"}`;
+    if (!canShow || promptedOpenKeyRef.current === promptKey) {
       return;
     }
 
-    promptedOpenSeqRef.current = appOpenSeq;
+    promptedOpenKeyRef.current = promptKey;
     otaToastShownRef.current = true;
-    const pendingId = updateState.pendingUpdateId;
     const message = updateState.isRollBackToEmbedded
       ? "Rollback update ready to apply"
       : "Update downloaded — restart to apply";
