@@ -54,7 +54,7 @@ const mocks = vi.hoisted(() => {
       get: vi.fn<(...args: any[]) => any>(async () => ({ data: { updateRequired: false } })),
     },
     asyncStorage: {
-      getItem: vi.fn(async () => null),
+      getItem: vi.fn(async (): Promise<string | null> => null),
       setItem: vi.fn(async () => {}),
       removeItem: vi.fn(async () => {}),
     },
@@ -96,6 +96,10 @@ import {
   dismissNativeUpdatePrompt,
   markNativeUpdateRequired,
   clearNativeUpdateRequired,
+  hydrateSkippedOtaUpdateId,
+  skipPendingOtaUpdateToast,
+  clearSkippedOtaUpdateToast,
+  SKIPPED_OTA_UPDATE_ID_KEY,
 } from "../mobile/src/services/updates";
 
 describe("mobile updates service", () => {
@@ -731,6 +735,110 @@ describe("mobile updates service", () => {
       const result = await checkForUpdate({ manual: true });
       expect(result.hasUpdate).toBe(false);
       expect(result.isNativeUpdateRequired).toBe(true);
+    });
+  });
+
+  describe("OTA pending update ID & skip persistence", () => {
+    it("captures pendingUpdateId from fetchUpdateAsync, native context, and hook bridge", async () => {
+      mocks.updates.isEnabled = true;
+      mocks.updates.checkForUpdateAsync.mockResolvedValueOnce({
+        isAvailable: true,
+        isRollBackToEmbedded: false,
+      });
+      mocks.updates.fetchUpdateAsync.mockResolvedValueOnce({
+        isNew: true,
+        isRollBackToEmbedded: false,
+        manifest: { id: "ota-manifest-1" },
+      } as any);
+
+      await checkForUpdate({ manual: true });
+      expect(getUpdateState().pendingUpdateId).toBe("ota-manifest-1");
+
+      syncNativeUpdateContext({
+        isUpdatePending: true,
+        downloadedManifest: { id: "ota-manifest-2" },
+      });
+      expect(getUpdateState().pendingUpdateId).toBe("ota-manifest-2");
+
+      bridgeNativeUpdatesState({
+        isUpdatePending: false,
+        isUpdateAvailable: false,
+      });
+      expect(getUpdateState().pendingUpdateId).toBeNull();
+    });
+
+    it("hydrates, persists, and clears skipped OTA update IDs", async () => {
+      mocks.asyncStorage.getItem.mockResolvedValueOnce("ota-skipped-1");
+      await hydrateSkippedOtaUpdateId();
+      expect(getUpdateState().skippedOtaUpdateLoaded).toBe(true);
+      expect(getUpdateState().skippedOtaUpdateId).toBe("ota-skipped-1");
+
+      await skipPendingOtaUpdateToast("ota-skipped-2");
+      expect(mocks.asyncStorage.setItem).toHaveBeenCalledWith(
+        SKIPPED_OTA_UPDATE_ID_KEY,
+        "ota-skipped-2"
+      );
+      expect(getUpdateState().skippedOtaUpdateId).toBe("ota-skipped-2");
+
+      await clearSkippedOtaUpdateToast();
+      expect(mocks.asyncStorage.removeItem).toHaveBeenCalledWith(SKIPPED_OTA_UPDATE_ID_KEY);
+      expect(getUpdateState().skippedOtaUpdateId).toBeNull();
+    });
+
+    it("preserves pendingUpdateId and isUpdatePending when checkForUpdate runs with an update already pending", async () => {
+      mocks.updates.isEnabled = true;
+      syncNativeUpdateContext({
+        isUpdatePending: true,
+        downloadedManifest: { id: "ota-already-downloaded" },
+      });
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+
+      // Subsequent native sync without manifest metadata should not clobber real manifest ID
+      syncNativeUpdateContext({ isUpdatePending: true });
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+
+      // checkForUpdateAsync returning isAvailable: false must not wipe pendingUpdateId
+      mocks.updates.checkForUpdateAsync.mockResolvedValueOnce({
+        isAvailable: false,
+        isRollBackToEmbedded: false,
+      });
+      const resNoNew = await checkForUpdate({ manual: true });
+      expect(resNoNew.hasUpdate).toBe(true);
+      expect(getUpdateState().isUpdatePending).toBe(true);
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+
+      // checkForUpdateAsync returning isAvailable: true with fetchUpdateAsync isNew: false must keep pending state
+      mocks.updates.checkForUpdateAsync.mockResolvedValueOnce({
+        isAvailable: true,
+        isRollBackToEmbedded: false,
+      });
+      mocks.updates.fetchUpdateAsync.mockResolvedValueOnce({
+        isNew: false,
+        isRollBackToEmbedded: false,
+      });
+      const resAlreadyFetched = await checkForUpdate({ manual: true });
+      expect(resAlreadyFetched.hasUpdate).toBe(true);
+      expect(getUpdateState().isUpdatePending).toBe(true);
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+    });
+
+    it("does not let an in-flight hydrateSkippedOtaUpdateId overwrite a concurrent clear or skip", async () => {
+      let resolveRead: (val: string | null) => void = () => {};
+      mocks.asyncStorage.getItem.mockReturnValueOnce(
+        new Promise<string | null>((resolve) => {
+          resolveRead = resolve;
+        })
+      );
+
+      const hydratePromise = hydrateSkippedOtaUpdateId();
+      await clearSkippedOtaUpdateToast();
+      expect(getUpdateState().skippedOtaUpdateLoaded).toBe(true);
+      expect(getUpdateState().skippedOtaUpdateId).toBeNull();
+
+      resolveRead("ota-stale-skipped");
+      const hydrated = await hydratePromise;
+      expect(hydrated).toBeNull();
+      expect(getUpdateState().skippedOtaUpdateId).toBeNull();
     });
   });
 });

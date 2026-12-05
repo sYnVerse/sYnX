@@ -1,5 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import {
+  AppState,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+  Platform,
+} from "react-native";
 import * as Linking from "expo-linking";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TasksScreen } from "../screens/TasksScreen";
@@ -16,13 +25,34 @@ import { ScreenContainer } from "../components/ScreenContainer";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { PushPromptProvider } from "../context/PushPromptContext";
+import { useToast } from "../context/ToastContext";
 import { typography } from "../theme/theme";
-import { parseDeepLinkUrl, type TodoList } from "../shared";
+import {
+  APP_UPDATE_NOTIFICATION_KIND_OTA,
+  isHttpsUpdateUrl,
+  parseDeepLinkUrl,
+  shouldShowPendingOtaToast,
+  shouldShowSettingsUpdateBadge,
+  type TodoList,
+} from "../shared";
 import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
 import { syncActiveList } from "../services/widgetSync";
 import { completeWelcomeForNewInstall, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
 import { subscribeToTaskCompleteRequests } from "../services/taskCompleteRequests";
+import { subscribeToUpdateNotificationRequests } from "../services/updateNotificationRequests";
 import { setNotificationNavigationHandler } from "../services/accountSwitchBridge";
+import {
+  checkForUpdate,
+  checkNativeAppUpdate,
+  clearSkippedOtaUpdateToast,
+  getNativeUpdateOpenAction,
+  getUpdateState,
+  hydrateSkippedOtaUpdateId,
+  reloadToApplyUpdate,
+  skipPendingOtaUpdateToast,
+  subscribeUpdateState,
+  type UpdateState,
+} from "../services/updates";
 import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
@@ -55,11 +85,17 @@ const MainAppContent: React.FC = () => {
     isLoading,
   } = useAuth();
   const { theme } = useTheme();
+  const { showToast, showError, dismissToast } = useToast();
   const [testLoginError, setTestLoginError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
   const [activeListId, setActiveListId] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState);
+  const [appOpenSeq, setAppOpenSeq] = useState(1);
+  const promptedOpenKeyRef = useRef<string | null>(null);
+  const otaToastShownRef = useRef(false);
+  const appStateRef = useRef(AppState.currentState);
   const activeListIdRef = useRef<string | null>(null);
   useEffect(() => {
     activeListIdRef.current = activeListId;
@@ -182,6 +218,204 @@ const MainAppContent: React.FC = () => {
       syncActiveList(activeListId, undefined, undefined, queryClient).catch(() => {});
     }
   }, [activeListId, queryClient]);
+
+  useEffect(() => {
+    void hydrateSkippedOtaUpdateId();
+    return subscribeUpdateState(setUpdateState);
+  }, []);
+
+  useEffect(() => {
+    appStateRef.current = AppState.currentState;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      const prev = appStateRef.current;
+      appStateRef.current = nextState;
+      if ((prev === "background" || prev === "inactive") && nextState === "active") {
+        setAppOpenSeq((seq) => seq + 1);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    return subscribeToUpdateNotificationRequests((tap) => {
+      if (tap.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
+        void (async () => {
+          await clearSkippedOtaUpdateToast();
+          setAppOpenSeq((seq) => seq + 1);
+          const result = await checkForUpdate({ manual: true });
+          if (result.isNativeUpdateRequired) {
+            setActiveTab("settings");
+            return;
+          }
+          if (!result.hasUpdate) {
+            if (result.error) {
+              showError(result.error);
+              setActiveTab("settings");
+            }
+          }
+        })();
+        return;
+      }
+
+      void (async () => {
+        const nativeResult = await checkNativeAppUpdate();
+        const directUrl = tap.downloadUrl?.trim();
+        if (isHttpsUpdateUrl(directUrl) && typeof Linking.openURL === "function") {
+          try {
+            await Linking.openURL(directUrl);
+            return;
+          } catch (err) {
+            console.warn("[updates] Could not open update notification URL:", directUrl, err);
+          }
+        }
+        const action = getNativeUpdateOpenAction(nativeResult, {
+          platform: Platform.OS,
+          channel: getUpdateState().channel,
+        });
+        if (action.type === "open_urls" && typeof Linking.openURL === "function") {
+          for (const url of action.urls) {
+            try {
+              await Linking.openURL(url);
+              return;
+            } catch (err) {
+              console.warn("[updates] Could not open fallback update URL:", url, err);
+            }
+          }
+        }
+        setActiveTab("settings");
+      })();
+    });
+  }, [showError]);
+
+  const executeOtaRestartFromToast = useCallback(async () => {
+    const runReload = async () => {
+      const ok = await reloadToApplyUpdate();
+      if (!ok) {
+        showError("Could not restart app.");
+      }
+    };
+
+    if (activeTab === "settings" && settingsDirty && settingsActions) {
+      Alert.alert(
+        "Unsaved Settings",
+        "You have unsaved changes. Would you like to save or discard your changes before restarting?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Discard & Restart",
+            style: "destructive",
+            onPress: () => {
+              settingsActions.reset();
+              void runReload();
+            },
+          },
+          {
+            text: "Save & Restart",
+            onPress: async () => {
+              const saved = await settingsActions.save();
+              if (saved) {
+                void runReload();
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    await runReload();
+  }, [activeTab, settingsDirty, settingsActions, showError]);
+
+  const executeOtaRestartRef = useRef(executeOtaRestartFromToast);
+  useEffect(() => {
+    executeOtaRestartRef.current = executeOtaRestartFromToast;
+  }, [executeOtaRestartFromToast]);
+
+  useEffect(() => {
+    const hideOtaToast = () => {
+      if (otaToastShownRef.current) {
+        otaToastShownRef.current = false;
+        dismissToast("ota-pending-update");
+      }
+    };
+
+    if (!token) {
+      promptedOpenKeyRef.current = null;
+      hideOtaToast();
+      return;
+    }
+
+    if (!updateState.isUpdatePending || listLoading || !activeListId) {
+      hideOtaToast();
+      return;
+    }
+
+    if (!updateState.skippedOtaUpdateLoaded) {
+      return;
+    }
+
+    const canShow = shouldShowPendingOtaToast({
+      isUpdatePending: updateState.isUpdatePending,
+      pendingUpdateId: updateState.pendingUpdateId,
+      skippedUpdateId: updateState.skippedOtaUpdateId,
+      isNativeBlocking: updateState.nativeUpdate.isBlocking,
+    });
+    if (!canShow) {
+      hideOtaToast();
+      return;
+    }
+
+    const pendingId = updateState.pendingUpdateId;
+    const promptKey = `${appOpenSeq}:${pendingId ?? "__pending__"}`;
+    if (promptedOpenKeyRef.current === promptKey) {
+      return;
+    }
+
+    promptedOpenKeyRef.current = promptKey;
+    otaToastShownRef.current = true;
+    const message = updateState.isRollBackToEmbedded
+      ? "Rollback update ready to apply"
+      : "Update downloaded — restart to apply";
+
+    showToast(message, "info", {
+      id: "ota-pending-update",
+      durationMs: null,
+      actions: [
+        {
+          label: "Restart",
+          testID: "ota-toast-restart",
+          onPress: () => {
+            otaToastShownRef.current = false;
+            void executeOtaRestartRef.current();
+          },
+        },
+        {
+          label: "Skip",
+          variant: "ghost",
+          testID: "ota-toast-skip",
+          onPress: () => {
+            otaToastShownRef.current = false;
+            void skipPendingOtaUpdateToast(pendingId);
+          },
+        },
+      ],
+    });
+  }, [
+    token,
+    listLoading,
+    activeListId,
+    updateState.isUpdatePending,
+    updateState.pendingUpdateId,
+    updateState.skippedOtaUpdateId,
+    updateState.skippedOtaUpdateLoaded,
+    updateState.isRollBackToEmbedded,
+    updateState.nativeUpdate.isBlocking,
+    appOpenSeq,
+    showToast,
+    dismissToast,
+  ]);
 
   const switchTabWithRefresh = (targetTab: TabType) => {
     setActiveTab(targetTab);
@@ -700,7 +934,14 @@ const MainAppContent: React.FC = () => {
           )}
         </ScreenContainer>
 
-        <FloatingTabBar activeTab={activeTab} onTabChange={handleTabSwitch} />
+        <FloatingTabBar
+          activeTab={activeTab}
+          onTabChange={handleTabSwitch}
+          settingsBadge={shouldShowSettingsUpdateBadge({
+            isUpdatePending: updateState.isUpdatePending,
+            isNativeUpdateRequired: updateState.nativeUpdate.isUpdateRequired,
+          })}
+        />
       </View>
     </PushPromptProvider>
   );

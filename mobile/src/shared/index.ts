@@ -4,6 +4,7 @@ import {
   normalizeRecurrence,
   type RecurrencePattern,
 } from "./recurrence";
+import { isHttpsUpdateUrl } from "./native-update";
 
 // Share mode enum definition
 export type ShareMode = "private" | "public_read" | "public_edit";
@@ -296,9 +297,40 @@ export type UpdateShareModeInput = v.InferOutput<typeof UpdateShareModeSchema>;
 export const RegisterDeviceTokenSchema = v.object({
   token: v.pipe(v.string(), v.minLength(1, "Push token is required")),
   platform: v.pipe(v.string(), v.minLength(1, "Platform is required")),
+  channel: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
+  runtimeVersion: v.optional(
+    v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))
+  ),
+  appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
+  buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
 });
 
 export type RegisterDeviceTokenInput = v.InferOutput<typeof RegisterDeviceTokenSchema>;
+
+export const NotifyMobileUpdateSchema = v.object({
+  kind: v.picklist(["ota", "native_build"]),
+  platform: v.optional(v.picklist(["android", "ios"]), "android"),
+  channel: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+  runtimeVersion: v.optional(
+    v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))
+  ),
+  updateId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))),
+  appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
+  buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+  downloadUrl: v.optional(
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.trim(),
+        v.minLength(1),
+        v.maxLength(1024),
+        v.check((value) => isHttpsUpdateUrl(value), "downloadUrl must be a valid https:// URL")
+      )
+    )
+  ),
+});
+
+export type NotifyMobileUpdateInput = v.InferOutput<typeof NotifyMobileUpdateSchema>;
 
 export const SetCompletionDurationSchema = v.object({
   durationMinutes: v.pipe(

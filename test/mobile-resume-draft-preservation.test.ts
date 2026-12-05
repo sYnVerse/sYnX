@@ -479,6 +479,7 @@ const mocks = vi.hoisted(() => {
 
   const linkingMod = {
     getInitialURL: vi.fn(async () => null),
+    openURL: vi.fn(async () => {}),
     addEventListener: vi.fn((_: string, cb: (e: { url: string }) => void) => {
       linkingListeners.push(cb);
       return { remove: vi.fn() };
@@ -610,6 +611,90 @@ vi.mock("../mobile/src/services/calendar", () => ({
 }));
 vi.mock("../mobile/src/components/NativeUpdateBanner", () => ({
   NativeUpdateBanner: () => null,
+}));
+vi.mock("../mobile/src/services/updates", () => ({
+  getUpdateState: () => ({
+    isEnabled: false,
+    isChecking: false,
+    isDownloading: false,
+    isUpdateAvailable: false,
+    isUpdatePending: false,
+    isRollBackToEmbedded: false,
+    isEmergencyLaunch: false,
+    isEmbeddedLaunch: true,
+    lastCheckedAt: null,
+    updateError: null,
+    runtimeVersion: null,
+    updateId: null,
+    pendingUpdateId: null,
+    skippedOtaUpdateId: null,
+    skippedOtaUpdateLoaded: true,
+    channel: null,
+    nativeAppVersion: "4.2.0",
+    nativeBuildVersion: "31",
+    nativeUpdate: {
+      isUpdateRequired: false,
+      isBlocking: false,
+      reason: null,
+      message: null,
+      downloadUrl: "https://synx.christran.io/download/android",
+      latestVersion: null,
+      latestBuildVersion: null,
+      latestRuntimeVersion: null,
+      playStoreUrl: null,
+      appStoreId: null,
+      iosDownloadUrl: null,
+      androidPackageId: null,
+      isDismissed: false,
+      fromServer: false,
+    },
+  }),
+  subscribeUpdateState: (cb: any) => {
+    cb({
+      isEnabled: false,
+      isChecking: false,
+      isDownloading: false,
+      isUpdateAvailable: false,
+      isUpdatePending: false,
+      isRollBackToEmbedded: false,
+      isEmergencyLaunch: false,
+      isEmbeddedLaunch: true,
+      lastCheckedAt: null,
+      updateError: null,
+      runtimeVersion: null,
+      updateId: null,
+      pendingUpdateId: null,
+      skippedOtaUpdateId: null,
+      skippedOtaUpdateLoaded: true,
+      channel: null,
+      nativeAppVersion: "4.2.0",
+      nativeBuildVersion: "31",
+      nativeUpdate: {
+        isUpdateRequired: false,
+        isBlocking: false,
+        reason: null,
+        message: null,
+        downloadUrl: "https://synx.christran.io/download/android",
+        latestVersion: null,
+        latestBuildVersion: null,
+        latestRuntimeVersion: null,
+        playStoreUrl: null,
+        appStoreId: null,
+        iosDownloadUrl: null,
+        androidPackageId: null,
+        isDismissed: false,
+        fromServer: false,
+      },
+    });
+    return () => {};
+  },
+  hydrateSkippedOtaUpdateId: vi.fn(async () => null),
+  skipPendingOtaUpdateToast: vi.fn(async () => {}),
+  clearSkippedOtaUpdateToast: vi.fn(async () => {}),
+  checkForUpdate: vi.fn(async () => ({ hasUpdate: false })),
+  checkNativeAppUpdate: vi.fn(async () => ({ isUpdateRequired: false })),
+  reloadToApplyUpdate: vi.fn(async () => true),
+  getNativeUpdateOpenAction: vi.fn(() => ({ type: "open_urls", urls: [] })),
 }));
 vi.mock("../mobile/src/context/PushPromptContext", () => ({
   PushPromptProvider: ({ children }: any) => children,

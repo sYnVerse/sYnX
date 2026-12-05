@@ -1,0 +1,508 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { env } from "cloudflare:test";
+import { RouterContextProvider } from "react-router";
+import { action as devicesAction } from "../backend/api/v1/devices";
+import { action as updateNotifyAction } from "../backend/api/v1/mobile.update-notify";
+import { handleApiRequest } from "../backend/api/router";
+import { cloudflareContext } from "../backend/services/context.server";
+import { shouldResolveApiAuth } from "../backend/services/auth-context.server";
+import { mintLocalTestToken } from "../backend/services/auth.server";
+import {
+  APP_UPDATE_NOTIFICATION_CHANNEL,
+  APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+  APP_UPDATE_NOTIFICATION_KIND_OTA,
+  extractMobileUpdateNotificationTap,
+  extractNotificationTapTarget,
+  shouldShowPendingOtaToast,
+  shouldShowSettingsUpdateBadge,
+} from "../shared";
+import { main as notifyMain, buildNotifyRequestPayload } from "../mobile/scripts/notify-mobile-update.js";
+
+async function makeTempServiceAccountJson(): Promise<string> {
+  const keyPair = (await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"]
+  )) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey));
+  let binary = "";
+  for (let i = 0; i < pkcs8.byteLength; i++) {
+    binary += String.fromCharCode(pkcs8[i]);
+  }
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(binary)}\n-----END PRIVATE KEY-----`;
+  return JSON.stringify({
+    project_id: "synx-test",
+    client_email: "fcm@synx-test.iam.gserviceaccount.com",
+    private_key: pem,
+  });
+}
+
+function createProvider(envOverrides: Record<string, unknown> = {}): RouterContextProvider {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, {
+    env: { DB: env.DB, ...envOverrides } as unknown as Env,
+    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+  });
+  return provider;
+}
+
+describe("OTA and native build push notifications", () => {
+  beforeEach(async () => {
+    await env.DB.exec("DELETE FROM device_tokens");
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await env.DB.exec("DELETE FROM device_tokens");
+  });
+
+  it("classifies /api/v1/mobile/update-notify as handling its own bearer secret", () => {
+    expect(shouldResolveApiAuth("/api/v1/mobile/update-notify")).toBe(false);
+  });
+
+  it("persists device channel, runtimeVersion, appVersion, and buildVersion via POST /api/v1/devices", async () => {
+    const localEnv = { ...env, ALLOW_DEV_TEST_AUTH: "true" };
+    const bearer = mintLocalTestToken({ userId: "user-1", email: "user1@e2e.local" });
+
+    // 1. Metadata extracted from X-sYnX-* headers automatically sent by apiClient
+    const headerReq = new Request("http://127.0.0.1:8787/api/v1/devices", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bearer}`,
+        "X-sYnX-Channel": "Preview",
+        "X-sYnX-Runtime-Version": "fp-abc",
+        "X-sYnX-Client-Version": "4.2.0",
+        "X-App-Build": "31",
+      },
+      body: JSON.stringify({ token: "tok-headers", platform: "android" }),
+    });
+    const res1 = (await devicesAction({
+      request: headerReq,
+      context: { cloudflare: { env: localEnv } } as any,
+      params: {},
+    } as any)) as Response;
+    expect(res1.status).toBe(201);
+
+    const row1 = await env.DB.prepare(
+      "SELECT channel, runtime_version, app_version, build_version FROM device_tokens WHERE token = ?"
+    )
+      .bind("tok-headers")
+      .first<{
+        channel: string | null;
+        runtime_version: string | null;
+        app_version: string | null;
+        build_version: number | null;
+      }>();
+    expect(row1).toEqual({
+      channel: "preview",
+      runtime_version: "fp-abc",
+      app_version: "4.2.0",
+      build_version: 31,
+    });
+
+    // 2. Explicit JSON fields override headers and preserve existing metadata when omitted later
+    const bodyReq = new Request("http://127.0.0.1:8787/api/v1/devices", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bearer}`,
+      },
+      body: JSON.stringify({
+        token: "tok-headers",
+        platform: "android",
+        channel: "production",
+        runtimeVersion: "fp-prod",
+        appVersion: "4.2.1",
+        buildVersion: 33,
+      }),
+    });
+    expect(
+      ((await devicesAction({
+        request: bodyReq,
+        context: { cloudflare: { env: localEnv } } as any,
+        params: {},
+      } as any)) as Response).status
+    ).toBe(201);
+
+    const row2 = await env.DB.prepare(
+      "SELECT channel, runtime_version, app_version, build_version FROM device_tokens WHERE token = ?"
+    )
+      .bind("tok-headers")
+      .first();
+    expect(row2).toEqual({
+      channel: "production",
+      runtime_version: "fp-prod",
+      app_version: "4.2.1",
+      build_version: 33,
+    });
+  });
+
+  it("enforces MOBILE_UPDATE_NOTIFY_SECRET and payload validation on POST /api/v1/mobile/update-notify", async () => {
+    const noSecretRes = await handleApiRequest(
+      new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer secret" },
+        body: JSON.stringify({ kind: "ota", channel: "preview", runtimeVersion: "fp-1" }),
+      }),
+      createProvider()
+    );
+    expect(noSecretRes?.status).toBe(503);
+
+    const badAuthRes = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer wrong" },
+        body: JSON.stringify({ kind: "ota", channel: "preview", runtimeVersion: "fp-1" }),
+      }),
+      context: { cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "top-secret" } } } as any,
+      params: {},
+    } as any);
+    expect(badAuthRes.status).toBe(401);
+
+    const missingRuntimeRes = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer top-secret" },
+        body: JSON.stringify({ kind: "ota", channel: "preview" }),
+      }),
+      context: { cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "top-secret" } } } as any,
+      params: {},
+    } as any);
+    expect(missingRuntimeRes.status).toBe(400);
+
+    const wrongMethodRes = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer top-secret" },
+        body: JSON.stringify({ kind: "ota", channel: "preview", runtimeVersion: "fp-1" }),
+      }),
+      context: { cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "top-secret" } } } as any,
+      params: {},
+    } as any);
+    expect(wrongMethodRes.status).toBe(405);
+
+    const badUrlRes = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer top-secret" },
+        body: JSON.stringify({
+          kind: "native_build",
+          channel: "preview",
+          buildVersion: 32,
+          downloadUrl: "intent://malicious.example/#Intent;end",
+        }),
+      }),
+      context: { cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "top-secret" } } } as any,
+      params: {},
+    } as any);
+    expect(badUrlRes.status).toBe(400);
+  });
+
+  it("sends deduplicated OTA pushes only to devices matching channel and runtimeVersion", async () => {
+    const serviceAccountJson = await makeTempServiceAccountJson();
+    const sentPayloads: any[] = [];
+
+    const insert =
+      "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    // Multi-account device sharing one token on preview/fp-match -> sent once
+    await env.DB.prepare(insert).bind("d1", "u1", "tok-match", "android", 100, "preview", "fp-match", "4.2.0", 31).run();
+    await env.DB.prepare(insert).bind("d2", "u2", "tok-match", "android", 100, "preview", "fp-match", "4.2.0", 31).run();
+    // Different runtime / different channel / untagged / iOS -> excluded
+    await env.DB.prepare(insert).bind("d3", "u3", "tok-old-fp", "android", 100, "preview", "fp-old", "4.1.0", 30).run();
+    await env.DB.prepare(insert).bind("d4", "u4", "tok-prod", "android", 100, "production", "fp-match", "4.2.0", 31).run();
+    await env.DB.prepare(insert).bind("d5", "u5", "tok-null", "android", 100, null, null, null, null).run();
+    await env.DB.prepare(insert).bind("d6", "u6", "tok-ios", "ios", 100, "preview", "fp-match", "4.2.0", 31).run();
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const target = new URL(typeof url === "string" ? url : url.toString());
+      if (target.hostname === "oauth2.googleapis.com") {
+        return new Response(JSON.stringify({ access_token: "ya29.test" }), { status: 200 });
+      }
+      if (target.hostname === "fcm.googleapis.com") {
+        sentPayloads.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ name: "msg/1" }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${target.toString()}`);
+    });
+
+    const res = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer secret-123" },
+        body: JSON.stringify({
+          kind: "ota",
+          platform: "android",
+          channel: "preview",
+          runtimeVersion: "fp-match",
+          updateId: "upd-grp-99",
+        }),
+      }),
+      context: {
+        cloudflare: {
+          env: {
+            ...env,
+            MOBILE_UPDATE_NOTIFY_SECRET: "secret-123",
+            FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+          },
+        },
+      } as any,
+      params: {},
+    } as any);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ targeted: 1, sent: 1, failed: 0 });
+    expect(sentPayloads).toHaveLength(1);
+    expect(sentPayloads[0]).toEqual({
+      message: {
+        token: "tok-match",
+        notification: {
+          title: "sYnX preview update ready",
+          body: "Open sYnX to download and apply the latest update.",
+        },
+        data: {
+          kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+          channel: "preview",
+          runtimeVersion: "fp-match",
+          updateId: "upd-grp-99",
+        },
+        android: {
+          priority: "high",
+          notification: {
+            sound: "default",
+            channel_id: APP_UPDATE_NOTIFICATION_CHANNEL,
+          },
+        },
+      },
+    });
+    fetchSpy.mockRestore();
+  });
+
+  it("sends native_build pushes only to preview devices with an older buildVersion or mismatched runtimeVersion", async () => {
+    const serviceAccountJson = await makeTempServiceAccountJson();
+    const sentTokens: string[] = [];
+    const sentPayloads: any[] = [];
+
+    const insert =
+      "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    // Older buildVersion -> targeted
+    await env.DB.prepare(insert).bind("d1", "u1", "tok-older-build", "android", 100, "preview", "fp-new", "4.1.0", 30).run();
+    // Mismatched runtimeVersion -> targeted
+    await env.DB.prepare(insert).bind("d2", "u2", "tok-older-rt", "android", 100, "preview", "fp-old", "4.2.0", 32).run();
+    // Already up-to-date -> NOT targeted
+    await env.DB.prepare(insert).bind("d3", "u3", "tok-current", "android", 100, "preview", "fp-new", "4.2.0", 32).run();
+    // Production -> NOT targeted
+    await env.DB.prepare(insert).bind("d4", "u4", "tok-prod", "android", 100, "production", "fp-old", "4.0.0", 29).run();
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const target = new URL(typeof url === "string" ? url : url.toString());
+      if (target.hostname === "oauth2.googleapis.com") {
+        return new Response(JSON.stringify({ access_token: "ya29.test" }), { status: 200 });
+      }
+      if (target.hostname === "fcm.googleapis.com") {
+        const parsed = JSON.parse(String(init?.body));
+        sentTokens.push(parsed.message.token);
+        sentPayloads.push(parsed);
+        return new Response(JSON.stringify({ name: "msg/2" }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${target.toString()}`);
+    });
+
+    const res = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer secret-123" },
+        body: JSON.stringify({
+          kind: "native_build",
+          platform: "android",
+          channel: "preview",
+          runtimeVersion: "fp-new",
+          appVersion: "4.2.0",
+          buildVersion: 32,
+          downloadUrl: "https://expo.dev/artifacts/eas/new.apk",
+        }),
+      }),
+      context: {
+        cloudflare: {
+          env: {
+            ...env,
+            MOBILE_UPDATE_NOTIFY_SECRET: "secret-123",
+            FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+          },
+        },
+      } as any,
+      params: {},
+    } as any);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ targeted: 2, sent: 2, failed: 0 });
+    expect(sentTokens.sort()).toEqual(["tok-older-build", "tok-older-rt"]);
+    expect(sentPayloads[0].message.data).toEqual({
+      kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+      channel: "preview",
+      downloadUrl: "https://expo.dev/artifacts/eas/new.apk",
+      runtimeVersion: "fp-new",
+      appVersion: "4.2.0",
+      buildVersion: "32",
+    });
+    fetchSpy.mockRestore();
+  });
+
+  it("extracts update notification taps cleanly without triggering task tap navigation", () => {
+    const otaTapEvent = {
+      actionIdentifier: "expo.modules.notifications.actions.DEFAULT",
+      notification: {
+        request: {
+          identifier: "n-ota-1",
+          content: {
+            data: {
+              kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+              channel: "preview",
+              runtimeVersion: "fp-1",
+              updateId: "upd-1",
+            },
+          },
+        },
+      },
+    };
+    expect(extractMobileUpdateNotificationTap(otaTapEvent)).toEqual({
+      kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+      notificationId: "n-ota-1",
+      channel: "preview",
+      runtimeVersion: "fp-1",
+      updateId: "upd-1",
+    });
+    expect(extractNotificationTapTarget(otaTapEvent)).toBeNull();
+
+    const nativeTapEvent = {
+      actionIdentifier: "expo.modules.notifications.actions.DEFAULT",
+      notification: {
+        request: {
+          identifier: "n-native-1",
+          content: {
+            dataString: JSON.stringify({
+              kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+              channel: "preview",
+              downloadUrl: "https://expo.dev/artifacts/eas/build.apk",
+            }),
+          },
+        },
+      },
+    };
+    expect(extractMobileUpdateNotificationTap(nativeTapEvent)).toEqual({
+      kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+      notificationId: "n-native-1",
+      channel: "preview",
+      downloadUrl: "https://expo.dev/artifacts/eas/build.apk",
+    });
+    expect(extractNotificationTapTarget(nativeTapEvent)).toBeNull();
+  });
+
+  it("evaluates shouldShowSettingsUpdateBadge and shouldShowPendingOtaToast helpers", () => {
+    expect(shouldShowSettingsUpdateBadge({ isUpdatePending: false, isNativeUpdateRequired: false })).toBe(false);
+    expect(shouldShowSettingsUpdateBadge({ isUpdatePending: true, isNativeUpdateRequired: false })).toBe(true);
+    expect(shouldShowSettingsUpdateBadge({ isUpdatePending: false, isNativeUpdateRequired: true })).toBe(true);
+
+    expect(
+      shouldShowPendingOtaToast({
+        isUpdatePending: true,
+        pendingUpdateId: "upd-1",
+        skippedUpdateId: null,
+      })
+    ).toBe(true);
+    expect(
+      shouldShowPendingOtaToast({
+        isUpdatePending: true,
+        pendingUpdateId: "upd-1",
+        skippedUpdateId: "upd-1",
+      })
+    ).toBe(false);
+    expect(
+      shouldShowPendingOtaToast({
+        isUpdatePending: true,
+        pendingUpdateId: "upd-2",
+        skippedUpdateId: "upd-1",
+      })
+    ).toBe(true);
+    expect(
+      shouldShowPendingOtaToast({
+        isUpdatePending: true,
+        pendingUpdateId: "upd-2",
+        skippedUpdateId: null,
+        isNativeBlocking: true,
+      })
+    ).toBe(false);
+  });
+
+  it("runs notify-mobile-update.js cleanly for skip, OTA, and native_build runs", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await notifyMain({})).toEqual({ skipped: true, reason: "missing_secret" });
+    expect(warnSpy).toHaveBeenCalled();
+
+    const otaPayload = await buildNotifyRequestPayload({
+      UPDATE_ID: "upd-100",
+      UPDATES_JSON: JSON.stringify([{ runtimeVersion: "fp-100" }]),
+      UPDATE_CHANNEL: "preview",
+    });
+    expect(otaPayload).toEqual({
+      kind: "ota",
+      platform: "android",
+      channel: "preview",
+      runtimeVersion: "fp-100",
+      updateId: "upd-100",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "https://api.expo.dev/graphql") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              builds: {
+                byId: {
+                  status: "FINISHED",
+                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/apk-32.apk" },
+                },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === "https://synx.christran.io/api/v1/mobile/update-notify") {
+        return new Response(JSON.stringify({ targeted: 2, sent: 2, failed: 0 }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }) as unknown as typeof fetch;
+
+    const nativeRes = await notifyMain(
+      {
+        MOBILE_UPDATE_NOTIFY_SECRET: "sec-1",
+        EXPO_TOKEN: "expo-tok",
+        BUILD_ID: "bld-32",
+        BUILD_STATUS: "success",
+        APP_VERSION: "4.2.0",
+        APP_BUILD_VERSION: "32",
+        RUNTIME_VERSION: "fp-new",
+        UPDATE_CHANNEL: "preview",
+      },
+      fetchMock
+    );
+
+    expect(nativeRes.skipped).toBe(false);
+    expect(nativeRes.payload).toEqual({
+      kind: "native_build",
+      platform: "android",
+      channel: "preview",
+      runtimeVersion: "fp-new",
+      appVersion: "4.2.0",
+      buildVersion: 32,
+      downloadUrl: "https://expo.dev/artifacts/eas/apk-32.apk",
+    });
+  });
+});
