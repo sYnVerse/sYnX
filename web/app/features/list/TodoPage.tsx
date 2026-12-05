@@ -31,7 +31,7 @@ import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 
 import type { loader as listLoader } from "./loader.server";
-import { useFetcherToast } from "./hooks/useFetcherToast";
+import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
 import { useGuestLists } from "./hooks/useGuestLists";
 import { useProfileSettings } from "./hooks/useProfileSettings";
 import { useListDialogs } from "./hooks/useListDialogs";
@@ -729,6 +729,7 @@ export default function TodoPage({
   useFetcherToast(listFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(completionActionFetcher, showToast);
   useFetcherToast(reorderFetcher, showToast);
+  useEditTaskFetcherToasts(showToast);
 
   const handleReorderTasks = useCallback(
     (orderedIds: string[], parentId?: string | null) => {

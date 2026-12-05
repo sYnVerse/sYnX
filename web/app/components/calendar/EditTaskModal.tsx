@@ -12,6 +12,7 @@ import {
 } from "~/features/list/task-row-badges";
 import { TASK_DURATION_PRESETS } from "~/features/list/components/pickers";
 import { useOptimisticField } from "~/features/list/hooks/useOptimisticField";
+import { EDIT_TASK_FETCHER_KEYS } from "~/features/list/hooks/useFetcherToast";
 import {
   CUSTOM_RECURRENCE_LIMITS,
   CUSTOM_RECURRENCE_UNITS,
@@ -155,12 +156,12 @@ export function EditTaskModal({
   onNotify,
   onOpenTodo,
 }: EditTaskModalProps) {
-  const textFetcher = useFetcher();
-  const priorityFetcher = useFetcher();
-  const reminderFetcher = useFetcher();
-  const recurrenceFetcher = useFetcher();
-  const durationFetcher = useFetcher();
-  const deleteFetcher = useFetcher();
+  const textFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.text });
+  const priorityFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.priority });
+  const reminderFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.reminder });
+  const recurrenceFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.recurrence });
+  const durationFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.duration });
+  const deleteFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.delete });
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } =
     useContext(GuestContext);
   const deleteNeedsApproval =
