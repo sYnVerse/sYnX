@@ -19,7 +19,21 @@
 const EXPO_GRAPHQL = "https://api.expo.dev/graphql";
 const DEFAULT_WORKER_NAME = "synx";
 
+function isValidHttpUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl = globalThis.fetch) {
+  const normalizedBuildId = typeof buildId === "string" ? buildId.trim() : "";
+  if (!normalizedBuildId) {
+    throw new Error("buildId is required to resolve the APK URL");
+  }
   const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
   if (!token) {
     throw new Error("EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve the APK URL");
@@ -32,8 +46,10 @@ async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl =
           id
           platform
           status
+          expirationDate
           artifacts {
             buildUrl
+            applicationArchiveUrl
           }
         }
       }
@@ -46,7 +62,7 @@ async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl =
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ query, variables: { buildId } }),
+    body: JSON.stringify({ query, variables: { buildId: normalizedBuildId } }),
   });
 
   if (!res.ok) {
@@ -58,9 +74,24 @@ async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl =
     throw new Error(`Expo GraphQL errors: ${JSON.stringify(payload.errors)}`);
   }
 
-  const buildUrl = payload?.data?.builds?.byId?.artifacts?.buildUrl;
-  if (!buildUrl || typeof buildUrl !== "string") {
-    throw new Error(`No artifacts.buildUrl for build ${buildId}`);
+  const build = payload?.data?.builds?.byId;
+  if (!build) {
+    throw new Error(`Build ${normalizedBuildId} not found`);
+  }
+  if (build.status && build.status !== "FINISHED") {
+    throw new Error(`Build ${normalizedBuildId} has status ${build.status} (expected FINISHED)`);
+  }
+  if (build.expirationDate) {
+    const expiresAt = Date.parse(build.expirationDate);
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+      throw new Error(`Build ${normalizedBuildId} artifact expired at ${build.expirationDate}`);
+    }
+  }
+
+  const candidate = build.artifacts?.buildUrl || build.artifacts?.applicationArchiveUrl;
+  const buildUrl = typeof candidate === "string" ? candidate.trim() : "";
+  if (!isValidHttpUrl(buildUrl)) {
+    throw new Error(`No artifacts.buildUrl for build ${normalizedBuildId}`);
   }
   return buildUrl;
 }
@@ -168,4 +199,5 @@ module.exports = {
   updateCloudflareAndroidDownloadUrl,
   resolveDownloadUrl,
   hasCloudflareCredentials,
+  isValidHttpUrl,
 };
