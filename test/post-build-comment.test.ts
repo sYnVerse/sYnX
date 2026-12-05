@@ -5,9 +5,19 @@ import {
   main,
   parseUpdateRuntimeVersion,
   normalizePrivateKey,
+  loadPrivateKey,
   createAppJwt,
   getInstallationToken,
+  INVALID_PRIVATE_KEY_CODE,
 } from "../mobile/scripts/post-build-comment.js";
+
+function verifyJwtSignature(jwt: string, publicKey: string): boolean {
+  const [header, payload, signature] = jwt.split(".");
+  const verifier = crypto.createVerify("RSA-SHA256");
+  verifier.update(`${header}.${payload}`);
+  verifier.end();
+  return verifier.verify(publicKey, Buffer.from(signature, "base64url"));
+}
 
 function derToPem(der: ArrayBuffer, label: "PRIVATE KEY" | "PUBLIC KEY"): string {
   const b64 = Buffer.from(der).toString("base64");
@@ -227,6 +237,156 @@ describe("post-build-comment script", () => {
       verifier.update(`${parts[0]}.${parts[1]}`);
       verifier.end();
       expect(verifier.verify(publicKey, Buffer.from(parts[2], "base64url"))).toBe(true);
+    });
+
+    describe("mangled private key values from secret stores (ERR_OSSL_UNSUPPORTED)", () => {
+      it("rebuilds a PEM whose newlines were collapsed into spaces", async () => {
+        const { privateKey, publicKey } = await generateEphemeralRsaPemPair();
+        const oneLine = privateKey.replace(/\n/g, " ");
+
+        const normalized = normalizePrivateKey(oneLine);
+        expect(normalized.startsWith("-----BEGIN PRIVATE KEY-----\n")).toBe(true);
+        expect(normalized.endsWith("\n-----END PRIVATE KEY-----")).toBe(true);
+        expect(verifyJwtSignature(createAppJwt("123456", oneLine, 1_700_000_000), publicKey)).toBe(true);
+      });
+
+      it("accepts a PEM with surrounding quotes, CRLF line endings, or escaped \\r\\n", async () => {
+        const { privateKey, publicKey } = await generateEphemeralRsaPemPair();
+        const variants = [
+          `"${privateKey}"`,
+          `'${privateKey}'`,
+          privateKey.replace(/\n/g, "\r\n"),
+          privateKey.replace(/\n/g, "\\r\\n"),
+        ];
+        for (const variant of variants) {
+          expect(normalizePrivateKey(variant)).toBe(normalizePrivateKey(privateKey));
+          expect(verifyJwtSignature(createAppJwt("123456", variant, 1_700_000_000), publicKey)).toBe(true);
+        }
+      });
+
+      it("decodes a base64-encoded PEM stored as a single line", async () => {
+        const { privateKey, publicKey } = await generateEphemeralRsaPemPair();
+        const encoded = Buffer.from(privateKey, "utf8").toString("base64");
+
+        expect(normalizePrivateKey(encoded)).toBe(normalizePrivateKey(privateKey));
+        expect(verifyJwtSignature(createAppJwt("123456", encoded, 1_700_000_000), publicKey)).toBe(true);
+      });
+
+      it("rebuilds a one-line PKCS#1 'RSA PRIVATE KEY' (GitHub's download format) without changing its label", async () => {
+        const { privateKey, publicKey } = await generateEphemeralRsaPemPair();
+        const pkcs1 = crypto
+          .createPrivateKey(privateKey)
+          .export({ type: "pkcs1", format: "pem" })
+          .toString()
+          .trim();
+        const oneLine = pkcs1.replace(/\n/g, " ");
+
+        const normalized = normalizePrivateKey(oneLine);
+        expect(normalized.startsWith("-----BEGIN RSA PRIVATE KEY-----\n")).toBe(true);
+        expect(normalized).toBe(pkcs1);
+        expect(verifyJwtSignature(createAppJwt("123456", oneLine, 1_700_000_000), publicKey)).toBe(true);
+      });
+
+      it("throws a clear error that never echoes the secret when the key can't be parsed", () => {
+        const garbage = "-----BEGIN PRIVATE KEY----- not-a-real-key-body -----END PRIVATE KEY-----";
+        let caught: any;
+        try {
+          createAppJwt("123456", garbage, 1_700_000_000);
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught?.code).toBe(INVALID_PRIVATE_KEY_CODE);
+        expect(caught?.message).toContain(
+          "GitHub App private key (SYNX_GITHUB_APP_PRIVATE_KEY) could not be parsed"
+        );
+        expect(caught?.message).not.toContain("not-a-real-key-body");
+
+        expect(() => createAppJwt("123456", "just-some-token-value", 1_700_000_000)).toThrow(
+          /No '-----BEGIN \.\.\. PRIVATE KEY-----' marker was found/
+        );
+      });
+    });
+
+    describe("EAS file-type environment variables", () => {
+      it("reads the key from the file path EAS injects for file variables", async () => {
+        const { privateKey } = await generateEphemeralRsaPemPair();
+        const fakeFs = {
+          existsSync: vi.fn((p: string) => p === "/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem"),
+          readFileSync: vi.fn(() => privateKey),
+        };
+
+        expect(loadPrivateKey("/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem", fakeFs as any)).toBe(privateKey);
+        expect(fakeFs.readFileSync).toHaveBeenCalledWith("/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem", "utf8");
+      });
+
+      it("returns PEM text and non-existent paths unchanged without touching the filesystem for PEMs", async () => {
+        const { privateKey } = await generateEphemeralRsaPemPair();
+        const fakeFs = { existsSync: vi.fn(() => false), readFileSync: vi.fn() };
+
+        expect(loadPrivateKey(privateKey, fakeFs as any)).toBe(privateKey);
+        expect(fakeFs.existsSync).not.toHaveBeenCalled();
+        expect(loadPrivateKey("/missing/key.pem", fakeFs as any)).toBe("/missing/key.pem");
+        expect(fakeFs.readFileSync).not.toHaveBeenCalled();
+      });
+
+      it("signs with a key loaded from a file path inside getInstallationToken", async () => {
+        const { privateKey, publicKey } = await generateEphemeralRsaPemPair();
+        const keyPath = "/home/expo/env/key.pem";
+        const fakeFs = {
+          existsSync: vi.fn((p: string) => p === keyPath),
+          readFileSync: vi.fn(() => privateKey),
+        };
+        const fetchMock = vi.fn(async (url: string, init?: any) => {
+          const jwt = String(init?.headers?.Authorization || "").replace("Bearer ", "");
+          expect(verifyJwtSignature(jwt, publicKey)).toBe(true);
+          return { ok: true, json: async () => ({ token: "ghs_from_file_key" }) } as any;
+        });
+
+        const auth = await getInstallationToken(
+          {
+            SYNX_GITHUB_APP_ID: "123456",
+            SYNX_GITHUB_APP_PRIVATE_KEY: keyPath,
+            SYNX_GITHUB_APP_INSTALLATION_ID: "999",
+          },
+          fetchMock as any,
+          fakeFs as any
+        );
+        expect(auth).toEqual({ token: "ghs_from_file_key", source: "github-app" });
+        expect(fetchMock).toHaveBeenCalledWith(
+          "https://api.github.com/app/installations/999/access_tokens",
+          expect.objectContaining({ method: "POST" })
+        );
+      });
+    });
+
+    it("falls back to SYNX_GITHUB_COMMENT_TOKEN when the App private key is malformed", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchMock = vi.fn();
+
+      const auth = await getInstallationToken(
+        {
+          SYNX_GITHUB_APP_ID: "123456",
+          SYNX_GITHUB_APP_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY----- broken -----END RSA PRIVATE KEY-----",
+          SYNX_GITHUB_COMMENT_TOKEN: "pat-fallback-token",
+        },
+        fetchMock as any
+      );
+
+      expect(auth).toEqual({ token: "pat-fallback-token", source: "pat" });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Falling back to SYNX_GITHUB_COMMENT_TOKEN"));
+    });
+
+    it("still fails loudly on a malformed App private key when no PAT fallback is configured", async () => {
+      await expect(
+        getInstallationToken(
+          {
+            SYNX_GITHUB_APP_ID: "123456",
+            SYNX_GITHUB_APP_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY----- broken -----END RSA PRIVATE KEY-----",
+          },
+          vi.fn() as any
+        )
+      ).rejects.toMatchObject({ code: INVALID_PRIVATE_KEY_CODE });
     });
 
     it("resolves installation dynamically and exchanges JWT for an installation token", async () => {
