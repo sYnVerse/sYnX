@@ -784,5 +784,61 @@ describe("mobile updates service", () => {
       expect(mocks.asyncStorage.removeItem).toHaveBeenCalledWith(SKIPPED_OTA_UPDATE_ID_KEY);
       expect(getUpdateState().skippedOtaUpdateId).toBeNull();
     });
+
+    it("preserves pendingUpdateId and isUpdatePending when checkForUpdate runs with an update already pending", async () => {
+      mocks.updates.isEnabled = true;
+      syncNativeUpdateContext({
+        isUpdatePending: true,
+        downloadedManifest: { id: "ota-already-downloaded" },
+      });
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+
+      // Subsequent native sync without manifest metadata should not clobber real manifest ID
+      syncNativeUpdateContext({ isUpdatePending: true });
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+
+      // checkForUpdateAsync returning isAvailable: false must not wipe pendingUpdateId
+      mocks.updates.checkForUpdateAsync.mockResolvedValueOnce({
+        isAvailable: false,
+        isRollBackToEmbedded: false,
+      });
+      const resNoNew = await checkForUpdate({ manual: true });
+      expect(resNoNew.hasUpdate).toBe(true);
+      expect(getUpdateState().isUpdatePending).toBe(true);
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+
+      // checkForUpdateAsync returning isAvailable: true with fetchUpdateAsync isNew: false must keep pending state
+      mocks.updates.checkForUpdateAsync.mockResolvedValueOnce({
+        isAvailable: true,
+        isRollBackToEmbedded: false,
+      });
+      mocks.updates.fetchUpdateAsync.mockResolvedValueOnce({
+        isNew: false,
+        isRollBackToEmbedded: false,
+      });
+      const resAlreadyFetched = await checkForUpdate({ manual: true });
+      expect(resAlreadyFetched.hasUpdate).toBe(true);
+      expect(getUpdateState().isUpdatePending).toBe(true);
+      expect(getUpdateState().pendingUpdateId).toBe("ota-already-downloaded");
+    });
+
+    it("does not let an in-flight hydrateSkippedOtaUpdateId overwrite a concurrent clear or skip", async () => {
+      let resolveRead: (val: string | null) => void = () => {};
+      mocks.asyncStorage.getItem.mockReturnValueOnce(
+        new Promise<string | null>((resolve) => {
+          resolveRead = resolve;
+        })
+      );
+
+      const hydratePromise = hydrateSkippedOtaUpdateId();
+      await clearSkippedOtaUpdateToast();
+      expect(getUpdateState().skippedOtaUpdateLoaded).toBe(true);
+      expect(getUpdateState().skippedOtaUpdateId).toBeNull();
+
+      resolveRead("ota-stale-skipped");
+      const hydrated = await hydratePromise;
+      expect(hydrated).toBeNull();
+      expect(getUpdateState().skippedOtaUpdateId).toBeNull();
+    });
   });
 });

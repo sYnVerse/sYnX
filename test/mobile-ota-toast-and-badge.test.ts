@@ -16,6 +16,8 @@ const harness = vi.hoisted(() => {
   let pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
   let currentTree: any = null;
+  let isRendering = false;
+  let renderQueued = false;
 
   const isSameDeps = (a?: any[], b?: any[]) => {
     if (!a || !b || a.length !== b.length) return false;
@@ -35,7 +37,12 @@ const harness = vi.hoisted(() => {
   }
 
   function scheduleRender() {
-    if (rootRenderFn) rootRenderFn();
+    if (!rootRenderFn) return;
+    if (isRendering) {
+      renderQueued = true;
+      return;
+    }
+    rootRenderFn();
   }
 
   const ContextStack = new Map<symbol, any[]>();
@@ -222,13 +229,26 @@ const harness = vi.hoisted(() => {
 
   function mount(elementFactory: () => any) {
     const render = () => {
-      const nextMounted = new Set<string>();
-      currentTree = renderNode(elementFactory(), "root", nextMounted);
-      for (const p of Array.from(mountedPaths)) {
-        if (!nextMounted.has(p)) mountedPaths.delete(p);
+      if (isRendering) {
+        renderQueued = true;
+        return;
       }
-      for (const p of nextMounted) mountedPaths.add(p);
-      flushEffects();
+      for (let guard = 0; guard < 15; guard++) {
+        renderQueued = false;
+        isRendering = true;
+        try {
+          const nextMounted = new Set<string>();
+          currentTree = renderNode(elementFactory(), "root", nextMounted);
+          for (const p of Array.from(mountedPaths)) {
+            if (!nextMounted.has(p)) mountedPaths.delete(p);
+          }
+          for (const p of nextMounted) mountedPaths.add(p);
+        } finally {
+          isRendering = false;
+        }
+        flushEffects();
+        if (!renderQueued) break;
+      }
     };
     rootRenderFn = render;
     render();
@@ -263,6 +283,7 @@ const harness = vi.hoisted(() => {
     reactMock,
     jsxRuntimeMock: { Fragment, jsx, jsxs: jsx, jsxDEV: jsx },
     mount,
+    rerender: scheduleRender,
     resetTree,
     findAll,
   };
@@ -276,6 +297,11 @@ const mocks = vi.hoisted(() => {
   return {
     storage,
     appStateListeners,
+    authState: { token: "tok-1" as string | null },
+    settingsBridge: {
+      setDirty: null as ((dirty: boolean) => void) | null,
+      registerActions: null as ((actions: { save: () => Promise<boolean>; reset: () => void } | null) => void) | null,
+    },
     reactNative: {
       Platform: { OS: "android" },
       AppState: {
@@ -326,7 +352,7 @@ const mocks = vi.hoisted(() => {
     },
     linking: {
       getInitialURL: vi.fn(async () => null),
-      openURL: vi.fn(async () => {}),
+      openURL: vi.fn<(url: string) => Promise<void>>(async () => {}),
       addEventListener: vi.fn(() => ({ remove: vi.fn() })),
     },
     icons: {
@@ -390,8 +416,8 @@ vi.mock("../mobile/src/api/client", () => ({
 vi.mock("../mobile/src/api/devTestAuth", () => ({ DEV_TEST_AUTH_ENABLED: false }));
 vi.mock("../mobile/src/context/AuthContext", () => ({
   useAuth: () => ({
-    token: "tok-1",
-    user: { userId: "user-1", email: "user@test.local" },
+    token: mocks.authState.token,
+    user: mocks.authState.token ? { userId: "user-1", email: "user@test.local" } : null,
     accounts: [],
     needsAccountSelection: false,
     login: vi.fn(),
@@ -440,7 +466,13 @@ vi.mock("../mobile/src/components/WelcomeTutorialModal", () => ({
 vi.mock("../mobile/src/screens/TasksScreen", () => ({ TasksScreen: () => null }));
 vi.mock("../mobile/src/screens/CalendarScreen", () => ({ CalendarScreen: () => null }));
 vi.mock("../mobile/src/screens/ListsScreen", () => ({ ListsScreen: () => null }));
-vi.mock("../mobile/src/screens/SettingsScreen", () => ({ SettingsScreen: () => null }));
+vi.mock("../mobile/src/screens/SettingsScreen", () => ({
+  SettingsScreen: ({ onDirtyChange, onRegisterActions }: any) => {
+    mocks.settingsBridge.setDirty = onDirtyChange;
+    mocks.settingsBridge.registerActions = onRegisterActions;
+    return null;
+  },
+}));
 vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getLastActiveListId: vi.fn(async () => "list-1"),
   setLastActiveListId: vi.fn(async () => {}),
@@ -466,8 +498,14 @@ import { BottomTabNavigator } from "../mobile/src/navigation/BottomTabNavigator"
 import {
   resetUpdateStateForTesting,
   syncNativeUpdateContext,
+  markNativeUpdateRequired,
   SKIPPED_OTA_UPDATE_ID_KEY,
 } from "../mobile/src/services/updates";
+import {
+  requestMobileUpdateNotificationAction,
+  resetUpdateNotificationRequestsForTests,
+} from "../mobile/src/services/updateNotificationRequests";
+import { APP_UPDATE_NOTIFICATION_KIND_NATIVE } from "../shared";
 
 async function flushAsync(turns = 6) {
   for (let i = 0; i < turns; i++) {
@@ -481,6 +519,10 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     harness.resetTree();
     mocks.storage.clear();
     mocks.appStateListeners.length = 0;
+    mocks.authState.token = "tok-1";
+    mocks.settingsBridge.setDirty = null;
+    mocks.settingsBridge.registerActions = null;
+    resetUpdateNotificationRequestsForTests();
     vi.clearAllMocks();
     resetUpdateStateForTesting();
   });
@@ -560,6 +602,105 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     restartBtns[0].props.onPress();
     await flushAsync();
     expect(mocks.updates.reloadAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("prompts about unsaved Settings when tapping Restart on a persistent toast shown before editing Settings", async () => {
+    harness.mount(() =>
+      harness.reactMock.createElement(
+        ToastProvider,
+        null,
+        harness.reactMock.createElement(BottomTabNavigator, null)
+      )
+    );
+    await flushAsync();
+
+    // Persistent toast appears while on the Tasks tab
+    syncNativeUpdateContext({
+      isUpdatePending: true,
+      downloadedManifest: { id: "ota-dirty-check" },
+    });
+    await flushAsync();
+    const restartBtns = harness.findAll((n) => n.props?.testID === "ota-toast-restart");
+    expect(restartBtns).toHaveLength(1);
+
+    // Navigate to Settings and mark settings dirty without dismissing the toast
+    const settingsTabs = harness.findAll(
+      (n) =>
+        n.props?.accessibilityRole === "tab" &&
+        String(n.props?.accessibilityLabel || "").includes("Settings")
+    );
+    settingsTabs[0].props.onPress();
+    await flushAsync();
+    mocks.settingsBridge.registerActions?.({ save: vi.fn(async () => true), reset: vi.fn() });
+    mocks.settingsBridge.setDirty?.(true);
+    await flushAsync();
+
+    // Tapping Restart must see the latest Settings dirty state and prompt instead of reloading
+    restartBtns[0].props.onPress();
+    await flushAsync();
+    expect(mocks.reactNative.Alert.alert).toHaveBeenCalledWith(
+      "Unsaved Settings",
+      expect.any(String),
+      expect.any(Array)
+    );
+    expect(mocks.updates.reloadAsync).not.toHaveBeenCalled();
+  });
+
+  it("dismisses persistent OTA toast on blocking native update or sign-out and ignores non-HTTPS direct download URLs", async () => {
+    harness.mount(() =>
+      harness.reactMock.createElement(
+        ToastProvider,
+        null,
+        harness.reactMock.createElement(BottomTabNavigator, null)
+      )
+    );
+    await flushAsync();
+
+    syncNativeUpdateContext({
+      isUpdatePending: true,
+      downloadedManifest: { id: "ota-dismiss-check" },
+    });
+    await flushAsync();
+    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(1);
+
+    // Blocking native update must dismiss the persistent OTA toast
+    markNativeUpdateRequired({ isBlocking: true });
+    await flushAsync();
+    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(0);
+
+    // Re-mount cleanly to verify sign-out also dismisses the persistent OTA toast
+    harness.resetTree();
+    resetUpdateStateForTesting();
+    harness.mount(() =>
+      harness.reactMock.createElement(
+        ToastProvider,
+        null,
+        harness.reactMock.createElement(BottomTabNavigator, null)
+      )
+    );
+    await flushAsync();
+    syncNativeUpdateContext({
+      isUpdatePending: true,
+      downloadedManifest: { id: "ota-signout-check" },
+    });
+    await flushAsync();
+    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(1);
+
+    mocks.authState.token = null;
+    harness.rerender();
+    await flushAsync();
+    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(0);
+
+    // Non-HTTPS downloadUrl in a native_update notification tap must not be passed to Linking.openURL
+    requestMobileUpdateNotificationAction({
+      kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+      notificationId: "n-bad-url",
+      downloadUrl: "intent://evil.example/#Intent;end",
+    });
+    await flushAsync();
+    for (const call of mocks.linking.openURL.mock.calls) {
+      expect(String(call[0])).not.toMatch(/^intent:/i);
+    }
   });
 
   it("registers app_updates channel and cold-launch update notification tap check in source", () => {

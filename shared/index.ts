@@ -4,6 +4,7 @@ import {
   normalizeRecurrence,
   type RecurrencePattern,
 } from "./recurrence";
+import { isHttpsUpdateUrl } from "./native-update";
 
 // Share mode enum definition
 export type ShareMode = "private" | "public_read" | "public_edit";
@@ -317,7 +318,15 @@ export const NotifyMobileUpdateSchema = v.object({
   appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
   buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
   downloadUrl: v.optional(
-    v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1024)))
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.trim(),
+        v.minLength(1),
+        v.maxLength(1024),
+        v.check((value) => isHttpsUpdateUrl(value), "downloadUrl must be a valid https:// URL")
+      )
+    )
   ),
 });
 

@@ -272,6 +272,13 @@ function resolvePendingUpdateId(
   if (isRollBack) {
     return `rollback:${currentState.updateId ?? "embedded"}`;
   }
+  if (
+    currentState.isUpdatePending &&
+    currentState.pendingUpdateId &&
+    !currentState.pendingUpdateId.startsWith("rollback:")
+  ) {
+    return currentState.pendingUpdateId;
+  }
   return "pending-update";
 }
 
@@ -294,16 +301,13 @@ export async function hydrateSkippedOtaUpdateId(): Promise<string | null> {
       } catch {
         stored = null;
       }
-      if (
-        !currentState.skippedOtaUpdateLoaded ||
-        currentState.skippedOtaUpdateId !== stored
-      ) {
+      if (!currentState.skippedOtaUpdateLoaded) {
         updateState({
           skippedOtaUpdateId: stored,
           skippedOtaUpdateLoaded: true,
         });
       }
-      return stored;
+      return currentState.skippedOtaUpdateId;
     })().finally(() => {
       skippedHydrationPromise = null;
     });
@@ -728,35 +732,44 @@ export async function checkForUpdate(options?: {
       updateState({ isDownloading: true });
       const fetchResult = await Updates.fetchUpdateAsync();
       const isRollBackPending = Boolean((fetchResult as any).isRollBackToEmbedded);
-      const isPending = Boolean(fetchResult.isNew || isRollBackPending);
+      const fetchedPending = Boolean(fetchResult.isNew || isRollBackPending);
+      const isPending = fetchedPending || currentState.isUpdatePending;
+      const effectiveRollBack = fetchedPending
+        ? isRollBackPending
+        : currentState.isRollBackToEmbedded;
       const downloadedManifestId = (fetchResult as any)?.manifest?.id ?? null;
 
       updateState({
         isDownloading: false,
         isUpdatePending: isPending,
-        isRollBackToEmbedded: isRollBackPending,
-        pendingUpdateId: resolvePendingUpdateId(isPending, isRollBackPending, downloadedManifestId),
+        isRollBackToEmbedded: effectiveRollBack,
+        pendingUpdateId: resolvePendingUpdateId(
+          isPending,
+          effectiveRollBack,
+          downloadedManifestId
+        ),
       });
       const nativeResult = await nativeCheckPromise;
       return {
         hasUpdate: isPending,
-        isRollBack: isRollBackPending,
+        isRollBack: effectiveRollBack,
         isNativeUpdateRequired: nativeResult.isUpdateRequired,
         nativeUpdateUrl: nativeResult.downloadUrl,
         nativeUpdateMessage: nativeResult.message || undefined,
       };
     }
 
+    const keepPending = currentState.isUpdatePending;
     updateState({
       isDownloading: false,
       isUpdateAvailable: false,
-      isRollBackToEmbedded: false,
-      pendingUpdateId: null,
+      isRollBackToEmbedded: keepPending ? currentState.isRollBackToEmbedded : false,
+      pendingUpdateId: keepPending ? currentState.pendingUpdateId : null,
     });
     const nativeResult = await nativeCheckPromise;
     return {
-      hasUpdate: false,
-      isRollBack: false,
+      hasUpdate: keepPending,
+      isRollBack: keepPending ? currentState.isRollBackToEmbedded : false,
       isNativeUpdateRequired: nativeResult.isUpdateRequired,
       nativeUpdateUrl: nativeResult.downloadUrl,
       nativeUpdateMessage: nativeResult.message || undefined,

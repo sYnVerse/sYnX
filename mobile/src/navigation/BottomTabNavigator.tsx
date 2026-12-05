@@ -29,6 +29,7 @@ import { useToast } from "../context/ToastContext";
 import { typography } from "../theme/theme";
 import {
   APP_UPDATE_NOTIFICATION_KIND_OTA,
+  isHttpsUpdateUrl,
   parseDeepLinkUrl,
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
@@ -261,7 +262,7 @@ const MainAppContent: React.FC = () => {
       void (async () => {
         const nativeResult = await checkNativeAppUpdate();
         const directUrl = tap.downloadUrl?.trim();
-        if (directUrl && typeof Linking.openURL === "function") {
+        if (isHttpsUpdateUrl(directUrl) && typeof Linking.openURL === "function") {
           try {
             await Linking.openURL(directUrl);
             return;
@@ -327,16 +328,31 @@ const MainAppContent: React.FC = () => {
     await runReload();
   }, [activeTab, settingsDirty, settingsActions, showError]);
 
+  const executeOtaRestartRef = useRef(executeOtaRestartFromToast);
   useEffect(() => {
-    if (!updateState.isUpdatePending) {
+    executeOtaRestartRef.current = executeOtaRestartFromToast;
+  }, [executeOtaRestartFromToast]);
+
+  useEffect(() => {
+    const hideOtaToast = () => {
       if (otaToastShownRef.current) {
         otaToastShownRef.current = false;
         dismissToast("ota-pending-update");
       }
+    };
+
+    if (!token) {
+      promptedOpenKeyRef.current = null;
+      hideOtaToast();
       return;
     }
 
-    if (!token || listLoading || !activeListId || !updateState.skippedOtaUpdateLoaded) {
+    if (!updateState.isUpdatePending || listLoading || !activeListId) {
+      hideOtaToast();
+      return;
+    }
+
+    if (!updateState.skippedOtaUpdateLoaded) {
       return;
     }
 
@@ -346,9 +362,14 @@ const MainAppContent: React.FC = () => {
       skippedUpdateId: updateState.skippedOtaUpdateId,
       isNativeBlocking: updateState.nativeUpdate.isBlocking,
     });
+    if (!canShow) {
+      hideOtaToast();
+      return;
+    }
+
     const pendingId = updateState.pendingUpdateId;
     const promptKey = `${appOpenSeq}:${pendingId ?? "__pending__"}`;
-    if (!canShow || promptedOpenKeyRef.current === promptKey) {
+    if (promptedOpenKeyRef.current === promptKey) {
       return;
     }
 
@@ -367,7 +388,7 @@ const MainAppContent: React.FC = () => {
           testID: "ota-toast-restart",
           onPress: () => {
             otaToastShownRef.current = false;
-            void executeOtaRestartFromToast();
+            void executeOtaRestartRef.current();
           },
         },
         {
@@ -394,7 +415,6 @@ const MainAppContent: React.FC = () => {
     appOpenSeq,
     showToast,
     dismissToast,
-    executeOtaRestartFromToast,
   ]);
 
   const switchTabWithRefresh = (targetTab: TabType) => {

@@ -40,15 +40,15 @@ async function queryTargetDeviceTokens(
     const res = await db
       .prepare(
         `SELECT DISTINCT token FROM device_tokens
-         WHERE platform = ? AND LOWER(channel) = ? AND runtime_version = ?`
+         WHERE channel = ? AND platform = ? AND runtime_version = ?`
       )
-      .bind(parsed.platform, channel, parsed.runtimeVersion)
+      .bind(channel, parsed.platform, parsed.runtimeVersion)
       .all<{ token: string }>();
     return (res.results || []).map((row) => row.token);
   }
 
   const conditions: string[] = [];
-  const binds: (string | number)[] = [parsed.platform, channel];
+  const binds: (string | number)[] = [channel, parsed.platform];
   if (parsed.buildVersion != null) {
     conditions.push("(build_version IS NOT NULL AND build_version < ?)");
     binds.push(parsed.buildVersion);
@@ -58,7 +58,7 @@ async function queryTargetDeviceTokens(
     binds.push(parsed.runtimeVersion);
   }
 
-  const sql = `SELECT DISTINCT token FROM device_tokens WHERE platform = ? AND LOWER(channel) = ? AND (${conditions.join(" OR ")})`;
+  const sql = `SELECT DISTINCT token FROM device_tokens WHERE channel = ? AND platform = ? AND (${conditions.join(" OR ")})`;
   const res = await db
     .prepare(sql)
     .bind(...binds)
@@ -106,6 +106,10 @@ function buildUpdatePushPayload(
 }
 
 export async function action({ request, context }: ApiRouteArgs) {
+  if (request.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
+
   const env = getCloudflareContext(context).env as unknown as Record<string, string | undefined> & {
     DB?: D1Database;
   };

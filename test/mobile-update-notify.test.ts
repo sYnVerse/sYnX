@@ -175,6 +175,33 @@ describe("OTA and native build push notifications", () => {
       params: {},
     } as any);
     expect(missingRuntimeRes.status).toBe(400);
+
+    const wrongMethodRes = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer top-secret" },
+        body: JSON.stringify({ kind: "ota", channel: "preview", runtimeVersion: "fp-1" }),
+      }),
+      context: { cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "top-secret" } } } as any,
+      params: {},
+    } as any);
+    expect(wrongMethodRes.status).toBe(405);
+
+    const badUrlRes = await updateNotifyAction({
+      request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer top-secret" },
+        body: JSON.stringify({
+          kind: "native_build",
+          channel: "preview",
+          buildVersion: 32,
+          downloadUrl: "intent://malicious.example/#Intent;end",
+        }),
+      }),
+      context: { cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "top-secret" } } } as any,
+      params: {},
+    } as any);
+    expect(badUrlRes.status).toBe(400);
   });
 
   it("sends deduplicated OTA pushes only to devices matching channel and runtimeVersion", async () => {

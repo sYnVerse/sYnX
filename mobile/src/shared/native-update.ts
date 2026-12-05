@@ -514,6 +514,22 @@ function nonEmptyString(value: unknown): string | undefined {
 }
 
 /**
+ * Returns true only for syntactically valid `https://` URLs with a non-empty host.
+ * Used to validate native update download links on both the push notify endpoint
+ * and the mobile tap handler before calling `Linking.openURL`.
+ */
+export function isHttpsUpdateUrl(value: unknown): value is string {
+  const candidate = nonEmptyString(value);
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Extracts OTA / native update navigation details when a user taps a push
  * notification dispatched by `/api/v1/mobile/update-notify`.
  */
