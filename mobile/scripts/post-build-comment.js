@@ -37,15 +37,15 @@ async function fetchBuildArtifactUrl(buildId, env = process.env, fetchImpl = glo
   if (!normalizedBuildId) return null;
   const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
   if (!token) {
-    console.warn(
-      `EXPO_TOKEN not set; skipping direct artifact URL lookup for build ${normalizedBuildId}.`
-    );
+    console.warn("EXPO_TOKEN not set; skipping direct artifact URL lookup.");
     return null;
   }
   try {
     return await fetchExpoBuildArtifactUrl(normalizedBuildId, env, fetchImpl);
   } catch (err) {
-    console.warn(`Could not resolve artifact URL for build ${normalizedBuildId}: ${err.message}`);
+    console.warn(
+      `Could not resolve artifact URL: ${err instanceof Error ? err.message : String(err)}`
+    );
     return null;
   }
 }
@@ -290,7 +290,7 @@ function formatBasePreviewBuildLine(matchedBuildId, matchedBuildArtifactUrl, exp
   return null;
 }
 
-function body(env = process.env) {
+function body(env = process.env, overrides = {}) {
   const expoBuilds = EXPO_BUILDS;
   const {
     BUILD_ID,
@@ -311,15 +311,17 @@ function body(env = process.env) {
     MATCHED_BUILD_ARTIFACT_URL,
   } = env;
 
+  const rawBuildArtifactUrl = overrides.BUILD_ARTIFACT_URL ?? BUILD_ARTIFACT_URL;
+  const rawMatchedBuildArtifactUrl = overrides.MATCHED_BUILD_ARTIFACT_URL ?? MATCHED_BUILD_ARTIFACT_URL;
   const buildId = typeof BUILD_ID === "string" ? BUILD_ID.trim() : "";
   const matchedBuildId = typeof MATCHED_BUILD_ID === "string" ? MATCHED_BUILD_ID.trim() : "";
   const buildArtifactUrl =
-    typeof BUILD_ARTIFACT_URL === "string" && isValidHttpUrl(BUILD_ARTIFACT_URL)
-      ? BUILD_ARTIFACT_URL.trim()
+    typeof rawBuildArtifactUrl === "string" && isValidHttpUrl(rawBuildArtifactUrl)
+      ? rawBuildArtifactUrl.trim()
       : "";
   const matchedBuildArtifactUrl =
-    typeof MATCHED_BUILD_ARTIFACT_URL === "string" && isValidHttpUrl(MATCHED_BUILD_ARTIFACT_URL)
-      ? MATCHED_BUILD_ARTIFACT_URL.trim()
+    typeof rawMatchedBuildArtifactUrl === "string" && isValidHttpUrl(rawMatchedBuildArtifactUrl)
+      ? rawMatchedBuildArtifactUrl.trim()
       : "";
 
   const publishedRuntime = parseUpdateRuntimeVersion(UPDATES_JSON);
@@ -449,36 +451,38 @@ async function main(env = process.env, deps = {}) {
     return;
   }
   const token = auth.token;
-  const resolvedEnv = { ...env };
   const resolveArtifact =
     deps.resolveArtifactUrl ||
     ((id, targetEnv) => fetchBuildArtifactUrl(id, targetEnv, fetchImpl));
+  let buildArtifactUrl = env.BUILD_ARTIFACT_URL;
   if (
-    resolvedEnv.BUILD_STATUS === "success" &&
-    typeof resolvedEnv.BUILD_ID === "string" &&
-    resolvedEnv.BUILD_ID.trim() &&
-    !isValidHttpUrl(resolvedEnv.BUILD_ARTIFACT_URL)
+    env.BUILD_STATUS === "success" &&
+    typeof env.BUILD_ID === "string" &&
+    env.BUILD_ID.trim() &&
+    !isValidHttpUrl(buildArtifactUrl)
   ) {
-    resolvedEnv.BUILD_ARTIFACT_URL =
-      (await resolveArtifact(resolvedEnv.BUILD_ID, resolvedEnv)) || "";
+    buildArtifactUrl = (await resolveArtifact(env.BUILD_ID, env)) || "";
   }
+  let matchedBuildArtifactUrl = env.MATCHED_BUILD_ARTIFACT_URL;
   if (
-    resolvedEnv.UPDATE_ID &&
-    typeof resolvedEnv.MATCHED_BUILD_ID === "string" &&
-    resolvedEnv.MATCHED_BUILD_ID.trim() &&
-    !isValidHttpUrl(resolvedEnv.MATCHED_BUILD_ARTIFACT_URL)
+    env.UPDATE_ID &&
+    typeof env.MATCHED_BUILD_ID === "string" &&
+    env.MATCHED_BUILD_ID.trim() &&
+    !isValidHttpUrl(matchedBuildArtifactUrl)
   ) {
-    resolvedEnv.MATCHED_BUILD_ARTIFACT_URL =
-      (await resolveArtifact(resolvedEnv.MATCHED_BUILD_ID, resolvedEnv)) || "";
+    matchedBuildArtifactUrl = (await resolveArtifact(env.MATCHED_BUILD_ID, env)) || "";
   }
-  const pulls = await gh(`/commits/${commitSha}/pulls`, {}, resolvedEnv, token, fetchImpl);
+  const pulls = await gh(`/commits/${commitSha}/pulls`, {}, env, token, fetchImpl);
   const pr = pulls.find((p) => p.merged_at) || pulls[0];
-  const commentBody = body(resolvedEnv);
+  const commentBody = body(env, {
+    BUILD_ARTIFACT_URL: buildArtifactUrl,
+    MATCHED_BUILD_ARTIFACT_URL: matchedBuildArtifactUrl,
+  });
   if (pr) {
     const c = await gh(
       `/issues/${pr.number}/comments`,
       { method: "POST", body: JSON.stringify({ body: commentBody }) },
-      resolvedEnv,
+      env,
       token,
       fetchImpl
     );
@@ -487,7 +491,7 @@ async function main(env = process.env, deps = {}) {
     const c = await gh(
       `/commits/${commitSha}/comments`,
       { method: "POST", body: JSON.stringify({ body: commentBody }) },
-      resolvedEnv,
+      env,
       token,
       fetchImpl
     );
