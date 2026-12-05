@@ -108,7 +108,7 @@ const cal = vi.hoisted(() => {
       EntityTypes: { EVENT: "event" },
       SourceType: { LOCAL: "local" },
       CalendarAccessLevel: { OWNER: "owner" },
-      Frequency: { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly" },
+      Frequency: { DAILY: "daily", WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "yearly" },
       // Legacy functions throw at runtime in expo-calendar 58
       getCalendarPermissionsAsync: legacyAsync,
       requestCalendarPermissionsAsync: legacyAsync,
@@ -298,6 +298,37 @@ describe("task event create/update/delete", () => {
     expect(event.title).toBe("Write report");
     expect(event.recurrenceRule).toEqual({ frequency: "weekly" });
     expect(event.endDate.getTime() - event.startDate.getTime()).toBe(30 * 60 * 1000);
+  });
+
+  it("maps biweekly and custom intervals to Calendar.RecurrenceRule frequency and interval (#301)", async () => {
+    const biId = await syncTaskToNativeCalendar(task({ id: "t-bi", recurrence: "biweekly" }));
+    expect(cal.state.events.get(biId!).recurrenceRule).toEqual({
+      frequency: "weekly",
+      interval: 2,
+    });
+
+    const daysId = await syncTaskToNativeCalendar(task({ id: "t-days", recurrence: "every:3:days" }));
+    expect(cal.state.events.get(daysId!).recurrenceRule).toEqual({
+      frequency: "daily",
+      interval: 3,
+    });
+
+    const monthsId = await syncTaskToNativeCalendar(task({ id: "t-mo", recurrence: "every:2:months" }));
+    expect(cal.state.events.get(monthsId!).recurrenceRule).toEqual({
+      frequency: "monthly",
+      interval: 2,
+    });
+
+    const yearlyId = await syncTaskToNativeCalendar(task({ id: "t-yr", recurrence: "every:1:years" }));
+    expect(cal.state.events.get(yearlyId!).recurrenceRule).toEqual({
+      frequency: "yearly",
+    });
+
+    const twoYearsId = await syncTaskToNativeCalendar(task({ id: "t-2yr", recurrence: "every:2:years" }));
+    expect(cal.state.events.get(twoYearsId!).recurrenceRule).toEqual({
+      frequency: "yearly",
+      interval: 2,
+    });
   });
 
   it("creates a zero-length event when the task has no duration", async () => {

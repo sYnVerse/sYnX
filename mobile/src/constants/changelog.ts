@@ -6,6 +6,72 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-04",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "A short, skippable welcome tour shows what's new in sYnX 4 the first time you open the app, and you can reopen it anytime from Settings.",
+      },
+      {
+        type: "NEW",
+        text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) across the task sheet, Smart Quick Add, and calendar sync.",
+      },
+      {
+        type: "NEW",
+        text: "Stay signed in to up to 5 accounts at once, switch accounts from Settings, and keep receiving push reminders for all signed-in accounts; signing out auto-switches when one account remains or lets you choose when multiple remain.",
+      },
+      {
+        type: "IMPR",
+        text: "Outdated native installs now show a full-screen update gate that opens the store or the latest preview download, instead of a dismissible in-app card.",
+      },
+      {
+        type: "IMPR",
+        text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the new-task sheet.",
+      },
+      {
+        type: "IMPR",
+        text: "Creating, editing, and deleting tasks, subtasks, and lists now update on screen immediately with tap-time haptics instead of waiting on a network round-trip.",
+      },
+      {
+        type: "FIX",
+        text: "Ordinary sheets and dialogs now close when you tap outside them, and ask before discarding unsaved input; permission prompts stay open until you pick a button.",
+      },
+      {
+        type: "FIX",
+        text: "Fixed home screen widget check-offs made while the app was closed so they are no longer lost or undone when the app starts back up.",
+      },
+      {
+        type: "FIX",
+        text: "The six-dot drag handle on a task now reorders it when you drag it, instead of scrolling the list. The handle also shows on every task, not just some of them; if the list's sort order fixes where a task goes, dragging it tells you to switch to Manual.",
+      },
+      {
+        type: "FIX",
+        text: "Repeating tasks now reset their subtasks for each new cycle, subtasks can no longer be added or reopened under a completed parent task, and stale parent completions prompt cleanly for open subtasks.",
+      },
+      {
+        type: "FIX",
+        text: "Completing a task from a reminder notification or home screen widget now checks the server first when online, so newly added open subtasks or already-finished tasks are respected.",
+      },
+      {
+        type: "FIX",
+        text: "Completing the same repeating task occurrence from two devices, a widget, or an offline replay no longer advances the schedule twice.",
+      },
+    ],
+  },
+  {
+    version: "v4.0.1",
+    date: "2026-12-02",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Checking off a task that has open subtasks from a home screen widget or a reminder notification now opens the app and asks whether to complete the subtasks too, keep them open, or cancel. Other tasks still check off right away. If your phone can't check a task's subtasks (for example, you're offline), you get a follow-up notification to finish it in the app instead.",
+      },
+    ],
+  },
+  {
+    version: "v4.0.0",
     date: "2026-12-01",
     title: "What's new?",
     changes: [
@@ -36,10 +102,6 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "IMPR",
         text: "View activity is now available for all of your lists, including private lists.",
-      },
-      {
-        type: "IMPR",
-        text: "Checking off a task that has open subtasks from a home screen widget or a reminder notification now opens the app and asks whether to complete the subtasks too, keep them open, or cancel. Other tasks still check off right away. If your phone can't check a task's subtasks (for example, you're offline), you get a follow-up notification to finish it in the app instead.",
       },
       {
         type: "FIX",

@@ -98,12 +98,15 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
     // Expand completed subtasks toggle and uncomplete
     await completedSubtaskToggle.click();
     await expect(subtaskItem).toBeVisible();
-    await subtaskItem.locator("button[data-checked]").click();
+    await Promise.all([
+      page.waitForResponse((resp) => resp.request().method() === "POST" && resp.ok()),
+      subtaskItem.locator("button[data-checked]").click(),
+    ]);
     await expect(subtaskItem).toBeVisible();
 
-    // 5. Delete subtask
-    await subtaskItem.hover();
-    await subtaskItem.getByTitle("Delete task").click();
+    // 5. Delete subtask via ••• menu
+    await subtaskItem.getByTestId("task-more-actions").click();
+    await page.getByRole("menuitem", { name: "Delete task" }).click();
     await expect(subtaskItem).not.toBeVisible();
 
     // 6. Complete parent task -> moves to completed tasks collapsible section
@@ -117,7 +120,7 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
     await expect(completedTasksToggle).not.toBeVisible();
   });
 
-  test("task pickers: priority, duration, recurrence, and reminder persistence", async ({ page }) => {
+  test("task details modal: priority, duration, recurrence, quick reminder presets, and clickable row badges (#291)", async ({ page }) => {
     const user = createTestUser("pickers");
     await signInAs(page, user);
 
@@ -125,33 +128,28 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
     const taskItem = page.locator("li", { hasText: "Task With All Pickers" });
     await expect(taskItem).toBeVisible();
 
-    // 1. Priority picker -> High
-    const priorityBtn = taskItem.locator("button", { hasText: /No Priority|Priority|None/i });
-    await priorityBtn.click();
-    await page.getByRole("button", { name: /High/i }).click();
-    await expect(taskItem.locator("button", { hasText: /High/i })).toBeVisible();
+    // No unset inline picker buttons are rendered on the clean row
+    await expect(taskItem.getByTitle("Set Duration")).toHaveCount(0);
+    await expect(taskItem.getByTitle("Repeat Settings")).toHaveCount(0);
+    await expect(taskItem.getByTitle("Set reminder")).toHaveCount(0);
 
-    // 2. Duration picker -> 45m
-    const durationBtn = taskItem.getByTitle("Set Duration");
-    await durationBtn.click();
-    await page.getByRole("button", { name: "45m" }).click();
-    await expect(taskItem.getByTitle("Set Duration")).toContainText("45m");
+    // Open details modal and set priority, duration, recurrence, and reminder preset
+    await taskItem.getByTestId("task-title").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Edit Task Details" })).toBeVisible();
 
-    // 3. Recurrence picker -> Daily
-    const recurrenceBtn = taskItem.getByTitle("Repeat Settings");
-    await recurrenceBtn.click();
-    await page.getByRole("button", { name: /Daily/i }).click();
-    await expect(taskItem).toContainText("daily");
+    await dialog.getByRole("button", { name: "High", exact: true }).click();
+    await dialog.getByRole("button", { name: "45m", exact: true }).click();
+    await dialog.getByRole("button", { name: "Daily", exact: true }).click();
+    await dialog.getByRole("button", { name: "Remind in 15 minutes" }).click();
 
-    // 4. Reminder picker -> In 15 mins
-    const reminderBtn = taskItem.getByTitle("Set reminder");
-    await reminderBtn.click();
-    const reminderPromise = page.waitForResponse(
-      (resp) => resp.request().method() === "POST" && resp.status() === 200
-    );
-    await page.getByRole("button", { name: /In 15 mins/i }).click();
-    await reminderPromise;
-    await expect(taskItem.getByTitle(/Reminder:/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).not.toBeVisible();
+
+    await expect(taskItem.getByTestId("task-badge-priority")).toContainText(/High/i);
+    await expect(taskItem.getByTestId("task-badge-duration")).toContainText("45m");
+    await expect(taskItem.getByTestId("task-badge-recurrence")).toContainText(/daily/i);
+    await expect(taskItem.getByTestId("task-badge-reminder")).toBeVisible();
 
     // Reload page to confirm all properties persisted in D1
     await page.reload();
@@ -159,10 +157,16 @@ test.describe("Signed-in Lists & Tasks Suite", () => {
 
     const reloadedItem = page.locator("li", { hasText: "Task With All Pickers" });
     await expect(reloadedItem).toBeVisible();
-    await expect(reloadedItem.locator("button", { hasText: /High/i })).toBeVisible();
-    await expect(reloadedItem.getByTitle("Set Duration")).toContainText("45m");
-    await expect(reloadedItem).toContainText("daily");
-    await expect(reloadedItem.getByTitle(/Reminder:/)).toBeVisible();
+    await expect(reloadedItem.getByTestId("task-badge-priority")).toContainText(/High/i);
+    await expect(reloadedItem.getByTestId("task-badge-duration")).toContainText("45m");
+    await expect(reloadedItem.getByTestId("task-badge-recurrence")).toContainText(/daily/i);
+    await expect(reloadedItem.getByTestId("task-badge-reminder")).toBeVisible();
+
+    // Clicking a badge reopens the details modal
+    await reloadedItem.getByTestId("task-badge-duration").click();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Edit Task Details" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).not.toBeVisible();
   });
 
   test("toolbar sort and filter persistence across reloads", async ({ page }) => {

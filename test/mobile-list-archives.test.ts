@@ -167,7 +167,7 @@ describe("Issue #230 mobile widgetSync & archivePreferences", () => {
 
     expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null);
     const snap = mocks.widgetSnapshots.get("PinnedListWidget");
-    expect(snap?.isLoggedIn).toBe(false);
+    expect(snap?.isLoggedIn).toBe(true);
     expect(snap?.listId).toBe("");
     expect(snap?.listTitle).toBe("sYnX");
   });

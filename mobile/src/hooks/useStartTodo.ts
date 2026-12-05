@@ -7,6 +7,7 @@ import { applyStartTodoLocal, type TodoItem } from "../shared";
 import { useToast } from "../context/ToastContext";
 import { useTheme } from "../context/ThemeContext";
 import { triggerErrorHaptic } from "../utils/feedback";
+import { isTempTodoId } from "../utils/optimisticIds";
 import {
   advanceTaskBaseline,
   findTodoInCache,
@@ -90,6 +91,9 @@ export function useStartTodo(listId: string | undefined) {
         );
       };
 
+      if (hapticsEnabled && Platform.OS !== "web") {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      }
       applyOptimistic();
       if (listId) {
         await queryClient.cancelQueries({ queryKey: ["todos", listId] });
@@ -123,9 +127,6 @@ export function useStartTodo(listId: string | undefined) {
         advanceTaskBaseline(baselineByIdRef.current, vars.id, data.todo);
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
-      if (hapticsEnabled && Platform.OS !== "web") {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      }
       if (listId && data?.todo) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
           patchTodosCache(old, data.todo.id, (item) => ({
@@ -163,6 +164,7 @@ export function useStartTodo(listId: string | undefined) {
 
   const startTodo = useCallback(
     (id: string, startedAt: number) => {
+      if (isTempTodoId(id)) return;
       mutation.mutate({ id, action: "start", startedAt });
     },
     [mutation]
@@ -170,6 +172,7 @@ export function useStartTodo(listId: string | undefined) {
 
   const cancelStartTodo = useCallback(
     (id: string) => {
+      if (isTempTodoId(id)) return;
       mutation.mutate({ id, action: "cancel" });
     },
     [mutation]
@@ -177,6 +180,7 @@ export function useStartTodo(listId: string | undefined) {
 
   const toggleStartTodo = useCallback(
     (todo: Pick<TodoItem, "id" | "startedAt">, startedAt: number) => {
+      if (isTempTodoId(todo.id)) return;
       if (todo.startedAt != null) {
         mutation.mutate({ id: todo.id, action: "cancel" });
       } else {

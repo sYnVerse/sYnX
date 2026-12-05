@@ -73,8 +73,10 @@ test.describe("Web smart quick add (#101)", () => {
       await expect(page.getByRole("heading", { name: "Quick Add Task" })).toBeVisible();
     }
 
-    // Pressing Escape with 0 chips closes the modal
+    // Escape with 0 chips asks before discarding unsaved input, then Discard closes
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Unsaved changes" })).toBeVisible();
+    await page.getByRole("button", { name: "Discard" }).click();
     await expect(page.getByRole("heading", { name: "Quick Add Task" })).not.toBeVisible();
 
     // Reopen, fill without dismissing, and submit
@@ -98,5 +100,56 @@ test.describe("Web smart quick add (#101)", () => {
     await expect(standupRow).toContainText(/high/i);
     await expect(standupRow).not.toContainText("!high");
     await expect(standupRow).not.toContainText("for 15m");
+
+    // Bi-weekly and custom recurrence phrases via Smart Quick Add (#301)
+    await taskInput.fill("Pay rent every other week");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["Bi-weekly"]);
+    await taskInput.press("Enter");
+    const biweeklyRow = page.locator("li", { hasText: "Pay rent" });
+    await expect(biweeklyRow).toContainText(/bi-weekly/i);
+
+    await taskInput.fill("Water plants every 3 days");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["Every 3 days"]);
+    await taskInput.press("Enter");
+    const customRow = page.locator("li", { hasText: "Water plants" });
+    await expect(customRow).toContainText(/every 3 days/i);
+  });
+
+  test("natural priority words and Smart Quick Add placeholder hint toggle (#267)", async ({ page }) => {
+    const user = createTestUser("natural_prio");
+    await signInAs(page, user);
+
+    const taskInput = page.getByPlaceholder("What needs to be done? (e.g. tomorrow 3pm high priority)");
+    await expect(taskInput).toBeVisible();
+
+    await taskInput.fill("Pay rent tomorrow 3pm high priority");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toHaveCount(2);
+    await taskInput.press("Enter");
+    await expect(taskInput).toHaveValue("");
+
+    const highRow = page.locator("li", { hasText: "Pay rent" });
+    await expect(highRow).toContainText(/high/i);
+    await expect(highRow).not.toContainText(/high priority/i);
+
+    await taskInput.fill("Fix leak urgent");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["🔴 High"]);
+    await taskInput.press("Enter");
+    const urgentRow = page.locator("li", { hasText: "Fix leak" });
+    await expect(urgentRow).toContainText(/high/i);
+
+    await taskInput.fill("Read book low");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toContainText(["🟢 Low"]);
+    // Dismissing the priority chip restores the literal word
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-testid="quick-add-chip"]')).toHaveCount(0);
+    await taskInput.press("Enter");
+    await expect(page.locator("li", { hasText: "Read book low" })).toBeVisible();
+
+    // Toggling Smart Quick Add off switches back to the plain placeholder
+    await page.getByTitle("Profile, Statistics & Themes").click();
+    await page.locator('[data-testid="smart-quick-add-toggle"]').click();
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByPlaceholder("What needs to be done?", { exact: true })).toBeVisible();
   });
 });

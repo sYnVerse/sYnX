@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
@@ -10,6 +9,7 @@ import {
 import { Bell } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "../context/ThemeContext";
+import { MobileModal } from "./MobileModal";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
 
 interface NotificationSoftAskProps {
@@ -35,8 +35,13 @@ export const NotificationSoftAsk: React.FC<NotificationSoftAskProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onNotNow}>
-      <View style={styles.overlay} accessibilityViewIsModal>
+    <MobileModal
+      visible={visible}
+      onRequestClose={onNotNow}
+      dismissible={false}
+      presentation="center"
+      overlayColor="rgba(15, 23, 42, 0.65)"
+    >
         <View
           style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}
           accessibilityRole="summary"
@@ -75,19 +80,11 @@ export const NotificationSoftAsk: React.FC<NotificationSoftAskProps> = ({
             <Text style={[styles.secondaryText, { color: theme.textMuted }]}>Not now</Text>
           </TouchableOpacity>
         </View>
-      </View>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.65)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.lg,
-  },
   card: {
     width: "100%",
     maxWidth: 400,

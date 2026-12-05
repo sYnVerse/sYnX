@@ -9,6 +9,7 @@ adb reverse tcp:8787 tcp:8787
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 maestro test .maestro/smoke.yaml --debug-output /tmp/maestro-debug
+maestro test .maestro/welcome-tour.yaml --debug-output /tmp/maestro-debug/welcome-tour
 maestro test .maestro/widget-checkoff-seed.yaml --debug-output /tmp/maestro-debug/widget-seed
 
 SEED_OUTPUT="$(node -e '
@@ -103,3 +104,5 @@ LIST_ID="$LIST_ID" node -e '
     console.log("Verified only middle widget task completed");
   })().catch((e) => { console.error(e); process.exit(1); });
 '
+
+maestro test .maestro/account-switcher.yaml --debug-output /tmp/maestro-debug/account-switcher

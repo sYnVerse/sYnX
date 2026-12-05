@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import { Await, href } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
+import { getProfileLabel } from "~/profile-label";
+import { WebModal } from "~/components/WebModal";
 import { WEB_VERSION } from "~/constants/changelog";
+import type { WebAccountSummary } from "@synx/backend/services/account-vault.server";
 import {
   PHONE_CARRIERS,
   describeTimeZone,
@@ -41,6 +44,7 @@ interface ProfileModalProps {
   acceptNameSuggestion: (name: string) => void;
   dismissNameSuggestion: () => void;
   isLoggedIn: boolean;
+  signedInAccounts?: WebAccountSummary[];
   homeTimeZoneInput: string;
   setHomeTimeZoneInput: (zone: string) => void;
   timeZoneOptions: string[];
@@ -90,6 +94,7 @@ export function ProfileModal({
   acceptNameSuggestion,
   dismissNameSuggestion,
   isLoggedIn,
+  signedInAccounts = [],
   homeTimeZoneInput,
   setHomeTimeZoneInput,
   timeZoneOptions,
@@ -119,19 +124,28 @@ export function ProfileModal({
   archiveSuggestionsEnabled = true,
   setArchiveSuggestionsEnabled,
 }: ProfileModalProps) {
-  if (!isProfileOpen) return null;
+  const MAX_ACCOUNTS = 5;
+  const activeSummary: WebAccountSummary = {
+    userId,
+    email,
+    displayName: displayNameInput.trim() || settings?.displayName || "sYnX user",
+    avatarUrl: settings?.avatarUrl ?? null,
+  };
+  const accountsList: WebAccountSummary[] = !isLoggedIn
+    ? []
+    : signedInAccounts.length > 0
+      ? signedInAccounts.some((acc) => acc.userId === userId)
+        ? signedInAccounts
+        : [activeSummary, ...signedInAccounts]
+      : [activeSummary];
 
   return (
-    <div
-      role="presentation"
-      onClick={requestCloseProfile}
-      className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex justify-center overflow-y-auto p-4 transition-all duration-300 cursor-pointer"
+    <WebModal
+      open={isProfileOpen}
+      onRequestClose={requestCloseProfile}
+      layout="scroll"
+      panelClassName="max-w-md w-full shadow-2xl p-6 relative overflow-hidden"
     >
-      <div
-        role="presentation"
-        onClick={(e) => e.stopPropagation()}
-        className="my-auto bg-slate-900 border border-white/10 rounded-2xl max-w-md w-full shadow-2xl p-6 relative overflow-hidden cursor-default"
-      >
         {/* Glow design */}
         <div className="absolute -top-24 -right-24 w-48 h-48 bg-themeAccentFrom/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -506,6 +520,94 @@ export function ProfileModal({
           )}
         </div>
 
+        {/* Accounts */}
+        {isLoggedIn && (
+          <div className="mb-6" data-testid="accounts-section">
+            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+              Accounts ({accountsList.length}/{MAX_ACCOUNTS})
+            </h4>
+            <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-3 space-y-2">
+              {accountsList.map((account) => {
+                const isActive = account.userId === userId;
+                const accountLabel = getProfileLabel({
+                  email: account.email,
+                  displayName: account.displayName,
+                  displayNameSet: true,
+                });
+                if (isActive) {
+                  return (
+                    <div
+                      key={account.userId}
+                      data-testid="account-row-active"
+                      className="flex items-center gap-2.5 rounded-lg bg-themeAccentBg border border-themeAccentRing/30 px-3 py-2"
+                    >
+                      <ProfileAvatar
+                        url={account.avatarUrl ?? settings?.avatarUrl}
+                        initials={accountLabel.initials}
+                        className="w-8 h-8 rounded-full bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center text-white font-bold text-xs shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-slate-200 truncate">
+                          {accountLabel.primary}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">{account.email}</div>
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 rounded-full px-2 py-0.5 shrink-0">
+                        Active
+                      </span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <form key={account.userId} method="post" action={href("/accounts/switch")}>
+                    <input type="hidden" name="targetUserId" value={account.userId} />
+                    <button
+                      type="submit"
+                      data-testid={`switch-account-${account.userId}`}
+                      className="w-full flex items-center gap-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.06] px-3 py-2 text-left transition-colors cursor-pointer"
+                    >
+                      <ProfileAvatar
+                        url={account.avatarUrl}
+                        initials={accountLabel.initials}
+                        className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-200 font-bold text-xs shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-slate-200 truncate">
+                          {accountLabel.primary}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">{account.email}</div>
+                      </div>
+                      <span className="text-[11px] font-semibold text-themeAccentText shrink-0">
+                        Switch
+                      </span>
+                    </button>
+                  </form>
+                );
+              })}
+
+              {accountsList.length < MAX_ACCOUNTS ? (
+                <a
+                  href={`${href("/login")}?addAccount=1`}
+                  data-testid="add-account-btn"
+                  className="block w-full text-center text-xs font-semibold text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors"
+                >
+                  + Add account
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  data-testid="add-account-btn"
+                  className="w-full text-center text-xs font-semibold text-slate-500 bg-white/[0.02] border border-white/[0.04] rounded-lg px-3 py-2 cursor-not-allowed"
+                >
+                  Maximum {MAX_ACCOUNTS} accounts reached
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Controls */}
         <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Options</h4>
         <div className="space-y-2">
@@ -557,20 +659,36 @@ export function ProfileModal({
           )}
 
           {isLoggedIn ? (
-            <form action={href("/logout")} method="post" className="w-full">
-              <button
-                type="submit"
-                className="w-full flex items-center justify-between text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/20 rounded-xl px-4 py-3 transition-all duration-200 cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                  </svg>
-                  Sign Out
-                </span>
-                <span className="text-[10px] text-rose-400/80">End Session</span>
-              </button>
-            </form>
+            <>
+              <form action={href("/logout")} method="post" className="w-full">
+                <button
+                  type="submit"
+                  data-testid="sign-out-btn"
+                  className="w-full flex items-center justify-between text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/20 rounded-xl px-4 py-3 transition-all duration-200 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    </svg>
+                    Sign Out
+                  </span>
+                  <span className="text-[10px] text-rose-400/80">End Session</span>
+                </button>
+              </form>
+              {accountsList.length >= 2 && (
+                <form action={href("/logout")} method="post" className="w-full">
+                  <input type="hidden" name="all" value="true" />
+                  <button
+                    type="submit"
+                    data-testid="sign-out-all-btn"
+                    className="w-full flex items-center justify-between text-xs font-semibold text-rose-300 hover:text-rose-200 bg-rose-500/5 hover:bg-rose-500/15 border border-rose-500/20 rounded-xl px-4 py-2.5 transition-all duration-200 cursor-pointer"
+                  >
+                    <span>Sign out of all accounts</span>
+                    <span className="text-[10px] text-rose-300/80">All ({accountsList.length})</span>
+                  </button>
+                </form>
+              )}
+            </>
           ) : (
             <a
               href={href("/login")}
@@ -586,7 +704,6 @@ export function ProfileModal({
             </a>
           )}
         </div>
-      </div>
-    </div>
+    </WebModal>
   );
 }

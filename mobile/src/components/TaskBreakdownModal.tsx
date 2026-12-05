@@ -1,51 +1,46 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   TextInput,
   ScrollView,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   Animated,
   PanResponder,
 } from "react-native";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { X, Plus, Minus, Clock, Check, Pencil, GripVertical } from "lucide-react-native";
 import {
   TodoItem,
-  applyOptimisticReorder,
-  hasTiedNeighborInSortMode,
+  canDragTaskToReorder,
+  isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
   sortTasks,
   splitCompletedTasks,
   type TaskSortMode,
 } from "../shared";
-import { apiClient } from "../api/client";
 import { useTheme } from "../context/ThemeContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useToast } from "../context/ToastContext";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
-import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
-import {
-  advanceTaskBaseline,
-  findTodoInCache,
-  formatRollbackError,
-  patchTodosCache,
-  restoreTodoInCache,
-  type TaskBaselineSnapshot,
-  useSetTodoCompleted,
-} from "../hooks/useSetTodoCompleted";
+import { triggerErrorHaptic } from "../utils/feedback";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
+import { createDragHandleGesture } from "../utils/dragHandleGesture";
+import { isTempTodoId } from "../utils/optimisticIds";
+import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
+import { useSubtaskMutations } from "../hooks/useSubtaskMutations";
 import { CompletedSectionHeader } from "./CompletedSectionHeader";
 import { SubtaskEditModal } from "./SubtaskEditModal";
+import { MobileModal } from "./MobileModal";
 
 interface DraggableSubtaskRowProps {
   st: TodoItem;
   canEdit: boolean;
+  parentCompleted: boolean;
   canDrag: boolean;
   isDragging: boolean;
   isPending: boolean;
@@ -62,6 +57,7 @@ interface DraggableSubtaskRowProps {
 const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
   st,
   canEdit,
+  parentCompleted,
   canDrag,
   isDragging,
   isPending,
@@ -76,41 +72,40 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
 }) => {
   const { theme, resolvedMode } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
+  const isOptimisticPending = isTempTodoId(st.id);
+  const effectiveCanDrag = canDrag && !isOptimisticPending;
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_evt, gestureState) =>
-          canDrag && Math.abs(gestureState.dy) > 4,
-        onMoveShouldSetPanResponderCapture: (_evt, gestureState) =>
-          canDrag && Math.abs(gestureState.dy) > 4,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          onDragStart(st);
-        },
-        onPanResponderMove: (_evt, gestureState) => {
-          const clampedDy = Math.max(-120, Math.min(120, gestureState.dy * 0.45));
-          translateY.setValue(clampedDy);
-          onDragMove(st, gestureState.dy);
-        },
-        onPanResponderRelease: (_evt, gestureState) => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          onDragEnd(st, gestureState.dy);
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          onDragCancel();
-        },
-      }),
-    [canDrag, onDragCancel, onDragEnd, onDragMove, onDragStart, st, translateY]
-  );
+  const [dragGesture] = useState(createDragHandleGesture);
+  useLayoutEffect(() => {
+    dragGesture.setHandlers(
+      effectiveCanDrag
+        ? {
+            onStart: () => {
+              onDragStart(st);
+            },
+            onMove: (dy) => {
+              translateY.setValue(Math.max(-120, Math.min(120, dy * 0.45)));
+              onDragMove(st, dy);
+            },
+            onEnd: (dy) => {
+              Animated.spring(translateY, {
+                toValue: 0,
+                useNativeDriver: true,
+              }).start();
+              onDragEnd(st, dy);
+            },
+            onCancel: () => {
+              Animated.spring(translateY, {
+                toValue: 0,
+                useNativeDriver: true,
+              }).start();
+              onDragCancel();
+            },
+          }
+        : null
+    );
+  });
+  const [panResponder] = useState(() => PanResponder.create(dragGesture.config));
 
   return (
     <Animated.View
@@ -127,21 +122,31 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
               resolvedMode === "light" ? "#F8FAFC" : "rgba(255,255,255,0.03)",
             borderColor: isDragging ? theme.accent : theme.cardBorder,
           },
+          isOptimisticPending && { opacity: 0.72 },
         ]}
       >
         <TouchableOpacity
-          disabled={!canEdit}
+          disabled={!canEdit || isOptimisticPending || (parentCompleted && st.completed)}
           style={[
             styles.checkboxHit,
-            (!canEdit || isPending) && { opacity: canEdit ? 0.85 : 0.7 },
+            (!canEdit || isPending || isOptimisticPending || (parentCompleted && st.completed)) && {
+              opacity: canEdit && !(parentCompleted && st.completed) ? 0.85 : 0.6,
+            },
           ]}
-          onPress={() => onToggleCompleted(st)}
+          onPress={() => {
+            if (isOptimisticPending) return;
+            onToggleCompleted(st);
+          }}
           accessibilityRole="checkbox"
           accessibilityState={{
             checked: st.completed,
-            disabled: !canEdit,
+            disabled: !canEdit || isOptimisticPending || (parentCompleted && st.completed),
           }}
-          accessibilityLabel={`Mark subtask ${st.completed ? "incomplete" : "complete"}`}
+          accessibilityLabel={
+            parentCompleted && st.completed
+              ? "Reopen parent task first to reopen this subtask"
+              : `Mark subtask ${st.completed ? "incomplete" : "complete"}`
+          }
         >
           <View
             style={[
@@ -186,8 +191,12 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
         {canEdit && (
           <View style={styles.subtaskActions}>
             <TouchableOpacity
+              disabled={isOptimisticPending}
               style={styles.actionBtn}
-              onPress={onEdit}
+              onPress={() => {
+                if (isOptimisticPending) return;
+                onEdit();
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Edit subtask ${st.text}`}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -196,8 +205,12 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
+              disabled={isOptimisticPending}
               style={styles.actionBtn}
-              onPress={() => onRemove(st.id)}
+              onPress={() => {
+                if (isOptimisticPending) return;
+                onRemove(st.id);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Remove subtask ${st.text}`}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -205,7 +218,7 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
               <Minus size={15} color={theme.danger} />
             </TouchableOpacity>
 
-            {canDrag ? (
+            {effectiveCanDrag ? (
               <View
                 style={styles.actionBtn}
                 {...panResponder.panHandlers}
@@ -242,9 +255,8 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   onClose,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
-  const { showError, showToast } = useToast();
+  const { showError } = useToast();
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
   const [newSubtaskText, setNewSubtaskText] = useState("");
   const [editingSubtask, setEditingSubtask] = useState<TodoItem | null>(null);
   const [draggingSubtaskId, setDraggingSubtaskId] = useState<string | null>(null);
@@ -278,235 +290,15 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     }
   };
 
-  const onErr = (e: unknown, fallback: string) => {
-    triggerErrorHaptic(hapticsEnabled);
-    showError(getErrorMessage(e, fallback));
-  };
-
-  const addSubtaskMutation = useMutation({
-    mutationFn: async ({ text, durationMinutes }: { text: string; durationMinutes: number | null }) => {
-      if (!task) return;
-      await apiClient.post("/api/v1/todos", {
-        text,
-        listId: task.listId,
-        parentId: task.id,
-        durationMinutes,
-      });
-    },
-    onSuccess: () => {
-      triggerHaptic();
-      if (task) {
-        queryClient.invalidateQueries({ queryKey: ["todos", task.listId] });
-      }
-      setNewSubtaskText("");
-    },
-    onError: (e) => onErr(e, "Couldn't add subtask"),
-  });
-
   const { setCompleted, isPendingId, isSlowPendingId } = useSetTodoCompleted(task?.listId);
-  const subtaskSeqByIdRef = useRef<Map<string, number>>(new Map());
-  const subtaskInFlightCountRef = useRef<Map<string, number>>(new Map());
-  const subtaskHadOverlapByIdRef = useRef<Map<string, boolean>>(new Map());
-  const subtaskNeedsReconcileRef = useRef(false);
-  const totalSubtaskInFlightRef = useRef(0);
-  const subtaskBaselineByIdRef = useRef<Map<string, TaskBaselineSnapshot>>(new Map());
-
-  const removeSubtaskMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiClient.delete(`/api/v1/todos/${id}`);
-      return {
-        pendingApproval: Boolean(res.data?.pendingApproval),
-        message: res.data?.message as string | undefined,
-      };
-    },
-    onSuccess: (result) => {
-      triggerHaptic();
-      if (result.pendingApproval) {
-        showToast(
-          result.message || "Delete request sent. The list owner must approve it.",
-          "info"
-        );
-      }
-      if (task) {
-        queryClient.invalidateQueries({ queryKey: ["todos", task.listId] });
-        queryClient.invalidateQueries({ queryKey: ["delete-requests", task.listId] });
-      }
-    },
-    onError: (e) => onErr(e, "Couldn't remove subtask"),
-  });
-
-  type UpdateSubtaskVars = {
-    id: string;
-    text?: string;
-    durationMinutes?: number | null;
-  };
-  type UpdateSubtaskContext = { seq: number; listId: string | undefined };
-
-  const updateSubtaskMutation = useMutation<
-    TodoItem | undefined,
-    unknown,
-    UpdateSubtaskVars,
-    UpdateSubtaskContext
-  >({
-    mutationFn: async ({ id, text, durationMinutes }: UpdateSubtaskVars) => {
-      const payload: Record<string, unknown> = {};
-      if (text !== undefined) payload.text = text;
-      if (durationMinutes !== undefined) payload.durationMinutes = durationMinutes;
-      const res = await apiClient.put(`/api/v1/todos/${id}`, payload);
-      return res.data?.todo as TodoItem | undefined;
-    },
-    onMutate: async ({ id, text, durationMinutes }) => {
-      const listId = task?.listId;
-      const seq = (subtaskSeqByIdRef.current.get(id) ?? 0) + 1;
-      subtaskSeqByIdRef.current.set(id, seq);
-
-      const prevCount = subtaskInFlightCountRef.current.get(id) ?? 0;
-      if (prevCount > 0) {
-        subtaskHadOverlapByIdRef.current.set(id, true);
-      }
-      if (!subtaskBaselineByIdRef.current.has(id) && listId) {
-        const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
-        const itemSnapshot = findTodoInCache(listSnapshot, id);
-        subtaskBaselineByIdRef.current.set(id, { listSnapshot, itemSnapshot });
-      }
-      subtaskInFlightCountRef.current.set(id, prevCount + 1);
-      totalSubtaskInFlightRef.current += 1;
-
-      const applyOptimistic = () => {
-        if (!listId) return;
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          patchTodosCache(old, id, (item) => ({
-            ...item,
-            ...(text !== undefined ? { text } : {}),
-            ...(durationMinutes !== undefined ? { durationMinutes } : {}),
-          }))
-        );
-      };
-
-      applyOptimistic();
-      if (listId) {
-        await queryClient.cancelQueries({ queryKey: ["todos", listId] });
-        if (subtaskSeqByIdRef.current.get(id) === seq) {
-          applyOptimistic();
-        }
-      }
-      return { seq, listId };
-    },
-    onSuccess: (updatedTodo, vars, context) => {
-      if (updatedTodo) {
-        advanceTaskBaseline(subtaskBaselineByIdRef.current, vars.id, updatedTodo);
-      }
-      if (context?.seq !== subtaskSeqByIdRef.current.get(vars.id)) return;
-      triggerHaptic();
-      const listId = context?.listId;
-      if (listId && updatedTodo) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          patchTodosCache(old, vars.id, (item) => ({
-            ...item,
-            ...updatedTodo,
-          }))
-        );
-      }
-      if (listId && totalSubtaskInFlightRef.current <= 1) {
-        queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-      }
-    },
-    onError: (e, vars, context) => {
-      if (context?.seq !== subtaskSeqByIdRef.current.get(vars.id)) return;
-      const listId = context?.listId;
-      const baseline = subtaskBaselineByIdRef.current.get(vars.id);
-      if (listId && baseline) {
-        restoreTodoInCache(queryClient, listId, vars.id, baseline);
-      }
-      if (listId && subtaskHadOverlapByIdRef.current.get(vars.id)) {
-        subtaskNeedsReconcileRef.current = true;
-      }
-      triggerErrorHaptic(hapticsEnabled);
-      showError(formatRollbackError(e));
-    },
-    onSettled: (_data, _error, vars, context) => {
-      totalSubtaskInFlightRef.current = Math.max(0, totalSubtaskInFlightRef.current - 1);
-      const nextCount = Math.max(0, (subtaskInFlightCountRef.current.get(vars.id) ?? 1) - 1);
-      if (nextCount === 0) {
-        subtaskInFlightCountRef.current.delete(vars.id);
-        subtaskBaselineByIdRef.current.delete(vars.id);
-        subtaskHadOverlapByIdRef.current.delete(vars.id);
-      } else {
-        subtaskInFlightCountRef.current.set(vars.id, nextCount);
-      }
-      const listId = context?.listId;
-      if (
-        subtaskNeedsReconcileRef.current &&
-        listId &&
-        subtaskInFlightCountRef.current.size === 0
-      ) {
-        subtaskNeedsReconcileRef.current = false;
-        queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-      }
-    },
-  });
-
-  type ReorderSubtasksVars = { orderedIds: string[] };
-  type ReorderSubtasksContext = { previousTodos?: TodoItem[]; listId?: string; seq: number };
-  const subtaskReorderSeqRef = useRef(0);
-
-  const reorderSubtasksMutation = useMutation<
-    TodoItem[] | undefined,
-    unknown,
-    ReorderSubtasksVars,
-    ReorderSubtasksContext
-  >({
-    mutationFn: async ({ orderedIds }: ReorderSubtasksVars) => {
-      if (!task) return undefined;
-      const res = await apiClient.post("/api/v1/todos/reorder", {
-        listId: task.listId,
-        parentId: task.id,
-        orderedIds,
-      });
-      return res.data?.todos as TodoItem[] | undefined;
-    },
-    onMutate: async ({ orderedIds }) => {
-      const listId = task?.listId;
-      const parentId = task?.id;
-      subtaskReorderSeqRef.current += 1;
-      const seq = subtaskReorderSeqRef.current;
-      const previousTodos = listId
-        ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
-        : undefined;
-      if (listId && parentId) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          applyOptimisticReorder(old, orderedIds, parentId)
-        );
-        await queryClient.cancelQueries({ queryKey: ["todos", listId] });
-        if (subtaskReorderSeqRef.current === seq) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-            applyOptimisticReorder(old, orderedIds, parentId)
-          );
-        }
-      }
-      return { previousTodos, listId, seq };
-    },
-    onSuccess: (todos, _vars, context) => {
-      if (context?.seq !== subtaskReorderSeqRef.current) return;
-      triggerHaptic();
-      const listId = context?.listId;
-      if (listId && todos) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], todos);
-      }
-      if (listId) {
-        queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-      }
-    },
-    onError: (e, _vars, context) => {
-      if (context?.seq !== subtaskReorderSeqRef.current) return;
-      const listId = context?.listId;
-      if (listId && context?.previousTodos !== undefined) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], context.previousTodos);
-      }
-      if (listId) {
-        queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-      }
-      onErr(e, "Couldn't reorder subtasks");
+  const {
+    addSubtaskMutation,
+    removeSubtaskMutation,
+    updateSubtaskMutation,
+    reorderSubtasksMutation,
+  } = useSubtaskMutations(task, {
+    onAddErrorRollback: (previousText) => {
+      setNewSubtaskText((curr) => (curr === "" ? previousText : curr));
     },
   });
 
@@ -517,10 +309,18 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     }, 0);
   }, [subtasks]);
 
+  const resolvedParent = useMemo(() => {
+    if (!task) return null;
+    return listTodos?.find((t) => t.id === task.id) ?? task;
+  }, [task, listTodos]);
+  const isParentCompleted = Boolean(resolvedParent?.completed);
+
   const handleAddSubtask = () => {
-    if (!newSubtaskText.trim() || !canEdit) return;
+    const trimmed = newSubtaskText.trim();
+    if (!trimmed || !canEdit || isParentCompleted) return;
+    setNewSubtaskText("");
     addSubtaskMutation.mutate({
-      text: newSubtaskText.trim(),
+      text: trimmed,
       durationMinutes: null,
     });
   };
@@ -538,10 +338,19 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     triggerHaptic();
     lastSubtaskTargetRef.current = null;
     setDraggingSubtaskId(st.id);
-    setSubtaskDragPreviewLabel(null);
+    setSubtaskDragPreviewLabel(
+      isTaskOrderFixedBySort({ sortMode, taskId: st.id, activeSiblings: activeDrafts })
+        ? "Can't move in this sort order — switch to Manual in List Details"
+        : null
+    );
   };
 
   const handleSubtaskDragMove = (st: TodoItem, dy: number) => {
+    if (isTaskOrderFixedBySort({ sortMode, taskId: st.id, activeSiblings: activeDrafts })) {
+      lastSubtaskTargetRef.current = null;
+      setSubtaskDragPreviewLabel("Can't move in this sort order — switch to Manual in List Details");
+      return;
+    }
     const outcome = resolveListReorderDragOutcome(activeDrafts, st.id, dy, sortMode, 56);
     if (outcome.kind === "reorder") {
       if (lastSubtaskTargetRef.current !== outcome.targetIndex) {
@@ -559,6 +368,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     lastSubtaskTargetRef.current = null;
     setDraggingSubtaskId(null);
     setSubtaskDragPreviewLabel(null);
+    if (isTempTodoId(st.id)) return;
     const outcome = resolveListReorderDragOutcome(activeDrafts, st.id, dy, sortMode, 56);
     if (outcome.kind === "reorder") {
       reorderSubtasksMutation.mutate({ orderedIds: outcome.orderedIds });
@@ -571,33 +381,46 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     setSubtaskDragPreviewLabel(null);
   };
 
+  const requestClose = () => {
+    confirmDiscardIfNeeded(newSubtaskText.trim().length > 0, () => {
+      setNewSubtaskText("");
+      onClose();
+    });
+  };
+
   const renderSubtaskRow = (st: TodoItem) => {
-    const canDrag =
-      canEdit &&
-      !st.completed &&
-      !st.pendingDelete &&
-      (sortMode === "manual"
-        ? activeDrafts.length >= 2
-        : hasTiedNeighborInSortMode(activeDrafts, st.id, sortMode));
+    const canDrag = canDragTaskToReorder({
+      canEdit,
+      sortMode,
+      task: st,
+      activeSiblings: activeDrafts,
+    });
     return (
       <DraggableSubtaskRow
         key={st.id}
         st={st}
         canEdit={canEdit}
+        parentCompleted={isParentCompleted}
         canDrag={canDrag}
         isDragging={draggingSubtaskId === st.id}
         isPending={isPendingId(st.id)}
         isSlowPending={isSlowPendingId(st.id)}
         onToggleCompleted={(target) => {
-          if (!canEdit) return;
+          if (!canEdit || isTempTodoId(target.id)) return;
+          if (isParentCompleted && target.completed) {
+            triggerErrorHaptic(hapticsEnabled);
+            showError("Reopen the parent task first.");
+            return;
+          }
           setCompleted({ id: target.id, completed: target.completed });
         }}
         onEdit={() => {
+          if (isTempTodoId(st.id)) return;
           triggerHaptic();
           setEditingSubtask(st);
         }}
         onRemove={(id) => {
-          triggerHaptic();
+          if (isTempTodoId(id)) return;
           removeSubtaskMutation.mutate(id);
         }}
         onDragStart={handleSubtaskDragStart}
@@ -609,21 +432,19 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <View
-          style={[
-            styles.modalCard,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
+    <MobileModal
+      visible={visible}
+      onRequestClose={requestClose}
+      dismissAccessibilityLabel="Dismiss breakdown"
+      contentStyle={[
+        styles.modalCard,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.taskTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
@@ -638,7 +459,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
             </View>
             <TouchableOpacity
               style={styles.closeBtn}
-              onPress={onClose}
+              onPress={requestClose}
               accessibilityRole="button"
               accessibilityLabel="Close breakdown"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -705,7 +526,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
             )}
           </ScrollView>
 
-          {canEdit && (
+          {canEdit && !isParentCompleted ? (
             <View style={[styles.addInputRow, { borderColor: theme.inputBorder }]}>
               <TextInput
                 style={[
@@ -729,52 +550,45 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
                   styles.addBtn,
                   {
                     backgroundColor: theme.accent,
-                    opacity: addSubtaskMutation.isPending || !newSubtaskText.trim() ? 0.7 : 1,
+                    opacity: !newSubtaskText.trim() ? 0.7 : 1,
                   },
                 ]}
                 onPress={handleAddSubtask}
-                disabled={addSubtaskMutation.isPending || !newSubtaskText.trim()}
+                disabled={!newSubtaskText.trim()}
                 accessibilityRole="button"
                 accessibilityLabel="Add subtask"
               >
-                {addSubtaskMutation.isPending ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Plus size={18} color="#FFFFFF" />
-                )}
+                <Plus size={18} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
-          )}
+          ) : canEdit && isParentCompleted ? (
+            <Text style={[styles.reorderHintText, { color: theme.textMuted, paddingVertical: 8 }]}>
+              Reopen the parent task first to add or reopen subtasks.
+            </Text>
+          ) : null}
 
           <TouchableOpacity
             style={[styles.saveBtn, { backgroundColor: theme.accent }]}
-            onPress={onClose}
+            onPress={requestClose}
             accessibilityRole="button"
             accessibilityLabel="Done"
           >
             <Text style={styles.saveBtnText}>Done</Text>
           </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-
       <SubtaskEditModal
         visible={!!editingSubtask}
         subtask={editingSubtask}
         onClose={() => setEditingSubtask(null)}
-        onSave={async ({ id, text, durationMinutes }) => {
-          await updateSubtaskMutation.mutateAsync({ id, text, durationMinutes });
+        onSave={({ id, text, durationMinutes }) => {
+          if (isTempTodoId(id)) return;
+          updateSubtaskMutation.mutate({ id, text, durationMinutes });
         }}
       />
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
   modalCard: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
+import axios from "axios";
 import * as Haptics from "expo-haptics";
 import { Alert, Platform } from "react-native";
 import { apiClient } from "../api/client";
 import {
+  ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   QUICK_PICK_DURATION_MINUTES,
   SubtaskCompletionAction,
   TodoItem,
@@ -20,8 +22,26 @@ import { useTheme } from "../context/ThemeContext";
 import { syncTaskToNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { isTempTodoId } from "../utils/optimisticIds";
 
 export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
+
+function promptOpenSubtasksAlert(
+  openCount: number,
+  onSelectAction: (action: SubtaskCompletionAction) => void
+): void {
+  const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount));
+  Alert.alert(
+    prompt.title,
+    prompt.message,
+    [
+      { text: prompt.cancelLabel, style: "cancel" },
+      { text: prompt.promoteLabel, onPress: () => onSelectAction("promote") },
+      { text: prompt.completeLabel, onPress: () => onSelectAction("complete") },
+    ],
+    { cancelable: true }
+  );
+}
 
 export interface TaskBaselineSnapshot {
   listSnapshot: TodoItem[] | undefined;
@@ -205,10 +225,12 @@ type SetCompletedVars = {
   id: string;
   completed: boolean;
   subtaskAction?: SubtaskCompletionAction;
+  expectedReminderAt?: number | null;
 };
 type SetCompletedResult = {
   todo: TodoItem;
   rescheduled: boolean;
+  alreadyCompleted?: boolean;
   updatedSubtasks?: TodoItem[];
   completion?: { id: string; durationSeconds: number | null } | null;
 };
@@ -285,8 +307,17 @@ export function useSetTodoCompleted(listId: string | undefined) {
     SetCompletedVars,
     SetCompletedContext
   >({
-    mutationFn: async ({ id, completed, subtaskAction }: SetCompletedVars) => {
-      const body = subtaskAction ? { completed, subtaskAction } : { completed };
+    mutationFn: async ({
+      id,
+      completed,
+      subtaskAction,
+      expectedReminderAt,
+    }: SetCompletedVars) => {
+      const body = {
+        completed,
+        ...(subtaskAction ? { subtaskAction } : {}),
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+      };
       const res = await apiClient.post(`/api/v1/todos/${id}/completed`, body);
       return res.data as SetCompletedResult;
     },
@@ -337,6 +368,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
         );
       };
 
+      if (hapticsEnabled && Platform.OS !== "web") {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
       applyOptimistic();
       if (listId) {
         await queryClient.cancelQueries({ queryKey: ["todos", listId] });
@@ -369,6 +403,24 @@ export function useSetTodoCompleted(listId: string | undefined) {
       if (listId && hadOverlapByIdRef.current.get(vars.id)) {
         needsReconcileRef.current = true;
       }
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.status === 409 &&
+        (error.response?.data as { code?: unknown } | undefined)?.code === "open_subtasks"
+      ) {
+        if (listId) {
+          queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
+        }
+        const countRaw = (error.response?.data as { openSubtaskCount?: unknown } | undefined)
+          ?.openSubtaskCount;
+        const openCount = typeof countRaw === "number" && countRaw > 0 ? countRaw : 1;
+        promptOpenSubtasksAlert(openCount, (subtaskAction) => {
+          if (inFlightDesiredByIdRef.current.get(vars.id) === true) return;
+          inFlightDesiredByIdRef.current.set(vars.id, true);
+          mutation.mutate({ id: vars.id, completed: true, subtaskAction });
+        });
+        return;
+      }
       triggerErrorHaptic(hapticsEnabled);
       showError(formatRollbackError(error));
     },
@@ -377,9 +429,6 @@ export function useSetTodoCompleted(listId: string | undefined) {
         advanceTaskBaseline(baselineByIdRef.current, vars.id, data.todo);
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
-      if (hapticsEnabled && Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      }
       if (listId && data?.todo) {
         queryClient.invalidateQueries({ queryKey: ["todo-completions", data.todo.id] }).catch(() => {});
         const updatedSubtasks = data.updatedSubtasks ?? [];
@@ -430,6 +479,10 @@ export function useSetTodoCompleted(listId: string | undefined) {
         for (const st of updatedSubtasks) {
           syncTaskToNativeCalendar(st, { listName }).catch(() => {});
         }
+      }
+      if (data?.alreadyCompleted) {
+        showToast?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE, "info");
+        return;
       }
       const completion = data?.completion;
       const quickPickActions: ToastAction[] = [];
@@ -513,9 +566,12 @@ export function useSetTodoCompleted(listId: string | undefined) {
   const setCompleted = useCallback(
     (
       todo: Pick<TodoItem, "id" | "completed"> &
-        Partial<Pick<TodoItem, "parentId" | "pendingDelete" | "recurrence" | "subtasks">>,
+        Partial<
+          Pick<TodoItem, "parentId" | "pendingDelete" | "recurrence" | "reminderAt" | "subtasks">
+        >,
       completed?: boolean
     ) => {
+      if (isTempTodoId(todo.id)) return;
       const desired = completed ?? !todo.completed;
       const inFlightDesired = inFlightDesiredByIdRef.current.get(todo.id);
       if (inFlightDesired !== undefined && inFlightDesired === desired) {
@@ -534,40 +590,35 @@ export function useSetTodoCompleted(listId: string | undefined) {
         ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
         : undefined;
 
+      if (!desired && todo.parentId && cachedTodos) {
+        const parent = cachedTodos.find((t) => t.id === todo.parentId);
+        if (parent?.completed) {
+          triggerErrorHaptic(hapticsEnabled);
+          showError("Reopen the parent task first.");
+          return;
+        }
+      }
+
       if (shouldPromptSubtaskCompletion(todo, desired, cachedTodos)) {
         const incompleteCount = getIncompleteSubtasks(todo, cachedTodos).length;
-        const prompt = formatSubtaskCompletionPrompt(incompleteCount);
-        Alert.alert(
-          prompt.title,
-          prompt.message,
-          [
-            { text: prompt.cancelLabel, style: "cancel" },
-            {
-              text: prompt.promoteLabel,
-              onPress: () => {
-                if (inFlightDesiredByIdRef.current.get(todo.id) === true) return;
-                inFlightDesiredByIdRef.current.set(todo.id, true);
-                mutation.mutate({ id: todo.id, completed: true, subtaskAction: "promote" });
-              },
-            },
-            {
-              text: prompt.completeLabel,
-              onPress: () => {
-                if (inFlightDesiredByIdRef.current.get(todo.id) === true) return;
-                inFlightDesiredByIdRef.current.set(todo.id, true);
-                mutation.mutate({ id: todo.id, completed: true, subtaskAction: "complete" });
-              },
-            },
-          ],
-          { cancelable: true }
-        );
+        promptOpenSubtasksAlert(incompleteCount, (subtaskAction) => {
+          if (inFlightDesiredByIdRef.current.get(todo.id) === true) return;
+          inFlightDesiredByIdRef.current.set(todo.id, true);
+          mutation.mutate({ id: todo.id, completed: true, subtaskAction });
+        });
         return;
       }
 
       inFlightDesiredByIdRef.current.set(todo.id, desired);
-      mutation.mutate({ id: todo.id, completed: desired });
+      const expectedReminderAt =
+        desired && isRecurring(todo.recurrence) ? (todo.reminderAt ?? null) : undefined;
+      mutation.mutate({
+        id: todo.id,
+        completed: desired,
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+      });
     },
-    [listId, mutation, queryClient]
+    [hapticsEnabled, listId, mutation, queryClient, showError]
   );
 
   const isPendingId = useCallback((id: string) => pendingIds.has(id), [pendingIds]);

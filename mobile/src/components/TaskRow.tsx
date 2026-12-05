@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import {
   View,
   Text,
@@ -12,13 +12,16 @@ import { Check, Clock, ListTree, Play, Repeat, Bell, Plus, GripVertical } from "
 import {
   PRIORITY_DROP_LABELS,
   formatElapsedTimerLabel,
+  formatRecurrenceLabel,
   resolvePriorityFromVerticalOffset,
   type PriorityLevel,
   type TodoItem,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
+import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import { formatReminderPillLabel, priorityColor } from "../utils/format";
+import { isTempTodoId } from "../utils/optimisticIds";
 
 export interface TaskRowProps {
   item: TodoItem;
@@ -77,74 +80,53 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 }) => {
   const { theme } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
-  const isDragEnabled = canDragReorder || canDragPriority;
+  const isOptimisticPending = isTempTodoId(item.id);
+  const isDragEnabled = !isOptimisticPending && (canDragReorder || canDragPriority);
   const activeDragging = isDraggingReorder || isDraggingPriority;
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_evt, gestureState) =>
-          isDragEnabled && Math.abs(gestureState.dy) > 4,
-        onMoveShouldSetPanResponderCapture: (_evt, gestureState) =>
-          isDragEnabled && Math.abs(gestureState.dy) > 4,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          if (canDragReorder && onReorderDragStart) {
-            onReorderDragStart(item);
-          } else {
-            onPriorityDragStart?.(item);
-          }
-        },
-        onPanResponderMove: (_evt, gestureState) => {
-          const clampedDy = Math.max(-140, Math.min(140, gestureState.dy * 0.45));
-          translateY.setValue(clampedDy);
-          if (canDragReorder && onReorderDragMove) {
-            onReorderDragMove(item, gestureState.dy);
-          } else {
-            const preview = resolvePriorityFromVerticalOffset(item.priority, gestureState.dy);
-            onPriorityDragHover?.(item, preview);
-          }
-        },
-        onPanResponderRelease: (_evt, gestureState) => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          if (canDragReorder && onReorderDragEnd) {
-            onReorderDragEnd(item, gestureState.dy);
-          } else {
-            const next = resolvePriorityFromVerticalOffset(item.priority, gestureState.dy);
-            onPriorityDragEnd?.(item, next);
-          }
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-          if (canDragReorder && onReorderDragCancel) {
-            onReorderDragCancel();
-          } else {
-            onPriorityDragCancel?.();
-          }
-        },
-      }),
-    [
-      isDragEnabled,
-      canDragReorder,
-      item,
-      onPriorityDragCancel,
-      onPriorityDragEnd,
-      onPriorityDragHover,
-      onPriorityDragStart,
-      onReorderDragCancel,
-      onReorderDragEnd,
-      onReorderDragMove,
-      onReorderDragStart,
-      translateY,
-    ]
-  );
+  // The drag handle reads the latest handlers from the gesture object, so the PanResponder is
+  // created once and never swapped out mid-drag when the row re-renders as the drag starts.
+  const [dragGesture] = useState(createDragHandleGesture);
+  useLayoutEffect(() => {
+    dragGesture.setHandlers(
+      isDragEnabled
+        ? {
+          onStart: () => {
+            if (canDragReorder && onReorderDragStart) {
+              onReorderDragStart(item);
+            } else {
+              onPriorityDragStart?.(item);
+            }
+          },
+          onMove: (dy) => {
+            translateY.setValue(Math.max(-140, Math.min(140, dy * 0.45)));
+            if (canDragReorder && onReorderDragMove) {
+              onReorderDragMove(item, dy);
+            } else {
+              onPriorityDragHover?.(item, resolvePriorityFromVerticalOffset(item.priority, dy));
+            }
+          },
+          onEnd: (dy) => {
+            Animated.spring(translateY, { toValue: 0, useNativeDriver: true }).start();
+            if (canDragReorder && onReorderDragEnd) {
+              onReorderDragEnd(item, dy);
+            } else {
+              onPriorityDragEnd?.(item, resolvePriorityFromVerticalOffset(item.priority, dy));
+            }
+          },
+          onCancel: () => {
+            Animated.spring(translateY, { toValue: 0, useNativeDriver: true }).start();
+            if (canDragReorder && onReorderDragCancel) {
+              onReorderDragCancel();
+            } else {
+              onPriorityDragCancel?.();
+            }
+          },
+        }
+        : null
+    );
+  });
+  const [panResponder] = useState(() => PanResponder.create(dragGesture.config));
 
   const subtaskCount = item.subtasks?.length || 0;
   const completedSubtasks = item.subtasks?.filter((s) => s.completed).length || 0;
@@ -164,7 +146,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     >
       <TouchableOpacity
         activeOpacity={0.8}
-        disabled={activeDragging}
+        disabled={activeDragging || isOptimisticPending}
         style={[
           styles.todoCard,
           {
@@ -174,25 +156,26 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             borderLeftWidth: hasPriorityStripe ? 4 : 1,
             borderLeftColor: hasPriorityStripe ? priorityColor(prio, theme) : theme.cardBorder,
           },
+          isOptimisticPending && { opacity: 0.72 },
         ]}
         onPress={() => onEdit(item)}
         accessibilityRole="button"
         accessibilityLabel={`Edit task ${item.text}`}
       >
       <TouchableOpacity
-        disabled={!canEdit}
+        disabled={!canEdit || isOptimisticPending}
         style={[
           styles.checkboxHit,
-          (!canEdit || isPending) && { opacity: canEdit ? 0.85 : 0.7 },
+          (!canEdit || isPending || isOptimisticPending) && { opacity: canEdit ? 0.85 : 0.7 },
         ]}
         onPress={() => {
-          if (!canEdit) return;
+          if (!canEdit || isOptimisticPending) return;
           onToggleCompleted(item);
         }}
         accessibilityRole="checkbox"
         accessibilityState={{
           checked: item.completed,
-          disabled: !canEdit,
+          disabled: !canEdit || isOptimisticPending,
         }}
         accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -222,7 +205,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
         <View style={styles.badgeRow}>
           {item.startedAt && !item.completed ? (
-            canEdit && onToggleStart ? (
+            canEdit && onToggleStart && !isOptimisticPending ? (
               <TouchableOpacity
                 style={[styles.pillBadge, { backgroundColor: theme.accent }]}
                 onPress={() => onToggleStart(item, Date.now())}
@@ -282,15 +265,19 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
               <Repeat size={11} color={theme.accent} />
               <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                {item.recurrence}
+                {formatRecurrenceLabel(item.recurrence)}
               </Text>
             </View>
           )}
 
           {subtaskCount > 0 && (
             <TouchableOpacity
+              disabled={isOptimisticPending}
               style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
-              onPress={() => onOpenSubtasks(item)}
+              onPress={() => {
+                if (isOptimisticPending) return;
+                onOpenSubtasks(item);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Manage ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
               hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -342,8 +329,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
       {canEdit && !item.completed && !item.startedAt && onToggleStart ? (
         <TouchableOpacity
+          disabled={isOptimisticPending}
           style={styles.actionBtn}
-          onPress={() => onToggleStart(item, Date.now())}
+          onPress={() => {
+            if (isOptimisticPending) return;
+            onToggleStart(item, Date.now());
+          }}
           accessibilityRole="button"
           accessibilityLabel={`Start timer for ${item.text}`}
           hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -354,8 +345,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
       {canEdit && (
         <TouchableOpacity
+          disabled={isOptimisticPending}
           style={styles.actionBtn}
-          onPress={() => onOpenSubtasks(item)}
+          onPress={() => {
+            if (isOptimisticPending) return;
+            onOpenSubtasks(item);
+          }}
           accessibilityRole="button"
           accessibilityLabel={`Add or manage subtasks for ${item.text}`}
           hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}

@@ -50,9 +50,9 @@ test.describe("List page smoke tests", () => {
     await expect(taskItem).toBeVisible();
     await expect(taskItem.locator("button[data-checked='true']")).toBeVisible();
 
-    // Delete the task
-    await taskItem.hover();
-    await taskItem.getByRole("button", { name: "Delete task" }).click();
+    // Delete the task via ••• menu
+    await taskItem.getByTestId("task-more-actions").click();
+    await page.getByRole("menuitem", { name: "Delete task" }).click();
     await expect(page.getByText("Buy milk")).not.toBeVisible();
     await expect(page.getByRole("button", { name: /Completed tasks/ })).not.toBeVisible();
   });
@@ -129,7 +129,7 @@ test.describe("List page smoke tests", () => {
     await expect(page.getByRole("button", { name: "Today" })).not.toBeVisible();
   });
 
-  test("opens task pickers on the bottom-most item without getting clipped inside the scrolling list (#140)", async ({ page }) => {
+  test("opens overflow menu on the bottom-most item without getting clipped inside the scrolling list (#140)", async ({ page }) => {
     await gotoGuestList(page);
 
     const taskInput = page.getByPlaceholder("What needs to be done?");
@@ -144,26 +144,28 @@ test.describe("List page smoke tests", () => {
     const lastTask = page.locator("li", { hasText: "Task item 6" });
     await lastTask.scrollIntoViewIfNeeded();
 
-    // Open Priority picker on the last task
-    const priorityButton = lastTask.getByRole("button", { name: "NONE" });
-    await priorityButton.click();
+    // Open ••• overflow menu on the last task
+    await lastTask.getByTestId("task-more-actions").click();
 
-    // The popover options should be fully visible and rendered above or inside viewport
-    const highOption = page.getByRole("button", { name: /HIGH/i });
-    await expect(highOption).toBeVisible();
+    // The FloatingPopover options should be fully visible and not clipped by the viewport
+    const deleteOption = page.getByRole("menuitem", { name: "Delete task" });
+    await expect(deleteOption).toBeVisible();
 
-    const box = await highOption.boundingBox();
+    const box = await deleteOption.boundingBox();
     expect(box).not.toBeNull();
     const viewport = page.viewportSize();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
 
-    // Click HIGH and verify update
-    await highOption.click();
-    await expect(lastTask.getByRole("button", { name: /HIGH/i })).toBeVisible();
+    // Clicking Edit details lets us update priority and shows the clickable High badge
+    await page.getByRole("menuitem", { name: "Edit details" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "High", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(lastTask.getByTestId("task-badge-priority")).toContainText(/High/i);
   });
 
-  test("opens duration selector completely on screen on narrow mobile viewport (#138)", async ({ page }) => {
+  test("opens overflow menu and details modal cleanly on narrow mobile viewport (#138)", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await gotoGuestList(page);
 
@@ -173,22 +175,25 @@ test.describe("List page smoke tests", () => {
     await expect(page.locator("li", { hasText: "Narrow screen task" })).toBeVisible();
 
     const taskItem = page.locator("li", { hasText: "Narrow screen task" });
-    const durationButton = taskItem.getByRole("button", { name: "Set estimated duration" });
-    await expect(durationButton).toBeVisible();
-    await durationButton.click();
+    const moreButton = taskItem.getByTestId("task-more-actions");
+    await expect(moreButton).toBeVisible();
+    await moreButton.click();
 
-    // Find the 5m option button inside the open duration popover
-    const fiveMinOption = page.getByRole("button", { name: "5m", exact: true });
-    await expect(fiveMinOption).toBeVisible();
+    // Overflow popover items must fit cleanly inside the 360px narrow viewport
+    const editDetailsItem = page.getByRole("menuitem", { name: "Edit details" });
+    await expect(editDetailsItem).toBeVisible();
 
-    const box = await fiveMinOption.boundingBox();
+    const box = await editDetailsItem.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(360);
 
-    // Click 5m and confirm duration is set
-    await fiveMinOption.click();
-    await expect(taskItem.getByText("5m")).toBeVisible();
+    // Open details modal, set duration 5m, and confirm duration badge appears
+    await editDetailsItem.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "5m", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(taskItem.getByTestId("task-badge-duration")).toContainText("5m");
   });
 
   test("creates a list with no category by default, allows adding a category tag, and clearing it back to none (#139)", async ({ page }) => {

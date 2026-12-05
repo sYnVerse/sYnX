@@ -14,6 +14,25 @@ export function formatElapsedTimerLabel(startedAt: number, now: number): string 
 }
 
 /**
+ * Formats a completion-entry duration for in-app history rows
+ * (e.g. "<1 min", "12 min", "1h 5m", or "No time logged").
+ */
+export function formatCompletionDurationLabel(
+  durationSeconds: number | null | undefined
+): string {
+  if (durationSeconds == null || !Number.isFinite(durationSeconds)) {
+    return "No time logged";
+  }
+  const totalSeconds = Math.max(0, Math.round(durationSeconds));
+  if (totalSeconds < 60) return "<1 min";
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const rem = totalMinutes % 60;
+  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+}
+
+/**
  * Formats a compact single-line completion timing summary for task details.
  */
 export function formatTaskCompletionStatsLine(

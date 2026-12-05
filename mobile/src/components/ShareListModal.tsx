@@ -1,20 +1,15 @@
 import React from "react";
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Share,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
 } from "react-native";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Lock, Eye, Users, Copy } from "lucide-react-native";
-import * as Haptics from "expo-haptics";
-import { apiClient } from "../api/client";
 import {
   TodoList,
   ShareMode,
@@ -24,8 +19,9 @@ import {
 import { shouldWarnBeforeSharingPrivateList } from "../shared/mobile-ux";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
+import { useListMutations } from "../hooks/useListMutations";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
-import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { MobileModal } from "./MobileModal";
 
 export interface ShareListModalProps {
   visible: boolean;
@@ -40,16 +36,24 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { theme, hapticsEnabled } = useTheme();
-  const { showError, showSuccess } = useToast();
+  const { theme } = useTheme();
+  const { showSuccess } = useToast();
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
+  const { shareModeMutation } = useListMutations({ onShareModeSuccess: onSuccess });
 
-  const triggerImpactHaptic = () => {
-    if (hapticsEnabled && Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
-  };
+  const { data: liveMeta } = useQuery<TodoList>({
+    queryKey: ["list_meta", list?.id],
+    enabled: false,
+  });
+  const { data: liveAll } = useQuery<TodoList[]>({
+    queryKey: ["lists", "all"],
+    enabled: false,
+  });
+  const resolvedList = list
+    ? (liveMeta?.id === list.id ? liveMeta : undefined) ??
+      liveAll?.find((l) => l.id === list.id) ??
+      list
+    : null;
 
   const listLink = (target: TodoList) => `https://synx.christran.io/list/${target.id}`;
 
@@ -61,28 +65,6 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       Alert.alert("List link", text);
     }
   };
-
-  const shareModeMutation = useMutation({
-    mutationFn: async ({ id, shareMode }: { id: string; shareMode: ShareMode }) => {
-      const res = await apiClient.put(`/api/v1/lists/${id}/share-mode`, { shareMode });
-      return res.data?.list as TodoList;
-    },
-    onSuccess: (updatedList) => {
-      triggerImpactHaptic();
-      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) => {
-        if (!old) return [];
-        return old.map((l) => (l.id === updatedList.id ? updatedList : l));
-      });
-      queryClient.setQueryData<TodoList>(["list_meta", updatedList.id], updatedList);
-      queryClient.invalidateQueries({ queryKey: ["lists"] });
-      queryClient.invalidateQueries({ queryKey: ["list_meta", updatedList.id] });
-      onSuccess?.(updatedList);
-    },
-    onError: (e) => {
-      triggerErrorHaptic(hapticsEnabled);
-      showError(getErrorMessage(e, "Couldn't update sharing"));
-    },
-  });
 
   const handleShareLink = async (target: TodoList) => {
     if (shouldWarnBeforeSharingPrivateList(target.shareMode || "private")) {
@@ -162,29 +144,25 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
     await copyText(link);
   };
 
-  if (!visible || !list) return null;
+  if (!visible || !resolvedList) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.sheetOverlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <TouchableOpacity style={styles.sheetDismiss} activeOpacity={1} onPress={onClose} />
-        <View
-          style={[
-            styles.sheetContent,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
+    <MobileModal
+      visible={visible}
+      onRequestClose={onClose}
+      contentStyle={[
+        styles.sheetContent,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
           <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Share List Access</Text>
-          <Text style={[styles.label, { color: theme.textMuted }]}>{list.name}</Text>
+          <Text style={[styles.label, { color: theme.textMuted }]}>{resolvedList.name}</Text>
 
-          {list.shareMode === "private" ? (
+          {resolvedList.shareMode === "private" ? (
             <View
               style={[styles.warnBox, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
             >
@@ -214,7 +192,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 Icon: Users,
               },
             ].map(({ mode, label, desc, Icon }) => {
-              const isSelected = (list.shareMode || "private") === mode;
+              const isSelected = (resolvedList.shareMode || "private") === mode;
               return (
                 <TouchableOpacity
                   key={mode}
@@ -236,13 +214,13 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                     },
                   ]}
                   onPress={() => {
-                    const makingPublic = isMakingListPublic(list.shareMode || "private", mode);
-                    shareModeMutation.mutate(
-                      { id: list.id, shareMode: mode },
-                      makingPublic ? { onSuccess: () => showSuccess(getSharedNameNotice(mode)) } : undefined
-                    );
+                    const makingPublic = isMakingListPublic(resolvedList.shareMode || "private", mode);
+                    shareModeMutation.mutate({
+                      id: resolvedList.id,
+                      shareMode: mode,
+                      notifySharedName: makingPublic,
+                    });
                   }}
-                  disabled={shareModeMutation.isPending}
                 >
                   <Icon size={16} color={isSelected ? theme.accent : theme.textMuted} />
                   <View style={{ flex: 1, marginLeft: 8 }}>
@@ -261,15 +239,15 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
             })}
           </View>
 
-          {list.shareMode && list.shareMode !== "private" ? (
+          {resolvedList.shareMode && resolvedList.shareMode !== "private" ? (
             <Text style={[styles.hintText, { color: theme.textMuted, marginTop: 0 }]}>
-              {getSharedNameNotice(list.shareMode)}
+              {getSharedNameNotice(resolvedList.shareMode)}
             </Text>
           ) : null}
 
           <TouchableOpacity
             style={[styles.createBtn, { backgroundColor: theme.accent, marginTop: 8 }]}
-            onPress={() => handleShareLink(list)}
+            onPress={() => handleShareLink(resolvedList)}
             accessibilityRole="button"
             accessibilityLabel="Share link"
           >
@@ -281,7 +259,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
               styles.copyBtn,
               { borderColor: theme.inputBorder, backgroundColor: theme.inputBg, marginTop: 8 },
             ]}
-            onPress={() => handleCopyLink(list)}
+            onPress={() => handleCopyLink(resolvedList)}
             accessibilityRole="button"
             accessibilityLabel="Copy link"
           >
@@ -292,21 +270,11 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
           <TouchableOpacity style={[styles.cancelBtn, { marginTop: 8, alignSelf: "center" }]} onPress={onClose}>
             <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Close</Text>
           </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
-  sheetDismiss: {
-    flex: 1,
-  },
   sheetContent: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

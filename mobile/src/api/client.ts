@@ -9,8 +9,14 @@ import {
   MOBILE_ACCESS_TOKEN_KEY,
   MOBILE_REFRESH_TOKEN_KEY,
   MOBILE_SESSION_ID_KEY,
+  MOBILE_ACCOUNTS_STORE_KEY,
+  createEmptyMobileAccountStore,
   createSessionRefreshController,
+  parseMobileAccountStore,
+  serializeMobileAccountStore,
   shouldSignOutAfterRefreshFailure,
+  updateMobileAccountTokens,
+  type MobileAccountStore,
   type SessionTokenStore,
 } from "../shared/mobile-session";
 import { getRuntimeDevTestAuthConfig } from "./devTestAuth";
@@ -41,11 +47,51 @@ declare module "axios" {
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
+export async function readMobileAccountStore(): Promise<MobileAccountStore> {
+  try {
+    const raw = await SecureStore.getItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
+    return parseMobileAccountStore(raw);
+  } catch {
+    return createEmptyMobileAccountStore();
+  }
+}
+
+export async function writeMobileAccountStore(store: MobileAccountStore): Promise<void> {
+  if (store.accounts.length === 0) {
+    await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
+    return;
+  }
+  await SecureStore.setItemAsync(MOBILE_ACCOUNTS_STORE_KEY, serializeMobileAccountStore(store));
+}
+
+export async function syncActiveAccountTokenPatch(patch: {
+  accessToken?: string;
+  refreshToken?: string | null;
+  sessionId?: string | null;
+}): Promise<void> {
+  try {
+    const store = await readMobileAccountStore();
+    if (!store.activeUserId) return;
+    const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
+    if (nextStore !== store) {
+      await writeMobileAccountStore(nextStore);
+    }
+  } catch {
+    // Best-effort sync with multi-account store.
+  }
+}
+
 export const secureSessionStore: SessionTokenStore = {
   getAccessToken: () => SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY),
   getRefreshToken: () => SecureStore.getItemAsync(MOBILE_REFRESH_TOKEN_KEY),
-  setAccessToken: (token) => SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, token),
-  setRefreshToken: (token) => SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, token),
+  setAccessToken: async (token) => {
+    await SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, token);
+    await syncActiveAccountTokenPatch({ accessToken: token });
+  },
+  setRefreshToken: async (token) => {
+    await SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, token);
+    await syncActiveAccountTokenPatch({ refreshToken: token });
+  },
   clearSessionTokens: async () => {
     await SecureStore.deleteItemAsync(MOBILE_ACCESS_TOKEN_KEY);
     await SecureStore.deleteItemAsync(MOBILE_REFRESH_TOKEN_KEY);
@@ -105,30 +151,51 @@ apiClient.interceptors.request.use(
       }`;
     }
     if (buildVersion) {
+      // Keep X-sYnX-Build-Number for 3.9.0 compatibility; X-App-Build is the new native build header.
       config.headers["X-sYnX-Build-Number"] = String(buildVersion);
+      config.headers["X-App-Build"] = String(buildVersion);
     }
     if (Updates.runtimeVersion) {
       config.headers["X-sYnX-Runtime-Version"] = Updates.runtimeVersion;
+    }
+    if (Updates.channel) {
+      config.headers["X-sYnX-Channel"] = Updates.channel;
     }
     config.headers["X-sYnX-Update-Id"] = Updates.updateId ?? "embedded";
     if (Updates.isEmergencyLaunch) {
       config.headers["X-sYnX-Emergency-Launch"] = "1";
     }
 
-    const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (!config.headers.Authorization) {
+      const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
     }
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-type NativeUpdateHandler = (info: { downloadUrl?: string }) => void;
+type NativeUpdateHandler = (info: {
+  downloadUrl?: string;
+  isBlocking?: boolean;
+  message?: string;
+}) => void;
 let nativeUpdateHandler: NativeUpdateHandler | null = null;
 
 export function onNativeUpdateRequired(handler: NativeUpdateHandler | null) {
   nativeUpdateHandler = handler;
+}
+
+function notifyNativeUpdateRequired(info: {
+  downloadUrl?: string;
+  isBlocking?: boolean;
+  message?: string;
+}) {
+  if (nativeUpdateHandler) {
+    nativeUpdateHandler(info);
+  }
 }
 
 function checkNativeUpdateHeader(headers?: any) {
@@ -136,15 +203,35 @@ function checkNativeUpdateHeader(headers?: any) {
   const isRequired =
     headers["x-synx-native-update-required"] === "1" ||
     headers["X-sYnX-Native-Update-Required"] === "1";
-  if (isRequired && nativeUpdateHandler) {
+  if (isRequired) {
     const downloadUrl =
       headers["x-synx-native-update-url"] ||
       headers["X-sYnX-Native-Update-Url"] ||
       undefined;
-    nativeUpdateHandler({
+    notifyNativeUpdateRequired({
       downloadUrl: typeof downloadUrl === "string" ? downloadUrl : undefined,
     });
   }
+}
+
+function checkUpgradeRequiredResponse(error: AxiosError) {
+  const status = error.response?.status;
+  if (status !== 426) return;
+
+  const data = error.response?.data as
+    | { code?: string; message?: string; downloadUrl?: string; isBlocking?: boolean }
+    | undefined;
+  const downloadUrl =
+    (typeof data?.downloadUrl === "string" && data.downloadUrl) ||
+    error.response?.headers?.["x-synx-native-update-url"] ||
+    error.response?.headers?.["X-sYnX-Native-Update-Url"] ||
+    undefined;
+
+  notifyNativeUpdateRequired({
+    downloadUrl: typeof downloadUrl === "string" ? downloadUrl : undefined,
+    isBlocking: data?.isBlocking !== false,
+    message: typeof data?.message === "string" ? data.message : undefined,
+  });
 }
 
 apiClient.interceptors.response.use(
@@ -153,7 +240,9 @@ apiClient.interceptors.response.use(
     return res;
   },
   async (error: AxiosError) => {
-    if (error.response?.headers) {
+    if (error.response?.status === 426) {
+      checkUpgradeRequiredResponse(error);
+    } else if (error.response?.headers) {
       checkNativeUpdateHeader(error.response.headers);
     }
     const status = error.response?.status;
@@ -208,6 +297,7 @@ export async function registerMobileSession(accessToken?: string): Promise<strin
         : null;
     if (sessionId) {
       await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
+      await syncActiveAccountTokenPatch({ sessionId });
     }
     return sessionId;
   } catch (err) {
@@ -223,16 +313,23 @@ export async function registerMobileSession(accessToken?: string): Promise<strin
 }
 
 /**
- * Revokes the mobile app's server-side session in D1 while the bearer token
+ * Revokes a mobile app's server-side session in D1 while the bearer token
  * is still available, before local SecureStore tokens are wiped.
  */
-export async function revokeMobileSession(): Promise<void> {
+export async function revokeMobileSession(overrides?: {
+  accessToken?: string;
+  sessionId?: string | null;
+}): Promise<void> {
   if (DEV_TEST_AUTH_ENABLED) return;
   try {
-    const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
+    const token =
+      overrides?.accessToken ?? (await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY));
     if (!token || token.startsWith("e2e_test_session:")) return;
 
-    const sessionId = await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
+    const sessionId =
+      overrides && "sessionId" in overrides
+        ? overrides.sessionId
+        : await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
     await apiClient.post(
       "/api/v1/sessions/revoke",
       sessionId ? { sessionId } : {},

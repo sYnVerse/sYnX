@@ -5,6 +5,7 @@ import { object, string } from "valibot";
 import {
   buildAuthClearCookieHeaders,
   clearAuthSessionIdCookie,
+  parseAccountVaultCookie,
   parseAuthSessionCookie,
   parseGuestSessionCookie,
   parseRefreshCookie,
@@ -14,6 +15,7 @@ import {
   serializeAuthSessionCookie,
   serializeAuthSessionIdCookie,
 } from "./auth-cookies.server";
+import { updateVaultAccountTokens } from "./account-vault.server";
 import {
   attachTokenToAuthSession,
   checkAccessTokenSession,
@@ -24,6 +26,7 @@ import { isGuestId } from "./guest-access.server";
 import { verifyAccessJwtWithJwks } from "./jwks-verifier.server";
 
 export {
+  ACCOUNT_VAULT_COOKIE,
   AUTH_SESSION_COOKIE,
   AUTH_SESSION_ID_COOKIE,
   GUEST_SESSION_COOKIE,
@@ -34,12 +37,14 @@ export {
   REFRESH_TOKEN_MAX_AGE_SECONDS,
   buildAuthClearCookieHeaders,
   buildCentralLogoutClearHeaders,
+  clearAccountVaultCookie,
   clearAuthSessionIdCookie,
   clearPkceCookie,
   getCookieAttributes,
   getCookieDomain,
   getHostOnlyCookieAttributes,
   getPkceCookieAttributes,
+  parseAccountVaultCookie,
   parseAuthSessionCookie,
   parseCookieValue,
   parseGuestSessionCookie,
@@ -47,6 +52,7 @@ export {
   parseRefreshCookie,
   parseSafeRedirectTo,
   parseSessionIdCookie,
+  serializeAccountVaultCookie,
   serializeAuthRefreshCookie,
   serializeAuthSessionCookie,
   serializeAuthSessionIdCookie,
@@ -473,6 +479,21 @@ export async function trySilentRefresh(
       );
     }
     recordRefreshedCookies(request, cookieHeaders);
+
+    if (env?.DB) {
+      const vaultId = parseAccountVaultCookie(request);
+      if (vaultId) {
+        try {
+          await updateVaultAccountTokens(env.DB, vaultId, verified.userId, {
+            accessToken: newAccessToken,
+            refreshToken: refreshed.tokens.refresh ?? refreshToken,
+            sessionId: attachedSessionId ?? sessionId,
+          });
+        } catch (vaultErr) {
+          console.error("Failed to sync refreshed tokens into web account vault:", vaultErr);
+        }
+      }
+    }
 
     return {
       userId: verified.userId,

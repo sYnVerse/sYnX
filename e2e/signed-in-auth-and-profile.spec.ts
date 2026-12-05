@@ -82,15 +82,22 @@ test.describe("Signed-in Auth & Profile Suite", () => {
     // Add a task in second list
     await addTask(page, "Project Action Item");
 
-    // Sign in now
+    // Sign in now -> checklist modal offers to import the guest lists
     const user = createTestUser("migrator");
     await signInAs(page, user);
+
+    const importDialog = page.getByRole("dialog", { name: "Import browser guest lists?" });
+    await expect(importDialog).toBeVisible();
+    await expect(importDialog.getByText("Migrated Project")).toBeVisible();
+    await expect(importDialog.getByText("My Tasks")).toBeVisible();
+    await importDialog.getByRole("button", { name: /Import selected/ }).click();
+    await expect(importDialog).not.toBeVisible();
 
     // The user should now see their migrated lists in the sidebar
     await expect(page.locator("aside nav").getByText("Migrated Project")).toBeVisible();
     await expect(page.locator("aside nav").getByText("My Tasks").first()).toBeVisible();
 
-    // Verify localStorage guest key has been cleared
+    // Verify localStorage guest key has been cleared once confirmed
     const guestStorage = await page.evaluate(() => window.localStorage.getItem("synx_guest_lists"));
     expect(guestStorage).toBeNull();
   });

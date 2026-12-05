@@ -8,7 +8,9 @@ import {
   DEFAULT_NATIVE_UPDATE_CONFIG,
   checkNativeUpdateRequired,
   isNativeUpdateDismissed,
+  resolveNativeUpdateOpenAction,
   NATIVE_UPDATE_DISMISSED_AT_KEY,
+  type NativeUpdateOpenAction,
   type NativeUpdateReason,
 } from "../shared";
 import { apiClient, onNativeUpdateRequired } from "../api/client";
@@ -25,7 +27,13 @@ export interface NativeUpdateState {
   latestVersion: string | null;
   latestBuildVersion: number | null;
   latestRuntimeVersion: string | null;
+  playStoreUrl: string | null;
+  appStoreId: string | null;
+  iosDownloadUrl: string | null;
+  androidPackageId: string | null;
   isDismissed: boolean;
+  /** True when the last authoritative result came from the network. */
+  fromServer: boolean;
 }
 
 export interface UpdateState {
@@ -85,8 +93,56 @@ export const defaultNativeUpdateState: NativeUpdateState = {
   latestVersion: null,
   latestBuildVersion: null,
   latestRuntimeVersion: null,
+  playStoreUrl: null,
+  appStoreId: null,
+  iosDownloadUrl: null,
+  androidPackageId: DEFAULT_NATIVE_UPDATE_CONFIG.android.androidPackageId ?? null,
   isDismissed: false,
+  fromServer: false,
 };
+
+function isDevelopmentChannel(channel: string | null | undefined): boolean {
+  return (channel || "").toLowerCase() === "development";
+}
+
+/**
+ * Development clients never hard-block. Offline local evaluations also never hard-block
+ * (only an online / authoritative server response may set isBlocking).
+ */
+export function applyNativeUpdateClientPolicy(
+  state: NativeUpdateState,
+  options?: { channel?: string | null; fromServer?: boolean }
+): NativeUpdateState {
+  const channel = options?.channel ?? currentState.channel;
+  const fromServer = options?.fromServer ?? state.fromServer;
+  let next = { ...state, fromServer };
+
+  if (isDevelopmentChannel(channel) && next.isBlocking) {
+    next = { ...next, isBlocking: false };
+  }
+
+  if (!fromServer && next.isBlocking) {
+    next = { ...next, isBlocking: false };
+  }
+
+  return next;
+}
+
+/** Resolves what the Update / Install button should open for the current channel. */
+export function getNativeUpdateOpenAction(
+  native: NativeUpdateState,
+  options?: { platform?: string; channel?: string | null }
+): NativeUpdateOpenAction {
+  return resolveNativeUpdateOpenAction({
+    platform: options?.platform || Platform.OS,
+    channel: options?.channel ?? currentState.channel,
+    downloadUrl: native.downloadUrl,
+    playStoreUrl: native.playStoreUrl,
+    appStoreId: native.appStoreId,
+    iosDownloadUrl: native.iosDownloadUrl,
+    androidPackageId: native.androidPackageId,
+  });
+}
 
 let currentState: UpdateState = {
   isEnabled: Updates.isEnabled ?? false,
@@ -134,9 +190,14 @@ function updateState(patch: Partial<UpdateState>): void {
  * If an authoritative /api/v1/mobile/version check recently confirmed the binary is up-to-date,
  * the header flag is ignored to avoid sticky false positives.
  */
-export function markNativeUpdateRequired(options?: { downloadUrl?: string }): void {
+export function markNativeUpdateRequired(options?: {
+  downloadUrl?: string;
+  isBlocking?: boolean;
+  message?: string;
+}): void {
   const now = Date.now();
   if (
+    options?.isBlocking !== true &&
     authoritativeUpdateRequired === false &&
     lastAuthoritativeCheckAt != null &&
     now - lastAuthoritativeCheckAt < 5 * 60 * 1000
@@ -144,16 +205,29 @@ export function markNativeUpdateRequired(options?: { downloadUrl?: string }): vo
     return;
   }
 
-  updateState({
-    nativeUpdate: {
+  // Header path must never escalate an optional update into a hard block.
+  // Only an explicit options.isBlocking (426 / blocking version response) or the
+  // current authoritative blocking state may keep isBlocking true.
+  const next = applyNativeUpdateClientPolicy(
+    {
       ...currentState.nativeUpdate,
       isUpdateRequired: true,
+      isBlocking: options?.isBlocking ?? currentState.nativeUpdate.isBlocking,
       downloadUrl: options?.downloadUrl || currentState.nativeUpdate.downloadUrl,
       message:
+        options?.message ||
         currentState.nativeUpdate.message ||
         "A native app update is required. Over-The-Air updates are no longer supported on this build.",
+      fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer,
     },
-  });
+    { fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer }
+  );
+
+  updateState({ nativeUpdate: next });
+  if (options?.isBlocking === true) {
+    authoritativeUpdateRequired = next.isUpdateRequired;
+    lastAuthoritativeCheckAt = now;
+  }
 
   if (lastAuthoritativeCheckAt == null || now - lastAuthoritativeCheckAt >= 5 * 60 * 1000) {
     checkNativeAppUpdate().catch(() => {});
@@ -396,17 +470,26 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
     localConfig
   );
 
-  let nativeResult: NativeUpdateState = {
-    isUpdateRequired: localEval.updateRequired,
-    isBlocking: localEval.isBlocking,
-    reason: localEval.reason,
-    message: localEval.message,
-    downloadUrl: localEval.downloadUrl,
-    latestVersion: localEval.latestVersion,
-    latestBuildVersion: localEval.latestBuildVersion ?? null,
-    latestRuntimeVersion: localEval.latestRuntimeVersion ?? null,
-    isDismissed,
-  };
+  // Offline / pre-network: keep a soft prompt from the embedded floor, but never hard-block.
+  let nativeResult = applyNativeUpdateClientPolicy(
+    {
+      isUpdateRequired: localEval.updateRequired,
+      isBlocking: localEval.isBlocking,
+      reason: localEval.reason,
+      message: localEval.message,
+      downloadUrl: localEval.downloadUrl,
+      latestVersion: localEval.latestVersion,
+      latestBuildVersion: localEval.latestBuildVersion ?? null,
+      latestRuntimeVersion: localEval.latestRuntimeVersion ?? null,
+      playStoreUrl: localConfig.playStoreUrl ?? null,
+      appStoreId: localConfig.appStoreId ?? null,
+      iosDownloadUrl: localConfig.iosDownloadUrl ?? null,
+      androidPackageId: localConfig.androidPackageId ?? null,
+      isDismissed,
+      fromServer: false,
+    },
+    { fromServer: false }
+  );
 
   try {
     const res = await apiClient.get("/api/v1/mobile/version", {
@@ -420,22 +503,31 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
       timeout: 5000,
     });
     if (res.data && typeof res.data.updateRequired === "boolean") {
-      nativeResult = {
-        isUpdateRequired: Boolean(res.data.updateRequired),
-        isBlocking: Boolean(res.data.isBlocking),
-        reason: res.data.reason || null,
-        message: res.data.message || null,
-        downloadUrl: res.data.downloadUrl || localEval.downloadUrl,
-        latestVersion: res.data.latest?.latestVersion || localEval.latestVersion,
-        latestBuildVersion: res.data.latest?.latestBuildVersion ?? null,
-        latestRuntimeVersion: res.data.latest?.latestRuntimeVersion ?? null,
-        isDismissed,
-      };
+      nativeResult = applyNativeUpdateClientPolicy(
+        {
+          isUpdateRequired: Boolean(res.data.updateRequired),
+          isBlocking: Boolean(res.data.isBlocking),
+          reason: res.data.reason || null,
+          message: res.data.message || null,
+          downloadUrl: res.data.downloadUrl || localEval.downloadUrl,
+          latestVersion: res.data.latest?.latestVersion || localEval.latestVersion,
+          latestBuildVersion: res.data.latest?.latestBuildVersion ?? null,
+          latestRuntimeVersion: res.data.latest?.latestRuntimeVersion ?? null,
+          playStoreUrl: res.data.latest?.playStoreUrl ?? null,
+          appStoreId: res.data.latest?.appStoreId ?? null,
+          iosDownloadUrl: res.data.latest?.iosDownloadUrl ?? null,
+          androidPackageId:
+            res.data.latest?.androidPackageId ?? localConfig.androidPackageId ?? null,
+          isDismissed,
+          fromServer: true,
+        },
+        { fromServer: true }
+      );
       authoritativeUpdateRequired = nativeResult.isUpdateRequired;
       lastAuthoritativeCheckAt = Date.now();
     }
   } catch {
-    // Retain local evaluation on network failure
+    // Retain soft local evaluation on network failure (never hard-block offline).
   }
 
   updateState({ nativeUpdate: nativeResult });

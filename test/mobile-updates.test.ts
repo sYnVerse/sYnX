@@ -42,13 +42,13 @@ const mocks = vi.hoisted(() => {
       }),
     },
     application: {
-      nativeApplicationVersion: "3.8.0" as string | null,
+      nativeApplicationVersion: "4.0.0" as string | null,
       nativeBuildVersion: "42" as string | null,
     },
     constants: {
-      nativeAppVersion: "3.8.0",
+      nativeAppVersion: "4.0.0",
       nativeBuildVersion: "42",
-      expoConfig: { version: "3.8.0", android: { versionCode: 42 } },
+      expoConfig: { version: "4.0.0", android: { versionCode: 42 } },
     },
     apiClient: {
       get: vi.fn<(...args: any[]) => any>(async () => ({ data: { updateRequired: false } })),
@@ -105,9 +105,9 @@ describe("mobile updates service", () => {
     mocks.updates.isEmergencyLaunch = false;
     mocks.updates.isEmbeddedLaunch = true;
     mocks.updates.latestContext = null;
-    mocks.application.nativeApplicationVersion = "3.8.0";
+    mocks.application.nativeApplicationVersion = "4.0.0";
     mocks.application.nativeBuildVersion = "42";
-    mocks.constants.nativeAppVersion = "3.8.0";
+    mocks.constants.nativeAppVersion = "4.0.0";
     mocks.constants.nativeBuildVersion = "42";
     mocks.updates.runtimeVersion = "9b83facafc79485ba4e7649aadf56dd10c617724";
     mocks.apiClient.get.mockRejectedValue(new Error("Offline default in tests"));
@@ -148,7 +148,7 @@ describe("mobile updates service", () => {
       expect(state).toHaveProperty("isUpdateAvailable");
       expect(state).toHaveProperty("isUpdatePending");
       expect(state).toHaveProperty("isRollBackToEmbedded", false);
-      expect(state).toHaveProperty("nativeAppVersion", "3.8.0");
+      expect(state).toHaveProperty("nativeAppVersion", "4.0.0");
       expect(state).toHaveProperty("nativeBuildVersion", "42");
     });
 
@@ -157,15 +157,15 @@ describe("mobile updates service", () => {
       mocks.application.nativeBuildVersion = null;
       mocks.constants.nativeAppVersion = undefined as any;
       mocks.constants.nativeBuildVersion = undefined as any;
-      mocks.constants.expoConfig = { version: "3.8.0", android: { versionCode: 42 } };
+      mocks.constants.expoConfig = { version: "4.0.0", android: { versionCode: 42 } };
 
       resetUpdateStateForTesting();
       const state = getUpdateState();
-      expect(state.nativeAppVersion).toBe("3.8.0");
+      expect(state.nativeAppVersion).toBe("4.0.0");
       expect(state.nativeBuildVersion).toBe("42");
 
       // Restore defaults for subsequent tests
-      mocks.application.nativeApplicationVersion = "3.8.0";
+      mocks.application.nativeApplicationVersion = "4.0.0";
       mocks.application.nativeBuildVersion = "42";
       resetUpdateStateForTesting();
     });
@@ -511,8 +511,8 @@ describe("mobile updates service", () => {
     });
 
     it("evaluates native update required when native build version is below minimum", async () => {
-      mocks.application.nativeApplicationVersion = "3.8.0";
-      mocks.constants.nativeAppVersion = "3.8.0";
+      mocks.application.nativeApplicationVersion = "4.0.0";
+      mocks.constants.nativeAppVersion = "4.0.0";
       mocks.application.nativeBuildVersion = "10";
       mocks.constants.nativeBuildVersion = "10";
       resetUpdateStateForTesting();
@@ -558,7 +558,7 @@ describe("mobile updates service", () => {
       expect(res.latestVersion).toBe("3.9.0");
     });
 
-    it("falls back to local evaluation when remote /api/v1/mobile/version fails (offline)", async () => {
+    it("falls back to soft local evaluation when remote /api/v1/mobile/version fails (offline, never hard-blocks)", async () => {
       mocks.application.nativeApplicationVersion = "3.8.0";
       mocks.constants.nativeAppVersion = "3.8.0";
       mocks.application.nativeBuildVersion = "28";
@@ -568,7 +568,9 @@ describe("mobile updates service", () => {
 
       const res = await checkNativeAppUpdate();
       expect(res.isUpdateRequired).toBe(true);
-      expect(res.reason).toBe("build_below_minimum");
+      expect(res.reason).toBe("version_below_minimum");
+      expect(res.isBlocking).toBe(false);
+      expect(res.fromServer).toBe(false);
     });
 
     it("records dismissal timestamp in AsyncStorage and updates isDismissed", async () => {
@@ -586,6 +588,52 @@ describe("mobile updates service", () => {
       const state = getUpdateState();
       expect(state.nativeUpdate.isUpdateRequired).toBe(true);
       expect(state.nativeUpdate.downloadUrl).toBe("https://synx.christran.io/download/android");
+      expect(state.nativeUpdate.isBlocking).toBe(false);
+    });
+
+    it("does not escalate an optional update into a hard block when the Required header arrives without isBlocking", async () => {
+      resetUpdateStateForTesting();
+      mocks.apiClient.get.mockResolvedValueOnce({
+        data: {
+          updateRequired: true,
+          isBlocking: false,
+          reason: "build_behind_latest",
+          message: "A newer native build is available.",
+          downloadUrl: "https://synx.christran.io/download/android",
+          latest: {
+            latestVersion: "4.0.0",
+            latestBuildVersion: 40,
+          },
+        },
+      });
+
+      const soft = await checkNativeAppUpdate();
+      expect(soft.isUpdateRequired).toBe(true);
+      expect(soft.isBlocking).toBe(false);
+      expect(soft.fromServer).toBe(true);
+
+      // Passive Required header (should no longer be sent for optional updates,
+      // but if it is, must not flip the soft prompt into the full-screen gate).
+      markNativeUpdateRequired({
+        downloadUrl: "https://synx.christran.io/download/android",
+      });
+      const state = getUpdateState().nativeUpdate;
+      expect(state.isUpdateRequired).toBe(true);
+      expect(state.isBlocking).toBe(false);
+      expect(state.fromServer).toBe(true);
+    });
+
+    it("hard-blocks when a 426 path passes isBlocking: true", () => {
+      resetUpdateStateForTesting();
+      markNativeUpdateRequired({
+        downloadUrl: "https://synx.christran.io/download/android",
+        isBlocking: true,
+        message: "Please update the app to continue.",
+      });
+      const state = getUpdateState().nativeUpdate;
+      expect(state.isUpdateRequired).toBe(true);
+      expect(state.isBlocking).toBe(true);
+      expect(state.fromServer).toBe(true);
     });
 
     it("clears header-triggered update flag when checkNativeAppUpdate authoritatively determines no update is needed", async () => {
@@ -622,6 +670,26 @@ describe("mobile updates service", () => {
       // Passive header arriving after authoritative clean check
       markNativeUpdateRequired({ downloadUrl: "https://false.positive" });
       expect(getUpdateState().nativeUpdate.isUpdateRequired).toBe(false);
+    });
+
+    it("does not suppress explicit HTTP 426 blocking triggers during the 5-minute clean cooldown", async () => {
+      resetUpdateStateForTesting();
+      mocks.apiClient.get.mockResolvedValueOnce({
+        data: { updateRequired: false },
+      });
+
+      await checkNativeAppUpdate();
+      expect(getUpdateState().nativeUpdate.isUpdateRequired).toBe(false);
+
+      markNativeUpdateRequired({
+        downloadUrl: "https://synx.christran.io/download/android",
+        isBlocking: true,
+        message: "Floor raised mid-session.",
+      });
+      const state = getUpdateState().nativeUpdate;
+      expect(state.isUpdateRequired).toBe(true);
+      expect(state.isBlocking).toBe(true);
+      expect(state.fromServer).toBe(true);
     });
 
     it("clearNativeUpdateRequired explicitly clears update requirement", () => {

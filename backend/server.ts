@@ -6,7 +6,11 @@ import { getLoadContext } from "./load-context";
 
 import { sendFCMPushNotification } from "./services/fcm.server";
 import { buildReminderEmailHtml, sanitizeEmailSubject } from "./services/html-escape.server";
-import { finalizeWorkerResponse, unexpectedErrorResponse } from "./services/worker-response.server";
+import {
+  finalizeWorkerResponse,
+  maybeNativeUpgradeRequiredResponse,
+  unexpectedErrorResponse,
+} from "./services/worker-response.server";
 import {
   getDueReminderRecipients,
   suppressDueRemindersForArchivedRecipients,
@@ -40,6 +44,13 @@ export default {
           },
         },
       });
+      // Hard-block outdated native clients before any route handler runs so
+      // creates/updates/deletes are not saved and then answered with 426.
+      const upgradeRequired = maybeNativeUpgradeRequiredResponse(request, env);
+      if (upgradeRequired) {
+        return upgradeRequired;
+      }
+
       const apiResponse = await handleApiRequest(request, loadContext);
       const response = apiResponse ?? (await handleRequest(request, loadContext));
       return finalizeWorkerResponse(request, response, env);
@@ -264,6 +275,7 @@ export default {
                   data: {
                     todoId: reminder.id,
                     listId: reminder.listId,
+                    accountUserId: reminder.userId,
                     tag: reminderNotificationIdentifier(reminder.id),
                     ...(reminder.recurrence && reminder.recurrence !== "none"
                       ? { recurrence: reminder.recurrence }

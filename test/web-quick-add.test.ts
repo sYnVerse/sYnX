@@ -9,6 +9,11 @@ import {
   computeWebQuickAddState,
   formatLocalBaseDay,
 } from "../web/app/features/list/quick-add-form";
+import {
+  TASK_INPUT_PLACEHOLDER_DEFAULT,
+  TASK_INPUT_PLACEHOLDER_SMART_ADD,
+  getTaskInputPlaceholder,
+} from "../shared/quick-add";
 
 const OWNER_ID = "owner-quick-add-test";
 
@@ -50,6 +55,32 @@ describe("web quick add form helper (#101)", () => {
       "duration",
       "priority",
     ]);
+  });
+
+  it("parses bi-weekly and custom recurrence intervals into formatted chips (#301)", () => {
+    const biweekly = computeWebQuickAddState({
+      text: "Pay rent every other week",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+    expect(biweekly.effectiveRecurrence).toBe("biweekly");
+    expect(biweekly.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Bi-weekly");
+
+    const custom = computeWebQuickAddState({
+      text: "Renew annually",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+    expect(custom.effectiveRecurrence).toBe("every:1:years");
+    expect(custom.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Yearly");
   });
 
   it("supports calendar baseDay anchoring and explicit date overrides", () => {
@@ -181,6 +212,24 @@ describe("web quick add form helper (#101)", () => {
 
   it("formats local calendar dates into YYYY-MM-DD", () => {
     expect(formatLocalBaseDay(new Date(2026, 10, 5, 14, 30))).toBe("2026-11-05");
+  });
+
+  it("parses natural priority words and exposes Smart Quick Add placeholders (#267)", () => {
+    expect(getTaskInputPlaceholder(true)).toBe(TASK_INPUT_PLACEHOLDER_SMART_ADD);
+    expect(getTaskInputPlaceholder(false)).toBe(TASK_INPUT_PLACEHOLDER_DEFAULT);
+
+    const urgentState = computeWebQuickAddState({
+      text: "Fix server tomorrow 3pm high priority",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+    expect(urgentState.effectiveTitle).toBe("Fix server");
+    expect(urgentState.effectivePriority).toBe("high");
+    expect(urgentState.chips.find((c) => c.kind === "priority")?.label).toBe("🔴 High");
   });
 });
 

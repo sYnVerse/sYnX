@@ -4,13 +4,19 @@ import { addUserInteractionListener } from 'expo-widgets';
 import currentListWidget, { initialSnapshot as initialCurrentSnapshot } from '../widgets/CurrentListWidget';
 import pinnedListWidget, { initialSnapshot as initialPinnedSnapshot } from '../widgets/PinnedListWidget';
 import listProgressWidget, { initialProgressSnapshot } from '../widgets/ListProgressWidget';
-import { getLastActiveListId, getPinnedWidgetConfig, setPinnedWidgetConfig } from './widgetPreferences';
+import {
+  getLastActiveListId,
+  getPinnedWidgetConfig,
+  getPinnedWidgetConfigState,
+  setPinnedWidgetConfig,
+} from './widgetPreferences';
 import {
   WIDGET_UNDO_WINDOW_MS,
   buildListWidgetSnapshot,
   buildUpNextWidgetSnapshot,
   buildProgressWidgetSnapshot,
   extractPendingWidgetOps,
+  extractReplayableWidgetOps,
   reconcileWidgetPendingOps,
   toNativeWidgetProps,
   classifyWidgetReplayError,
@@ -18,6 +24,9 @@ import {
   mergePendingOpsIntoSnapshot,
   applyReplayedWidgetOpsToTodos,
   resolveTaskSortMode,
+  shouldPromptSubtaskCompletion,
+  getIncompleteSubtasks,
+  isRecurring,
   type ListWidgetSnapshot,
   type TaskSortMode,
   type WidgetPendingOp,
@@ -29,6 +38,7 @@ import {
 import { apiClient, secureSessionStore } from '../api/client';
 import { reconcileTasksWithNativeCalendar } from './calendar';
 import { getCachedListName } from './listNames';
+import { notifyOpenSubtasksForTask } from './subtaskPromptNotification';
 import {
   getTaskSortPreferences,
   loadTaskSortPreferences,
@@ -62,6 +72,9 @@ export function resetWidgetsLoggedOut(): void {
   }
 }
 
+// Number of in-flight startup waits for native widget snapshots to become readable.
+let awaitingNativeSnapshotCount = 0;
+
 function readWidgetSnapshot(widget: ListWidgetHandle): Record<string, any> | null {
   if (Platform.OS !== 'android') return null;
   try {
@@ -81,7 +94,15 @@ function writeListWidgetSnapshot(
   options?: WidgetSyncOptions
 ): void {
   const prevSnap = readWidgetSnapshot(widget);
-  const queued = extractPendingWidgetOps(prevSnap);
+  // Cold start can briefly return null from getSnapshot(). Writing over that
+  // would clobber SharedPreferences rows that still hold pending check-offs.
+  // Only skip while the launch wait is still running; the sync that follows it
+  // rewrites the widget, and a widget that is still empty afterwards is new.
+  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshotCount > 0) {
+    console.warn("[widgetSync] Skipping widget write; native snapshot unreadable");
+    return;
+  }
+  const queued = extractReplayableWidgetOps(prevSnap);
   const merged = mergePendingOpsIntoSnapshot(snapshot, queued, {
     previousSnapshot: prevSnap as Partial<ListWidgetSnapshot> | null,
     now: options?.now,
@@ -117,7 +138,7 @@ function hasActivePendingWidgetTasks(): boolean {
 function clearHandledWidgetOps(
   widget: ListWidgetHandle,
   handled: WidgetPendingOp[],
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions & { restoreOpenSubtasksIds?: Set<string> }
 ): void {
   if (!handled.length) return;
   const snap = readWidgetSnapshot(widget);
@@ -126,18 +147,32 @@ function clearHandledWidgetOps(
   const now = options?.now ?? Date.now();
   const remaining = removeHandledWidgetOps(extractPendingWidgetOps(snap), handled);
   const remainingTodoIds = new Set(remaining.map((o) => o.todoId));
+  const restoreOpenSubtasksIds = options?.restoreOpenSubtasksIds;
   const handledCompletedIds = new Set(
-    handled.filter((o) => o.completed).map((o) => o.todoId)
+    handled
+      .filter((o) => o.completed && !restoreOpenSubtasksIds?.has(o.todoId))
+      .map((o) => o.todoId)
   );
   const latestPendingAt = getLatestPendingCompletedAt(snap.tasks);
   const shouldFlushRows =
     Boolean(options?.flushPendingUndo) ||
     (latestPendingAt !== null && latestPendingAt + WIDGET_UNDO_WINDOW_MS <= now);
+  const hasRestores = Boolean(restoreOpenSubtasksIds && restoreOpenSubtasksIds.size > 0);
 
   let nextTasks = snap.tasks;
-  if (shouldFlushRows && Array.isArray(snap.tasks)) {
+  if ((shouldFlushRows || hasRestores) && Array.isArray(snap.tasks)) {
     nextTasks = snap.tasks.flatMap((rawTask: WidgetTaskItem) => {
       if (
+        rawTask &&
+        restoreOpenSubtasksIds?.has(rawTask.id) &&
+        !remainingTodoIds.has(rawTask.id)
+      ) {
+        const restored = { ...rawTask, completed: false, hasOpenSubtasks: true };
+        delete restored.pendingCompletedAt;
+        return [restored];
+      }
+      if (
+        shouldFlushRows &&
         rawTask &&
         typeof rawTask.pendingCompletedAt === 'number' &&
         handledCompletedIds.has(rawTask.id) &&
@@ -163,17 +198,80 @@ export function buildWidgetReplayPayload(op: WidgetPendingOp): {
   completedAt: number;
   source: 'widget';
   opId?: string;
+  expectedReminderAt?: number | null;
 } {
-  return op.opId
-    ? { completed: op.completed, completedAt: op.at, source: 'widget', opId: op.opId }
-    : { completed: op.completed, completedAt: op.at, source: 'widget' };
+  return {
+    completed: op.completed,
+    completedAt: op.at,
+    source: 'widget',
+    ...(op.opId ? { opId: op.opId } : {}),
+    ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
+  };
+}
+
+const WIDGET_SERVER_CHECK_TIMEOUT_MS = 5000;
+
+function findTodoInServerList(todos: TodoItem[], todoId: string): TodoItem | undefined {
+  for (const item of todos) {
+    if (item.id === todoId) return item;
+    const nested = item.subtasks?.find((s) => s.id === todoId);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+async function fetchServerTodosForWidget(listId: string): Promise<TodoItem[] | null> {
+  if (!listId) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller?.abort();
+        reject(new Error('Timed out'));
+      }, WIDGET_SERVER_CHECK_TIMEOUT_MS);
+    });
+    const res = await Promise.race([
+      apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+        timeout: WIDGET_SERVER_CHECK_TIMEOUT_MS,
+        ...(controller ? { signal: controller.signal } : {}),
+      }),
+      timeout,
+    ]);
+    const todos = res?.data?.todos;
+    return Array.isArray(todos) ? (todos as TodoItem[]) : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
- * Sends one queued widget checkoff to the API. The API resolves the task's own
- * list from its ID, so this works for any list (active, pinned, or shared).
+ * Sends one queued widget checkoff to the API after checking current server
+ * state when reachable so open subtasks or already-finished tasks are respected.
  */
 async function replayWidgetOp(op: WidgetPendingOp): Promise<WidgetReplayOutcome> {
+  if (op.completed && op.listId) {
+    const serverTodos = await fetchServerTodosForWidget(op.listId);
+    if (serverTodos !== null) {
+      const serverTask = findTodoInServerList(serverTodos, op.todoId);
+      if (!serverTask) {
+        return { op, status: 'rejected' };
+      }
+      if (!isRecurring(serverTask.recurrence) && serverTask.completed) {
+        return { op, status: 'applied', todo: serverTask };
+      }
+      if (shouldPromptSubtaskCompletion(serverTask, true, serverTodos)) {
+        return {
+          op,
+          status: 'open_subtasks',
+          openSubtaskCount: getIncompleteSubtasks(serverTask, serverTodos).length,
+        };
+      }
+    }
+  }
+
   try {
     const res = await apiClient.post(
       `/api/v1/todos/${op.todoId}/completed`,
@@ -181,8 +279,19 @@ async function replayWidgetOp(op: WidgetPendingOp): Promise<WidgetReplayOutcome>
     );
     return { op, status: 'applied', todo: res.data?.todo as TodoItem | undefined };
   } catch (err: any) {
-    const status = classifyWidgetReplayError(err?.response?.status);
+    const status = classifyWidgetReplayError(
+      err?.response?.status,
+      err?.response?.data?.code
+    );
     console.warn(`[widgetSync] Failed to replay widget op for todo ${op.todoId} (${status}):`, err?.message);
+    if (status === 'open_subtasks') {
+      const countRaw = err?.response?.data?.openSubtaskCount;
+      return {
+        op,
+        status: 'open_subtasks',
+        ...(typeof countRaw === 'number' && countRaw > 0 ? { openSubtaskCount: countRaw } : {}),
+      };
+    }
     return { op, status };
   }
 }
@@ -213,8 +322,8 @@ export async function drainAndReplayPendingWidgetOps(
       drainRequestedWhileBusy = false;
 
       const allOps = [
-        ...extractPendingWidgetOps(readWidgetSnapshot(currentListWidget)),
-        ...extractPendingWidgetOps(readWidgetSnapshot(pinnedListWidget)),
+        ...extractReplayableWidgetOps(readWidgetSnapshot(currentListWidget)),
+        ...extractReplayableWidgetOps(readWidgetSnapshot(pinnedListWidget)),
       ];
       if (allOps.length === 0) continue;
 
@@ -230,13 +339,24 @@ export async function drainAndReplayPendingWidgetOps(
       );
       const handled = allOps.filter((op) => handledTodoIds.has(op.todoId));
 
+      const openSubtaskOutcomes = outcomes.filter(
+        (o): o is Extract<WidgetReplayOutcome, { status: 'open_subtasks' }> =>
+          o.status === 'open_subtasks'
+      );
+      const restoreOpenSubtasksIds = new Set(openSubtaskOutcomes.map((o) => o.op.todoId));
+
       if (queryClient) {
         const outcomesByList = new Map<string, WidgetReplayOutcome[]>();
+        const listsToRefresh = new Set<string>();
         for (const outcome of outcomes) {
-          if (outcome.status !== 'applied') continue;
-          const list = outcomesByList.get(outcome.op.listId) ?? [];
-          list.push(outcome);
-          outcomesByList.set(outcome.op.listId, list);
+          if (outcome.status === 'applied') {
+            const list = outcomesByList.get(outcome.op.listId) ?? [];
+            list.push(outcome);
+            outcomesByList.set(outcome.op.listId, list);
+            listsToRefresh.add(outcome.op.listId);
+          } else if (outcome.status === 'open_subtasks') {
+            listsToRefresh.add(outcome.op.listId);
+          }
         }
 
         for (const [listId, listOutcomes] of outcomesByList) {
@@ -248,10 +368,6 @@ export async function drainAndReplayPendingWidgetOps(
           queryClient.setQueryData<TodoItem[]>(['active_list_todos_preview', listId], (old) =>
             applyReplayedWidgetOpsToTodos(old, listOutcomes)
           );
-          // refetchType 'all' also refreshes lists that aren't on screen, such as a
-          // pinned list that isn't the active list.
-          queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
-          queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
           for (const outcome of listOutcomes) {
             queryClient.invalidateQueries({
               queryKey: ['todo-completions', outcome.op.todoId],
@@ -259,13 +375,36 @@ export async function drainAndReplayPendingWidgetOps(
             });
           }
         }
-        if (outcomesByList.size > 0) {
+        for (const listId of listsToRefresh) {
+          // refetchType 'all' also refreshes lists that aren't on screen, such as a
+          // pinned list that isn't the active list.
+          queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
+          queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
+        }
+        if (listsToRefresh.size > 0) {
           queryClient.invalidateQueries({ queryKey: ['lists'] });
         }
       }
 
-      clearHandledWidgetOps(currentListWidget, handled, options);
-      clearHandledWidgetOps(pinnedListWidget, handled, options);
+      clearHandledWidgetOps(currentListWidget, handled, {
+        ...options,
+        restoreOpenSubtasksIds,
+      });
+      clearHandledWidgetOps(pinnedListWidget, handled, {
+        ...options,
+        restoreOpenSubtasksIds,
+      });
+
+      for (const outcome of openSubtaskOutcomes) {
+        const cachedList = queryClient?.getQueryData<TodoItem[]>(['todos', outcome.op.listId]);
+        const cachedTask = cachedList?.find((t) => t.id === outcome.op.todoId);
+        await notifyOpenSubtasksForTask({
+          todoId: outcome.op.todoId,
+          listId: outcome.op.listId,
+          taskText: cachedTask?.text,
+          openCount: outcome.openSubtaskCount,
+        });
+      }
 
       // Widget checkoffs skip the in-app calendar code, so apply them to the device
       // calendar here (also runs from the background task, without a query cache).
@@ -450,6 +589,14 @@ export async function syncActiveList(
   }
 }
 
+async function buildEmptyPinnedSnapshot(): Promise<ListWidgetSnapshot> {
+  const token = await secureSessionStore.getAccessToken().catch(() => null);
+  return {
+    ...initialPinnedSnapshot,
+    isLoggedIn: Boolean(token),
+  };
+}
+
 /**
  * Syncs the pinned list to PinnedListWidget snapshot.
  * Pass listId: null to reset PinnedListWidget to its empty/unpinned state.
@@ -463,14 +610,14 @@ export async function syncPinnedList(
 ): Promise<void> {
   try {
     if (listId === null) {
-      pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
+      pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 
     const pinnedConfig = await getPinnedWidgetConfig();
     const targetId = listId || pinnedConfig?.listId;
     if (!targetId) {
-      pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
+      pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 
@@ -479,7 +626,7 @@ export async function syncPinnedList(
 
     if (meta.isArchived) {
       await setPinnedWidgetConfig(null);
-      pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
+      pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 
@@ -510,10 +657,41 @@ export async function syncAllWidgets(
   options?: WidgetSyncOptions
 ): Promise<void> {
   try {
-    const pinnedConfig = await getPinnedWidgetConfig();
+    const pinnedState =
+      typeof getPinnedWidgetConfigState === "function"
+        ? await getPinnedWidgetConfigState()
+        : null;
+    const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
+    const snapListId =
+      typeof pinnedSnap?.listId === "string" && pinnedSnap.listId.trim().length > 0
+        ? pinnedSnap.listId
+        : null;
+
+    let pinnedSync: Promise<void>;
+    if (pinnedState) {
+      if (pinnedState.status === "pinned") {
+        pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options);
+      } else if (pinnedState.status === "unpinned") {
+        pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options);
+      } else {
+        // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
+        pinnedSync = snapListId
+          ? syncPinnedList(snapListId, undefined, undefined, queryClient, options)
+          : syncPinnedList(null, undefined, undefined, queryClient, options);
+      }
+    } else {
+      const pinnedConfig = await getPinnedWidgetConfig();
+      const pinnedListId = pinnedConfig?.listId ?? snapListId;
+      pinnedSync = pinnedListId
+        ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options)
+        : pinnedConfig === null && !snapListId
+          ? syncPinnedList(null, undefined, undefined, queryClient, options)
+          : Promise.resolve();
+    }
+
     await Promise.allSettled([
       syncActiveList(undefined, undefined, undefined, queryClient, options),
-      syncPinnedList(pinnedConfig?.listId ?? null, undefined, undefined, queryClient, options),
+      pinnedSync,
     ]);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);
@@ -548,9 +726,25 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
 
   const flushAndSync = () => {
     clearUndoExpiryTimer();
-    void drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true }).then(() =>
-      syncAllWidgets(queryClient, { flushPendingUndo: true })
-    );
+    void (async () => {
+      // After a process death, getSnapshot() can be briefly unreadable even though
+      // SharedPreferences already hold pendingCompletedAt from the BroadcastReceiver.
+      awaitingNativeSnapshotCount += 1;
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const pinned = readWidgetSnapshot(pinnedListWidget);
+          const current = readWidgetSnapshot(currentListWidget);
+          if (pinned != null && current != null) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      } finally {
+        awaitingNativeSnapshotCount = Math.max(0, awaitingNativeSnapshotCount - 1);
+      }
+      await drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true });
+      await syncAllWidgets(queryClient, { flushPendingUndo: true });
+    })().catch((e) => {
+      console.warn("[widgetSync] Error during flushAndSync:", e);
+    });
   };
 
   // 1. Opening/launching the app ends any active widget undo window and drains immediately.

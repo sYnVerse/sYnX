@@ -1,6 +1,16 @@
 import { useContext, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 import { GuestContext } from "~/guest-context";
+import {
+  CUSTOM_RECURRENCE_LIMITS,
+  CUSTOM_RECURRENCE_UNITS,
+  RECURRENCE_PRESETS,
+  extractCustomRecurrenceParts,
+  formatRecurrenceLabel,
+  normalizeCustomRecurrence,
+  type CustomRecurrenceUnit,
+  type RecurrencePattern,
+} from "@synx/shared";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import { priorityConfig } from "../format";
 import { useOptimisticField } from "../hooks/useOptimisticField";
@@ -85,31 +95,57 @@ export function RecurrencePicker({
   currentRecurrence,
   todoId,
 }: {
-  currentRecurrence: "none" | "daily" | "weekly" | "monthly";
+  currentRecurrence: RecurrencePattern;
   todoId: string;
 }) {
   const { isLoggedIn, onGuestAction } = useContext(GuestContext);
   const fetcher = useFetcher();
   const [open, setOpen] = useState(false);
+  const initialCustom = extractCustomRecurrenceParts(currentRecurrence);
+  const [customInterval, setCustomInterval] = useState(() => String(initialCustom.interval));
+  const [customUnit, setCustomUnit] = useState<CustomRecurrenceUnit>(initialCustom.unit);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   const optimisticRecurrence =
-    fetcher.formData?.get("recurrence") as "none" | "daily" | "weekly" | "monthly" | null;
+    fetcher.formData?.get("recurrence") as RecurrencePattern | null;
   const displayRecurrence = optimisticRecurrence || currentRecurrence;
 
-  const recurrenceConfig: Record<string, { label: string; emoji: string }> = {
-    none: { label: "No Repeat", emoji: "✕" },
-    daily: { label: "Daily", emoji: "🔁" },
-    weekly: { label: "Weekly", emoji: "🔄" },
-    monthly: { label: "Monthly", emoji: "🔄" },
+  const recurrenceEmoji: Record<string, string> = {
+    none: "✕",
+    daily: "🔁",
+    weekly: "🔄",
+    biweekly: "🔄",
+    monthly: "🔄",
   };
+
+  const applyRecurrence = (next: RecurrencePattern) => {
+    if (!isLoggedIn) {
+      onGuestAction("updateRecurrence", { id: todoId, recurrence: next });
+    }
+    fetcher.submit(
+      { intent: "updateRecurrence", id: todoId, recurrence: next },
+      { method: "post" }
+    );
+    setOpen(false);
+  };
+
+  const parsedCustomNum = /^\d+$/.test(customInterval.trim()) ? Number(customInterval.trim()) : NaN;
+  const normalizedCustom = normalizeCustomRecurrence(parsedCustomNum, customUnit);
+  const unitLimits = CUSTOM_RECURRENCE_LIMITS[customUnit];
 
   return (
     <>
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open) {
+            const parts = extractCustomRecurrenceParts(displayRecurrence);
+            setCustomInterval(String(parts.interval));
+            setCustomUnit(parts.unit);
+          }
+          setOpen((o) => !o);
+        }}
         className={`text-[10px] font-semibold flex items-center gap-1 px-1.5 py-0.5 rounded-md border transition-all duration-200 cursor-pointer
           ${displayRecurrence !== "none"
             ? "bg-violet-500/15 border-violet-500/30 text-violet-300 hover:ring-2 hover:ring-violet-500/40"
@@ -118,43 +154,75 @@ export function RecurrencePicker({
         title="Repeat Settings"
       >
         <span>🔁</span>
-        {displayRecurrence !== "none" && <span className="capitalize">{displayRecurrence}</span>}
+        {displayRecurrence !== "none" && <span>{formatRecurrenceLabel(displayRecurrence)}</span>}
       </button>
 
       <FloatingPopover
         open={open}
         onClose={() => setOpen(false)}
         triggerRef={buttonRef}
-        className="bg-themeSidebar backdrop-blur-xl border border-themeBorder rounded-lg shadow-2xl py-1 min-w-[100px] flex flex-col animate-fade-in"
+        className="bg-themeSidebar backdrop-blur-xl border border-themeBorder rounded-lg shadow-2xl py-1 min-w-[190px] flex flex-col animate-fade-in"
       >
         <span className="px-3 py-1 text-[9px] font-bold text-slate-500 uppercase tracking-wider select-none">Repeat</span>
-        {(["none", "daily", "weekly", "monthly"] as const).map((r) => {
-          const conf = recurrenceConfig[r];
+        {RECURRENCE_PRESETS.map((r) => {
+          const label = r === "none" ? "No Repeat" : formatRecurrenceLabel(r);
           return (
             <button
               key={r}
               type="button"
               className="w-full text-left px-3 py-1.5 text-xs font-medium flex items-center gap-2 transition-colors hover:bg-white/[0.04] text-slate-300"
-              onClick={() => {
-                if (!isLoggedIn) {
-                  onGuestAction("updateRecurrence", { id: todoId, recurrence: r });
-                }
-                fetcher.submit(
-                  { intent: "updateRecurrence", id: todoId, recurrence: r },
-                  { method: "post" }
-                );
-                setOpen(false);
-              }}
+              onClick={() => applyRecurrence(r)}
             >
-              <span>{conf.emoji}</span>
-              <span className="capitalize">{conf.label}</span>
+              <span>{recurrenceEmoji[r] ?? "🔄"}</span>
+              <span>{label}</span>
             </button>
           );
         })}
+        <div className="mt-1 pt-1.5 px-3 pb-2 border-t border-white/[0.06] flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider select-none">
+            Custom
+          </span>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min={unitLimits.min}
+              max={unitLimits.max}
+              value={customInterval}
+              onChange={(e) => setCustomInterval(e.target.value)}
+              aria-label="Custom repeat interval"
+              className="w-14 rounded-md bg-white/[0.05] border border-white/[0.1] px-2 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+            />
+            <select
+              value={customUnit}
+              onChange={(e) => setCustomUnit(e.target.value as CustomRecurrenceUnit)}
+              aria-label="Custom repeat unit"
+              className="flex-1 rounded-md bg-slate-900 border border-white/[0.1] px-1.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+            >
+              {CUSTOM_RECURRENCE_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!normalizedCustom}
+              onClick={() => {
+                if (normalizedCustom) applyRecurrence(normalizedCustom);
+              }}
+              className="px-2 py-1 rounded-md bg-themeAccentBg border border-themeAccentRing text-themeAccentText text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+            >
+              Set
+            </button>
+          </div>
+        </div>
       </FloatingPopover>
     </>
   );
 }
+
+/** Shared estimated-duration quick picks for list rows and the details modal. */
+export const TASK_DURATION_PRESETS = [5, 15, 30, 45, 60] as const;
 
 export function DurationPicker({
   currentDurationMinutes,
@@ -225,7 +293,7 @@ export function DurationPicker({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {[5, 15, 30, 45, 60].map((mins) => (
+          {TASK_DURATION_PRESETS.map((mins) => (
             <button
               key={mins}
               type="button"

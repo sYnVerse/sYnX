@@ -1,4 +1,4 @@
-import { TodoItem, TodoList } from "./index";
+import { TodoItem, TodoList, type RecurrencePattern } from "./index";
 import {
   formatWidgetReminderLabel,
   listOwnershipLabel,
@@ -19,7 +19,7 @@ export interface WidgetTaskItem {
   text: string;
   completed: boolean;
   priority: "high" | "medium" | "low" | "none";
-  recurrence: "none" | "daily" | "weekly" | "monthly";
+  recurrence: RecurrencePattern;
   reminderAt?: number;
   reminderLabel?: string;
   isOverdue?: boolean;
@@ -40,6 +40,7 @@ export interface WidgetPendingOp {
   completed: boolean;
   at: number;
   opId?: string;
+  expectedReminderAt?: number | null;
 }
 
 export interface ListWidgetSnapshot {
@@ -317,7 +318,56 @@ export function extractPendingWidgetOps(rawProps: { pendingOps?: unknown } | Rec
       if (typeof item.opId === "string" && item.opId.trim().length > 0) {
         op.opId = item.opId;
       }
+      if (
+        (typeof item.expectedReminderAt === "number" && Number.isFinite(item.expectedReminderAt)) ||
+        item.expectedReminderAt === null
+      ) {
+        op.expectedReminderAt = item.expectedReminderAt;
+      }
       ops.push(op);
+    }
+  }
+  return ops;
+}
+
+/**
+ * Prefer the explicit pendingOps queue. If that queue is missing/empty after a
+ * process death or prefs round-trip, rebuild complete ops from tasks that still
+ * carry `pendingCompletedAt` so cold-start drain can finish the check-off.
+ */
+export function extractReplayableWidgetOps(
+  rawProps:
+    | { pendingOps?: unknown; listId?: unknown; tasks?: unknown }
+    | Record<string, unknown>
+    | null
+    | undefined
+): WidgetPendingOp[] {
+  const queued = extractPendingWidgetOps(rawProps);
+  const ops = [...queued];
+  if (!rawProps || typeof rawProps.listId !== "string" || !Array.isArray(rawProps.tasks)) {
+    return ops;
+  }
+  const seenIds = new Set(queued.map((op) => op.todoId));
+  const listId = rawProps.listId;
+  for (const rawTask of rawProps.tasks) {
+    const task = rawTask as WidgetTaskItem | null | undefined;
+    if (
+      task &&
+      typeof task.id === "string" &&
+      !seenIds.has(task.id) &&
+      typeof task.pendingCompletedAt === "number" &&
+      Number.isFinite(task.pendingCompletedAt)
+    ) {
+      seenIds.add(task.id);
+      ops.push({
+        todoId: task.id,
+        listId,
+        completed: true,
+        at: task.pendingCompletedAt,
+        ...(typeof task.reminderAt === "number" && Number.isFinite(task.reminderAt)
+          ? { expectedReminderAt: task.reminderAt }
+          : {}),
+      });
     }
   }
   return ops;
@@ -406,18 +456,23 @@ function sanitizeWidgetValue(value: unknown): unknown {
 /** Result of replaying one queued widget checkoff against the API. */
 export type WidgetReplayOutcome =
   | { op: WidgetPendingOp; status: "applied"; todo?: TodoItem }
+  | { op: WidgetPendingOp; status: "open_subtasks"; openSubtaskCount?: number }
   | { op: WidgetPendingOp; status: "rejected" }
   | { op: WidgetPendingOp; status: "retry" };
 
 /**
- * Classifies a failed replay. Client errors other than 401/408/429 (for example
- * the task was deleted, or edit access was removed) can never succeed, so they
- * are dropped. Everything else (offline, timeouts, server errors, an expired
- * session) stays queued and is retried on the next drain.
+ * Classifies a failed replay. HTTP 409 `open_subtasks` requires user input in-app;
+ * other client errors outside 401/408/426/429 (for example the task was deleted,
+ * or edit access was removed) can never succeed, so they are dropped. Everything
+ * else stays queued and is retried on the next drain.
  */
-export function classifyWidgetReplayError(status: number | undefined | null): "rejected" | "retry" {
+export function classifyWidgetReplayError(
+  status: number | undefined | null,
+  errorCode?: string | null
+): "open_subtasks" | "rejected" | "retry" {
+  if (status === 409 && errorCode === "open_subtasks") return "open_subtasks";
   if (typeof status !== "number") return "retry";
-  if (status === 401 || status === 408 || status === 429) return "retry";
+  if (status === 401 || status === 408 || status === 426 || status === 429) return "retry";
   return status >= 400 && status < 500 ? "rejected" : "retry";
 }
 
@@ -427,7 +482,10 @@ function sameWidgetOp(a: WidgetPendingOp, b: WidgetPendingOp): boolean {
     a.listId === b.listId &&
     a.completed === b.completed &&
     a.at === b.at &&
-    (a.opId ?? undefined) === (b.opId ?? undefined)
+    (a.opId ?? undefined) === (b.opId ?? undefined) &&
+    (a.expectedReminderAt === undefined ||
+      b.expectedReminderAt === undefined ||
+      a.expectedReminderAt === b.expectedReminderAt)
   );
 }
 

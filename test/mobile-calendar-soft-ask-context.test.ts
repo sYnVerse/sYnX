@@ -518,6 +518,7 @@ vi.mock("../mobile/src/services/calendar", () => mocks.calendarService);
 import { QueryClient, QueryClientProvider } from "../node_modules/@tanstack/react-query/build/modern/index.js";
 import { ThemeProvider } from "../mobile/src/context/ThemeContext";
 import { PushPromptProvider, isChangelogSettled } from "../mobile/src/context/PushPromptContext";
+import { markChangelogSeen } from "../mobile/src/services/changelogSeen";
 import { MOBILE_VERSION } from "../mobile/src/constants/changelog";
 import type { TodoItem } from "../shared";
 
@@ -616,22 +617,39 @@ describe("PushPromptProvider + CalendarAccessSoftAsk (#134)", () => {
 
   it("does not show on foreground while What's New is unsettled, then shows once settled", async () => {
     mocks.storage.delete("last_seen_changelog_version");
+    mocks.storage.delete("synx_welcome_completed");
     expect(await isChangelogSettled()).toBe(false);
 
     mountProvider(true);
     await flushAsync(4);
 
-    // Returning from background while What's New is still unsettled must not open the prompt.
+    // Returning from background while welcome / What's New are still unsettled must not open the prompt.
     mocks.triggerAppState("background");
     mocks.triggerAppState("active");
     await flushAsync(4);
     expect(isModalVisible()).toBe(false);
 
-    // Mark What's New as settled and foreground again.
-    mocks.storage.set("last_seen_changelog_version", MOBILE_VERSION);
+    // Mark What's New as settled through the public API so waiters are notified.
+    // Seeing a prior What's New version also settles the welcome tour for upgrades.
+    await markChangelogSeen();
     expect(await isChangelogSettled()).toBe(true);
     mocks.triggerAppState("inactive");
     mocks.triggerAppState("active");
+    await flushAsync();
+    expect(isModalVisible()).toBe(true);
+  });
+
+  it("launch wait opens the soft-ask immediately on markChangelogSeen without an AppState bounce", async () => {
+    // Prior version settles the welcome tour (upgrade), leaving only What's New unsettled.
+    mocks.storage.set("last_seen_changelog_version", "v4.0.1");
+    mocks.storage.delete("synx_welcome_completed");
+    expect(await isChangelogSettled()).toBe(false);
+
+    mountProvider(true);
+    await flushAsync(4);
+    expect(isModalVisible()).toBe(false);
+
+    await markChangelogSeen();
     await flushAsync();
     expect(isModalVisible()).toBe(true);
   });

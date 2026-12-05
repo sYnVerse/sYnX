@@ -1,37 +1,22 @@
-import { useCallback, useEffect, useMemo } from "react";
-import type { FetcherWithComponents } from "react-router";
+import { useCallback, useMemo } from "react";
 import { readStoredValue, useHydrated, useStoredValue, writeStoredValue } from "~/client-storage";
 import {
   applyOptimisticReorder,
   applySetCompletedLocal,
   applySetCompletedWithSubtasksLocal,
   applyStartTodoLocal,
+  normalizeRecurrence,
 } from "@synx/shared";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import type { GuestActionPayload } from "~/guest-context";
 import { GUEST_STORAGE_KEY, parseGuestLists, type GuestList } from "../guest-lists";
-
-function parseMigratableGuestLists(raw: string): GuestList[] | null {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed.filter((gList: { name?: string; todos?: unknown[] }) => {
-      const listName = (gList.name || "My Tasks").trim();
-      const hasTodos = Array.isArray(gList.todos) && gList.todos.length > 0;
-      return !(listName === "My Tasks" && !hasTodos);
-    });
-  } catch (e) {
-    console.error("Failed to migrate guest lists:", e);
-    return null;
-  }
-}
+import { parseImportableGuestLists } from "../guest-import-dismissal";
 
 interface UseGuestListsOptions {
   isLoggedIn: boolean;
   userId: string;
   serverLists: GuestList[];
   activeListId: string | undefined;
-  listFetcher: FetcherWithComponents<unknown>;
   isIndexRedirecting?: boolean;
 }
 
@@ -40,7 +25,6 @@ export function useGuestLists({
   userId,
   serverLists,
   activeListId,
-  listFetcher,
   isIndexRedirecting = false,
 }: UseGuestListsOptions) {
   const hydrated = useHydrated();
@@ -52,23 +36,14 @@ export function useGuestLists({
     [hydrated, isLoggedIn, storedGuestLists, userId]
   );
 
-  // After signing in, move any guest lists into the account once.
-  // Skip during the transient _index redirect so migration submits against $id.
-  const submitListFetcher = listFetcher.submit;
-  useEffect(() => {
-    if (!isLoggedIn || isIndexRedirecting) return;
-    const raw = readStoredValue(GUEST_STORAGE_KEY);
-    if (!raw) return;
-    const validLists = parseMigratableGuestLists(raw);
-    if (!validLists) return;
-    if (validLists.length > 0) {
-      const form = new FormData();
-      form.append("intent", "migrateGuestLists");
-      form.append("guestLists", JSON.stringify(validLists));
-      submitListFetcher(form, { method: "post" });
-    }
-    writeStoredValue(GUEST_STORAGE_KEY, null);
-  }, [isLoggedIn, isIndexRedirecting, userId, submitListFetcher]);
+  // Importable guest lists present in localStorage once signed in (prompted cleanly in UI).
+  const importableGuestLists = useMemo(
+    () =>
+      hydrated && isLoggedIn && !isIndexRedirecting
+        ? parseImportableGuestLists(storedGuestLists)
+        : [],
+    [hydrated, isLoggedIn, isIndexRedirecting, storedGuestLists]
+  );
 
   const isSharedServerList = serverLists.some((l) => l.id === activeListId && l.owner_id !== userId);
   const lists = isLoggedIn || isSharedServerList ? serverLists : guestLists;
@@ -101,7 +76,18 @@ export function useGuestLists({
 
     switch (intent) {
       case "create": {
-        const targetParentId = payload.parentId || null;
+        const rawParentId = payload.parentId || null;
+        const parentTask = rawParentId
+          ? (targetList?.todos || []).find((t) => t.id === rawParentId)
+          : undefined;
+        // Never attach subtasks to completed tasks, missing parents, or another subtask.
+        const targetParentId =
+          rawParentId && parentTask && !parentTask.completed && !parentTask.parentId
+            ? rawParentId
+            : null;
+        if (rawParentId && !targetParentId) {
+          break;
+        }
         const scopeOrders = (targetList?.todos || [])
           .filter((t) => (t.parentId ?? null) === targetParentId && typeof t.sortOrder === "number")
           .map((t) => t.sortOrder as number);
@@ -116,7 +102,7 @@ export function useGuestLists({
           reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
           reminderSent: payload.reminderAt ? false : undefined,
           parentId: targetParentId ?? undefined,
-          recurrence: payload.recurrence || "none",
+          recurrence: normalizeRecurrence(payload.recurrence || "none") ?? "none",
           durationMinutes: payload.durationMinutes ?? undefined,
           sortOrder: nextSortOrder,
         };
@@ -152,6 +138,13 @@ export function useGuestLists({
         const subtaskAction = payload.subtaskAction as "complete" | "promote" | undefined;
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
+          const target = l.todos.find((t) => t.id === payload.id);
+          if (target && !payload.completed && target.parentId) {
+            const parent = l.todos.find((t) => t.id === target.parentId);
+            if (parent?.completed) {
+              return l;
+            }
+          }
           const updatedTodos = subtaskAction
             ? applySetCompletedWithSubtasksLocal(
                 l.todos,
@@ -244,11 +237,12 @@ export function useGuestLists({
         break;
       }
       case "updateRecurrence": {
+        const nextRecurrence = normalizeRecurrence(payload.recurrence || "none") ?? "none";
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
           return {
             ...l,
-            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, recurrence: payload.recurrence || "none" } : t)),
+            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, recurrence: nextRecurrence } : t)),
           };
         });
         break;
@@ -280,7 +274,15 @@ export function useGuestLists({
       case "clearCompleted": {
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
-          return { ...l, todos: l.todos.filter((t) => !t.completed) };
+          const deletedIds = new Set(l.todos.filter((t) => t.completed).map((t) => t.id));
+          return {
+            ...l,
+            todos: l.todos
+              .filter((t) => !t.completed)
+              .map((t) =>
+                t.parentId && deletedIds.has(t.parentId) ? { ...t, parentId: undefined } : t
+              ),
+          };
         });
         break;
       }
@@ -334,6 +336,7 @@ export function useGuestLists({
   return {
     hydrated,
     guestLists,
+    importableGuestLists,
     lists,
     activeListMeta,
     effectiveActiveListId,

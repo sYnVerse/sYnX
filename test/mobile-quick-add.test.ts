@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { computeQuickAddFormState } from "../mobile/src/utils/quickAddForm";
+import {
+  TASK_INPUT_PLACEHOLDER_DEFAULT,
+  TASK_INPUT_PLACEHOLDER_SMART_ADD,
+  getTaskInputPlaceholder,
+} from "../shared/quick-add";
 
 // 2026-11-16 10:00:00 UTC (same wall clock as UTC timezone)
 const NOV_16_10AM_UTC = Date.UTC(2026, 10, 16, 10, 0, 0, 0);
@@ -39,6 +44,40 @@ describe("mobile quick add form helper (#100)", () => {
     expect(state.chips.find((c) => c.kind === "priority")?.label).toBe("🔴 High");
     expect(state.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Weekly");
     expect(state.chips.find((c) => c.kind === "duration")?.label).toBe("⏱ 20m");
+  });
+
+  it("formats Bi-weekly and custom recurrence chips cleanly (#301)", () => {
+    const biweekly = computeQuickAddFormState({
+      text: "1:1 every other week",
+      isEditing: false,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+    expect(biweekly.effectiveRecurrence).toBe("biweekly");
+    expect(biweekly.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Bi-weekly");
+
+    const custom = computeQuickAddFormState({
+      text: "Water plants every 3 days",
+      isEditing: false,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+    expect(custom.effectiveRecurrence).toBe("every:3:days");
+    expect(custom.chips.find((c) => c.kind === "recurrence")?.label).toBe("🔁 Every 3 days");
   });
 
   it("applies baseDay in Calendar create mode and lets explicit dates override baseDay", () => {
@@ -235,5 +274,29 @@ describe("mobile quick add form helper (#100)", () => {
     expect(withDate.resolveEffectiveReminderAt(NOV_16_10AM_UTC)).toBe(
       Date.UTC(2026, 10, 17, 9, 0, 0, 0)
     );
+  });
+
+  it("supports natural priority words and placeholder toggle helper (#267)", () => {
+    expect(getTaskInputPlaceholder(true)).toBe(TASK_INPUT_PLACEHOLDER_SMART_ADD);
+    expect(getTaskInputPlaceholder(false)).toBe(TASK_INPUT_PLACEHOLDER_DEFAULT);
+
+    const state = computeQuickAddFormState({
+      text: "Submit report tomorrow 3pm high priority",
+      isEditing: false,
+      smartEnabled: true,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+
+    expect(state.effectiveTitle).toBe("Submit report");
+    expect(state.effectivePriority).toBe("high");
+    expect(state.chips.find((c) => c.kind === "priority")?.label).toBe("🔴 High");
   });
 });

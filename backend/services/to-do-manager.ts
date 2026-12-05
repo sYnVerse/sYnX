@@ -1,7 +1,9 @@
 import {
   nextReminderAt,
+  normalizeRecurrence,
   type CompletionExportRow,
   type CompletionSource,
+  type RecurrencePattern,
   type TaskCompletionEntry,
   type TaskCompletionStats,
 } from "@synx/shared";
@@ -23,7 +25,7 @@ export interface Todo {
   /** Signed-in user ID who created/set the reminder (falls back to list owner when omitted). */
   reminderUserId?: string;
   parentId?: string;
-  recurrence?: "none" | "daily" | "weekly" | "monthly";
+  recurrence?: RecurrencePattern;
   durationMinutes?: number;
   /** Epoch ms when the active timer was started (null/undefined when idle). */
   startedAt?: number;
@@ -425,6 +427,112 @@ export class CompletionAttributionError extends Error {
   }
 }
 
+export class OpenSubtasksError extends Error {
+  readonly code = "open_subtasks" as const;
+  readonly openSubtaskCount: number;
+
+  constructor(openSubtaskCount: number) {
+    super(
+      openSubtaskCount === 1
+        ? "This task has 1 open subtask. Complete or promote subtasks first."
+        : `This task has ${openSubtaskCount} open subtasks. Complete or promote subtasks first.`
+    );
+    this.name = "OpenSubtasksError";
+    this.openSubtaskCount = openSubtaskCount;
+  }
+}
+
+export type InvalidSubtaskParentReason = "parent_not_found" | "parent_completed" | "nested_subtask";
+
+export class InvalidSubtaskParentError extends Error {
+  readonly reason: InvalidSubtaskParentReason;
+  readonly statusCode: number;
+
+  constructor(reason: InvalidSubtaskParentReason, message?: string) {
+    const defaultMessage =
+      reason === "parent_not_found"
+        ? "Parent task not found"
+        : reason === "parent_completed"
+          ? "Cannot add or reopen subtasks under a completed parent task. Reopen the parent task first."
+          : "Nested subtasks are not allowed.";
+    super(message ?? defaultMessage);
+    this.name = "InvalidSubtaskParentError";
+    this.reason = reason;
+    this.statusCode = reason === "parent_completed" ? 409 : 400;
+  }
+}
+
+/** Ensures a new subtask attaches only to an open, top-level task in the same list. */
+export async function validateSubtaskParent(
+  db: D1Database,
+  listId: string,
+  parentId: string
+): Promise<void> {
+  const parent = await db
+    .prepare("SELECT completed, parent_id FROM todos WHERE id = ? AND list_id = ?")
+    .bind(parentId, listId)
+    .first<{ completed: number | boolean; parent_id: string | null }>();
+  if (!parent) {
+    throw new InvalidSubtaskParentError("parent_not_found");
+  }
+  if (parent.parent_id) {
+    throw new InvalidSubtaskParentError("nested_subtask");
+  }
+  if (parent.completed) {
+    throw new InvalidSubtaskParentError("parent_completed");
+  }
+}
+
+/**
+ * Builds D1 statements that promote any open subtasks whose completed parent is
+ * about to be deleted by Clear Completed, so CASCADE DELETE never removes them.
+ */
+export async function buildPromoteOrphanedSubtasksStatements(
+  db: D1Database,
+  listId: string,
+  deletedParentIds?: readonly string[]
+): Promise<D1PreparedStatement[]> {
+  let orphanRows: Array<{ id: string }>;
+  if (deletedParentIds) {
+    if (deletedParentIds.length === 0) return [];
+    const deletedSet = new Set(deletedParentIds);
+    const { results } = await db
+      .prepare(
+        `SELECT id, parent_id FROM todos
+         WHERE list_id = ? AND completed = 0 AND parent_id IS NOT NULL
+         ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+      )
+      .bind(listId)
+      .all<{ id: string; parent_id: string | null }>();
+    orphanRows = (results || []).filter((r) => r.parent_id && deletedSet.has(r.parent_id));
+  } else {
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM todos
+         WHERE list_id = ? AND completed = 0
+           AND parent_id IN (SELECT id FROM todos WHERE list_id = ? AND completed = 1)
+         ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+      )
+      .bind(listId, listId)
+      .all<{ id: string }>();
+    orphanRows = results || [];
+  }
+  if (orphanRows.length === 0) return [];
+  const minTopRow = await db
+    .prepare("SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL")
+    .bind(listId)
+    .first<{ min_order: number | null }>();
+  const firstOrder =
+    minTopRow?.min_order !== null && minTopRow?.min_order !== undefined
+      ? Number(minTopRow.min_order) - orphanRows.length
+      : 0;
+  return orphanRows.map((row, index) =>
+    db
+      .prepare("UPDATE todos SET parent_id = NULL, sort_order = ? WHERE id = ? AND list_id = ?")
+      .bind(firstOrder + index, row.id, listId)
+  );
+}
+
 export class TodoManager {
   private db: D1Database;
   private listId: string;
@@ -447,18 +555,24 @@ export class TodoManager {
     }
   }
 
-  private async runBatch(statements: D1PreparedStatement[]): Promise<void> {
-    if (statements.length === 0) return;
+  private async runBatch(
+    statements: D1PreparedStatement[]
+  ): Promise<Array<{ meta?: { changes?: number } }>> {
+    if (statements.length === 0) return [];
     if (typeof this.db.batch === "function") {
       const results = await this.db.batch(statements);
       for (const r of results) {
         this.assertRunSucceeded(r);
       }
-      return;
+      return results as Array<{ meta?: { changes?: number } }>;
     }
+    const results: Array<{ meta?: { changes?: number } }> = [];
     for (const stmt of statements) {
-      this.assertRunSucceeded(await stmt.run());
+      const res = await stmt.run();
+      this.assertRunSucceeded(res);
+      results.push(res as { meta?: { changes?: number } });
     }
+    return results;
   }
 
   /**
@@ -476,7 +590,7 @@ export class TodoManager {
       reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
       reminderUserId: t.reminder_user_id || undefined,
       parentId: t.parent_id || undefined,
-      recurrence: (t.recurrence || "none") as "none" | "daily" | "weekly" | "monthly",
+      recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
       durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
       startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
       startedBy: t.started_by || undefined,
@@ -580,11 +694,18 @@ export class TodoManager {
     priority: "low" | "medium" | "high" | "none" = "none",
     reminderAt?: number | null,
     parentId?: string,
-    recurrence: "none" | "daily" | "weekly" | "monthly" = "none",
+    recurrence: RecurrencePattern = "none",
     durationMinutes: number | null = null,
     reminderUserId?: string | null,
     createdBy?: string | null,
   ): Promise<Todo> {
+    const normalizedRecurrence = normalizeRecurrence(recurrence);
+    if (!normalizedRecurrence) {
+      throw new Error(`Invalid recurrence pattern: ${String(recurrence)}`);
+    }
+    if (parentId) {
+      await validateSubtaskParent(this.db, this.listId, parentId);
+    }
     const id = crypto.randomUUID();
     const createdAt = Date.now();
     const effectiveReminderUserId = reminderAt ? (reminderUserId ?? null) : null;
@@ -616,7 +737,7 @@ export class TodoManager {
         reminderAt ? 0 : null,
         effectiveReminderUserId,
         parentId ?? null,
-        recurrence,
+        normalizedRecurrence,
         durationMinutes,
         createdBy ?? null,
         sortOrder
@@ -633,7 +754,7 @@ export class TodoManager {
       reminderSent: reminderAt ? false : undefined,
       reminderUserId: effectiveReminderUserId || undefined,
       parentId,
-      recurrence,
+      recurrence: normalizedRecurrence,
       durationMinutes: durationMinutes !== null && durationMinutes !== undefined ? durationMinutes : undefined,
       sortOrder,
       createdBy: createdBy || undefined,
@@ -647,6 +768,7 @@ export class TodoManager {
     timeZone?: string;
     source: CompletionSource;
     opId: string | null;
+    onlyWhenReminderAt?: number;
   }): { stmt: D1PreparedStatement; summary: CompletionSummary } {
     const completionId = crypto.randomUUID();
     const startedAt =
@@ -671,36 +793,91 @@ export class TodoManager {
         ? Number(params.todo.duration_minutes)
         : null;
 
-    const stmt = this.db
-      .prepare(
-        `INSERT INTO task_completions (
-          id, todo_id, list_id, task_text, user_id, started_by, started_at,
-          completed_at, duration_seconds, reminder_at, previous_reminder_sent,
-          estimated_minutes, time_zone, source, op_id, voided_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
-      )
-      .bind(
-        completionId,
-        params.todo.id,
-        this.listId,
-        params.todo.text,
-        params.userId,
-        startedBy,
-        startedAt,
-        params.completedAt,
-        durationSeconds,
-        prevReminderAt,
-        prevReminderSent,
-        estimatedMinutes,
-        params.timeZone ?? null,
-        params.source,
-        params.opId
-      );
+    const baseBindings = [
+      completionId,
+      params.todo.id,
+      this.listId,
+      params.todo.text,
+      params.userId,
+      startedBy,
+      startedAt,
+      params.completedAt,
+      durationSeconds,
+      prevReminderAt,
+      prevReminderSent,
+      estimatedMinutes,
+      params.timeZone ?? null,
+      params.source,
+      params.opId,
+    ];
+
+    const stmt =
+      params.onlyWhenReminderAt !== undefined
+        ? this.db
+            .prepare(
+              `INSERT INTO task_completions (
+                id, todo_id, list_id, task_text, user_id, started_by, started_at,
+                completed_at, duration_seconds, reminder_at, previous_reminder_sent,
+                estimated_minutes, time_zone, source, op_id, voided_at
+              )
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
+              WHERE EXISTS (
+                SELECT 1 FROM todos WHERE id = ? AND list_id = ? AND reminder_at = ?
+              )
+                AND NOT EXISTS (
+                  SELECT 1 FROM task_completions
+                  WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL AND reminder_at IS ?
+                )`
+            )
+            .bind(
+              ...baseBindings,
+              params.todo.id,
+              this.listId,
+              params.onlyWhenReminderAt,
+              params.todo.id,
+              this.listId,
+              prevReminderAt
+            )
+        : this.db
+            .prepare(
+              `INSERT INTO task_completions (
+                id, todo_id, list_id, task_text, user_id, started_by, started_at,
+                completed_at, duration_seconds, reminder_at, previous_reminder_sent,
+                estimated_minutes, time_zone, source, op_id, voided_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+            )
+            .bind(...baseBindings);
 
     return {
       stmt,
       summary: { id: completionId, durationSeconds },
     };
+  }
+
+  private async loadDescendantRows(rootId: string): Promise<TodoRow[]> {
+    const descendants: TodoRow[] = [];
+    const seen = new Set<string>([rootId]);
+    let frontier: string[] = [rootId];
+    while (frontier.length > 0) {
+      const nextFrontier: string[] = [];
+      for (const parentId of frontier) {
+        const { results } = await this.db
+          .prepare(
+            "SELECT * FROM todos WHERE list_id = ? AND parent_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+          )
+          .bind(this.listId, parentId)
+          .all<TodoRow>();
+        for (const row of results || []) {
+          if (!seen.has(row.id)) {
+            seen.add(row.id);
+            descendants.push(row);
+            nextFrontier.push(row.id);
+          }
+        }
+      }
+      frontier = nextFrontier;
+    }
+    return descendants;
   }
 
   /**
@@ -719,12 +896,14 @@ export class TodoManager {
       userId?: string;
       isOwner?: boolean;
       completedAt?: number;
+      expectedReminderAt?: number | null;
       source?: CompletionSource;
       opId?: string;
     } = {}
   ): Promise<{
     todo: Todo;
     rescheduled: boolean;
+    alreadyCompleted?: boolean;
     updatedSubtasks?: Todo[];
     completion?: CompletionSummary | null;
   }> {
@@ -757,6 +936,19 @@ export class TodoManager {
       }
     }
 
+    if (!completed && todo.parent_id) {
+      const parent = await this.db
+        .prepare("SELECT completed FROM todos WHERE id = ? AND list_id = ?")
+        .bind(todo.parent_id, this.listId)
+        .first<{ completed: number | boolean }>();
+      if (parent && Boolean(parent.completed)) {
+        throw new InvalidSubtaskParentError(
+          "parent_completed",
+          "Cannot reopen a subtask while its parent task is completed. Reopen the parent task first."
+        );
+      }
+    }
+
     const serverNow = Date.now();
     const canLog = Boolean(options.userId && !isGuestId(options.userId));
     const currentlyCompleted = Boolean(todo.completed);
@@ -772,30 +964,100 @@ export class TodoManager {
     const executeBatchIdempotent = async (
       stmts: D1PreparedStatement[],
       pendingCompletion: CompletionSummary | null
-    ): Promise<CompletionSummary | null | "idempotent_hit"> => {
+    ): Promise<{ summary: CompletionSummary | null; idempotentHit: boolean; firstChanges?: number }> => {
       try {
-        await this.runBatch(stmts);
-        return pendingCompletion;
+        const results = await this.runBatch(stmts);
+        return {
+          summary: pendingCompletion,
+          idempotentHit: false,
+          firstChanges: results[0]?.meta?.changes,
+        };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (opId && /UNIQUE constraint failed.*op_id/i.test(msg)) {
-          return "idempotent_hit";
+          return { summary: null, idempotentHit: true };
         }
         throw err;
       }
     };
 
     if (completed && isRecurring) {
-      const currentReminder = todo.reminder_at ? Number(todo.reminder_at) : serverNow;
-      const nextReminder = nextReminderAt(currentReminder, String(recurrence), options.timeZone);
+      const currentReminderAt =
+        todo.reminder_at !== null && todo.reminder_at !== undefined
+          ? Number(todo.reminder_at)
+          : null;
 
-      const stmts: D1PreparedStatement[] = [
-        this.db
-          .prepare(
-            "UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?"
-          )
-          .bind(nextReminder, id, this.listId),
-      ];
+      if (
+        options.expectedReminderAt !== undefined &&
+        (options.expectedReminderAt ?? null) !== currentReminderAt
+      ) {
+        return {
+          todo: this.mapRow(todo),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      const latestCompletion = await this.db
+        .prepare(
+          `SELECT completed_at FROM task_completions
+           WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
+           ORDER BY completed_at DESC
+           LIMIT 1`
+        )
+        .bind(id, this.listId)
+        .first<{ completed_at: number }>();
+      if (latestCompletion && effectiveCompletedAt <= Number(latestCompletion.completed_at)) {
+        return {
+          todo: this.mapRow(todo),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      const currentReminder = currentReminderAt ?? serverNow;
+      const nextReminder = nextReminderAt(currentReminder, String(recurrence), options.timeZone);
+      const descendants = await this.loadDescendantRows(id);
+      const rowsToReset = descendants.filter(
+        (r) => Boolean(r.completed) || r.started_at != null || r.started_by != null
+      );
+
+      const updateStmt =
+        currentReminderAt !== null
+          ? this.db
+              .prepare(
+                "UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ? AND reminder_at = ?"
+              )
+              .bind(nextReminder, id, this.listId, currentReminderAt)
+          : this.db
+              .prepare(
+                "UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ? AND reminder_at IS NULL"
+              )
+              .bind(nextReminder, id, this.listId);
+
+      // Execute the conditional parent UPDATE first so a losing concurrent race
+      // (0 rows matched) never logs a duplicate completion or resets subtasks.
+      const updateResults = await this.runBatch([updateStmt]);
+      const parentChanges = updateResults[0]?.meta?.changes;
+      if (typeof parentChanges === "number" && parentChanges === 0) {
+        const currentRow = await this.db
+          .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+          .bind(id, this.listId)
+          .first<TodoRow>();
+        if (!currentRow) {
+          throw new Error(`Todo with id ${id} not found in this list`);
+        }
+        return {
+          todo: this.mapRow(currentRow),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      const followUpStmts: D1PreparedStatement[] = [];
       let pendingCompletion: CompletionSummary | null = null;
       if (canLog && options.userId) {
         const prepared = this.prepareCompletionInsert({
@@ -805,12 +1067,25 @@ export class TodoManager {
           timeZone: completionTimeZone,
           source,
           opId,
+          onlyWhenReminderAt: nextReminder,
         });
-        stmts.push(prepared.stmt);
+        followUpStmts.push(prepared.stmt);
         pendingCompletion = prepared.summary;
       }
+      for (const row of rowsToReset) {
+        followUpStmts.push(
+          this.db
+            .prepare(
+              "UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?"
+            )
+            .bind(row.id, this.listId)
+        );
+      }
 
-      const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
+      const batchOutcome =
+        followUpStmts.length > 0
+          ? await executeBatchIdempotent(followUpStmts, pendingCompletion)
+          : { summary: null, idempotentHit: false };
       const updated = await this.db
         .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
         .bind(id, this.listId)
@@ -818,7 +1093,7 @@ export class TodoManager {
       if (!updated) {
         throw new Error(`Todo with id ${id} not found in this list`);
       }
-      if (batchOutcome === "idempotent_hit" && opId) {
+      if (batchOutcome.idempotentHit && opId) {
         const existing = await this.db
           .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
           .bind(opId)
@@ -837,38 +1112,114 @@ export class TodoManager {
             : null,
         };
       }
+      const updatedSubtasks: Todo[] | undefined =
+        rowsToReset.length > 0
+          ? rowsToReset.map((row) => ({
+              ...this.mapRow(row),
+              completed: false,
+              startedAt: undefined,
+              startedBy: undefined,
+            }))
+          : undefined;
       return {
         todo: this.mapRow(updated),
         rescheduled: true,
-        completion: batchOutcome === "idempotent_hit" ? null : batchOutcome,
+        ...(updatedSubtasks ? { updatedSubtasks } : {}),
+        completion: batchOutcome.idempotentHit ? null : batchOutcome.summary,
       };
     }
 
     let completionSummary: CompletionSummary | null = null;
-    if (currentlyCompleted !== Boolean(completed)) {
-      if (completed) {
-        const stmts: D1PreparedStatement[] = [
-          this.db
-            .prepare(
-              "UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?"
-            )
-            .bind(id, this.listId),
-        ];
-        let pendingCompletion: CompletionSummary | null = null;
-        if (canLog && options.userId) {
-          const prepared = this.prepareCompletionInsert({
-            todo,
-            userId: options.userId,
-            completedAt: effectiveCompletedAt,
-            timeZone: completionTimeZone,
-            source,
-            opId,
-          });
-          stmts.push(prepared.stmt);
-          pendingCompletion = prepared.summary;
+    let updatedSubtasks: Todo[] | undefined;
+
+    if (completed) {
+      const descendants = await this.loadDescendantRows(id);
+      const openDescendants = descendants.filter((r) => !r.completed);
+
+      if (!currentlyCompleted && openDescendants.length > 0 && !options.subtaskAction) {
+        throw new OpenSubtasksError(openDescendants.length);
+      }
+
+      if (!currentlyCompleted || (openDescendants.length > 0 && options.subtaskAction)) {
+        const stmts: D1PreparedStatement[] = [];
+
+        if (options.subtaskAction === "complete") {
+          for (const subRow of openDescendants) {
+            stmts.push(
+              this.db
+                .prepare("UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?")
+                .bind(subRow.id, this.listId)
+            );
+            if (canLog && options.userId) {
+              const subPrepared = this.prepareCompletionInsert({
+                todo: subRow,
+                userId: options.userId,
+                completedAt: effectiveCompletedAt,
+                timeZone: completionTimeZone,
+                source,
+                opId: null,
+              });
+              stmts.push(subPrepared.stmt);
+            }
+          }
+          updatedSubtasks = openDescendants.map((row) => ({
+            ...this.mapRow(row),
+            completed: true,
+            startedAt: undefined,
+            startedBy: undefined,
+          }));
+        } else if (options.subtaskAction === "promote") {
+          if (openDescendants.length > 0) {
+            const minTopRow = await this.db
+              .prepare("SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL")
+              .bind(this.listId)
+              .first<{ min_order: number | null }>();
+            const firstOrder =
+              minTopRow?.min_order !== null && minTopRow?.min_order !== undefined
+                ? Number(minTopRow.min_order) - openDescendants.length
+                : 0;
+            openDescendants.forEach((row, index) => {
+              stmts.push(
+                this.db
+                  .prepare("UPDATE todos SET parent_id = NULL, sort_order = ? WHERE id = ? AND list_id = ?")
+                  .bind(firstOrder + index, row.id, this.listId)
+              );
+            });
+            updatedSubtasks = openDescendants.map((row, index) => ({
+              ...this.mapRow(row),
+              parentId: undefined,
+              sortOrder: firstOrder + index,
+            }));
+          } else {
+            updatedSubtasks = [];
+          }
         }
+
+        let pendingCompletion: CompletionSummary | null = null;
+        if (!currentlyCompleted) {
+          stmts.push(
+            this.db
+              .prepare(
+                "UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL WHERE id = ? AND list_id = ?"
+              )
+              .bind(id, this.listId)
+          );
+          if (canLog && options.userId) {
+            const prepared = this.prepareCompletionInsert({
+              todo,
+              userId: options.userId,
+              completedAt: effectiveCompletedAt,
+              timeZone: completionTimeZone,
+              source,
+              opId,
+            });
+            stmts.push(prepared.stmt);
+            pendingCompletion = prepared.summary;
+          }
+        }
+
         const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
-        if (batchOutcome === "idempotent_hit" && opId) {
+        if (batchOutcome.idempotentHit && opId) {
           const existing = await this.db
             .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
             .bind(opId)
@@ -891,107 +1242,43 @@ export class TodoManager {
               : null,
           };
         }
-        completionSummary = batchOutcome === "idempotent_hit" ? null : batchOutcome;
-      } else {
-        // Undo of a completed one-time task: void latest completion row and restore timer.
-        const latest = await this.db
-          .prepare(
-            `SELECT id, user_id, started_at, started_by
-             FROM task_completions
-             WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
-             ORDER BY completed_at DESC
-             LIMIT 1`
-          )
-          .bind(id, this.listId)
-          .first<{ id: string; user_id: string; started_at: number | null; started_by: string | null }>();
-
-        if (latest) {
-          const attributedUserId = latest.started_by || latest.user_id;
-          if (!options.isOwner && (!options.userId || attributedUserId !== options.userId)) {
-            throw new CompletionAttributionError();
-          }
-        }
-
-        const stmts: D1PreparedStatement[] = [
-          this.db
-            .prepare(
-              "UPDATE todos SET completed = 0, started_at = ?, started_by = ? WHERE id = ? AND list_id = ?"
-            )
-            .bind(latest?.started_at ?? null, latest?.started_by ?? null, id, this.listId),
-        ];
-        if (latest) {
-          stmts.push(
-            this.db
-              .prepare("UPDATE task_completions SET voided_at = ? WHERE id = ?")
-              .bind(serverNow, latest.id)
-          );
-        }
-        await this.runBatch(stmts);
+        completionSummary = batchOutcome.idempotentHit ? null : batchOutcome.summary;
       }
-    }
-
-    let updatedSubtasks: Todo[] | undefined;
-    if (completed && (options.subtaskAction === "complete" || options.subtaskAction === "promote")) {
-      const { results: openRows } = await this.db
+    } else if (currentlyCompleted) {
+      // Undo of a completed one-time task: void latest completion row and restore timer.
+      const latest = await this.db
         .prepare(
-          "SELECT * FROM todos WHERE list_id = ? AND parent_id = ? AND completed = 0 ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+          `SELECT id, user_id, started_at, started_by
+           FROM task_completions
+           WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
+           ORDER BY completed_at DESC
+           LIMIT 1`
         )
-        .bind(this.listId, id)
-        .all<TodoRow>();
+        .bind(id, this.listId)
+        .first<{ id: string; user_id: string; started_at: number | null; started_by: string | null }>();
 
-      if (openRows.length > 0) {
-        if (options.subtaskAction === "complete") {
-          const subStmts: D1PreparedStatement[] = [
-            this.db
-              .prepare(
-                "UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL WHERE list_id = ? AND parent_id = ? AND completed = 0"
-              )
-              .bind(this.listId, id),
-          ];
-          if (canLog && options.userId) {
-            for (const subRow of openRows) {
-              const subPrepared = this.prepareCompletionInsert({
-                todo: subRow,
-                userId: options.userId,
-                completedAt: effectiveCompletedAt,
-                timeZone: completionTimeZone,
-                source,
-                opId: null,
-              });
-              subStmts.push(subPrepared.stmt);
-            }
-          }
-          await this.runBatch(subStmts);
-          updatedSubtasks = openRows.map((row) => ({
-            ...this.mapRow(row),
-            completed: true,
-            startedAt: undefined,
-            startedBy: undefined,
-          }));
-        } else {
-          const minTopRow = await this.db
-            .prepare("SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL")
-            .bind(this.listId)
-            .first<{ min_order: number | null }>();
-          const firstOrder =
-            minTopRow?.min_order !== null && minTopRow?.min_order !== undefined
-              ? Number(minTopRow.min_order) - openRows.length
-              : 0;
-          const promoteStmts = openRows.map((row, index) =>
-            this.db
-              .prepare("UPDATE todos SET parent_id = NULL, sort_order = ? WHERE id = ? AND list_id = ?")
-              .bind(firstOrder + index, row.id, this.listId)
-          );
-          await this.runBatch(promoteStmts);
-          updatedSubtasks = openRows.map((row, index) => ({
-            ...this.mapRow(row),
-            parentId: undefined,
-            sortOrder: firstOrder + index,
-          }));
+      if (latest) {
+        const attributedUserId = latest.started_by || latest.user_id;
+        if (!options.isOwner && (!options.userId || attributedUserId !== options.userId)) {
+          throw new CompletionAttributionError();
         }
-      } else {
-        updatedSubtasks = [];
       }
+
+      const stmts: D1PreparedStatement[] = [
+        this.db
+          .prepare(
+            "UPDATE todos SET completed = 0, started_at = ?, started_by = ? WHERE id = ? AND list_id = ?"
+          )
+          .bind(latest?.started_at ?? null, latest?.started_by ?? null, id, this.listId),
+      ];
+      if (latest) {
+        stmts.push(
+          this.db
+            .prepare("UPDATE task_completions SET voided_at = ? WHERE id = ?")
+            .bind(serverNow, latest.id)
+        );
+      }
+      await this.runBatch(stmts);
     }
 
     if (currentlyCompleted === Boolean(completed)) {
@@ -1230,8 +1517,12 @@ export class TodoManager {
    * @param recurrence - The new recurrence setting
    * @returns Promise containing the updated Todo item
    */
-  async updateRecurrence(id: string, recurrence: "none" | "daily" | "weekly" | "monthly"): Promise<Todo> {
-    await this.db.prepare("UPDATE todos SET recurrence = ? WHERE id = ? AND list_id = ?").bind(recurrence, id, this.listId).run();
+  async updateRecurrence(id: string, recurrence: RecurrencePattern): Promise<Todo> {
+    const normalized = normalizeRecurrence(recurrence);
+    if (!normalized) {
+      throw new Error(`Invalid recurrence pattern: ${String(recurrence)}`);
+    }
+    await this.db.prepare("UPDATE todos SET recurrence = ? WHERE id = ? AND list_id = ?").bind(normalized, id, this.listId).run();
     const todo = await this.db.prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?").bind(id, this.listId).first<TodoRow>();
     if (!todo) {
       throw new Error(`Todo with id ${id} not found in this list`);
@@ -1310,6 +1601,11 @@ export class TodoManager {
    * @returns Promise that resolves when the operation is complete
    */
   async clearCompleted(): Promise<void> {
-    await this.db.prepare("DELETE FROM todos WHERE list_id = ? AND completed = 1").bind(this.listId).run();
+    const promoteStmts = await buildPromoteOrphanedSubtasksStatements(this.db, this.listId);
+    const statements: D1PreparedStatement[] = [
+      ...promoteStmts,
+      this.db.prepare("DELETE FROM todos WHERE list_id = ? AND completed = 1").bind(this.listId),
+    ];
+    await this.runBatch(statements);
   }
 }

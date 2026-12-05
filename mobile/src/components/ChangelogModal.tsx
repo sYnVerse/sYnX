@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Modal,
   View,
   Text,
   StyleSheet,
@@ -13,18 +12,26 @@ import { useTheme } from "../context/ThemeContext";
 import { MOBILE_VERSION, MOBILE_CHANGELOG } from "../constants/changelog";
 import { sortChangelogItems } from "../shared/changelog";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
+import { MobileModal } from "./MobileModal";
 
 interface ChangelogModalProps {
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
 }
 
-export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose }) => {
+export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose, onDismiss }) => {
   const { theme } = useTheme();
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+    <MobileModal
+      visible={visible}
+      onRequestClose={onClose}
+      onDismiss={onDismiss}
+      presentation="center"
+      overlayColor="rgba(15, 23, 42, 0.75)"
+      contentStyle={styles.centerContent}
+    >
         <SafeAreaView style={styles.safeContainer}>
           <View style={[styles.modalCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
             <View style={[styles.header, { borderBottomColor: theme.cardBorder }]}>
@@ -134,24 +141,21 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose
             </TouchableOpacity>
           </View>
         </SafeAreaView>
-      </View>
-    </Modal>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.75)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: spacing.md,
+  centerContent: {
+    maxWidth: 440,
+    maxHeight: "85%",
   },
   safeContainer: {
     width: "100%",
-    maxWidth: 440,
+    flexShrink: 1,
   },
   modalCard: {
+    flexShrink: 1,
     borderRadius: 24,
     borderWidth: 1,
     padding: spacing.lg,

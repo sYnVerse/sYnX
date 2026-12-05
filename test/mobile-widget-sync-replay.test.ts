@@ -120,10 +120,21 @@ const mocks = vi.hoisted(() => {
     jetpackCompose,
     modifiers,
     apiClient,
+    notifyOpenSubtasksForTask: vi.fn(async () => undefined),
     getLastActiveListId: vi.fn<() => Promise<string | null>>(async () => "list-pinned"),
     getPinnedWidgetConfig: vi.fn<() => Promise<{ mode: "list" | "reminders"; listId: string } | null>>(
       async () => ({ mode: "list", listId: "list-pinned" })
     ),
+    getPinnedWidgetConfigState: vi.fn<
+      () => Promise<
+        | { status: "pinned"; config: { mode: "list" | "reminders"; listId: string } }
+        | { status: "unpinned" }
+        | { status: "missing" }
+      >
+    >(async () => ({
+      status: "pinned",
+      config: { mode: "list", listId: "list-pinned" },
+    })),
     getAccessToken: vi.fn<() => Promise<string | null>>(async () => "mock-token"),
   };
 });
@@ -163,6 +174,10 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
 vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getLastActiveListId: mocks.getLastActiveListId,
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
+  getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
+}));
+vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
+  notifyOpenSubtasksForTask: mocks.notifyOpenSubtasksForTask,
 }));
 
 import pinnedListWidgetHandle, { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
@@ -170,6 +185,7 @@ import currentListWidgetHandle from "../mobile/src/widgets/CurrentListWidget";
 import {
   drainAndReplayPendingWidgetOps,
   startWidgetSyncService,
+  syncAllWidgets,
 } from "../mobile/src/services/widgetSync";
 
 interface WidgetElementNode {
@@ -313,7 +329,9 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     mocks.appStateListeners.clear();
     mocks.reactNative.AppState.currentState = "background";
     vi.clearAllMocks();
+    mocks.apiClient.get.mockReset();
     mocks.apiClient.post.mockReset();
+    mocks.notifyOpenSubtasksForTask.mockReset();
     const initialSnap = buildListWidgetSnapshot(sampleList, sampleTodos, {
       now: baseTime,
       sortMode: "created",
@@ -344,17 +362,18 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     );
 
     const drainPromise = drainAndReplayPendingWidgetOps(undefined, { flushPendingUndo: true });
-    // Flush microtasks so the initial read has completed and p-1's POST is awaiting resolution.
-    await Promise.resolve();
-    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    try {
+      // Wait for async server check + p-1's POST to enter flight.
+      await vi.waitFor(() => expect(mocks.apiClient.post).toHaveBeenCalledTimes(1));
 
-    // While p-1 replay is in-flight, user taps p-2 on the widget (>800ms later).
-    simulateNativeWidgetTap("complete:p-2", baseTime + 1_100);
-
-    resolveFirstPost({
-      data: { success: true, todo: { ...sampleTodos[0], completed: true } },
-    });
-    await drainPromise;
+      // While p-1 replay is in-flight, user taps p-2 on the widget (>800ms later).
+      simulateNativeWidgetTap("complete:p-2", baseTime + 1_100);
+    } finally {
+      resolveFirstPost?.({
+        data: { success: true, todo: { ...sampleTodos[0], completed: true } },
+      });
+      await drainPromise;
+    }
 
     const after = getPinnedSnapshot();
     // p-1 was handled and cleared; p-2 was tapped during replay and stays queued for retry!
@@ -479,5 +498,103 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     } finally {
       stop();
     }
+  });
+
+  it("clears the pinned widget when explicitly unpinned, while still preserving snapListId when storage is missing", async () => {
+    const { qc } = createFakeQueryClient(sampleList, sampleTodos);
+    pinnedListWidgetHandle.updateSnapshot(
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+    );
+
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "missing" });
+    await syncAllWidgets(qc);
+    expect(getPinnedSnapshot().listId).toBe("list-pinned");
+
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
+    await syncAllWidgets(qc);
+    expect(getPinnedSnapshot().listId).toBe("");
+    expect(getPinnedSnapshot().isLoggedIn).toBe(true);
+
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
+    mocks.getAccessToken.mockResolvedValueOnce(null);
+    await syncAllWidgets(qc);
+    expect(getPinnedSnapshot().listId).toBe("");
+    expect(getPinnedSnapshot().isLoggedIn).toBe(false);
+  });
+
+  it("checks the server before replaying widget check-off and restores the row open when open subtasks exist (#285)", async () => {
+    const { qc } = createFakeQueryClient(sampleList, sampleTodos);
+    pinnedListWidgetHandle.updateSnapshot(
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+    );
+    simulateNativeWidgetTap("complete:p-1", baseTime + 100);
+
+    mocks.apiClient.get.mockResolvedValueOnce({
+      data: {
+        todos: [
+          sampleTodos[0],
+          {
+            id: "sub-new",
+            listId: "list-pinned",
+            parentId: "p-1",
+            text: "Subtask added elsewhere",
+            completed: false,
+            priority: "none",
+            recurrence: "none",
+            reminderSent: false,
+            createdAt: baseTime,
+          },
+          sampleTodos[1],
+        ],
+      },
+    });
+    mocks.notifyOpenSubtasksForTask.mockClear();
+
+    await drainAndReplayPendingWidgetOps(qc, { flushPendingUndo: true, now: baseTime + 200 });
+
+    expect(mocks.apiClient.get).toHaveBeenCalledWith("/api/v1/todos?listId=list-pinned", expect.any(Object));
+    expect(mocks.apiClient.post).not.toHaveBeenCalled();
+    expect(mocks.notifyOpenSubtasksForTask).toHaveBeenCalledWith({
+      todoId: "p-1",
+      listId: "list-pinned",
+      taskText: "Buy milk",
+      openCount: 1,
+    });
+    const snapAfter = getPinnedSnapshot();
+    expect(snapAfter.pendingOps).toHaveLength(0);
+    const restored = snapAfter.tasks.find((t) => t.id === "p-1");
+    expect(restored?.completed).toBe(false);
+    expect(restored?.pendingCompletedAt).toBeUndefined();
+    expect(restored?.hasOpenSubtasks).toBe(true);
+  });
+
+  it("drops queued op and notifies user when widget replay POST returns 409 open_subtasks (#285)", async () => {
+    const { qc } = createFakeQueryClient(sampleList, sampleTodos);
+    pinnedListWidgetHandle.updateSnapshot(
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+    );
+    simulateNativeWidgetTap("complete:p-1", baseTime + 100);
+
+    mocks.apiClient.get.mockRejectedValueOnce(new Error("Temporary GET glitch"));
+    mocks.apiClient.post.mockRejectedValueOnce({
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    });
+    mocks.notifyOpenSubtasksForTask.mockClear();
+
+    await drainAndReplayPendingWidgetOps(qc, { flushPendingUndo: true, now: baseTime + WIDGET_UNDO_WINDOW_MS + 1 });
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyOpenSubtasksForTask).toHaveBeenCalledWith({
+      todoId: "p-1",
+      listId: "list-pinned",
+      taskText: "Buy milk",
+      openCount: 2,
+    });
+    const snapAfter = getPinnedSnapshot();
+    expect(snapAfter.pendingOps).toHaveLength(0);
+    expect(snapAfter.tasks.find((t) => t.id === "p-1")?.completed).toBe(false);
   });
 });

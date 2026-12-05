@@ -8,19 +8,19 @@ import React, {
 } from "react";
 import { AppState } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { NotificationSoftAsk } from "../components/NotificationSoftAsk";
 import { CalendarAccessSoftAsk } from "../components/CalendarAccessSoftAsk";
-import { MOBILE_VERSION } from "../constants/changelog";
 import {
   clearSoftAskDeclined,
   getPushPermissionStatus,
   markContextualReminderNudgeShown,
   markSoftAskDeclined,
+  registerPushTokenForAllAccounts,
   registerPushTokenIfPermitted,
   requestAndRegisterPush,
   shouldShowSoftAsk,
 } from "../services/notifications";
+import { setPushRegistrationHandler } from "../services/accountSwitchBridge";
 import {
   checkCalendarPermissions,
   clearCalendarSoftAskDeclined,
@@ -33,6 +33,16 @@ import {
 } from "../services/calendar";
 import { collectCachedTasks } from "../services/calendarReconcile";
 import { getCachedListName } from "../services/listNames";
+import {
+  isChangelogSettled,
+  waitUntilChangelogSettled,
+} from "../services/changelogSeen";
+import {
+  isWelcomeSettled,
+  waitUntilWelcomeSettled,
+} from "../services/welcomeTutorial";
+
+export { isChangelogSettled };
 
 interface PushPromptContextType {
   /** Call when user sets a reminder — may show soft ask if previously declined. */
@@ -44,25 +54,6 @@ const PushPromptContext = createContext<PushPromptContextType>({
   maybeAskOnReminder: async () => {},
   refreshPushRegistration: async () => {},
 });
-
-const CHANGELOG_KEY = "last_seen_changelog_version";
-
-export async function isChangelogSettled(): Promise<boolean> {
-  try {
-    const lastSeen = await AsyncStorage.getItem(CHANGELOG_KEY);
-    return lastSeen === MOBILE_VERSION;
-  } catch {
-    return true;
-  }
-}
-
-async function waitUntilChangelogSettled(maxMs = 180_000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < maxMs) {
-    if (await isChangelogSettled()) return;
-    await new Promise((r) => setTimeout(r, 400));
-  }
-}
 
 interface PushPromptProviderProps {
   /** Only run soft-ask / silent register when main authenticated UI is ready */
@@ -100,6 +91,11 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
     }
   }, []);
 
+  useEffect(() => {
+    setPushRegistrationHandler((accounts) => registerPushTokenForAllAccounts(accounts));
+    return () => setPushRegistrationHandler(null);
+  }, []);
+
   const openSoftAskIfNeeded = useCallback(async (opts?: { contextualReminder?: boolean }) => {
     if (busyRef.current || showSoftAsk) return;
     const ok = await shouldShowSoftAsk({ contextualReminder: opts?.contextualReminder });
@@ -119,9 +115,14 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
     ranLaunchRef.current = true;
 
     let cancelled = false;
+    const welcomeWait = waitUntilWelcomeSettled();
+    const changelogWait = waitUntilChangelogSettled();
     (async () => {
-      // Never overlay login; wait until What's New is dismissed (or already seen).
-      await waitUntilChangelogSettled();
+      // Never overlay login; wait until welcome + What's New are dismissed (or already seen).
+      // Both waits resolve on a completion event, not by polling.
+      await welcomeWait.settled;
+      if (cancelled) return;
+      await changelogWait.settled;
       if (cancelled) return;
 
       const status = await getPushPermissionStatus();
@@ -149,6 +150,8 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
 
     return () => {
       cancelled = true;
+      welcomeWait.cancel();
+      changelogWait.cancel();
     };
   }, [enabled]);
 
@@ -193,7 +196,12 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
         return;
       }
 
-      if (!showSoftAsk && !showCalendarSoftAsk && (await isChangelogSettled())) {
+      if (
+        !showSoftAsk &&
+        !showCalendarSoftAsk &&
+        (await isWelcomeSettled()) &&
+        (await isChangelogSettled())
+      ) {
         const should = await shouldShowCalendarSoftAsk();
         if (should) {
           setShowCalendarSoftAsk(true);

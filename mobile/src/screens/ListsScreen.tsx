@@ -1,17 +1,15 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
   Text,
   SectionList,
   TouchableOpacity,
   StyleSheet,
-  Modal,
   TextInput,
   ScrollView,
   Platform,
   Alert,
   RefreshControl,
-  KeyboardAvoidingView,
   ActivityIndicator,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -47,6 +45,7 @@ import {
   useArchivePreferences,
 } from "../services/archivePreferences";
 import { syncPinnedList } from "../services/widgetSync";
+import { useListMutations } from "../hooks/useListMutations";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { apiClient } from "../api/client";
 import {
@@ -64,6 +63,7 @@ import { useToast } from "../context/ToastContext";
 import { ListCardSkeleton } from "../components/SkeletonLoader";
 import { ListRow } from "../components/ListRow";
 import { EditListModal } from "../components/EditListModal";
+import { MobileModal } from "../components/MobileModal";
 import { ShareListModal } from "../components/ShareListModal";
 import {
   typography,
@@ -73,6 +73,7 @@ import {
   getSheetBottomPadding,
 } from "../theme/theme";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
 import {
   formatListRowMeta,
   buildListPreviewTasks,
@@ -257,13 +258,19 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     showError(getErrorMessage(e, fallback));
   };
 
+  const previousActiveOnArchiveRef = useRef<string | null>(null);
+  const previousActiveOnDeleteRef = useRef<string | null>(null);
+  const previousActiveOnRemoveSharedRef = useRef<string | null>(null);
+
   const createListMutation = useMutation({
     mutationFn: async ({ name, category }: { name: string; category?: string | null }) => {
       const res = await apiClient.post("/api/v1/lists", { name, category });
       return res.data.list as TodoList;
     },
-    onSuccess: (newList) => {
+    onMutate: () => {
       triggerImpactHaptic();
+    },
+    onSuccess: (newList) => {
       queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) => (old ? [...old, newList] : [newList]));
       queryClient.invalidateQueries({ queryKey: ["lists"] });
       onSelectList(newList.id);
@@ -274,58 +281,84 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     onError: (e) => onMutationError(e, "Couldn't create list"),
   });
 
-  const deleteListMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiClient.delete(`/api/v1/lists/${id}`);
-      return {
-        id,
-        pendingApproval: Boolean(res.data?.pendingApproval),
-        message: res.data?.message as string | undefined,
-      };
+  const {
+    archiveListMutation,
+    unarchiveListMutation,
+    deleteListMutation,
+    removeSharedMutation,
+  } = useListMutations({
+    onArchiveOptimistic: (archivedId, remainingActive) => {
+      if (archivedId === activeListId) {
+        previousActiveOnArchiveRef.current = activeListId;
+        const nextOwned = remainingActive.find((l) => l.isOwner !== false);
+        const nextActiveId = nextOwned?.id ?? remainingActive[0]?.id ?? null;
+        if (nextActiveId) {
+          onSelectList(nextActiveId, { stayOnListsTab: true });
+        }
+      }
     },
-    onSuccess: (result) => {
-      triggerImpactHaptic();
+    onArchiveSuccess: (archivedId) => {
+      if (previousActiveOnArchiveRef.current === archivedId) {
+        previousActiveOnArchiveRef.current = null;
+      }
+      if (pinnedConfig?.listId === archivedId) {
+        setPinnedWidgetConfig(null).catch(() => {});
+        setPinnedConfig(null);
+        syncPinnedList(null).catch(() => {});
+      }
+      void clearDismissedArchivePromptForList(archivedId);
+      showSuccess("List archived");
+    },
+    onArchiveErrorRollback: (archivedId) => {
+      if (previousActiveOnArchiveRef.current === archivedId) {
+        onSelectList(archivedId, { stayOnListsTab: true });
+        previousActiveOnArchiveRef.current = null;
+      }
+    },
+    onUnarchiveSuccess: () => {
+      showSuccess("List unarchived");
+    },
+    onDeleteOptimistic: (deletedId, remainingActive, deletesDirectly) => {
+      if (deletesDirectly && deletedId === activeListId && remainingActive.length > 0) {
+        previousActiveOnDeleteRef.current = activeListId;
+        onSelectList(remainingActive[0].id, { stayOnListsTab: true });
+      }
+    },
+    onDeleteSuccess: (result) => {
+      if (previousActiveOnDeleteRef.current === result.id) {
+        previousActiveOnDeleteRef.current = null;
+      }
       if (result.pendingApproval) {
         showSuccess(
           result.message || "Delete request sent. The list owner must approve it."
         );
-        queryClient.invalidateQueries({ queryKey: ["delete-requests", result.id] });
         return;
       }
-      const deletedId = result.id;
-      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) => {
-        const remaining = old ? old.filter((l) => l.id !== deletedId) : [];
-        if (deletedId === activeListId && remaining.length > 0) {
-          onSelectList(remaining[0].id);
-        }
-        return remaining;
-      });
-      queryClient.invalidateQueries({ queryKey: ["lists"] });
-      queryClient.invalidateQueries({ queryKey: ["todos", deletedId] });
-      if (pinnedConfig?.listId === deletedId) {
+      if (pinnedConfig?.listId === result.id) {
         setPinnedWidgetConfig(null).catch(() => {});
         setPinnedConfig(null);
         syncPinnedList(null).catch(() => {});
       }
     },
-    onError: (e) => onMutationError(e, "Couldn't delete list"),
-  });
-
-  const removeSharedMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/api/v1/lists/${id}/shared`);
+    onDeleteErrorRollback: (deletedId) => {
+      if (previousActiveOnDeleteRef.current === deletedId) {
+        onSelectList(deletedId, { stayOnListsTab: true });
+        previousActiveOnDeleteRef.current = null;
+      }
     },
-    onSuccess: (_, removedId) => {
-      triggerImpactHaptic();
-      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) => {
-        const remaining = old ? old.filter((l) => l.id !== removedId) : [];
-        if (removedId === activeListId) {
-          const nextOwned = remaining.find((l) => l.isOwner !== false);
-          if (nextOwned) onSelectList(nextOwned.id);
+    onRemoveSharedOptimistic: (removedId, remainingActive) => {
+      if (removedId === activeListId) {
+        const nextOwned = remainingActive.find((l) => l.isOwner !== false);
+        if (nextOwned) {
+          previousActiveOnRemoveSharedRef.current = activeListId;
+          onSelectList(nextOwned.id, { stayOnListsTab: true });
         }
-        return remaining;
-      });
-      queryClient.invalidateQueries({ queryKey: ["lists"] });
+      }
+    },
+    onRemoveSharedSuccess: (removedId) => {
+      if (previousActiveOnRemoveSharedRef.current === removedId) {
+        previousActiveOnRemoveSharedRef.current = null;
+      }
       if (pinnedConfig?.listId === removedId) {
         setPinnedWidgetConfig(null).catch(() => {});
         setPinnedConfig(null);
@@ -333,59 +366,12 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       }
       showSuccess("Removed from Shared with me");
     },
-    onError: (e) => onMutationError(e, "Couldn't remove shared list"),
-  });
-
-  const archiveListMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiClient.post(`/api/v1/lists/${id}/archive`);
-      return { id, archivedAt: (res.data?.archivedAt as number | undefined) ?? Date.now() };
-    },
-    onSuccess: ({ id: archivedId, archivedAt }) => {
-      triggerImpactHaptic();
-      let nextActiveId: string | null = null;
-      queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) => {
-        const remaining = old ? old.filter((l) => l.id !== archivedId) : [];
-        if (archivedId === activeListId) {
-          const nextOwned = remaining.find((l) => l.isOwner !== false);
-          nextActiveId = nextOwned?.id ?? remaining[0]?.id ?? null;
-        }
-        return remaining;
-      });
-      if (nextActiveId) {
-        onSelectList(nextActiveId, { stayOnListsTab: true });
+    onRemoveSharedErrorRollback: (removedId) => {
+      if (previousActiveOnRemoveSharedRef.current === removedId) {
+        onSelectList(removedId, { stayOnListsTab: true });
+        previousActiveOnRemoveSharedRef.current = null;
       }
-      queryClient.setQueryData<TodoList>(["list_meta", archivedId], (old) =>
-        old ? { ...old, isArchived: true, archivedAt } : old
-      );
-      if (pinnedConfig?.listId === archivedId) {
-        setPinnedWidgetConfig(null).catch(() => {});
-        setPinnedConfig(null);
-        syncPinnedList(null).catch(() => {});
-      }
-      void clearDismissedArchivePromptForList(archivedId);
-      queryClient.invalidateQueries({ queryKey: ["lists"] });
-      queryClient.invalidateQueries({ queryKey: ["list_meta", archivedId] });
-      showSuccess("List archived");
     },
-    onError: (e) => onMutationError(e, "Couldn't archive list"),
-  });
-
-  const unarchiveListMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/api/v1/lists/${id}/archive`);
-      return id;
-    },
-    onSuccess: (unarchivedId) => {
-      triggerImpactHaptic();
-      queryClient.setQueryData<TodoList>(["list_meta", unarchivedId], (old) =>
-        old ? { ...old, isArchived: false, archivedAt: null } : old
-      );
-      queryClient.invalidateQueries({ queryKey: ["lists"] });
-      queryClient.invalidateQueries({ queryKey: ["list_meta", unarchivedId] });
-      showSuccess("List unarchived");
-    },
-    onError: (e) => onMutationError(e, "Couldn't unarchive list"),
   });
 
   const handleCreateList = () => {
@@ -418,7 +404,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       {
         text: isListOwner ? "Delete" : "Send request",
         style: "destructive",
-        onPress: () => deleteListMutation.mutate(list.id),
+        onPress: () => deleteListMutation.mutate({ id: list.id, deletesDirectly: isListOwner }),
       },
     ]);
   };
@@ -461,27 +447,36 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     setActivityError(false);
   };
 
+  const isCreateListDirty =
+    newListName.trim() !== "" || selectedCategory !== null || customCategoryText.trim() !== "";
+
+  const closeCreateList = () => {
+    setNewListName("");
+    setCustomCategoryText("");
+    setSelectedCategory(null);
+    setModalVisible(false);
+  };
+
+  const requestCloseCreateList = () => {
+    if (createListMutation.isPending) return;
+    confirmDiscardIfNeeded(isCreateListDirty, closeCreateList);
+  };
+
   const sheetOverlay = (children: React.ReactNode, onClose: () => void) => (
-    <Modal visible animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.sheetOverlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <TouchableOpacity style={styles.sheetDismiss} activeOpacity={1} onPress={onClose} />
-        <View
-          style={[
-            styles.sheetContent,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.cardBorder,
-              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-            },
-          ]}
-        >
-          {children}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    <MobileModal
+      visible
+      onRequestClose={onClose}
+      contentStyle={[
+        styles.sheetContent,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.cardBorder,
+          paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+        },
+      ]}
+    >
+      {children}
+    </MobileModal>
   );
 
   return (
@@ -802,7 +797,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                 onPress={() => {
                   const target = actionSheetList;
                   setActionSheetList(null);
-                  triggerImpactHaptic();
                   if (target.isArchived) {
                     unarchiveListMutation.mutate(target.id);
                   } else {
@@ -1057,7 +1051,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             />
 
             <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalVisible(false)}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={requestCloseCreateList}>
                 <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1084,7 +1078,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               </TouchableOpacity>
             </View>
           </>,
-          () => setModalVisible(false)
+          requestCloseCreateList
         )}
 
       {/* Edit sheet */}
@@ -1097,7 +1091,13 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       {/* Share sheet */}
       <ShareListModal
         visible={!!sharingList}
-        list={sharingList}
+        list={
+          sharingList
+            ? (lists?.find((l) => l.id === sharingList.id) ??
+              archivedListsData.find((l) => l.id === sharingList.id) ??
+              sharingList)
+            : null
+        }
         onClose={() => setSharingList(null)}
       />
 
@@ -1391,14 +1391,6 @@ const styles = StyleSheet.create({
   sheetActionItemText: {
     fontSize: typography.sm,
     fontWeight: "600",
-  },
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    justifyContent: "flex-end",
-  },
-  sheetDismiss: {
-    flex: 1,
   },
   sheetContent: {
     borderTopLeftRadius: 28,

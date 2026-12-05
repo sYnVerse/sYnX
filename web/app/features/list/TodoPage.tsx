@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, useFetcher, useLoaderData, useNavigate } from "react-router";
-import { useStoredValue } from "~/client-storage";
+import { Await, useFetcher, useLoaderData, useLocation, useNavigate } from "react-router";
+import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
 import { WEB_VERSION } from "~/constants/changelog";
@@ -31,7 +31,7 @@ import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 
 import type { loader as listLoader } from "./loader.server";
-import { useFetcherToast } from "./hooks/useFetcherToast";
+import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
 import { useGuestLists } from "./hooks/useGuestLists";
 import { useProfileSettings } from "./hooks/useProfileSettings";
 import { useListDialogs } from "./hooks/useListDialogs";
@@ -41,6 +41,7 @@ import { useWebMcpTools } from "./hooks/useWebMcpTools";
 import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
 
 import { CalendarView } from "~/components/calendar-view";
+import { EditTaskModal } from "~/components/calendar/EditTaskModal";
 import {
   CompletedSectionToggle,
   Confetti,
@@ -57,7 +58,18 @@ import { ProfileModal } from "./components/ProfileModal";
 import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { ListDialogs } from "./components/ListDialogs";
+import { GuestImportModal } from "./components/GuestImportModal";
 import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
+import { GUEST_STORAGE_KEY } from "./guest-lists";
+import {
+  GUEST_IMPORT_DISMISSED_KEY,
+  computeGuestListsSignature,
+  getDismissedImportSignature,
+  parseImportableGuestLists,
+  removeImportedGuestLists,
+  shouldSuppressGuestImportPromptForSearch,
+  withDismissedImportSignature,
+} from "./guest-import-dismissal";
 
 export default function TodoPage({
   isIndexRedirecting = false,
@@ -69,6 +81,7 @@ export default function TodoPage({
     email,
     isLoggedIn,
     settings,
+    signedInAccounts = [],
     lists: serverLists,
     activeListId,
     stats,
@@ -119,7 +132,14 @@ export default function TodoPage({
     todos?: Todo[];
     error?: string;
   }>();
+  const guestImportFetcher = useFetcher<{
+    success?: boolean;
+    importedIds?: string[];
+    error?: string;
+  }>();
   const initTimeZoneSent = useRef(false);
+  const pendingGuestImportUserRef = useRef<string | null>(null);
+  const prevGuestImportBusyRef = useRef(false);
 
   // Fill in the home time zone (used by repeating reminders) once from this
   // browser when the account has none. Never changed silently afterwards;
@@ -136,6 +156,7 @@ export default function TodoPage({
   const {
     hydrated,
     guestLists,
+    importableGuestLists,
     lists,
     activeListMeta,
     effectiveActiveListId,
@@ -149,7 +170,6 @@ export default function TodoPage({
     userId,
     serverLists,
     activeListId,
-    listFetcher,
     isIndexRedirecting,
   });
 
@@ -183,6 +203,55 @@ export default function TodoPage({
   const isChangelogOpen =
     isChangelogOpenedManually || (hydrated && !isIndexRedirecting && lastSeenChangelog !== WEB_VERSION);
 
+  const location = useLocation();
+  const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
+    GUEST_IMPORT_DISMISSED_KEY
+  );
+  const [suppressGuestImportOnSwitch] = useState(() =>
+    shouldSuppressGuestImportPromptForSearch(location.search)
+  );
+
+  const guestImportSignature = useMemo(
+    () => computeGuestListsSignature(importableGuestLists),
+    [importableGuestLists]
+  );
+  const dismissedGuestImportSig = useMemo(
+    () => (isLoggedIn ? getDismissedImportSignature(dismissedGuestImportsRaw, userId) : null),
+    [dismissedGuestImportsRaw, isLoggedIn, userId]
+  );
+  const isGuestImportOpen =
+    hydrated &&
+    isLoggedIn &&
+    !isIndexRedirecting &&
+    !isChangelogOpen &&
+    !suppressGuestImportOnSwitch &&
+    importableGuestLists.length > 0 &&
+    dismissedGuestImportSig !== guestImportSignature;
+
+  const handleSkipGuestImport = () => {
+    if (!userId || !guestImportSignature) return;
+    setDismissedGuestImportsRaw(
+      withDismissedImportSignature(
+        readStoredValue(GUEST_IMPORT_DISMISSED_KEY),
+        userId,
+        guestImportSignature
+      )
+    );
+  };
+
+  const handleImportSelectedGuestLists = (selectedIds: string[]) => {
+    if (!isLoggedIn || guestImportFetcher.state !== "idle") return;
+    const selectedSet = new Set(selectedIds);
+    const chosen = importableGuestLists.filter((g) => selectedSet.has(g.id));
+    if (chosen.length === 0) return;
+
+    pendingGuestImportUserRef.current = userId;
+    const form = new FormData();
+    form.append("intent", "migrateGuestLists");
+    form.append("guestLists", JSON.stringify(chosen));
+    guestImportFetcher.submit(form, { method: "post" });
+  };
+
   const handleCloseChangelog = () => {
     setLastSeenChangelog(WEB_VERSION);
     setIsChangelogOpenedManually(false);
@@ -209,6 +278,7 @@ export default function TodoPage({
   const sharePopoverRef = useRef<HTMLDivElement>(null);
 
   const [showActivityModal, setShowActivityModal] = useState(false);
+  const [detailsTodoId, setDetailsTodoId] = useState<string | null>(null);
 
   // Apply the saved theme to the page once it is read from localStorage.
   // Skip while routes/_index is transiently redirecting to /$id so tests wait for the settled route.
@@ -257,6 +327,69 @@ export default function TodoPage({
     },
     []
   );
+
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  });
+
+  useEffect(() => {
+    if (isIndexRedirecting || typeof window === "undefined") return;
+    const params = new URLSearchParams(location.search);
+    const hasSwitched = shouldSuppressGuestImportPromptForSearch(location.search);
+    const hasAccountLimit = params.get("accountLimit") === "1";
+    if (!hasSwitched && !hasAccountLimit) return;
+
+    if (hasAccountLimit) {
+      showToastRef.current("You can sign in to up to 5 accounts at once.", { durationMs: 4000 });
+    }
+    params.delete("switched");
+    params.delete("accountLimit");
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+  }, [isIndexRedirecting, location.search]);
+
+  useEffect(() => {
+    const isBusy = guestImportFetcher.state !== "idle";
+    const wasBusy = prevGuestImportBusyRef.current;
+    prevGuestImportBusyRef.current = isBusy;
+    if (!wasBusy || isBusy) return;
+
+    const submittedUserId = pendingGuestImportUserRef.current;
+    if (!submittedUserId) return;
+    pendingGuestImportUserRef.current = null;
+
+    const data = guestImportFetcher.data;
+    if (data?.success) {
+      const confirmedIds = Array.isArray(data.importedIds) ? data.importedIds : [];
+      const currentRaw = readStoredValue(GUEST_STORAGE_KEY);
+      const nextRaw = removeImportedGuestLists(currentRaw, confirmedIds);
+      writeStoredValue(GUEST_STORAGE_KEY, nextRaw);
+
+      const remaining = parseImportableGuestLists(nextRaw);
+      if (remaining.length > 0) {
+        const nextSig = computeGuestListsSignature(remaining);
+        setDismissedGuestImportsRaw(
+          withDismissedImportSignature(
+            readStoredValue(GUEST_IMPORT_DISMISSED_KEY),
+            submittedUserId,
+            nextSig
+          )
+        );
+      }
+      showToastRef.current(
+        confirmedIds.length === 1
+          ? "✓ Imported 1 guest list"
+          : `✓ Imported ${confirmedIds.length} guest lists`
+      );
+    } else {
+      showToastRef.current(
+        data?.error || "Couldn't import your guest lists. Please try again.",
+        { durationMs: 4000 }
+      );
+    }
+  }, [guestImportFetcher.state, guestImportFetcher.data, setDismissedGuestImportsRaw]);
 
   const {
     emailEnabled,
@@ -507,6 +640,7 @@ export default function TodoPage({
     promptState: subtaskPromptState,
     isSlowPending: isSubtaskCompletionSlowPending,
     maybePromptForCompletion,
+    promptForOpenSubtasks,
     confirmSubtaskCompletion,
     cancelSubtaskCompletion,
   } = useSubtaskCompletionPrompt({
@@ -562,6 +696,16 @@ export default function TodoPage({
 
   const completedSectionOpen = completedOpenListId === effectiveActiveListId;
 
+  const detailsTodo = detailsTodoId
+    ? optimisticTodos.find((t) => t.id === detailsTodoId) ?? null
+    : null;
+  const detailsSubtasks = detailsTodo
+    ? detailsTodo.parentId
+      ? []
+      : subtasksMap[detailsTodo.id] ||
+        optimisticTodos.filter((t) => t.parentId === detailsTodo.id)
+    : [];
+
   const [timerNow, setTimerNow] = useState(0);
   const hasRunningTimer = optimisticTodos.some(
     (t) => t.startedAt != null && !t.completed
@@ -585,6 +729,7 @@ export default function TodoPage({
   useFetcherToast(listFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(completionActionFetcher, showToast);
   useFetcherToast(reorderFetcher, showToast);
+  useEditTaskFetcherToasts(showToast);
 
   const handleReorderTasks = useCallback(
     (orderedIds: string[], parentId?: string | null) => {
@@ -1224,6 +1369,8 @@ export default function TodoPage({
                 activeListId={activeListId || ""}
                 canEdit={canEdit}
                 onNotify={showToast}
+                onBeforeSetCompleted={maybePromptForCompletion}
+                onOpenSubtasksError={promptForOpenSubtasks}
                 onTaskCompleted={handleTaskCompletedFeedback}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
@@ -1251,7 +1398,9 @@ export default function TodoPage({
                       canEdit={canEdit}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
+                      onOpenSubtasksError={promptForOpenSubtasks}
                       onTaskCompleted={handleTaskCompletedFeedback}
+                      onOpenDetails={(t) => setDetailsTodoId(t.id)}
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
@@ -1288,7 +1437,9 @@ export default function TodoPage({
                       canEdit={canEdit}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
+                      onOpenSubtasksError={promptForOpenSubtasks}
                       onTaskCompleted={handleTaskCompletedFeedback}
+                      onOpenDetails={(t) => setDetailsTodoId(t.id)}
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
@@ -1351,6 +1502,7 @@ export default function TodoPage({
           acceptNameSuggestion={acceptNameSuggestion}
           dismissNameSuggestion={dismissNameSuggestion}
           isLoggedIn={isLoggedIn}
+          signedInAccounts={signedInAccounts}
           homeTimeZoneInput={homeTimeZoneInput}
           setHomeTimeZoneInput={setHomeTimeZoneInput}
           timeZoneOptions={timeZoneOptions}
@@ -1442,6 +1594,28 @@ export default function TodoPage({
           onCancel={cancelSubtaskCompletion}
         />
 
+        <GuestImportModal
+          open={isGuestImportOpen}
+          lists={importableGuestLists}
+          isImporting={guestImportFetcher.state !== "idle"}
+          onImportSelected={handleImportSelectedGuestLists}
+          onSkip={handleSkipGuestImport}
+        />
+
+        {detailsTodo && (
+          <EditTaskModal
+            todo={detailsTodo}
+            canEdit={canEdit}
+            subtasks={detailsSubtasks}
+            completionStats={completionStatsByTodoId?.[detailsTodo.id]}
+            timerNow={timerNow}
+            onTimerTick={setTimerNow}
+            onNotify={showToast}
+            onOpenTodo={(id) => setDetailsTodoId(id)}
+            onClose={() => setDetailsTodoId(null)}
+          />
+        )}
+
         {isSubtaskCompletionSlowPending && (
           <div
             role="status"
@@ -1453,7 +1627,7 @@ export default function TodoPage({
         )}
 
         {/* One-time display name offer outside Profile (Profile shows it inline). */}
-        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && (
+        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && !detailsTodo && (
           <div
             role="status"
             className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left"

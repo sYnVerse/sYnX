@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { RecurrencePattern } from "@synx/shared";
 
 /** Shown where a guest on someone else's shared list would set a reminder. */
 export const GUEST_REMINDER_HINT = "Sign in to set reminders";
@@ -14,7 +15,7 @@ export interface GuestActionPayload {
   reminderAt?: number;
   parentId?: string | null;
   orderedIds?: string[];
-  recurrence?: "none" | "daily" | "weekly" | "monthly";
+  recurrence?: RecurrencePattern;
   durationMinutes?: number | null;
   startedAt?: number | null;
   completed?: boolean;

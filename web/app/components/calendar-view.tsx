@@ -3,6 +3,7 @@ import { useFetcher } from "react-router";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import {
+  ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   applySetCompletedLocal,
   applyStartTodoLocal,
   formatElapsedTimerLabel,
@@ -20,6 +21,8 @@ interface CalendarViewProps {
   activeListId: string;
   canEdit?: boolean;
   onNotify?: (message: string) => void;
+  onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
+  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -36,6 +39,8 @@ export function CalendarView({
   activeListId,
   canEdit = true,
   onNotify,
+  onBeforeSetCompleted,
+  onOpenSubtasksError,
   onTaskCompleted,
   completionStatsByTodoId,
   timerNow = 0,
@@ -46,9 +51,13 @@ export function CalendarView({
     success?: boolean;
     todo?: Todo;
     rescheduled?: boolean;
+    alreadyCompleted?: boolean;
     completion?: CompletionSummary | null;
     error?: string;
+    code?: string;
+    openSubtaskCount?: number;
   }>();
+  const lastToggledTodoRef = useRef<Todo | null>(null);
   const timerFetcher = useFetcher<{ success?: boolean; todo?: Todo; error?: string }>();
   // Guests' own lists live in localStorage, so their changes go through
   // onGuestAction as well as the server (which ignores them). Guests on
@@ -110,7 +119,9 @@ export function CalendarView({
   }, [todos, pendingCompleteId, pendingCompleted, pendingTimerId, timerIntent, rawPendingStartedAt]);
 
   const editingTodo = editingTodoId
-    ? displayTodos.find((t) => t.id === editingTodoId) ?? null
+    ? displayTodos.find((t) => t.id === editingTodoId) ??
+      todos.find((t) => t.id === editingTodoId) ??
+      null
     : null;
 
   useEffect(() => {
@@ -125,7 +136,20 @@ export function CalendarView({
     const data = fetcher.data;
     if (!data) return;
     if (data.error) {
+      if (data.code === "open_subtasks" && onOpenSubtasksError && lastToggledTodoRef.current) {
+        const target = lastToggledTodoRef.current;
+        lastToggledTodoRef.current = null;
+        onOpenSubtasksError(target, data.openSubtaskCount ?? 1);
+        return;
+      }
       onNotify?.(data.error);
+      return;
+    }
+    if (data.alreadyCompleted && data.todo) {
+      const key = `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:already`;
+      if (lastRescheduleToastKey.current === key) return;
+      lastRescheduleToastKey.current = key;
+      onNotify?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE);
       return;
     }
     if (data.todo && (data.rescheduled || data.todo.completed)) {
@@ -149,7 +173,7 @@ export function CalendarView({
         onNotify?.(formatRescheduledToast(data.todo.reminderAt));
       }
     }
-  }, [fetcher.state, fetcher.data, onNotify, onTaskCompleted]);
+  }, [fetcher.state, fetcher.data, onNotify, onOpenSubtasksError, onTaskCompleted]);
 
   // Month navigation helpers
   const handlePrevMonth = () => {
@@ -325,14 +349,23 @@ export function CalendarView({
     if (pendingCompleteId === todoId) return;
     const current = todos.find((t) => t.id === todoId);
     if (!current) return;
+    const nextCompleted = !current.completed;
+    const recurring = Boolean(current.recurrence && current.recurrence !== "none");
+    if (onBeforeSetCompleted?.(current, nextCompleted)) {
+      return;
+    }
+    lastToggledTodoRef.current = current;
     if (!isLoggedIn) {
-      onGuestAction("setCompleted", { id: todoId, completed: !current.completed });
+      onGuestAction("setCompleted", { id: todoId, completed: nextCompleted });
     }
     fetcher.submit(
       {
         intent: "setCompleted",
         id: todoId,
-        completed: String(!current.completed),
+        completed: String(nextCompleted),
+        ...(nextCompleted && recurring
+          ? { expectedReminderAt: current.reminderAt != null ? String(current.reminderAt) : "" }
+          : {}),
       },
       { method: "post" }
     );
@@ -514,7 +547,7 @@ export function CalendarView({
 
                           <button
                             type="button"
-                            onClick={() => canEdit && setEditingTodoId(todo.id)}
+                            onClick={() => setEditingTodoId(todo.id)}
                             className={`flex-1 min-w-0 text-left text-[10px] md:text-xs truncate text-slate-355 group-hover/task:text-white cursor-pointer
                               ${todo.completed ? "line-through text-slate-500 italic" : ""}`}
                           >
@@ -652,7 +685,7 @@ export function CalendarView({
 
                         <button
                           type="button"
-                          onClick={() => canEdit && setEditingTodoId(todo.id)}
+                          onClick={() => setEditingTodoId(todo.id)}
                           className={`text-left text-xs truncate text-slate-350 group-hover:text-white cursor-pointer
                             ${todo.completed ? "line-through text-slate-600 italic" : ""}`}
                         >
@@ -714,10 +747,12 @@ export function CalendarView({
         <EditTaskModal
           todo={editingTodo}
           canEdit={canEdit}
+          subtasks={todos.filter((t) => t.parentId === editingTodo.id)}
           completionStats={completionStatsByTodoId?.[editingTodo.id]}
           timerNow={timerNow}
           onTimerTick={onTimerTick}
           onNotify={onNotify}
+          onOpenTodo={(id) => setEditingTodoId(id)}
           onClose={() => setEditingTodoId(null)}
         />
       )}

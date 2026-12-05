@@ -36,7 +36,12 @@ export function canDragTaskForPriority(params: {
 }
 
 /**
- * Determines whether `task` can show a drag handle for priority changes and/or reordering.
+ * Whether `task` shows a drag handle. Every editable, incomplete task shows one as long as there
+ * is somewhere to drag it: in Priority sort every top-level task can move (within its tier or to
+ * another tier), and in every other sort any list with two or more open tasks has a handle.
+ * Whether a drag actually moves the task is a separate question: see `isTaskOrderFixedBySort`.
+ * (The handle used to appear only on tasks that tied with a neighbor on the sort key, so in
+ * Reminder, Date Created and Alphabetical sorts most tasks, often the older ones, had no handle.)
  */
 export function canDragTaskToReorder<T extends SortableTask & Pick<TodoItem, "id" | "completed" | "parentId" | "pendingDelete">>(params: {
   canEdit: boolean;
@@ -50,10 +55,22 @@ export function canDragTaskToReorder<T extends SortableTask & Pick<TodoItem, "id
   if (params.sortMode === "priority" && !params.task.parentId) {
     return true;
   }
-  if (params.sortMode === "manual") {
-    return params.activeSiblings.length >= 2;
-  }
-  return hasTiedNeighborInSortMode(params.activeSiblings, params.task.id, params.sortMode);
+  return params.activeSiblings.length >= 2;
+}
+
+/**
+ * True when dragging `taskId` can't change its place in the current sort: it doesn't tie with any
+ * neighbor on the sort key (for example, the only task with a reminder, in Reminder Time sort).
+ * Priority sort is never fixed (a drag can change the priority) and Manual is never fixed.
+ * Used to tell the user to switch to Manual instead of silently ignoring the drag.
+ */
+export function isTaskOrderFixedBySort<T extends SortableTask & { id: string }>(params: {
+  sortMode: TaskSortMode;
+  taskId: string;
+  activeSiblings: readonly T[];
+}): boolean {
+  if (params.sortMode === "manual" || params.sortMode === "priority") return false;
+  return !hasTiedNeighborInSortMode(params.activeSiblings, params.taskId, params.sortMode);
 }
 
 /**

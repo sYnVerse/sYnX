@@ -1,6 +1,14 @@
 import { data, href, redirect } from "react-router";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { getAuthSettings, serializeGuestSessionCookie } from "@synx/backend/services/auth.server";
+import {
+  getAuthSettings,
+  parseAccountVaultCookie,
+  serializeGuestSessionCookie,
+} from "@synx/backend/services/auth.server";
+import {
+  listVaultAccounts,
+  type WebAccountSummary,
+} from "@synx/backend/services/account-vault.server";
 import { getRequestWebAuth } from "@synx/backend/services/auth-context.server";
 import {
   DEFAULT_DISPLAY_NAME,
@@ -22,6 +30,7 @@ import { listActivityForOwner } from "@synx/backend/services/list-activity.serve
 import {
   canDeleteTaskDirectly,
   canEditList,
+  normalizeRecurrence,
   type ListActivityEntry,
   type PendingDeleteRequest,
   type ShareMode,
@@ -284,7 +293,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
         reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
         reminderUserId: t.reminder_user_id || undefined,
         parentId: t.parent_id || undefined,
-        recurrence: (t.recurrence || "none") as "none" | "daily" | "weekly" | "monthly",
+        recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
         durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
         startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
         startedBy: t.started_by || undefined,
@@ -388,11 +397,36 @@ export const loader = async ({ request, params, context }: { request: Request; p
     }
   }
 
+  let signedInAccounts: WebAccountSummary[] = [];
+  if (isLoggedIn) {
+    const activeSummary: WebAccountSummary = {
+      userId,
+      email,
+      displayName: settings.displayName,
+      avatarUrl: settings.avatarUrl ?? null,
+    };
+    const vaultId = parseAccountVaultCookie(request);
+    if (vaultId && db) {
+      try {
+        const vaultAccounts = await listVaultAccounts(db, vaultId);
+        signedInAccounts = vaultAccounts.some((acc) => acc.userId === userId)
+          ? vaultAccounts
+          : [activeSummary, ...vaultAccounts];
+      } catch (e) {
+        console.error("Failed to load signed-in vault accounts:", e);
+        signedInAccounts = [activeSummary];
+      }
+    } else {
+      signedInAccounts = [activeSummary];
+    }
+  }
+
   const responsePayload = {
     userId,
     email,
     isLoggedIn,
     settings,
+    signedInAccounts,
     lists: listsWithTodos,
     activeListId: activeListId || userId,
     todos,

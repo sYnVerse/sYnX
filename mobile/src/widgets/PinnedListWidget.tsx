@@ -58,8 +58,9 @@ export function PinnedListWidget(
   const accent = '#6366F1';
   const accentLight = isDark ? '#312E81' : '#EEF2FF';
 
-  // Logged-out or uninitialized state
+  // Logged-out or unpinned state
   if (!props?.isLoggedIn || !props?.listId) {
+    const isUnpinnedSignedIn = Boolean(props?.isLoggedIn && !props?.listId);
     return (
       <Column
         modifiers={[fillMaxSize(), paddingAll(16), background(bg), cornerRadius(16)]}
@@ -77,15 +78,17 @@ export function PinnedListWidget(
           color={textMuted}
           modifiers={[padding(0, 4, 0, 12)]}
         >
-          Pin a list in sYnX to view here
+          {isUnpinnedSignedIn
+            ? 'Choose a list to pin here'
+            : 'Pin a list in sYnX to view here'}
         </Text>
         <Button
-          target="open:synx://"
+          target={isUnpinnedSignedIn ? 'open:synx://pick-pinned-list' : 'open:synx://'}
           colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
           modifiers={[padding(16, 8, 16, 8), cornerRadius(12)]}
         >
           <Text style={{ fontSize: 13, fontWeight: 'bold' }} color="#FFFFFF">
-            Open sYnX
+            {isUnpinnedSignedIn ? 'Choose a list' : 'Open sYnX'}
           </Text>
         </Button>
       </Column>
@@ -413,6 +416,9 @@ export function PinnedListWidget(
                           completed: true,
                           at: now,
                           opId,
+                          ...(isRecurring
+                            ? { expectedReminderAt: currentTask.reminderAt ?? null }
+                            : {}),
                         },
                       ];
                       return {

@@ -10,7 +10,6 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
-  Modal,
   ScrollView,
 } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +27,7 @@ import {
   applyOptimisticTaskPriority,
   describeListActivityAction,
   isListCompleted,
+  isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
   resolvePriorityModeDragOutcome,
   resolveTaskSortMode,
@@ -55,19 +55,25 @@ import { ListOptionsModal } from "../components/ListOptionsModal";
 import { EditListModal } from "../components/EditListModal";
 import { ShareListModal } from "../components/ShareListModal";
 import { useTheme } from "../context/ThemeContext";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
-import { MOBILE_VERSION } from "../constants/changelog";
+import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
+import { MobileModal } from "../components/MobileModal";
+import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
+import {
+  completeWelcomeForNewInstall,
+  shouldShowWelcomeTutorial,
+} from "../services/welcomeTutorial";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
 import { listOwnershipLabel, priorityColor } from "../utils/format";
 import { completeTaskFromRequest, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useStartTodo } from "../hooks/useStartTodo";
+import { useListMutations } from "../hooks/useListMutations";
 import { useTaskMutations } from "../hooks/useTaskMutations";
 import { syncActiveList, syncPinnedList } from "../services/widgetSync";
 import { getPinnedWidgetConfig, setPinnedWidgetConfig, type PinnedWidgetConfig } from "../services/widgetPreferences";
 import { useToast } from "../context/ToastContext";
-import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { isTempTodoId } from "../utils/optimisticIds";
 
 export interface TasksScreenProps {
   listId: string;
@@ -128,7 +134,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   onSwitchLists,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
-  const { showToast, showError } = useToast();
+  const { showToast } = useToast();
   const insets = useSafeAreaInsets();
   const fabBottom = getFabBottomOffset(insets.bottom);
   const queryClient = useQueryClient();
@@ -141,7 +147,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
+  const [showWelcome, setShowWelcome] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
+  const pendingChangelogSeenRef = React.useRef(false);
+  const pendingWelcomeCompleteRef = React.useRef(false);
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
   const [dragPreviewLabel, setDragPreviewLabel] = useState<string | null>(null);
@@ -157,27 +166,73 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const taskSortPrefs = useTaskSortPreferences();
   const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
 
-  React.useEffect(() => {
-    async function checkChangelogVersion() {
-      try {
-        const lastSeen = await AsyncStorage.getItem("last_seen_changelog_version");
-        if (lastSeen !== MOBILE_VERSION) {
-          setShowChangelog(true);
-        }
-      } catch (e) {
-        console.error("Failed to read changelog version", e);
-      }
+  const openChangelogIfNeeded = React.useCallback(async () => {
+    if (!(await isChangelogSettled())) {
+      setShowChangelog(true);
     }
-    checkChangelogVersion();
   }, []);
 
-  const handleDismissChangelog = async () => {
-    try {
-      await AsyncStorage.setItem("last_seen_changelog_version", MOBILE_VERSION);
-    } catch {
-      // Best effort; the dialog still closes.
+  React.useEffect(() => {
+    async function checkFirstRunModals() {
+      // The welcome tour normally runs on the signed-out screen. This is a fallback for
+      // new installs that reach the main app without seeing it (for example, a restored
+      // session). New installs see only the tour; upgrades see only What's New.
+      // Both helpers handle their own storage errors.
+      if (await shouldShowWelcomeTutorial()) {
+        setShowWelcome(true);
+        return;
+      }
+      await openChangelogIfNeeded();
     }
+    checkFirstRunModals();
+  }, [openChangelogIfNeeded]);
+
+  React.useEffect(() => {
+    return () => {
+      if (pendingChangelogSeenRef.current) {
+        pendingChangelogSeenRef.current = false;
+        void markChangelogSeen();
+      }
+      if (pendingWelcomeCompleteRef.current) {
+        pendingWelcomeCompleteRef.current = false;
+        void completeWelcomeForNewInstall();
+      }
+    };
+  }, []);
+
+  const handleCompleteWelcome = async () => {
+    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
+    // collide with the dismissing modal transition.
+    setShowWelcome(false);
+    if (Platform.OS === "ios") {
+      pendingWelcomeCompleteRef.current = true;
+      return;
+    }
+    // Marks the current What's New as seen too, so it does not follow the tour.
+    await completeWelcomeForNewInstall();
+  };
+
+  const handleWelcomeDismissed = () => {
+    if (!pendingWelcomeCompleteRef.current) return;
+    pendingWelcomeCompleteRef.current = false;
+    void completeWelcomeForNewInstall();
+  };
+
+  const handleDismissChangelog = async () => {
+    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
+    // collide with the dismissing modal transition.
     setShowChangelog(false);
+    if (Platform.OS === "ios") {
+      pendingChangelogSeenRef.current = true;
+      return;
+    }
+    await markChangelogSeen();
+  };
+
+  const handleChangelogDismissed = () => {
+    if (!pendingChangelogSeenRef.current) return;
+    pendingChangelogSeenRef.current = false;
+    void markChangelogSeen();
   };
 
   const {
@@ -306,8 +361,58 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const { archiveSuggestionsEnabled, dismissedListIds } = useArchivePreferences();
   const isListNowCompleted = useMemo(() => isListCompleted(rawTodos), [rawTodos]);
   const archiveStateSettled = Boolean(listMeta && todosSettled);
+  const isMountedRef = React.useRef(true);
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  const {
+    archiveListMutation,
+    unarchiveListMutation,
+    deleteListMutation: deleteActiveListMutation,
+  } = useListMutations({
+    onArchiveSuccess: async (archivedId) => {
+      await clearDismissedArchivePromptForList(archivedId);
+      if (pinnedConfig?.listId === archivedId) {
+        await setPinnedWidgetConfig(null);
+        if (isMountedRef.current) {
+          setPinnedConfig(null);
+        }
+        await syncPinnedList(null);
+      }
+      showToast("List archived", "info");
+      if (isMountedRef.current) {
+        onGoToMyLists?.() ?? onSwitchLists?.();
+      }
+    },
+    onUnarchiveSuccess: () => {
+      showToast("List unarchived", "success");
+    },
+    onDeleteSuccess: async (result) => {
+      if (result.pendingApproval) {
+        showToast(
+          result.message || "Delete request sent. The list owner must approve it.",
+          "success"
+        );
+        return;
+      }
+      if (pinnedConfig?.listId === result.id) {
+        await setPinnedWidgetConfig(null);
+        if (isMountedRef.current) {
+          setPinnedConfig(null);
+        }
+        await syncPinnedList(null);
+      }
+      showToast("List deleted", "info");
+      if (isMountedRef.current) {
+        onGoToMyLists?.() ?? onSwitchLists?.();
+      }
+    },
+  });
   const [archivePromptListId, setArchivePromptListId] = useState<string | null>(null);
-  const [archivePending, setArchivePending] = useState(false);
+  const archivePending = archiveListMutation.isPending || unarchiveListMutation.isPending;
   const [prevArchiveCheck, setPrevArchiveCheck] = useState<{
     listId: string;
     completed: boolean;
@@ -360,50 +465,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     }
   }, [archiveStateSettled, isListNowCompleted, dismissedListIds, listId]);
 
-  const handleArchiveOrUnarchiveActiveList = async () => {
+  const handleArchiveOrUnarchiveActiveList = () => {
     if (!listMeta || archivePending) return;
-    setArchivePending(true);
-    triggerImpactHaptic();
-    const currentlyArchived = Boolean(listMeta.isArchived);
-    try {
-      if (currentlyArchived) {
-        await apiClient.delete(`/api/v1/lists/${listId}/archive`);
-        queryClient.setQueryData<TodoList>(["list_meta", listId], (old) =>
-          old ? { ...old, isArchived: false, archivedAt: null } : old
-        );
-        queryClient.invalidateQueries({ queryKey: ["lists"] });
-        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] });
-        showToast("List unarchived", "success");
-      } else {
-        await apiClient.post(`/api/v1/lists/${listId}/archive`);
-        setArchivePromptListId(null);
-        await clearDismissedArchivePromptForList(listId);
-        if (pinnedConfig?.listId === listId) {
-          await setPinnedWidgetConfig(null);
-          setPinnedConfig(null);
-          await syncPinnedList(null);
-        }
-        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
-          old ? old.filter((l) => l.id !== listId) : []
-        );
-        queryClient.setQueryData<TodoList>(["list_meta", listId], (old) =>
-          old ? { ...old, isArchived: true, archivedAt: Date.now() } : old
-        );
-        queryClient.invalidateQueries({ queryKey: ["lists"] });
-        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] });
-        showToast("List archived", "info");
-        onGoToMyLists?.() ?? onSwitchLists?.();
-      }
-    } catch (e) {
-      triggerErrorHaptic(hapticsEnabled);
-      showError(
-        getErrorMessage(
-          e,
-          currentlyArchived ? "Couldn't unarchive list" : "Couldn't archive list"
-        )
-      );
-    } finally {
-      setArchivePending(false);
+    if (listMeta.isArchived) {
+      unarchiveListMutation.mutate(listId);
+    } else {
+      setArchivePromptListId(null);
+      archiveListMutation.mutate(listId);
     }
   };
 
@@ -505,11 +573,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [hasRunningTimer]);
   const handleToggleStart = React.useCallback(
     (task: TodoItem, at: number) => {
-      triggerImpactHaptic();
+      if (isTempTodoId(task.id)) return;
       setTimerNow(at);
       toggleStartTodo(task, at);
     },
-    [toggleStartTodo, triggerImpactHaptic]
+    [toggleStartTodo]
   );
   const {
     createMutation,
@@ -527,9 +595,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const commitPriorityChange = React.useCallback(
     (task: TodoItem, nextPriority: PriorityLevel) => {
+      if (isTempTodoId(task.id)) return;
       const currentPriority = (task.priority || "none") as PriorityLevel;
       if (currentPriority === nextPriority) return;
-      triggerImpactHaptic();
       const previous = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
       updateMutation.mutate(
         { id: task.id, payload: { priority: nextPriority } },
@@ -546,7 +614,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         applyOptimisticTaskPriority(old, task.id, nextPriority)
       );
     },
-    [listId, queryClient, triggerImpactHaptic, updateMutation]
+    [listId, queryClient, updateMutation]
   );
 
   const handleReorderDragStart = React.useCallback(
@@ -618,6 +686,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       setDraggingTask(null);
       setDragPreviewPriority(null);
       setDragPreviewLabel(null);
+      if (isTempTodoId(task.id)) return;
 
       if (taskSortMode === "priority") {
         const outcome = resolvePriorityModeDragOutcome(activeTopLevelTasks, task.id, dy);
@@ -651,7 +720,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, []);
 
   const handleDeleteTask = (task: TodoItem) => {
-    if (!canEdit || task.pendingDelete) return;
+    if (!canEdit || task.pendingDelete || isTempTodoId(task.id)) return;
     triggerImpactHaptic();
     // Collaborators delete tasks they added right away; others need approval.
     const deletesDirectly = isOwner || Boolean(task.canDeleteDirectly);
@@ -664,7 +733,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       {
         text: deletesDirectly ? "Delete" : "Send request",
         style: "destructive",
-        onPress: () => deleteMutation.mutate(task.id),
+        onPress: () => deleteMutation.mutate({ id: task.id, deletesDirectly }),
       },
     ]);
   };
@@ -1078,7 +1147,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             <Text style={[styles.priorityDropLabel, { color: theme.textSecondary }]}>
               {taskSortMode === "manual"
                 ? `Release to place "${draggingTask.text}" in your custom order.`
-                : `Moving "${draggingTask.text}" among tied tasks — switch to Manual in List Details to order freely.`}
+                : isTaskOrderFixedBySort({
+                      sortMode: taskSortMode,
+                      taskId: draggingTask.id,
+                      activeSiblings: activeTopLevelTasks,
+                    })
+                  ? `"${draggingTask.text}" can't move in this sort order — switch to Manual in List Details to order freely.`
+                  : `Moving "${draggingTask.text}" among tied tasks — switch to Manual in List Details to order freely.`}
             </Text>
           )}
         </View>
@@ -1187,8 +1262,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 onToggleCompleted={(task) => setCompleted(task)}
                 onToggleStart={canEdit ? handleToggleStart : undefined}
                 now={timerNow}
-                onEdit={setEditingTask}
-                onOpenSubtasks={setSelectedTaskForBreakdown}
+                onEdit={(task) => {
+                  if (isTempTodoId(task.id)) return;
+                  setEditingTask(task);
+                }}
+                onOpenSubtasks={(task) => {
+                  if (isTempTodoId(task.id)) return;
+                  setSelectedTaskForBreakdown(task);
+                }}
               />
             )
           }
@@ -1213,9 +1294,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <TaskModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        onSave={async (task) => {
+        onSave={(task) => {
           if (!canEdit) return;
-          await createMutation.mutateAsync(task);
+          createMutation.mutate(task);
         }}
       />
 
@@ -1229,12 +1310,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         initialDurationMinutes={editingTask?.durationMinutes}
         initialReminderAt={editingTask?.reminderAt}
         onClose={() => setEditingTask(null)}
-        onSave={async (updated) => {
-          if (editingTask && canEdit) {
-            await updateMutation.mutateAsync({ id: editingTask.id, payload: updated });
+        onSave={(updated) => {
+          if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
+            updateMutation.mutate({ id: editingTask.id, payload: updated });
           }
         }}
-        onDelete={async () => {
+        onDelete={() => {
           if (editingTask) {
             handleDeleteTask(editingTask);
           }
@@ -1289,42 +1370,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             {
               text: isListOwner ? "Delete" : "Send request",
               style: "destructive",
-              onPress: async () => {
-                let resData: { pendingApproval?: boolean; message?: string } | undefined;
-                try {
-                  const res = await apiClient.delete(`/api/v1/lists/${listId}`);
-                  resData = res.data;
-                } catch (e) {
-                  triggerErrorHaptic(hapticsEnabled);
-                  showError(getErrorMessage(e, "Couldn't delete list"));
-                  return;
-                }
-                if (resData?.pendingApproval) {
-                  showToast(
-                    resData?.message || "Delete request sent. The list owner must approve it.",
-                    "success"
-                  );
-                  queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] });
-                  return;
-                }
-                if (pinnedConfig?.listId === listId) {
-                  try {
-                    await setPinnedWidgetConfig(null);
-                    setPinnedConfig(null);
-                    await syncPinnedList(null);
-                  } catch (e) {
-                    triggerErrorHaptic(hapticsEnabled);
-                    showError(getErrorMessage(e, "Couldn't delete list"));
-                    return;
-                  }
-                }
-                queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
-                  old ? old.filter((l) => l.id !== listId) : []
-                );
-                queryClient.invalidateQueries({ queryKey: ["lists"] });
-                queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-                showToast("List deleted", "info");
-                onGoToMyLists?.() ?? onSwitchLists?.();
+              onPress: () => {
+                deleteActiveListMutation.mutate({
+                  id: listId,
+                  deletesDirectly: isListOwner,
+                });
               },
             },
           ]);
@@ -1343,32 +1393,32 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onClose={() => setShowShareListModal(false)}
       />
 
-      <ChangelogModal visible={showChangelog} onClose={handleDismissChangelog} />
+      <WelcomeTutorialModal
+        visible={showWelcome}
+        onComplete={handleCompleteWelcome}
+        onDismiss={handleWelcomeDismissed}
+      />
+      <ChangelogModal
+        visible={showChangelog}
+        onClose={handleDismissChangelog}
+        onDismiss={handleChangelogDismissed}
+      />
 
-      <Modal
+      <MobileModal
         visible={showActivity}
-        animationType="slide"
-        transparent
-        statusBarTranslucent
         onRequestClose={closeActivity}
+        keyboardAvoiding={false}
+        overlayColor="rgba(0,0,0,0.45)"
+        dismissAccessibilityLabel="Close activity"
+        contentStyle={[
+          styles.activitySheet,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.cardBorder,
+            paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
+          },
+        ]}
       >
-        <View style={styles.activityOverlay}>
-          <TouchableOpacity
-            style={styles.activityDismiss}
-            activeOpacity={1}
-            onPress={closeActivity}
-            accessibilityLabel="Close activity"
-          />
-          <View
-            style={[
-              styles.activitySheet,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.cardBorder,
-                paddingBottom: getSheetBottomPadding(insets.bottom, spacing.lg),
-              },
-            ]}
-          >
             <Text style={[styles.activityTitle, { color: theme.textPrimary }]}>Activity</Text>
             <Text style={[styles.activitySubtitle, { color: theme.textMuted }]}>
               Recent changes to this list (last 90 days). Only you can see this.
@@ -1456,9 +1506,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             >
               <Text style={styles.activityCloseText}>Close</Text>
             </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      </MobileModal>
     </View>
   );
 };
@@ -1531,14 +1579,6 @@ const styles = StyleSheet.create({
   switchListText: {
     fontSize: typography.sm,
     fontWeight: "700",
-  },
-  activityOverlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  activityDismiss: {
-    flex: 1,
   },
   activitySheet: {
     borderTopLeftRadius: 20,

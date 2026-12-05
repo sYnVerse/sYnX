@@ -20,6 +20,7 @@ import { ListPermissionBanner } from "../components/ListPermissionBanner";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding } from "../theme/theme";
 import { formatFriendlyDate, formatReminderTime, priorityColor, priorityLabel } from "../utils/format";
 import { getErrorMessage, triggerImpactHaptic } from "../utils/feedback";
+import { isTempTodoId } from "../utils/optimisticIds";
 import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useTaskMutations } from "../hooks/useTaskMutations";
 
@@ -210,19 +211,21 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
                 ]}
               >
                 <TouchableOpacity
-                  disabled={!canEdit}
+                  disabled={!canEdit || isTempTodoId(item.id)}
                   style={[
                     styles.checkboxHit,
-                    (!canEdit || isPendingId(item.id)) && { opacity: canEdit ? 0.85 : 0.7 },
+                    (!canEdit || isPendingId(item.id) || isTempTodoId(item.id)) && {
+                      opacity: canEdit ? 0.85 : 0.7,
+                    },
                   ]}
                   onPress={() => {
-                    if (!canEdit) return;
+                    if (!canEdit || isTempTodoId(item.id)) return;
                     setCompleted(item);
                   }}
                   accessibilityRole="checkbox"
                   accessibilityState={{
                     checked: item.completed,
-                    disabled: !canEdit,
+                    disabled: !canEdit || isTempTodoId(item.id),
                   }}
                   accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
                 >
@@ -314,9 +317,9 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
         onClose={() => setModalVisible(false)}
         baseDay={selectedDate}
         initialReminderAt={selectedDate9AMTimestamp}
-        onSave={async (newTodo) => {
+        onSave={(newTodo) => {
           if (!canEdit) return;
-          await createMutation.mutateAsync(newTodo);
+          createMutation.mutate(newTodo);
         }}
       />
     </View>

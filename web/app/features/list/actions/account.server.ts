@@ -5,7 +5,10 @@ import {
   deleteRequestActivitySummary,
   listActivityForOwner,
 } from "@synx/backend/services/list-activity.server";
-import { remapGuestTodoIds } from "@synx/backend/services/guest-migration";
+import {
+  prepareGuestMigrationTodos,
+  resolveImportedListTitle,
+} from "@synx/backend/services/guest-migration";
 import {
   sanitizeDisplayNameInput,
   setUserTimeZone,
@@ -51,65 +54,104 @@ export async function handleListActivity(ctx: ListActionContext) {
 
 export async function handleMigrateGuestLists(ctx: ListActionContext) {
   const { isLoggedIn, formData, db, userId } = ctx;
+  const importedIds: string[] = [];
   if (isLoggedIn) {
     const rawLists = formData.get("guestLists") as string;
     if (rawLists) {
       try {
         const guestLists = JSON.parse(rawLists) as Array<{
+          id?: unknown;
           name?: unknown;
           created_at?: unknown;
           category?: unknown;
           todos?: unknown[];
         }>;
+        const { results: existingRows } = await db
+          .prepare("SELECT name FROM lists WHERE owner_id = ?")
+          .bind(userId)
+          .all<{ name: string }>();
+        const takenTitles = (existingRows || []).map((r) => r.name);
+
         for (const gList of guestLists) {
-          const listName = (String(gList.name || "") || "My Tasks").trim().slice(0, MAX_LIST_NAME_LENGTH) || "My Tasks";
-          const category = normalizeOptionalCategory(gList.category);
+          const guestListId = typeof gList.id === "string" ? gList.id : "";
+          const rawName = (String(gList.name || "") || "My Tasks").trim();
           const todos = (Array.isArray(gList.todos) ? gList.todos : [])
-            .filter((todo): todo is Partial<Todo> & { text: string } => Boolean(todo && typeof (todo as { text?: unknown }).text === "string" && (todo as { text: string }).text.trim()))
+            .filter((todo): todo is Partial<Todo> & { text: string } =>
+              Boolean(
+                todo &&
+                  typeof (todo as { text?: unknown }).text === "string" &&
+                  (todo as { text: string }).text.trim()
+              )
+            )
             .slice(0, MAX_TASKS_PER_LIST);
-          if (listName === "My Tasks" && todos.length === 0) {
+          if ((rawName || "My Tasks") === "My Tasks" && todos.length === 0) {
+            if (guestListId) importedIds.push(guestListId);
             continue;
           }
 
+          const listName = resolveImportedListTitle(
+            rawName || "My Tasks",
+            takenTitles,
+            MAX_LIST_NAME_LENGTH
+          );
+          takenTitles.push(listName);
+          const category = normalizeOptionalCategory(gList.category);
+
           const newListId = crypto.randomUUID();
-          await db.prepare("INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category) VALUES (?, ?, ?, ?, NULL, ?)")
+          await db
+            .prepare(
+              "INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category) VALUES (?, ?, ?, ?, NULL, ?)"
+            )
             .bind(newListId, listName, userId, Number(gList.created_at) || Date.now(), category)
             .run();
 
-          // Fresh ids for the whole list first, so subtask parentId links within the list stay valid.
-          const remappedIds = remapGuestTodoIds(todos);
-
-          for (const [index, todo] of todos.entries()) {
-            const { id: todoId, parentId: mappedParentId } = remappedIds[index];
-            const sortOrder =
-              typeof todo.sortOrder === "number" && Number.isFinite(todo.sortOrder)
-                ? Math.round(todo.sortOrder)
-                : index;
-            await db.prepare(
-              "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            ).bind(
-              todoId,
-              newListId,
-              todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
-              todo.completed ? 1 : 0,
-              todo.createdAt || Date.now(),
-              todo.priority && todo.priority !== "none" ? todo.priority : null,
-              todo.reminderAt ?? null,
-              todo.reminderSent ? 1 : (todo.reminderAt ? 0 : null),
-              todo.reminderAt ? userId : null,
-              mappedParentId,
-              todo.recurrence || "none",
-              userId,
-              sortOrder
-            ).run();
+          // Fresh ids parents-first (no nested/dangling subtasks) inserted in batches.
+          const prepared = prepareGuestMigrationTodos(todos);
+          const statements: D1PreparedStatement[] = prepared.map(
+            ({ todo, id: todoId, parentId: mappedParentId }, index) => {
+              const sortOrder =
+                typeof todo.sortOrder === "number" && Number.isFinite(todo.sortOrder)
+                  ? Math.round(todo.sortOrder)
+                  : index;
+              return db
+                .prepare(
+                  "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                )
+                .bind(
+                  todoId,
+                  newListId,
+                  todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
+                  todo.completed ? 1 : 0,
+                  todo.createdAt || Date.now(),
+                  todo.priority && todo.priority !== "none" ? todo.priority : null,
+                  todo.reminderAt ?? null,
+                  todo.reminderSent ? 1 : todo.reminderAt ? 0 : null,
+                  todo.reminderAt ? userId : null,
+                  mappedParentId,
+                  todo.recurrence || "none",
+                  userId,
+                  sortOrder
+                );
+            }
+          );
+          const BATCH_SIZE = 50;
+          for (let i = 0; i < statements.length; i += BATCH_SIZE) {
+            await db.batch(statements.slice(i, i + BATCH_SIZE));
+          }
+          if (guestListId) {
+            importedIds.push(guestListId);
           }
         }
       } catch (e) {
         console.error("Failed to migrate guest lists to D1:", e);
+        return Response.json(
+          { success: false, importedIds, error: "Couldn't import your guest lists. Please try again." },
+          { status: 500 }
+        );
       }
     }
   }
-  return Response.json({ success: true });
+  return Response.json({ success: true, importedIds });
 }
 
 export async function handleSetTimeZone(ctx: ListActionContext) {

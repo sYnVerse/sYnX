@@ -5,15 +5,18 @@ appId: io.christran.synx
 - launchApp:
     clearState: true
 
+# Fresh installs show the welcome tour on the signed-out screen first.
+- extendedWaitUntil:
+    visible: "Welcome to sYnX"
+    timeout: 30000
+- tapOn: "Skip"
+
 - extendedWaitUntil:
     visible: "Test Sign In"
     timeout: 30000
 - tapOn: "Test Sign In"
 
-- extendedWaitUntil:
-    visible: "Got it!"
-    timeout: 30000
-- tapOn: "Got it!"
+# New installs see only the tour: no What's New after sign-in.
 
 - waitForAnimationToEnd:
     timeout: 2000
@@ -48,7 +51,7 @@ appId: io.christran.synx
     visible: "Add task"
     timeout: 15000
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Widget Task One"
 - hideKeyboard
 - tapOn: "Create task"
@@ -57,7 +60,7 @@ appId: io.christran.synx
     timeout: 15000
 
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Widget Task Two"
 - hideKeyboard
 - tapOn: "Create task"
@@ -66,7 +69,7 @@ appId: io.christran.synx
     timeout: 15000
 
 - tapOn: "Add task"
-- tapOn: "What needs to be done?"
+- tapOn: "What needs to be done.*"
 - inputText: "Widget Task Three"
 - hideKeyboard
 - tapOn: "Create task"

@@ -1,8 +1,51 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.0.0";
+export const WEB_VERSION = "v6.1.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v6.1.0",
+    date: "2026-12-04",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Click a task or subtask on the list (or calendar) to open its details: edit text, priority, reminder, repeat, and duration, start or stop the timer, see timing stats, and browse recent completion history when signed in.",
+      },
+      {
+        type: "NEW",
+        text: "Tasks now support a Bi-weekly repeat cadence and custom repeat intervals (every N days, weeks, months, or years) in pickers and Smart Quick Add.",
+      },
+      {
+        type: "NEW",
+        text: "Stay signed in to up to 5 accounts at once and switch between them from Profile Settings; signing out auto-switches when one account remains or prompts you to pick when multiple remain.",
+      },
+      {
+        type: "IMPR",
+        text: "Smart Quick Add now understands natural priority words like \"high priority\", \"urgent\", \"medium\", and \"low\", and shows an example hint in the task input.",
+      },
+      {
+        type: "IMPR",
+        text: "Simplified task and subtask rows on web: metadata badges are only shown when set and open the task details modal on click, with a ••• menu for Edit details, Rename, and Delete, plus quick reminder presets in the details modal.",
+      },
+      {
+        type: "IMPR",
+        text: "Signing in now asks which browser guest lists to import instead of importing silently, keeps unchecked or declined lists in local guest storage, and renames duplicate list titles with \" (Guest)\".",
+      },
+      {
+        type: "FIX",
+        text: "Ordinary dialogs now close when you click outside them (or press Escape), and ask before discarding unsaved input; confirmations stay open until you pick a button.",
+      },
+      {
+        type: "FIX",
+        text: "Completing a parent task from the calendar view now asks what to do with open subtasks too, repeating tasks reset their subtasks for each new cycle, and Clearing Completed or reopening subtasks keeps parents and subtasks cleanly in sync.",
+      },
+      {
+        type: "FIX",
+        text: "Completing the same repeating task occurrence from two devices or offline replays no longer advances the schedule twice.",
+      },
+    ],
+  },
   {
     version: "v6.0.0",
     date: "2026-12-01",

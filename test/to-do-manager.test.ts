@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { RouterContextProvider } from "react-router";
 import {
+  InvalidSubtaskParentError,
+  OpenSubtasksError,
   TodoManager,
   clampClientTimestamp,
   getTodoCompletions,
@@ -727,6 +729,234 @@ describe("TodoManager", () => {
         isOwner: false,
       });
       expect(selfUndid.undone).toBe(true);
+    });
+
+    it("returns alreadyCompleted=true on /api/v1/todos/:id/completed when expectedReminderAt is stale (#286)", async () => {
+      const startReminder = Date.UTC(2026, 11, 2, 10, 0, 0);
+      const task = await manager.create("Daily API check", "none", startReminder, undefined, "daily");
+
+      const callCompleted = async (completedAt: number, expectedReminderAt: number) => {
+        const req = new Request(`http://localhost/api/v1/todos/${task.id}/completed`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: "synx_auth_session=e2e_test_session:test-user:test@example.com",
+          },
+          body: JSON.stringify({ completed: true, completedAt, expectedReminderAt }),
+        });
+        const ctx = new RouterContextProvider();
+        ctx.set(cloudflareContext, {
+          env: { ...env, ALLOW_DEV_TEST_AUTH: "true" } as unknown as typeof env,
+          ctx: {} as ExecutionContext,
+        });
+        return completedRouteAction({
+          request: req,
+          params: { id: task.id },
+          context: ctx,
+        } as unknown as Parameters<typeof completedRouteAction>[0]);
+      };
+
+      const now = Date.now();
+      const firstRes = await callCompleted(now - 2000, startReminder);
+      expect(firstRes.status).toBe(200);
+      const firstJson = (await firstRes.json()) as {
+        rescheduled: boolean;
+        alreadyCompleted: boolean;
+        todo: { reminderAt: number };
+      };
+      expect(firstJson.rescheduled).toBe(true);
+      expect(firstJson.alreadyCompleted).toBe(false);
+
+      const secondRes = await callCompleted(now, startReminder);
+      expect(secondRes.status).toBe(200);
+      const secondJson = (await secondRes.json()) as {
+        rescheduled: boolean;
+        alreadyCompleted: boolean;
+        todo: { reminderAt: number };
+      };
+      expect(secondJson.rescheduled).toBe(false);
+      expect(secondJson.alreadyCompleted).toBe(true);
+      expect(secondJson.todo.reminderAt).toBe(firstJson.todo.reminderAt);
+    });
+
+    it("rejects completing a non-recurring parent with open subtasks unless subtaskAction is set (#283)", async () => {
+      const parent = await manager.create("Parent with sub");
+      const sub = await manager.create("Open sub", "none", undefined, parent.id);
+
+      await expect(manager.setCompleted(parent.id, true)).rejects.toBeInstanceOf(OpenSubtasksError);
+      const storedParent = (await manager.list()).find((t) => t.id === parent.id);
+      expect(storedParent?.completed).toBe(false);
+
+      // API endpoint returns 409 with code=open_subtasks and openSubtaskCount
+      const req = new Request(`http://localhost/api/v1/todos/${parent.id}/completed`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: "synx_auth_session=e2e_test_session:test-user:test@example.com",
+        },
+        body: JSON.stringify({ completed: true }),
+      });
+      const ctx = new RouterContextProvider();
+      ctx.set(cloudflareContext, {
+        env: { ...env, ALLOW_DEV_TEST_AUTH: "true" } as unknown as typeof env,
+        ctx: {} as ExecutionContext,
+      });
+      const res = await completedRouteAction({
+        request: req,
+        params: { id: parent.id },
+        context: ctx,
+      } as unknown as Parameters<typeof completedRouteAction>[0]);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: "open_subtasks",
+        openSubtaskCount: 1,
+      });
+
+      // Completing with promote rescues open subtasks (and legacy grandchildren) atomically
+      const grandId = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO todos (id, list_id, text, completed, created_at, parent_id, recurrence) VALUES (?, ?, ?, 0, ?, ?, 'none')"
+      )
+        .bind(grandId, listId, "Legacy grandchild", Date.now(), sub.id)
+        .run();
+
+      const promoted = await manager.setCompleted(parent.id, true, { subtaskAction: "promote" });
+      expect(promoted.todo.completed).toBe(true);
+      const after = await manager.list();
+      expect(after.find((t) => t.id === sub.id)?.parentId).toBeUndefined();
+      expect(after.find((t) => t.id === grandId)?.parentId).toBeUndefined();
+    });
+
+    it("blocks nested subtasks, adding under completed parent, and reopening under completed parent (#283)", async () => {
+      const parent = await manager.create("Parent");
+      const sub = await manager.create("Sub", "none", undefined, parent.id);
+
+      await expect(manager.create("Grand", "none", undefined, sub.id)).rejects.toThrow(
+        InvalidSubtaskParentError
+      );
+
+      await manager.setCompleted(sub.id, true);
+      await manager.setCompleted(parent.id, true);
+
+      await expect(manager.create("New sub on done parent", "none", undefined, parent.id)).rejects.toThrow(
+        /Reopen the parent task first/
+      );
+      await expect(manager.setCompleted(sub.id, false)).rejects.toThrow(
+        /Reopen the parent task first/
+      );
+    });
+
+    it("resets completed subtasks back to open when a repeating parent advances (#283)", async () => {
+      const due = Date.now() + 3600_000;
+      const parent = await manager.create("Daily checklist", "none", due, undefined, "daily");
+      const sub = await manager.create("Step 1", "none", undefined, parent.id);
+      await manager.startTodo(sub.id, "test-user", Date.now() - 10_000);
+      await manager.setCompleted(sub.id, true, { userId: "test-user" });
+
+      const res = await manager.setCompleted(parent.id, true, { userId: "test-user" });
+      expect(res.rescheduled).toBe(true);
+      expect(res.todo.completed).toBe(false);
+      expect(res.updatedSubtasks).toHaveLength(1);
+      expect(res.updatedSubtasks?.[0].completed).toBe(false);
+
+      const storedSub = (await manager.list()).find((t) => t.id === sub.id);
+      expect(storedSub?.completed).toBe(false);
+      expect(storedSub?.startedAt).toBeUndefined();
+    });
+
+    it("does not reset subtasks or log completion when a concurrent repeating race loses (#283/#286)", async () => {
+      const day1 = Date.UTC(2026, 11, 2, 10, 0, 0);
+      const day2 = Date.UTC(2026, 11, 3, 10, 0, 0);
+      const parent = await manager.create("Concurrent repeat", "none", day1, undefined, "daily");
+      const sub = await manager.create("Cycle step", "none", undefined, parent.id);
+      await manager.setCompleted(sub.id, true, { userId: "test-user" });
+
+      // Simulate another worker advancing the parent between our SELECT and conditional UPDATE.
+      const internal = manager as unknown as {
+        runBatch: (stmts: D1PreparedStatement[]) => Promise<D1Result[]>;
+      };
+      const origRunBatch = internal.runBatch.bind(manager);
+      let injectedWinner = false;
+      internal.runBatch = async (stmts) => {
+        if (!injectedWinner) {
+          injectedWinner = true;
+          await env.DB.prepare("UPDATE todos SET reminder_at = ? WHERE id = ? AND list_id = ?")
+            .bind(day2, parent.id, listId)
+            .run();
+        }
+        return origRunBatch(stmts);
+      };
+
+      const loserResult = await manager.setCompleted(parent.id, true, {
+        userId: "test-user",
+        expectedReminderAt: day1,
+      });
+      internal.runBatch = origRunBatch;
+
+      expect(loserResult.rescheduled).toBe(false);
+      expect(loserResult.alreadyCompleted).toBe(true);
+      expect(loserResult.completion).toBeNull();
+      expect(loserResult.updatedSubtasks).toBeUndefined();
+      expect(loserResult.todo.reminderAt).toBe(day2);
+
+      const storedSub = (await manager.list()).find((t) => t.id === sub.id);
+      expect(storedSub?.completed).toBe(true);
+
+      const { results: completions } = await env.DB.prepare(
+        "SELECT id FROM task_completions WHERE todo_id = ? AND voided_at IS NULL"
+      )
+        .bind(parent.id)
+        .all();
+      expect(completions).toHaveLength(0);
+    });
+
+    it("promotes legacy open subtasks under a completed parent during clearCompleted (#283)", async () => {
+      const parent = await manager.create("Completed Parent");
+      const doneId = crypto.randomUUID();
+      const openLegacySubId = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO todos (id, list_id, text, completed, created_at, parent_id, recurrence) VALUES (?, ?, ?, 1, ?, ?, 'none')"
+      )
+        .bind(doneId, listId, "Legacy done child", Date.now(), parent.id)
+        .run();
+      await env.DB.prepare(
+        "INSERT INTO todos (id, list_id, text, completed, created_at, parent_id, recurrence) VALUES (?, ?, ?, 0, ?, ?, 'none')"
+      )
+        .bind(openLegacySubId, listId, "Legacy open child", Date.now(), parent.id)
+        .run();
+      await env.DB.prepare("UPDATE todos SET completed = 1 WHERE id = ?").bind(parent.id).run();
+
+      await manager.clearCompleted();
+      const remaining = await manager.list();
+      expect(remaining.find((t) => t.id === parent.id)).toBeUndefined();
+      expect(remaining.find((t) => t.id === doneId)).toBeUndefined();
+      const rescued = remaining.find((t) => t.id === openLegacySubId);
+      expect(rescued).toBeDefined();
+      expect(rescued?.parentId).toBeUndefined();
+      expect(rescued?.completed).toBe(false);
+    });
+
+    it("creates, updates, advances, and rejects invalid biweekly/custom recurrence patterns (#301)", async () => {
+      const due = Date.UTC(2026, 11, 1, 9, 0, 0);
+      const created = await manager.create(
+        "Pay rent",
+        "none",
+        due,
+        undefined,
+        "every:2:weeks" as unknown as "biweekly"
+      );
+      expect(created.recurrence).toBe("biweekly");
+
+      const res = await manager.setCompleted(created.id, true, { userId: "test-user" });
+      expect(res.rescheduled).toBe(true);
+      expect(res.todo.reminderAt).toBe(due + 14 * 24 * 60 * 60 * 1000);
+
+      const updated = await manager.updateRecurrence(created.id, "every:3:days");
+      expect(updated.recurrence).toBe("every:3:days");
+
+      await expect(
+        manager.updateRecurrence(created.id, "every:500:days" as unknown as "daily")
+      ).rejects.toThrow(/Invalid recurrence pattern/);
     });
   });
 });

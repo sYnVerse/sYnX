@@ -1,5 +1,6 @@
 import * as chronoEn from "chrono-node/en";
 import type { PriorityLevel, RecurrencePattern } from "./index";
+import { normalizeCustomRecurrence, type CustomRecurrenceUnit } from "./recurrence";
 import {
   addCalendarInterval,
   fromWallClock,
@@ -9,6 +10,16 @@ import {
 } from "./time-zone";
 
 export type QuickAddMatchKind = "date" | "recurrence" | "priority" | "duration";
+
+export const TASK_INPUT_PLACEHOLDER_DEFAULT = "What needs to be done?";
+export const TASK_INPUT_PLACEHOLDER_SMART_ADD =
+  "What needs to be done? (e.g. tomorrow 3pm high priority)";
+
+export function getTaskInputPlaceholder(smartEnabled: boolean): string {
+  return smartEnabled
+    ? TASK_INPUT_PLACEHOLDER_SMART_ADD
+    : TASK_INPUT_PLACEHOLDER_DEFAULT;
+}
 
 export interface QuickAddMatch {
   kind: QuickAddMatchKind;
@@ -203,41 +214,113 @@ function nextWeekdayWallClock(
   return candidateMs;
 }
 
-function parsePriorityToken(token: string): PriorityLevel | null {
-  switch (token.toLowerCase()) {
-    case "!high":
-    case "p1":
+function mapPriorityWord(word: string): PriorityLevel | null {
+  switch (word.toLowerCase()) {
+    case "high":
+    case "urgent":
       return "high";
-    case "!med":
-    case "!medium":
-    case "p2":
+    case "med":
+    case "medium":
       return "medium";
-    case "!low":
-    case "p3":
+    case "low":
       return "low";
     default:
       return null;
   }
 }
 
+function parseShorthandPriorityToken(token: string): PriorityLevel | null {
+  switch (token.toLowerCase()) {
+    case "!high":
+    case "p1":
+    case "!1":
+      return "high";
+    case "!med":
+    case "!medium":
+    case "p2":
+    case "!2":
+      return "medium";
+    case "!low":
+    case "p3":
+    case "!3":
+      return "low";
+    default:
+      return null;
+  }
+}
+
+function maskRangeInString(str: string, start: number, end: number): string {
+  return str.slice(0, start) + " ".repeat(end - start) + str.slice(end);
+}
+
 function findPriorityMatch(
   workText: string,
   dismissed: Set<string>
 ): { priority: PriorityLevel; match: QuickAddMatch } | null {
-  const regex = /(?:^|(?<=[\s({,]))(!high|!medium|!med|!low|p[123])(?=$|[\s)\]},.!?;:])/gi;
+  let candidateText = workText;
+
+  // 1. Explicit priority phrases (e.g. "high priority", "priority: low", "urgent priority")
+  const explicitRegex =
+    /(?:^|(?<=[\s({,]))((high|medium|med|low|urgent)\s+priority|priority(?:\s*[:=]\s*|\s+)(high|medium|med|low|urgent))(?=$|[\s)\]},.!?;:])/gi;
   let m: RegExpExecArray | null;
-  while ((m = regex.exec(workText)) !== null) {
+  while ((m = explicitRegex.exec(candidateText)) !== null) {
     const token = m[1];
-    const priority = parsePriorityToken(token);
+    const levelWord = m[2] ?? m[3];
+    const priority = levelWord ? mapPriorityWord(levelWord) : null;
     if (!priority) continue;
     const start = m.index;
     const end = start + token.length;
-    if (isMatchDismissed(dismissed, "priority", token)) continue;
+    if (isMatchDismissed(dismissed, "priority", token)) {
+      // Mask out dismissed phrase so bare word matcher doesn't re-match inside it.
+      candidateText = maskRangeInString(candidateText, start, end);
+      continue;
+    }
     return {
       priority,
       match: { kind: "priority", text: token, start, end },
     };
   }
+
+  // 2. Shorthand tokens (!high, !med, !medium, !low, p1-p3, !1-!3)
+  const shorthandRegex =
+    /(?:^|(?<=[\s({,]))(!high|!medium|!med|!low|p[123]|![123])(?=$|[\s)\]},.!?;:])/gi;
+  while ((m = shorthandRegex.exec(candidateText)) !== null) {
+    const token = m[1];
+    const priority = parseShorthandPriorityToken(token);
+    if (!priority) continue;
+    const start = m.index;
+    const end = start + token.length;
+    if (isMatchDismissed(dismissed, "priority", token)) {
+      candidateText = maskRangeInString(candidateText, start, end);
+      continue;
+    }
+    return {
+      priority,
+      match: { kind: "priority", text: token, start, end },
+    };
+  }
+
+  // 3. Bare natural priority words (urgent, high, medium, low — excludes bare "med" and "! high")
+  const bareWordRegex =
+    /(?:^|(?<=[\s({,]))(urgent|high|medium|low)(?=$|[\s)\]},.!?;:])/gi;
+  while ((m = bareWordRegex.exec(candidateText)) !== null) {
+    const token = m[1];
+    if (/(?:^|[\s({,])!\s+$/.test(candidateText.slice(0, m.index))) {
+      continue;
+    }
+    const priority = mapPriorityWord(token);
+    if (!priority) continue;
+    const start = m.index;
+    const end = start + token.length;
+    if (isMatchDismissed(dismissed, "priority", token)) {
+      continue;
+    }
+    return {
+      priority,
+      match: { kind: "priority", text: token, start, end },
+    };
+  }
+
   return null;
 }
 
@@ -273,18 +356,33 @@ function findDurationMatch(
   return null;
 }
 
+const QUICK_ADD_RECURRENCE_UNIT_MAP: Record<string, CustomRecurrenceUnit> = {
+  day: "days",
+  days: "days",
+  week: "weeks",
+  weeks: "weeks",
+  month: "months",
+  months: "months",
+  year: "years",
+  years: "years",
+};
+
+const WEEKDAY_PATTERN =
+  "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
+
 function findRecurrenceMatch(
   workText: string,
   dismissed: Set<string>
 ): { recurrence: RecurrencePattern; weekday: number | null; match: QuickAddMatch } | null {
-  const regex =
-    /(?:^|(?<=[\s({,]))(every\s+(?:other\s+week\b|weekday\b|(?:(day|week|month|sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)))|everyday|daily|weekly|monthly)(?=$|[\s)\]},.!?;:])/gi;
+  const regex = new RegExp(
+    `(?:^|(?<=[\\s({,]))(every\\s+(?:weekday\\b|other\\s+(?:week\\b|(${WEEKDAY_PATTERN}))|(\\d+)\\s+(days?|weeks?|months?|years?)|(day|week|month|year|${WEEKDAY_PATTERN}))|everyday|bi-?weekly|daily|weekly|monthly|yearly|annually)(?=$|[\\s)\\]},.!?;:])`,
+    "gi"
+  );
   let m: RegExpExecArray | null;
   while ((m = regex.exec(workText)) !== null) {
     const raw = m[1];
     const lower = raw.toLowerCase();
-    // Explicitly out of scope per spec.
-    if (/^every\s+(?:other\s+week|weekday)\b/.test(lower)) continue;
+    if (/^every\s+weekday\b/.test(lower)) continue;
 
     let recurrence: RecurrencePattern | null = null;
     let weekday: number | null = null;
@@ -293,10 +391,30 @@ function findRecurrenceMatch(
       recurrence = "daily";
     } else if (lower === "weekly" || /^every\s+week$/.test(lower)) {
       recurrence = "weekly";
+    } else if (
+      lower === "biweekly" ||
+      lower === "bi-weekly" ||
+      /^every\s+other\s+week$/.test(lower)
+    ) {
+      recurrence = "biweekly";
     } else if (lower === "monthly" || /^every\s+month$/.test(lower)) {
       recurrence = "monthly";
+    } else if (lower === "yearly" || lower === "annually" || /^every\s+year$/.test(lower)) {
+      recurrence = "every:1:years";
     } else if (m[2]) {
       const wd = WEEKDAY_NAMES[m[2].toLowerCase()];
+      if (wd !== undefined) {
+        recurrence = "biweekly";
+        weekday = wd;
+      }
+    } else if (m[3] && m[4]) {
+      const amount = Number(m[3]);
+      const unit = QUICK_ADD_RECURRENCE_UNIT_MAP[m[4].toLowerCase()];
+      if (unit) {
+        recurrence = normalizeCustomRecurrence(amount, unit);
+      }
+    } else if (m[5]) {
+      const wd = WEEKDAY_NAMES[m[5].toLowerCase()];
       if (wd !== undefined) {
         recurrence = "weekly";
         weekday = wd;
@@ -687,7 +805,7 @@ export function parseQuickAdd(
     // mis-parsed as dates by chrono.
     const dateWorkChars = [...workChars];
     const currentWork = dateWorkChars.join("");
-    const outOfScopeRegex = /(?:^|(?<=[\s({,]))every\s+(?:other\s+week|weekday)(?=$|[\s)\]},.!?;:])/gi;
+    const outOfScopeRegex = /(?:^|(?<=[\s({,]))every\s+(?:weekday|\d+\s+(?:days?|weeks?|months?|years?))(?=$|[\s)\]},.!?;:])/gi;
     let ignored: RegExpExecArray | null;
     while ((ignored = outOfScopeRegex.exec(currentWork)) !== null) {
       maskSpan(dateWorkChars, ignored.index, ignored.index + ignored[0].length);
