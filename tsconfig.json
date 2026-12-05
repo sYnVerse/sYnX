@@ -41,6 +41,7 @@
     "test/mobile-snooze-preferences.test.ts",
     "test/mobile-welcome-tutorial.test.ts",
     "test/mobile-changelog-seen.test.ts",
+    "test/mobile-ota-toast-and-badge.test.ts",
     "test/widget-pinned-toggle.test.ts"
   ],
   "compilerOptions": {

@@ -32,6 +32,8 @@ import {
   getIncompleteSubtasks,
   buildCompleteTaskDeepLink,
   extractSubtaskPromptNotificationTap,
+  extractMobileUpdateNotificationTap,
+  APP_UPDATE_NOTIFICATION_CHANNEL,
   type PushPermissionStatus,
   type PendingNotificationOp,
   type TodoItem,
@@ -43,6 +45,7 @@ import { notifyOpenSubtasksForTask } from "./subtaskPromptNotification";
 import { syncAllWidgets } from "./widgetSync";
 import { QUERY_CACHE_STORAGE_KEY } from "./storage";
 import { requestTaskCompletePrompt } from "./taskCompleteRequests";
+import { requestMobileUpdateNotificationAction } from "./updateNotificationRequests";
 import {
   requestAccountSwitchForNotification,
   requestNotificationNavigation,
@@ -104,6 +107,17 @@ export async function setPushDisabledByUser(disabled: boolean): Promise<void> {
   }
 }
 
+export async function ensureAndroidAppUpdatesChannel(): Promise<void> {
+  if (Platform.OS !== "android" || typeof Notifications.setNotificationChannelAsync !== "function") {
+    return;
+  }
+  const importance = Notifications.AndroidImportance?.DEFAULT ?? Notifications.AndroidImportance?.HIGH ?? 3;
+  await Notifications.setNotificationChannelAsync(APP_UPDATE_NOTIFICATION_CHANNEL, {
+    name: "App Updates",
+    importance,
+  });
+}
+
 export async function ensureAndroidReminderChannel(): Promise<void> {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("task_reminders", {
@@ -113,6 +127,7 @@ export async function ensureAndroidReminderChannel(): Promise<void> {
       lightColor: "#6366f1",
     });
   }
+  await ensureAndroidAppUpdatesChannel().catch(() => {});
   await ensureReminderNotificationCategory();
 }
 
@@ -813,6 +828,26 @@ export async function handleReminderNotificationAction(
   rawEvent: unknown,
   queryClient?: QueryClient
 ): Promise<boolean> {
+  const updateTap = extractMobileUpdateNotificationTap(rawEvent);
+  if (updateTap) {
+    const tapTargetKey =
+      updateTap.kind === "ota_update"
+        ? (updateTap.updateId ?? updateTap.kind)
+        : updateTap.kind;
+    const tapKey = getActionDedupKey(
+      rawEvent,
+      updateTap.notificationId,
+      tapTargetKey,
+      "update_tap"
+    );
+    if (shouldDeduplicateAction(tapKey, Date.now())) return false;
+    if (updateTap.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
+      await Notifications.dismissNotificationAsync(updateTap.notificationId).catch(() => {});
+    }
+    requestMobileUpdateNotificationAction(updateTap);
+    return true;
+  }
+
   const promptTap = extractSubtaskPromptNotificationTap(rawEvent);
   if (promptTap) {
     const tapKey = getActionDedupKey(rawEvent, promptTap.notificationId, promptTap.todoId, "tap");
@@ -1271,7 +1306,11 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
     typeof Notifications.getLastNotificationResponse === "function"
       ? Notifications.getLastNotificationResponse()
       : null;
-  if (launchResponse && extractSubtaskPromptNotificationTap(launchResponse)) {
+  if (
+    launchResponse &&
+    (extractSubtaskPromptNotificationTap(launchResponse) ||
+      extractMobileUpdateNotificationTap(launchResponse))
+  ) {
     if (typeof Notifications.clearLastNotificationResponse === "function") {
       Notifications.clearLastNotificationResponse();
     }

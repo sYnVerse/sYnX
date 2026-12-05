@@ -17,6 +17,7 @@ import { apiClient, onNativeUpdateRequired } from "../api/client";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 
 export const UPDATE_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
+export const SKIPPED_OTA_UPDATE_ID_KEY = "synx_skipped_ota_update_id";
 
 export interface NativeUpdateState {
   isUpdateRequired: boolean;
@@ -49,6 +50,9 @@ export interface UpdateState {
   updateError: string | null;
   runtimeVersion: string | null;
   updateId: string | null;
+  pendingUpdateId: string | null;
+  skippedOtaUpdateId: string | null;
+  skippedOtaUpdateLoaded: boolean;
   channel: string | null;
   nativeAppVersion: string | null;
   nativeBuildVersion: string | null;
@@ -157,6 +161,9 @@ let currentState: UpdateState = {
   updateError: null,
   runtimeVersion: Updates.runtimeVersion ?? null,
   updateId: Updates.updateId ?? null,
+  pendingUpdateId: null,
+  skippedOtaUpdateId: null,
+  skippedOtaUpdateLoaded: false,
   channel: Updates.channel ?? null,
   nativeAppVersion: resolveNativeAppVersion(),
   nativeBuildVersion: resolveNativeBuildVersion(),
@@ -253,6 +260,89 @@ export function clearNativeUpdateRequired(): void {
 // Wire up API client header trigger
 onNativeUpdateRequired(markNativeUpdateRequired);
 
+function resolvePendingUpdateId(
+  isPending: boolean,
+  isRollBack: boolean,
+  candidateId?: string | null
+): string | null {
+  if (!isPending) return null;
+  if (typeof candidateId === "string" && candidateId.trim()) {
+    return candidateId.trim();
+  }
+  if (isRollBack) {
+    return `rollback:${currentState.updateId ?? "embedded"}`;
+  }
+  return "pending-update";
+}
+
+let skippedHydrationPromise: Promise<string | null> | null = null;
+
+/**
+ * Loads the persisted skipped OTA update ID so the toast stays dismissed
+ * across app restarts for that specific pending update.
+ */
+export async function hydrateSkippedOtaUpdateId(): Promise<string | null> {
+  if (currentState.skippedOtaUpdateLoaded) {
+    return currentState.skippedOtaUpdateId;
+  }
+  if (!skippedHydrationPromise) {
+    skippedHydrationPromise = (async () => {
+      let stored: string | null = null;
+      try {
+        const raw = await AsyncStorage.getItem(SKIPPED_OTA_UPDATE_ID_KEY);
+        stored = raw && raw.trim() ? raw.trim() : null;
+      } catch {
+        stored = null;
+      }
+      if (
+        !currentState.skippedOtaUpdateLoaded ||
+        currentState.skippedOtaUpdateId !== stored
+      ) {
+        updateState({
+          skippedOtaUpdateId: stored,
+          skippedOtaUpdateLoaded: true,
+        });
+      }
+      return stored;
+    })().finally(() => {
+      skippedHydrationPromise = null;
+    });
+  }
+  return skippedHydrationPromise;
+}
+
+/**
+ * Marks the currently pending OTA update ID as skipped for toast prompts.
+ * The Settings tab badge and Settings Restart button stay active.
+ */
+export async function skipPendingOtaUpdateToast(updateId?: string | null): Promise<void> {
+  const targetId =
+    (typeof updateId === "string" && updateId.trim()) || currentState.pendingUpdateId;
+  if (!targetId) return;
+  try {
+    await AsyncStorage.setItem(SKIPPED_OTA_UPDATE_ID_KEY, targetId);
+  } catch {
+    // Best effort persistence.
+  }
+  updateState({
+    skippedOtaUpdateId: targetId,
+    skippedOtaUpdateLoaded: true,
+  });
+}
+
+/** Clears the persisted OTA toast skip flag (e.g. when tapped from a push notification). */
+export async function clearSkippedOtaUpdateToast(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(SKIPPED_OTA_UPDATE_ID_KEY);
+  } catch {
+    // Best effort persistence.
+  }
+  updateState({
+    skippedOtaUpdateId: null,
+    skippedOtaUpdateLoaded: true,
+  });
+}
+
 /**
  * Synchronizes native Expo Updates state (e.g. startup downloads or rollback directives)
  * from the native state machine context into the JavaScript state singleton.
@@ -266,12 +356,18 @@ export function syncNativeUpdateContext(context?: any): void {
   const isAvailable = Boolean(ctx.isUpdateAvailable);
   // Rollback readiness is only valid when an update is pending AND is a rollback (not superseded by a normal manifest)
   const isRollBack = isPending && Boolean(ctx.rollback && !ctx.downloadedManifest);
+  const candidateId =
+    ctx.downloadedManifest?.id ||
+    ctx.downloadedUpdate?.manifest?.id ||
+    ctx.downloadedUpdate?.updateId ||
+    null;
 
   const patch: Partial<UpdateState> = {};
 
   if (typeof ctx.isUpdatePending === "boolean") {
     patch.isUpdatePending = isPending;
     patch.isRollBackToEmbedded = isRollBack;
+    patch.pendingUpdateId = resolvePendingUpdateId(isPending, isRollBack, candidateId);
   }
   if (typeof ctx.isUpdateAvailable === "boolean") {
     patch.isUpdateAvailable = isAvailable;
@@ -342,11 +438,16 @@ export function bridgeNativeUpdatesState(nativeState: any): void {
     nativeState.downloadedUpdate?.type === "rollback" ||
     (!nativeState.downloadedUpdate?.manifest && nativeState.availableUpdate?.type === "rollback")
   );
+  const candidateId =
+    nativeState.downloadedUpdate?.manifest?.id ||
+    nativeState.downloadedUpdate?.updateId ||
+    null;
 
   const patch: Partial<UpdateState> = {
     isUpdatePending: isPending,
     isUpdateAvailable: isAvailable,
     isRollBackToEmbedded: isRollBack,
+    pendingUpdateId: resolvePendingUpdateId(isPending, isRollBack, candidateId),
   };
 
   if (typeof nativeState.isChecking === "boolean") {
@@ -384,6 +485,7 @@ export function useUpdatesBridge(): void {
 export function resetUpdateStateForTesting(): void {
   authoritativeUpdateRequired = null;
   lastAuthoritativeCheckAt = null;
+  skippedHydrationPromise = null;
   currentState = {
     isEnabled: Updates.isEnabled ?? false,
     isChecking: false,
@@ -397,6 +499,9 @@ export function resetUpdateStateForTesting(): void {
     updateError: null,
     runtimeVersion: Updates.runtimeVersion ?? null,
     updateId: Updates.updateId ?? null,
+    pendingUpdateId: null,
+    skippedOtaUpdateId: null,
+    skippedOtaUpdateLoaded: false,
     channel: Updates.channel ?? null,
     nativeAppVersion: resolveNativeAppVersion(),
     nativeBuildVersion: resolveNativeBuildVersion(),
@@ -417,6 +522,7 @@ export function getUpdateState(): UpdateState {
  */
 export function subscribeUpdateState(listener: StateListener): () => void {
   syncNativeUpdateContext();
+  void hydrateSkippedOtaUpdateId();
   listeners.add(listener);
   listener(currentState);
   return () => {
@@ -623,11 +729,13 @@ export async function checkForUpdate(options?: {
       const fetchResult = await Updates.fetchUpdateAsync();
       const isRollBackPending = Boolean((fetchResult as any).isRollBackToEmbedded);
       const isPending = Boolean(fetchResult.isNew || isRollBackPending);
+      const downloadedManifestId = (fetchResult as any)?.manifest?.id ?? null;
 
       updateState({
         isDownloading: false,
         isUpdatePending: isPending,
         isRollBackToEmbedded: isRollBackPending,
+        pendingUpdateId: resolvePendingUpdateId(isPending, isRollBackPending, downloadedManifestId),
       });
       const nativeResult = await nativeCheckPromise;
       return {
@@ -643,6 +751,7 @@ export async function checkForUpdate(options?: {
       isDownloading: false,
       isUpdateAvailable: false,
       isRollBackToEmbedded: false,
+      pendingUpdateId: null,
     });
     const nativeResult = await nativeCheckPromise;
     return {
@@ -703,6 +812,7 @@ export function startPeriodicUpdateService(): () => void {
 
   // Ensure native state listener is active and context is synced
   syncNativeUpdateContext();
+  void hydrateSkippedOtaUpdateId();
   const unregisterNative = registerNativeUpdatesListener();
 
   // Delayed initial check after cold launch

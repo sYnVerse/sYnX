@@ -3,6 +3,7 @@ export interface FCMMessagePayload {
   body: string;
   data?: Record<string, string>;
   categoryId?: string;
+  channelId?: string;
 }
 
 /**
@@ -38,6 +39,7 @@ export async function sendFCMPushNotification(
     }
 
     const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+    const androidChannelId = payload.channelId || "task_reminders";
     const messageBody = payload.categoryId
       ? {
           token,
@@ -45,7 +47,7 @@ export async function sendFCMPushNotification(
             title: payload.title,
             message: payload.body,
             categoryId: payload.categoryId,
-            channelId: "task_reminders",
+            channelId: androidChannelId,
             sound: "default",
             ...(payload.data || {}),
           },
@@ -64,7 +66,7 @@ export async function sendFCMPushNotification(
             priority: "high",
             notification: {
               sound: "default",
-              channel_id: "task_reminders",
+              channel_id: androidChannelId,
             },
           },
         };

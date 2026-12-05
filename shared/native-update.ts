@@ -482,3 +482,111 @@ export function isNativeUpdateExemptPath(pathname: string): boolean {
   }
   return path === "/api/v1/mobile/version" || path === "/download/android";
 }
+
+export const APP_UPDATE_NOTIFICATION_CHANNEL = "app_updates";
+export const APP_UPDATE_NOTIFICATION_KIND_OTA = "ota_update";
+export const APP_UPDATE_NOTIFICATION_KIND_NATIVE = "native_update";
+
+export type MobileUpdateNotificationTap =
+  | {
+      kind: typeof APP_UPDATE_NOTIFICATION_KIND_OTA;
+      notificationId: string;
+      channel?: string;
+      runtimeVersion?: string;
+      updateId?: string;
+    }
+  | {
+      kind: typeof APP_UPDATE_NOTIFICATION_KIND_NATIVE;
+      notificationId: string;
+      channel?: string;
+      runtimeVersion?: string;
+      downloadUrl?: string;
+    };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+/**
+ * Extracts OTA / native update navigation details when a user taps a push
+ * notification dispatched by `/api/v1/mobile/update-notify`.
+ */
+export function extractMobileUpdateNotificationTap(
+  rawEvent: unknown
+): MobileUpdateNotificationTap | null {
+  const root = asRecord(rawEvent);
+  if (!root) return null;
+  const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
+  if (!event || !nonEmptyString(event.actionIdentifier)) return null;
+
+  const notification = asRecord(event.notification);
+  const request = asRecord(notification?.request);
+  const content = asRecord(request?.content);
+  let data = asRecord(content?.data);
+  if (!data && typeof content?.dataString === "string") {
+    try {
+      data = asRecord(JSON.parse(content.dataString));
+    } catch {
+      data = null;
+    }
+  }
+  if (!data) return null;
+
+  const notificationId = typeof request?.identifier === "string" ? request.identifier : "";
+  const channel = nonEmptyString(data.channel);
+  const runtimeVersion = nonEmptyString(data.runtimeVersion);
+
+  if (data.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
+    const updateId = nonEmptyString(data.updateId);
+    return {
+      kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+      notificationId,
+      ...(channel ? { channel } : {}),
+      ...(runtimeVersion ? { runtimeVersion } : {}),
+      ...(updateId ? { updateId } : {}),
+    };
+  }
+
+  if (data.kind === APP_UPDATE_NOTIFICATION_KIND_NATIVE) {
+    const downloadUrl = nonEmptyString(data.downloadUrl);
+    return {
+      kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+      notificationId,
+      ...(channel ? { channel } : {}),
+      ...(runtimeVersion ? { runtimeVersion } : {}),
+      ...(downloadUrl ? { downloadUrl } : {}),
+    };
+  }
+
+  return null;
+}
+
+export function shouldShowSettingsUpdateBadge(input: {
+  isUpdatePending: boolean;
+  isNativeUpdateRequired: boolean;
+}): boolean {
+  return Boolean(input.isUpdatePending || input.isNativeUpdateRequired);
+}
+
+export function shouldShowPendingOtaToast(input: {
+  isUpdatePending: boolean;
+  pendingUpdateId: string | null | undefined;
+  skippedUpdateId: string | null | undefined;
+  isNativeBlocking?: boolean;
+}): boolean {
+  if (!input.isUpdatePending || input.isNativeBlocking) {
+    return false;
+  }
+  const pendingId = nonEmptyString(input.pendingUpdateId);
+  if (!pendingId) {
+    return false;
+  }
+  const skippedId = nonEmptyString(input.skippedUpdateId);
+  return !skippedId || skippedId !== pendingId;
+}
