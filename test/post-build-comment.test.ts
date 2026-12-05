@@ -4,6 +4,7 @@ import {
   body,
   main,
   parseUpdateRuntimeVersion,
+  fetchBuildArtifactUrl,
   normalizePrivateKey,
   loadPrivateKey,
   createAppJwt,
@@ -172,6 +173,63 @@ describe("post-build-comment script", () => {
       expect(output).toContain("[Workflow run](https://expo.dev/workflows/wf-fail)");
       expect(output).toContain("- Native Runtime Fingerprint: `fp-fail`");
       expect(output).toContain("Commit `aaaa111`");
+    });
+
+    it("uses direct APK artifact URL for link and QR code when BUILD_ARTIFACT_URL is set", () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
+      const output = body({
+        BUILD_ID: "bld-555-666",
+        BUILD_STATUS: "success",
+        BUILD_ARTIFACT_URL: apkUrl,
+        APP_VERSION: "3.9.0",
+        APP_BUILD_VERSION: "31",
+        RUNTIME_VERSION: "native-runtime-abc",
+        COMMIT_SHA: "fedcba0987654321",
+      });
+
+      expect(output).toContain(`**[Download APK](${apkUrl})**`);
+      expect(output).toContain(encodeURIComponent(apkUrl));
+      expect(output).not.toContain("expo.dev/accounts/chris-tran/projects/synx/builds");
+    });
+
+    it("uses direct APK artifact URL for Base Preview Build in OTA comments when MATCHED_BUILD_ARTIFACT_URL is set", () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
+      const output = body({
+        UPDATE_ID: "grp-456-abc",
+        UPDATES_JSON: JSON.stringify([{ runtimeVersion: "rt-123" }]),
+        RUNTIME_VERSION: "rt-123",
+        MATCHED_BUILD_ID: "build-111-222",
+        MATCHED_BUILD_ARTIFACT_URL: apkUrl,
+      });
+
+      expect(output).toContain(`- **Base Preview Build**: [build-11](${apkUrl})`);
+      expect(output).not.toContain("expo.dev/accounts/chris-tran/projects/synx/builds");
+    });
+  });
+
+  describe("fetchBuildArtifactUrl", () => {
+    it("extracts artifacts.buildUrl from eas build:view --json", () => {
+      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
+      const execMock = vi.fn().mockReturnValue(
+        JSON.stringify({ id: "bld-1", artifacts: { buildUrl: apkUrl } })
+      );
+
+      expect(fetchBuildArtifactUrl("bld-1", execMock)).toBe(apkUrl);
+      expect(execMock).toHaveBeenCalledWith(
+        "eas",
+        ["build:view", "bld-1", "--json"],
+        expect.objectContaining({ encoding: "utf8" })
+      );
+    });
+
+    it("returns null gracefully when eas build:view fails", () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const execMock = vi.fn().mockImplementation(() => {
+        throw new Error("eas not found");
+      });
+
+      expect(fetchBuildArtifactUrl("bld-1", execMock)).toBeNull();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Could not resolve artifact URL"));
     });
   });
 

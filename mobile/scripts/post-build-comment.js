@@ -25,6 +25,23 @@ const INVALID_PRIVATE_KEY_CODE = "INVALID_GITHUB_APP_PRIVATE_KEY";
 const EXPO_BUILDS = "https://expo.dev/accounts/chris-tran/projects/synx/builds";
 const GITHUB_API_BASE = "https://api.github.com";
 
+function fetchBuildArtifactUrl(buildId, exec) {
+  if (!buildId) return null;
+  try {
+    const run = exec || require("child_process").execFileSync;
+    const raw = run("eas", ["build:view", buildId, "--json"], {
+      encoding: "utf8",
+      timeout: 15000,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const parsed = JSON.parse(raw);
+    return parsed?.artifacts?.buildUrl || parsed?.artifacts?.applicationArchiveUrl || null;
+  } catch (err) {
+    console.warn(`Could not resolve artifact URL for build ${buildId}: ${err.message}`);
+    return null;
+  }
+}
+
 function githubHeaders(token, extra = {}) {
   return {
     Accept: "application/vnd.github+json",
@@ -250,6 +267,7 @@ function body(env = process.env) {
   const {
     BUILD_ID,
     BUILD_STATUS,
+    BUILD_ARTIFACT_URL,
     APP_VERSION,
     APP_BUILD_VERSION,
     COMMIT_SHA,
@@ -262,12 +280,16 @@ function body(env = process.env) {
     FINGERPRINT_HASH,
     MATCHED_RUNTIME_VERSION,
     MATCHED_BUILD_ID,
+    MATCHED_BUILD_ARTIFACT_URL,
   } = env;
 
   const publishedRuntime = parseUpdateRuntimeVersion(UPDATES_JSON);
   const expectedRuntime = MATCHED_RUNTIME_VERSION || FINGERPRINT_HASH || RUNTIME_VERSION;
   const runtimeVersion = publishedRuntime || expectedRuntime;
   const commitShort = (COMMIT_SHA || "").slice(0, 7);
+
+  const matchedBuildUrl =
+    MATCHED_BUILD_ARTIFACT_URL || (MATCHED_BUILD_ID ? `${expoBuilds}/${MATCHED_BUILD_ID}` : null);
 
   // 1. Successful OTA update published
   if (UPDATE_ID) {
@@ -280,7 +302,7 @@ function body(env = process.env) {
         `- **Published Runtime**: \`${publishedRuntime}\``,
         `- **Expected Runtime (Preview APK)**: \`${expectedRuntime}\``,
         `- **Update Group ID**: \`${UPDATE_ID}\``,
-        MATCHED_BUILD_ID ? `- **Base Preview Build**: [${MATCHED_BUILD_ID.slice(0, 8)}](${expoBuilds}/${MATCHED_BUILD_ID})` : null,
+        matchedBuildUrl ? `- **Base Preview Build**: [${MATCHED_BUILD_ID.slice(0, 8)}](${matchedBuildUrl})` : null,
         "",
         "⚠️ **Warning**: The published update targets a runtime version that does not match the native preview APK. Installed preview devices will not download this update.",
       ];
@@ -296,7 +318,7 @@ function body(env = process.env) {
       `- **Channel**: \`${UPDATE_CHANNEL || "preview"}\``,
       runtimeVersion ? `- **Runtime Version**: \`${runtimeVersion}\`` : null,
       `- **Update Group ID**: \`${UPDATE_ID}\``,
-      MATCHED_BUILD_ID ? `- **Base Preview Build**: [${MATCHED_BUILD_ID.slice(0, 8)}](${expoBuilds}/${MATCHED_BUILD_ID})` : null,
+      matchedBuildUrl ? `- **Base Preview Build**: [${MATCHED_BUILD_ID.slice(0, 8)}](${matchedBuildUrl})` : null,
       "",
       "Devices running the preview build will automatically receive this update on next app launch, or you can check immediately via **Settings > About & Release Notes > Check for updates**.",
     ];
@@ -322,17 +344,21 @@ function body(env = process.env) {
 
   // 3. Android APK build succeeded or failed
   const ok = BUILD_STATUS === "success" && BUILD_ID;
-  const buildUrl = BUILD_ID ? `${expoBuilds}/${BUILD_ID}` : null;
-  const qrUrl = buildUrl
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(buildUrl)}`
+  const buildPageUrl = BUILD_ID ? `${expoBuilds}/${BUILD_ID}` : null;
+  const downloadUrl = BUILD_ARTIFACT_URL || buildPageUrl;
+  const qrUrl = downloadUrl
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(downloadUrl)}`
     : null;
   const version = APP_VERSION ? `v${APP_VERSION}${APP_BUILD_VERSION ? ` (${APP_BUILD_VERSION})` : ""}` : "";
+  const linkLabel = BUILD_ARTIFACT_URL
+    ? "Download APK"
+    : "Open build page to install or download the APK";
 
   const lines = ok
     ? [
         `### 📱 Android preview build ready ${version}`.trim(),
         "",
-        `**[Open build page to install or download the APK](${buildUrl})**`,
+        `**[${linkLabel}](${downloadUrl})**`,
         "",
         `![Scan to install APK](${qrUrl})`,
         "",
@@ -341,7 +367,7 @@ function body(env = process.env) {
     : [
         `### ❌ Android preview build ${BUILD_STATUS || "failed"}`,
         "",
-        buildUrl ? `[Build logs](${buildUrl})` : null,
+        buildPageUrl ? `[Build logs](${buildPageUrl})` : null,
         WORKFLOW_URL ? `[Workflow run](${WORKFLOW_URL})` : null,
       ];
 
@@ -372,14 +398,21 @@ async function main(env = process.env) {
     return;
   }
   const token = auth.token;
-  const pulls = await gh(`/commits/${commitSha}/pulls`, {}, env, token);
+  const resolvedEnv = { ...env };
+  if (resolvedEnv.BUILD_STATUS === "success" && resolvedEnv.BUILD_ID && !resolvedEnv.BUILD_ARTIFACT_URL) {
+    resolvedEnv.BUILD_ARTIFACT_URL = fetchBuildArtifactUrl(resolvedEnv.BUILD_ID) || "";
+  }
+  if (resolvedEnv.UPDATE_ID && resolvedEnv.MATCHED_BUILD_ID && !resolvedEnv.MATCHED_BUILD_ARTIFACT_URL) {
+    resolvedEnv.MATCHED_BUILD_ARTIFACT_URL = fetchBuildArtifactUrl(resolvedEnv.MATCHED_BUILD_ID) || "";
+  }
+  const pulls = await gh(`/commits/${commitSha}/pulls`, {}, resolvedEnv, token);
   const pr = pulls.find((p) => p.merged_at) || pulls[0];
-  const commentBody = body(env);
+  const commentBody = body(resolvedEnv);
   if (pr) {
     const c = await gh(
       `/issues/${pr.number}/comments`,
       { method: "POST", body: JSON.stringify({ body: commentBody }) },
-      env,
+      resolvedEnv,
       token
     );
     console.log(`Commented on pull request (${auth.source}): ${c.html_url}`);
@@ -387,7 +420,7 @@ async function main(env = process.env) {
     const c = await gh(
       `/commits/${commitSha}/comments`,
       { method: "POST", body: JSON.stringify({ body: commentBody }) },
-      env,
+      resolvedEnv,
       token
     );
     console.log(`Commented on commit (${auth.source}): ${c.html_url}`);
@@ -414,6 +447,7 @@ module.exports = {
   main,
   gh,
   parseUpdateRuntimeVersion,
+  fetchBuildArtifactUrl,
   normalizePrivateKey,
   loadPrivateKey,
   createAppJwt,
