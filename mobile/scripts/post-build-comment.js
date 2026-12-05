@@ -18,8 +18,10 @@
  * Skips (without failing the workflow) when no credentials are configured.
  */
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 
 const DEFAULT_REPO = "sYnVerse/sYnX";
+const INVALID_PRIVATE_KEY_CODE = "INVALID_GITHUB_APP_PRIVATE_KEY";
 const EXPO_BUILDS = "https://expo.dev/accounts/chris-tran/projects/synx/builds";
 const GITHUB_API_BASE = "https://api.github.com";
 
@@ -32,9 +34,79 @@ function githubHeaders(token, extra = {}) {
   };
 }
 
-/** Normalizes a PEM private key from env vars (expanding escaped `\n` newlines). */
+const PEM_BLOCK_RE = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/;
+
+/**
+ * Normalizes a PEM private key copied into an env var. Secret UIs and .env files
+ * often mangle multi-line values, so this accepts:
+ *   - escaped `\n` / `\r\n` sequences and Windows CRLF line endings
+ *   - surrounding single or double quotes
+ *   - a base64-encoded PEM (one line, no BEGIN marker)
+ *   - a PEM collapsed onto one line (newlines turned into spaces), by rebuilding
+ *     the body into standard 64-character lines
+ */
 function normalizePrivateKey(rawKey) {
-  return String(rawKey || "").replace(/\\n/g, "\n").trim();
+  let key = String(rawKey || "").trim();
+
+  const quoted =
+    key.length >= 2 &&
+    ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'")));
+  if (quoted) key = key.slice(1, -1).trim();
+
+  key = key.replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\r\n?/g, "\n");
+
+  if (!key.includes("-----BEGIN") && /^[A-Za-z0-9+/=\s]+$/.test(key)) {
+    const decoded = Buffer.from(key.replace(/\s+/g, ""), "base64").toString("utf8");
+    if (decoded.includes("-----BEGIN")) {
+      key = decoded.replace(/\r\n?/g, "\n").trim();
+    }
+  }
+
+  const match = key.match(PEM_BLOCK_RE);
+  // Encrypted PEMs carry "Proc-Type:" headers that must keep their own lines.
+  if (match && !match[2].includes(":")) {
+    const label = match[1].trim();
+    const bodyLines = match[2].replace(/\s+/g, "").match(/.{1,64}/g) || [];
+    key = `-----BEGIN ${label}-----\n${bodyLines.join("\n")}\n-----END ${label}-----`;
+  }
+
+  return key.trim();
+}
+
+/**
+ * Returns the raw private key from an env value. EAS "file" environment variables
+ * hold a path to the uploaded file instead of its contents, so read it when the
+ * value is an existing file path rather than PEM text.
+ */
+function loadPrivateKey(rawValue, fsImpl = fs) {
+  const value = String(rawValue || "").trim();
+  if (!value || value.includes("-----BEGIN")) return value;
+  const looksLikePath = /^(\/|\.{1,2}[\\/]|[A-Za-z]:[\\/]|~[\\/])/.test(value) || /\.pem$/i.test(value);
+  if (looksLikePath) {
+    try {
+      if (fsImpl.existsSync(value)) return fsImpl.readFileSync(value, "utf8");
+    } catch {
+      // Fall through and treat the value as key text.
+    }
+  }
+  return value;
+}
+
+/** Parses the PEM into a KeyObject, throwing a clear (secret-free) error when it can't. */
+function parsePrivateKey(normalizedKey) {
+  try {
+    return crypto.createPrivateKey(normalizedKey);
+  } catch (err) {
+    const hasMarker = normalizedKey.includes("-----BEGIN");
+    const hint = hasMarker
+      ? "The PEM markers are present but the key body didn't decode; the value may be truncated or not the GitHub App's private key."
+      : "No '-----BEGIN ... PRIVATE KEY-----' marker was found; store the full .pem contents (or its base64 encoding).";
+    const error = new Error(
+      `GitHub App private key (SYNX_GITHUB_APP_PRIVATE_KEY) could not be parsed (${err.code || err.message}). ${hint}`
+    );
+    error.code = INVALID_PRIVATE_KEY_CODE;
+    throw error;
+  }
 }
 
 function base64UrlEncode(input) {
@@ -47,6 +119,7 @@ function createAppJwt(appId, privateKeyPem, nowSec = Math.floor(Date.now() / 100
   const normalizedKey = normalizePrivateKey(privateKeyPem);
   if (!normalizedId) throw new Error("GitHub App ID is required to create JWT");
   if (!normalizedKey) throw new Error("GitHub App private key is required to create JWT");
+  const keyObject = parsePrivateKey(normalizedKey);
 
   const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const payload = base64UrlEncode(
@@ -60,7 +133,7 @@ function createAppJwt(appId, privateKeyPem, nowSec = Math.floor(Date.now() / 100
   const signer = crypto.createSign("RSA-SHA256");
   signer.update(signingInput);
   signer.end();
-  const signature = signer.sign(normalizedKey).toString("base64url");
+  const signature = signer.sign(keyObject).toString("base64url");
   return `${signingInput}.${signature}`;
 }
 
@@ -91,13 +164,27 @@ async function resolveInstallationId(jwt, repo, env = process.env, fetchImpl = g
  * Resolves a GitHub token from App credentials (preferred) or PAT fallback.
  * Returns `{ token, source }` or `null` when neither credential set is present.
  */
-async function getInstallationToken(env = process.env, fetchImpl = globalThis.fetch) {
+async function getInstallationToken(env = process.env, fetchImpl = globalThis.fetch, fsImpl = fs) {
   const appId = (env.SYNX_GITHUB_APP_ID || env.GITHUB_APP_ID || "").trim();
-  const privateKey = (env.SYNX_GITHUB_APP_PRIVATE_KEY || env.GITHUB_APP_PRIVATE_KEY || "").trim();
+  const privateKey = loadPrivateKey(
+    env.SYNX_GITHUB_APP_PRIVATE_KEY || env.GITHUB_APP_PRIVATE_KEY || "",
+    fsImpl
+  ).trim();
+  const pat = (env.SYNX_GITHUB_COMMENT_TOKEN || "").trim();
 
   if (appId && privateKey) {
     const repo = env.GITHUB_REPOSITORY || DEFAULT_REPO;
-    const jwt = createAppJwt(appId, privateKey);
+    let jwt;
+    try {
+      jwt = createAppJwt(appId, privateKey);
+    } catch (err) {
+      // A malformed key shouldn't block commenting when a PAT fallback exists.
+      if (err && err.code === INVALID_PRIVATE_KEY_CODE && pat) {
+        console.warn(`${err.message} Falling back to SYNX_GITHUB_COMMENT_TOKEN.`);
+        return { token: pat, source: "pat" };
+      }
+      throw err;
+    }
     const installationId = await resolveInstallationId(jwt, repo, env, fetchImpl);
     const path = `/app/installations/${installationId}/access_tokens`;
     const res = await fetchImpl(`${GITHUB_API_BASE}${path}`, {
@@ -114,7 +201,6 @@ async function getInstallationToken(env = process.env, fetchImpl = globalThis.fe
     return { token: data.token, source: "github-app" };
   }
 
-  const pat = (env.SYNX_GITHUB_COMMENT_TOKEN || "").trim();
   if (pat) {
     return { token: pat, source: "pat" };
   }
@@ -329,7 +415,9 @@ module.exports = {
   gh,
   parseUpdateRuntimeVersion,
   normalizePrivateKey,
+  loadPrivateKey,
   createAppJwt,
   resolveInstallationId,
   getInstallationToken,
+  INVALID_PRIVATE_KEY_CODE,
 };
