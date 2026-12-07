@@ -12,9 +12,14 @@ export type TabType = "tasks" | "calendar" | "lists" | "settings";
 interface FloatingTabBarProps {
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
+  settingsBadge?: boolean;
 }
 
-export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({ activeTab, onTabChange }) => {
+export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
+  activeTab,
+  onTabChange,
+  settingsBadge = false,
+}) => {
   const insets = useSafeAreaInsets();
   const { theme, resolvedMode, hapticsEnabled } = useTheme();
 
@@ -51,12 +56,13 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({ activeTab, onTab
       >
         {tabs.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
+          const showBadge = id === "settings" && settingsBadge;
           return (
             <TouchableOpacity
               key={id}
               activeOpacity={0.7}
               accessibilityRole="tab"
-              accessibilityLabel={label}
+              accessibilityLabel={showBadge ? `${label}, update available` : label}
               accessibilityState={{ selected: isActive }}
               style={[
                 styles.tabItem,
@@ -64,11 +70,25 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({ activeTab, onTab
               ]}
               onPress={() => handlePress(id)}
             >
-              <Icon
-                size={20}
-                color={isActive ? theme.accent : theme.textMuted}
-                strokeWidth={isActive ? 2.5 : 1.8}
-              />
+              <View style={styles.iconWrap}>
+                <Icon
+                  size={20}
+                  color={isActive ? theme.accent : theme.textMuted}
+                  strokeWidth={isActive ? 2.5 : 1.8}
+                />
+                {showBadge ? (
+                  <View
+                    testID="settings-tab-update-badge"
+                    style={[
+                      styles.badgeDot,
+                      {
+                        backgroundColor: theme.accent,
+                        borderColor: theme.surface,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
               <Text
                 style={[
                   styles.tabLabel,
@@ -122,6 +142,18 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: 16,
     gap: 4,
+  },
+  iconWrap: {
+    position: "relative",
+  },
+  badgeDot: {
+    position: "absolute",
+    top: -2,
+    right: -4,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    borderWidth: 1.5,
   },
   activeTabItem: {
     borderRadius: 16,

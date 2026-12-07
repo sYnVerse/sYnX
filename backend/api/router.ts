@@ -14,6 +14,7 @@ import * as listArchive from "./v1/lists.$id.archive";
 import * as listActivity from "./v1/lists.$id.activity";
 import * as listShareMode from "./v1/lists.$id.share-mode";
 import * as listShared from "./v1/lists.$id.shared";
+import * as mobileUpdateNotify from "./v1/mobile.update-notify";
 import * as mobileVersion from "./v1/mobile.version";
 import * as settings from "./v1/settings";
 import * as settingsDisplayNameSuggestion from "./v1/settings.display-name-suggestion";
@@ -138,6 +139,7 @@ const API_ROUTES: RegisteredApiRoute[] = [
   staticRoute("/api/v1/sessions", sessions),
 
   staticRoute("/api/v1/devices", devices),
+  staticRoute("/api/v1/mobile/update-notify", mobileUpdateNotify),
   staticRoute("/api/v1/mobile/version", mobileVersion),
   staticRoute("/api/v1/dev/test-login", devTestLogin),
 ];

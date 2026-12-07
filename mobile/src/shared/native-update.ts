@@ -482,3 +482,178 @@ export function isNativeUpdateExemptPath(pathname: string): boolean {
   }
   return path === "/api/v1/mobile/version" || path === "/download/android";
 }
+
+export const APP_UPDATE_NOTIFICATION_CHANNEL = "app_updates";
+export const APP_UPDATE_NOTIFICATION_KIND_OTA = "ota_update";
+export const APP_UPDATE_NOTIFICATION_KIND_NATIVE = "native_update";
+
+export type MobileUpdateNotificationTap =
+  | {
+      kind: typeof APP_UPDATE_NOTIFICATION_KIND_OTA;
+      notificationId: string;
+      channel?: string;
+      runtimeVersion?: string;
+      updateId?: string;
+    }
+  | {
+      kind: typeof APP_UPDATE_NOTIFICATION_KIND_NATIVE;
+      notificationId: string;
+      channel?: string;
+      runtimeVersion?: string;
+      downloadUrl?: string;
+    };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+/**
+ * Returns true only for syntactically valid `https://` URLs with a non-empty host.
+ * Used to validate native update download links on both the push notify endpoint
+ * and the mobile tap handler before calling `Linking.openURL`.
+ */
+export function isHttpsUpdateUrl(value: unknown): value is string {
+  const candidate = nonEmptyString(value);
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hosts a native update `downloadUrl` may point at: the Worker's own
+ * `/download/android` redirect and Expo/EAS artifact hosts. This is the single
+ * place to add a host; both the push notify endpoint and the mobile tap handler
+ * read it. An entry starting with `*.` matches subdomains only (not the apex).
+ */
+export const UPDATE_DOWNLOAD_ALLOWED_HOSTS: readonly string[] = [
+  "synx.christran.io",
+  "expo.dev",
+  "*.expo.dev",
+];
+
+/** Returns true when `hostname` matches an entry of the update download host allowlist. */
+export function isAllowedUpdateDownloadHost(
+  hostname: unknown,
+  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS
+): boolean {
+  if (typeof hostname !== "string") return false;
+  const host = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (!host) return false;
+  return allowedHosts.some((entry) => {
+    const pattern = entry.trim().toLowerCase();
+    if (!pattern) return false;
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(1);
+      return host.length > suffix.length && host.endsWith(suffix);
+    }
+    return host === pattern;
+  });
+}
+
+/**
+ * Returns true only for `https://` URLs on an allowed download host, with no
+ * embedded credentials and no custom port. Used to validate native update
+ * download links on the push notify endpoint and before `Linking.openURL`.
+ */
+export function isAllowedUpdateDownloadUrl(
+  value: unknown,
+  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS
+): value is string {
+  const candidate = nonEmptyString(value);
+  if (!candidate || !isHttpsUpdateUrl(candidate)) return false;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.username || parsed.password || parsed.port) return false;
+    return isAllowedUpdateDownloadHost(parsed.hostname, allowedHosts);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Extracts OTA / native update navigation details when a user taps a push
+ * notification dispatched by `/api/v1/mobile/update-notify`.
+ */
+export function extractMobileUpdateNotificationTap(
+  rawEvent: unknown
+): MobileUpdateNotificationTap | null {
+  const root = asRecord(rawEvent);
+  if (!root) return null;
+  const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
+  if (!event || !nonEmptyString(event.actionIdentifier)) return null;
+
+  const notification = asRecord(event.notification);
+  const request = asRecord(notification?.request);
+  const content = asRecord(request?.content);
+  let data = asRecord(content?.data);
+  if (!data && typeof content?.dataString === "string") {
+    try {
+      data = asRecord(JSON.parse(content.dataString));
+    } catch {
+      data = null;
+    }
+  }
+  if (!data) return null;
+
+  const notificationId = typeof request?.identifier === "string" ? request.identifier : "";
+  const channel = nonEmptyString(data.channel);
+  const runtimeVersion = nonEmptyString(data.runtimeVersion);
+
+  if (data.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
+    const updateId = nonEmptyString(data.updateId);
+    return {
+      kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+      notificationId,
+      ...(channel ? { channel } : {}),
+      ...(runtimeVersion ? { runtimeVersion } : {}),
+      ...(updateId ? { updateId } : {}),
+    };
+  }
+
+  if (data.kind === APP_UPDATE_NOTIFICATION_KIND_NATIVE) {
+    const downloadUrl = nonEmptyString(data.downloadUrl);
+    return {
+      kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+      notificationId,
+      ...(channel ? { channel } : {}),
+      ...(runtimeVersion ? { runtimeVersion } : {}),
+      ...(downloadUrl ? { downloadUrl } : {}),
+    };
+  }
+
+  return null;
+}
+
+export function shouldShowSettingsUpdateBadge(input: {
+  isUpdatePending: boolean;
+  isNativeUpdateRequired: boolean;
+}): boolean {
+  return Boolean(input.isUpdatePending || input.isNativeUpdateRequired);
+}
+
+export function shouldShowPendingOtaToast(input: {
+  isUpdatePending: boolean;
+  pendingUpdateId: string | null | undefined;
+  skippedUpdateId: string | null | undefined;
+  isNativeBlocking?: boolean;
+}): boolean {
+  if (!input.isUpdatePending || input.isNativeBlocking) {
+    return false;
+  }
+  const pendingId = nonEmptyString(input.pendingUpdateId);
+  if (!pendingId) {
+    return false;
+  }
+  const skippedId = nonEmptyString(input.skippedUpdateId);
+  return !skippedId || skippedId !== pendingId;
+}

@@ -2,10 +2,17 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import * as v from "valibot";
-import { RegisterDeviceTokenSchema } from "@synx/shared";
+import { RegisterDeviceTokenSchema, parseBuildNumber } from "@synx/shared";
 
 /** FCM and APNs tokens are a few hundred characters at most. */
 const MAX_PUSH_TOKEN_LENGTH = 1024;
+
+/** Trims a metadata string and drops it when empty or longer than the stored-field limit. */
+function trimNonEmpty(value: unknown, maxLength = 128): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= maxLength ? trimmed : null;
+}
 
 /** Parsed DELETE payload for unregistering one or all accounts for a device token. */
 interface PushDeleteRequest {
@@ -107,16 +114,47 @@ export async function action({ request, context }: ApiRouteArgs) {
       const parsed = v.parse(RegisterDeviceTokenSchema, body);
       const id = crypto.randomUUID();
       const updatedAt = Date.now();
+      const rawChannel =
+        trimNonEmpty(parsed.channel, 64) ??
+        trimNonEmpty(request.headers.get("X-sYnX-Channel"), 64);
+      const channel = rawChannel ? rawChannel.toLowerCase() : null;
+      const runtimeVersion =
+        trimNonEmpty(parsed.runtimeVersion, 128) ??
+        trimNonEmpty(request.headers.get("X-sYnX-Runtime-Version"), 128);
+      const appVersion =
+        trimNonEmpty(parsed.appVersion, 64) ??
+        trimNonEmpty(request.headers.get("X-sYnX-Client-Version"), 64);
+      const buildVersion =
+        parsed.buildVersion ??
+        parseBuildNumber(
+          request.headers.get("X-App-Build") ||
+            request.headers.get("X-sYnX-Build-Number") ||
+            request.headers.get("X-sYnX-Binary-Version")
+        );
 
       await db
         .prepare(
-          `INSERT INTO device_tokens (id, user_id, token, platform, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+          `INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id, token) DO UPDATE SET
              platform = excluded.platform,
-             updated_at = excluded.updated_at`
+             updated_at = excluded.updated_at,
+             channel = COALESCE(excluded.channel, device_tokens.channel),
+             runtime_version = COALESCE(excluded.runtime_version, device_tokens.runtime_version),
+             app_version = COALESCE(excluded.app_version, device_tokens.app_version),
+             build_version = COALESCE(excluded.build_version, device_tokens.build_version)`
         )
-        .bind(id, user.userId, parsed.token, parsed.platform, updatedAt)
+        .bind(
+          id,
+          user.userId,
+          parsed.token,
+          parsed.platform,
+          updatedAt,
+          channel,
+          runtimeVersion,
+          appVersion,
+          buildVersion
+        )
         .run();
 
       return Response.json({ success: true }, { status: 201 });

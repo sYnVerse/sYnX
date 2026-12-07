@@ -150,6 +150,7 @@ import {
   REMINDER_NOTIFICATION_TASK,
   SYNX_PENDING_NOTIFICATION_OPS_KEY,
   drainAndReplayPendingNotificationOps,
+  ensureAndroidReminderChannel,
   ensureReminderNotificationCategory,
   handleReminderNotificationAction,
   resetNotificationActionDedupForTests,
@@ -165,7 +166,14 @@ import {
   extractSubtaskPromptNotificationTap,
   parseDeepLinkUrl,
   subtaskPromptNotificationIdentifier,
+  APP_UPDATE_NOTIFICATION_CHANNEL,
+  APP_UPDATE_NOTIFICATION_KIND_OTA,
+  APP_UPDATE_NOTIFICATION_KIND_NATIVE,
 } from "../shared";
+import {
+  subscribeToUpdateNotificationRequests,
+  resetUpdateNotificationRequestsForTests,
+} from "../mobile/src/services/updateNotificationRequests";
 
 describe("mobile reminder notification Complete & Snooze actions (#110)", () => {
   beforeEach(() => {
@@ -1200,5 +1208,74 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
     expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/parent-1/completed", {
       completed: true,
     });
+  });
+
+  it("routes OTA and native update notification taps through updateNotificationRequests", async () => {
+    resetUpdateNotificationRequestsForTests();
+    const received: any[] = [];
+    const unsub = subscribeToUpdateNotificationRequests((tap) => {
+      received.push(tap);
+    });
+
+    const otaHandled = await handleReminderNotificationAction({
+      actionIdentifier: mocks.notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: {
+        date: 1_700_200_001_000,
+        request: {
+          identifier: "ota-notif-1",
+          content: {
+            data: {
+              kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+              channel: "preview",
+              runtimeVersion: "fp-1",
+              updateId: "upd-1",
+            },
+          },
+        },
+      },
+    });
+    expect(otaHandled).toBe(true);
+
+    const nativeHandled = await handleReminderNotificationAction({
+      actionIdentifier: mocks.notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: {
+        date: 1_700_200_002_000,
+        request: {
+          identifier: "native-notif-1",
+          content: {
+            data: {
+              kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+              channel: "preview",
+              downloadUrl: "https://expo.dev/artifacts/eas/new.apk",
+            },
+          },
+        },
+      },
+    });
+    expect(nativeHandled).toBe(true);
+    expect(received).toEqual([
+      {
+        kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
+        notificationId: "ota-notif-1",
+        channel: "preview",
+        runtimeVersion: "fp-1",
+        updateId: "upd-1",
+      },
+      {
+        kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+        notificationId: "native-notif-1",
+        channel: "preview",
+        downloadUrl: "https://expo.dev/artifacts/eas/new.apk",
+      },
+    ]);
+
+    await ensureAndroidReminderChannel();
+    expect(mocks.notifications.setNotificationChannelAsync).toHaveBeenCalledWith(
+      APP_UPDATE_NOTIFICATION_CHANNEL,
+      expect.objectContaining({ name: "App Updates" })
+    );
+
+    unsub();
+    resetUpdateNotificationRequestsForTests();
   });
 });

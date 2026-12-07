@@ -104,3 +104,24 @@ jobs:
       - uses: eas/checkout
       - name: Comment on the merged pull request
         run: node scripts/post-build-comment.js
+
+  notify_mobile_devices:
+    name: Notify preview devices of new OTA or APK build
+    after: [fingerprint, get_android_build, build_android_preview, publish_android_preview, update_android_download_url]
+    if: ${{ (after.publish_android_preview.status == 'success' && after.publish_android_preview.outputs.first_update_group_id) || (after.build_android_preview.status == 'success' && after.build_android_preview.outputs.build_id) }}
+    environment: preview
+    env:
+      BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
+      BUILD_STATUS: ${{ after.build_android_preview.status || '' }}
+      APP_VERSION: ${{ after.build_android_preview.outputs.app_version || after.get_android_build.outputs.app_version || '' }}
+      APP_BUILD_VERSION: ${{ after.build_android_preview.outputs.app_build_version || after.get_android_build.outputs.app_build_version || '' }}
+      RUNTIME_VERSION: ${{ after.build_android_preview.outputs.runtime_version || '' }}
+      MATCHED_RUNTIME_VERSION: ${{ after.get_android_build.outputs.runtime_version || '' }}
+      FINGERPRINT_HASH: ${{ after.fingerprint.outputs.android_fingerprint_hash || '' }}
+      UPDATE_ID: ${{ after.publish_android_preview.outputs.first_update_group_id || '' }}
+      UPDATES_JSON: ${{ after.publish_android_preview.outputs.updates_json || '' }}
+      UPDATE_CHANNEL: preview
+    steps:
+      - uses: eas/checkout
+      - name: Send update push notification to registered devices
+        run: node scripts/notify-mobile-update.js

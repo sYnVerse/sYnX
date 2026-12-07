@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-06",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Receive push notifications when a new over-the-air update or native build is published, plus an in-app restart prompt with Skip support and a Settings tab update badge.",
+      },
+    ],
+  },
+  {
+    version: "v4.1.0",
     date: "2026-12-04",
     title: "What's new?",
     changes: [

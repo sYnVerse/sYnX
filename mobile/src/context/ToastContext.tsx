@@ -14,8 +14,9 @@ export interface ToastAction {
 }
 
 export interface ToastOptions {
+  id?: string;
   actions?: ToastAction[];
-  durationMs?: number;
+  durationMs?: number | null;
 }
 
 interface ToastState {
@@ -28,7 +29,7 @@ interface ToastContextType {
   showToast: (message: string, tone?: ToastTone, options?: ToastOptions) => void;
   showError: (message: string, options?: ToastOptions) => void;
   showSuccess: (message: string, options?: ToastOptions) => void;
-  dismissToast: () => void;
+  dismissToast: (onlyId?: string) => void;
 }
 
 const ToastContext = createContext<ToastContextType>({
@@ -46,8 +47,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [opacity] = useState(() => new Animated.Value(0));
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastSeqRef = useRef(0);
+  const activeToastIdRef = useRef<string | undefined>(undefined);
 
-  const dismissToast = useCallback(() => {
+  const dismissToast = useCallback((onlyId?: string) => {
+    if (onlyId !== undefined && activeToastIdRef.current !== onlyId) {
+      return;
+    }
+    activeToastIdRef.current = undefined;
     if (hideTimer.current) {
       clearTimeout(hideTimer.current);
       hideTimer.current = null;
@@ -62,22 +68,31 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "info", options?: ToastOptions) => {
-      if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
       const seq = ++toastSeqRef.current;
+      activeToastIdRef.current = options?.id;
       setToast({ message, tone, actions: options?.actions });
       opacity.setValue(0);
       Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }).start();
       const timeoutMs =
-        options?.durationMs ?? (options?.actions?.length ? 6500 : 3200);
-      hideTimer.current = setTimeout(() => {
-        if (toastSeqRef.current !== seq) return;
-        const fadeSeq = ++toastSeqRef.current;
-        Animated.timing(opacity, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => {
-          if (toastSeqRef.current === fadeSeq) {
-            setToast(null);
-          }
-        });
-      }, timeoutMs);
+        options?.durationMs === null
+          ? null
+          : options?.durationMs ?? (options?.actions?.length ? 6500 : 3200);
+      if (timeoutMs !== null) {
+        hideTimer.current = setTimeout(() => {
+          if (toastSeqRef.current !== seq) return;
+          activeToastIdRef.current = undefined;
+          const fadeSeq = ++toastSeqRef.current;
+          Animated.timing(opacity, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => {
+            if (toastSeqRef.current === fadeSeq) {
+              setToast(null);
+            }
+          });
+        }, timeoutMs);
+      }
     },
     [opacity]
   );
