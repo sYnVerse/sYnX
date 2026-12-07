@@ -300,7 +300,7 @@ describe("OTA and native build push notifications", () => {
     fetchSpy.mockRestore();
   });
 
-  it("sends native_build pushes only to preview devices with an older buildVersion or mismatched runtimeVersion", async () => {
+  it("sends native_build pushes only to preview devices with an older or unknown buildVersion", async () => {
     const serviceAccountJson = await makeTempServiceAccountJson();
     const sentTokens: string[] = [];
     const sentPayloads: any[] = [];
@@ -309,8 +309,8 @@ describe("OTA and native build push notifications", () => {
       "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
     // Older buildVersion -> targeted
     await env.DB.prepare(insert).bind("d1", "u1", "tok-older-build", "android", 100, "preview", "fp-new", "4.1.0", 30).run();
-    // Mismatched runtimeVersion -> targeted
-    await env.DB.prepare(insert).bind("d2", "u2", "tok-older-rt", "android", 100, "preview", "fp-old", "4.2.0", 32).run();
+    // Unknown build number with a mismatched runtimeVersion -> targeted
+    await env.DB.prepare(insert).bind("d2", "u2", "tok-unknown-build-rt", "android", 100, "preview", "fp-old", "4.2.0", null).run();
     // Already up-to-date -> NOT targeted
     await env.DB.prepare(insert).bind("d3", "u3", "tok-current", "android", 100, "preview", "fp-new", "4.2.0", 32).run();
     // Production -> NOT targeted
@@ -358,7 +358,7 @@ describe("OTA and native build push notifications", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ targeted: 2, sent: 2, failed: 0 });
-    expect(sentTokens.sort()).toEqual(["tok-older-build", "tok-older-rt"]);
+    expect(sentTokens.sort()).toEqual(["tok-older-build", "tok-unknown-build-rt"]);
     expect(sentPayloads[0].message.data).toEqual({
       kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
       channel: "preview",
@@ -368,6 +368,95 @@ describe("OTA and native build push notifications", () => {
       buildVersion: "32",
     });
     fetchSpy.mockRestore();
+  });
+
+  it("never sends native_build pushes to devices with an equal or newer buildVersion, even on a different runtime", async () => {
+    const insert =
+      "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    await env.DB.prepare(insert).bind("e1", "u1", "tok-equal-other-rt", "android", 100, "preview", "fp-other", "4.2.0", 40).run();
+    await env.DB.prepare(insert).bind("e2", "u2", "tok-newer-other-rt", "android", 100, "preview", "fp-other", "4.3.0", 41).run();
+    await env.DB.prepare(insert).bind("e3", "u3", "tok-equal-same-rt", "android", 100, "preview", "fp-new", "4.2.0", 40).run();
+    await env.DB.prepare(insert).bind("e4", "u4", "tok-older-same-rt", "android", 100, "preview", "fp-new", "4.1.0", 39).run();
+    await env.DB.prepare(insert).bind("e5", "u5", "tok-older-other-rt", "android", 100, "preview", "fp-other", "4.1.0", 38).run();
+
+    const sentTokens: string[] = [];
+    const serviceAccountJson = await makeTempServiceAccountJson();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const target = new URL(typeof url === "string" ? url : url.toString());
+      if (target.hostname === "oauth2.googleapis.com") {
+        return new Response(JSON.stringify({ access_token: "ya29.test" }), { status: 200 });
+      }
+      if (target.hostname === "fcm.googleapis.com") {
+        sentTokens.push(JSON.parse(String(init?.body)).message.token);
+        return new Response(JSON.stringify({ name: "msg/3" }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${target.toString()}`);
+    });
+
+    const res = await postNotify(
+      {
+        kind: "native_build",
+        platform: "android",
+        channel: "preview",
+        runtimeVersion: "fp-new",
+        buildVersion: 40,
+        downloadUrl: "https://expo.dev/artifacts/eas/build-40.apk",
+      },
+      { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ targeted: 2, sent: 2, failed: 0 });
+    expect(sentTokens.sort()).toEqual(["tok-older-other-rt", "tok-older-same-rt"]);
+  });
+
+  it("skips devices on excluded runtimes for native_build pushes so they only get the OTA push", async () => {
+    const insert =
+      "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    // Older native build on the runtime that is also receiving an OTA -> OTA only
+    await env.DB.prepare(insert).bind("x1", "u1", "tok-ota-runtime", "android", 100, "preview", "fp-ota", "4.1.0", 30).run();
+    // Older native build on a different runtime -> needs the new APK
+    await env.DB.prepare(insert).bind("x2", "u2", "tok-needs-apk", "android", 100, "preview", "fp-legacy", "4.0.0", 29).run();
+
+    const sent: { token: string; kind: string }[] = [];
+    const serviceAccountJson = await makeTempServiceAccountJson();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const target = new URL(typeof url === "string" ? url : url.toString());
+      if (target.hostname === "oauth2.googleapis.com") {
+        return new Response(JSON.stringify({ access_token: "ya29.test" }), { status: 200 });
+      }
+      if (target.hostname === "fcm.googleapis.com") {
+        const message = JSON.parse(String(init?.body)).message;
+        sent.push({ token: message.token, kind: message.data.kind });
+        return new Response(JSON.stringify({ name: "msg/4" }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${target.toString()}`);
+    });
+    const fcmEnv = { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson };
+
+    const nativeRes = await postNotify(
+      {
+        kind: "native_build",
+        platform: "android",
+        channel: "preview",
+        runtimeVersion: "fp-new",
+        buildVersion: 40,
+        excludeRuntimeVersions: ["fp-ota"],
+        downloadUrl: "https://expo.dev/artifacts/eas/build-40.apk",
+      },
+      fcmEnv
+    );
+    expect(await nativeRes.json()).toEqual({ targeted: 1, sent: 1, failed: 0 });
+
+    const otaRes = await postNotify(
+      { kind: "ota", platform: "android", channel: "preview", runtimeVersion: "fp-ota", updateId: "upd-7" },
+      fcmEnv
+    );
+    expect(await otaRes.json()).toEqual({ targeted: 1, sent: 1, failed: 0 });
+
+    expect(sent).toEqual([
+      { token: "tok-needs-apk", kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE },
+      { token: "tok-ota-runtime", kind: APP_UPDATE_NOTIFICATION_KIND_OTA },
+    ]);
   });
 
   it("restricts update downloadUrl to the central host allowlist", async () => {

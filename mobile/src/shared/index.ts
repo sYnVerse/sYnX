@@ -317,6 +317,18 @@ export const NotifyMobileUpdateSchema = v.object({
   updateId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))),
   appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
   buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+  /**
+   * Runtimes that are receiving a separate OTA push in the same run. Native build
+   * pushes skip devices on these runtimes so a device never gets two pushes.
+   */
+  excludeRuntimeVersions: v.optional(
+    v.nullable(
+      v.pipe(
+        v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
+        v.maxLength(8)
+      )
+    )
+  ),
   downloadUrl: v.optional(
     v.nullable(
       v.pipe(

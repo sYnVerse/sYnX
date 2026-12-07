@@ -47,18 +47,38 @@ async function queryTargetDeviceTokens(
     return (res.results || []).map((row) => row.token);
   }
 
-  const conditions: string[] = [];
+  // A native build push only ever goes to devices that do not already have this
+  // build or a newer one. A known build number decides on its own; the stored
+  // runtime is only consulted when the device never reported a build number.
   const binds: (string | number)[] = [channel, parsed.platform];
+  let needsUpdate: string;
   if (parsed.buildVersion != null) {
-    conditions.push("(build_version IS NOT NULL AND build_version < ?)");
-    binds.push(parsed.buildVersion);
-  }
-  if (parsed.runtimeVersion) {
-    conditions.push("(runtime_version IS NOT NULL AND runtime_version != ?)");
+    if (parsed.runtimeVersion) {
+      needsUpdate =
+        "(build_version < ? OR (build_version IS NULL AND runtime_version IS NOT NULL AND runtime_version != ?))";
+      binds.push(parsed.buildVersion, parsed.runtimeVersion);
+    } else {
+      needsUpdate = "build_version < ?";
+      binds.push(parsed.buildVersion);
+    }
+  } else if (parsed.runtimeVersion) {
+    // Without a build number in the request there is nothing to compare builds against.
+    needsUpdate = "(runtime_version IS NOT NULL AND runtime_version != ?)";
     binds.push(parsed.runtimeVersion);
+  } else {
+    return [];
   }
 
-  const sql = `SELECT DISTINCT token FROM device_tokens WHERE channel = ? AND platform = ? AND (${conditions.join(" OR ")})`;
+  // Devices on these runtimes get the OTA push instead, so skip them here.
+  const excluded = (parsed.excludeRuntimeVersions ?? [])
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+  let sql = `SELECT DISTINCT token FROM device_tokens WHERE channel = ? AND platform = ? AND ${needsUpdate}`;
+  if (excluded.length > 0) {
+    sql += ` AND (runtime_version IS NULL OR runtime_version NOT IN (${excluded.map(() => "?").join(", ")}))`;
+    binds.push(...excluded);
+  }
+
   const res = await db
     .prepare(sql)
     .bind(...binds)
