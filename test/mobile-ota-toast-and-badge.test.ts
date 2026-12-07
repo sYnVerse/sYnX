@@ -701,11 +701,24 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     for (const call of mocks.linking.openURL.mock.calls) {
       expect(String(call[0])).not.toMatch(/^intent:/i);
     }
+
+    // An https downloadUrl on a host outside the central allowlist must not be opened either
+    requestMobileUpdateNotificationAction({
+      kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
+      notificationId: "n-evil-host",
+      downloadUrl: "https://evil.example/app.apk",
+    });
+    await flushAsync();
+    for (const call of mocks.linking.openURL.mock.calls) {
+      expect(String(call[0])).not.toContain("evil.example");
+    }
   });
 
   it("registers app_updates channel and cold-launch update notification tap check in source", () => {
     expect(notificationsSource).toContain("ensureAndroidAppUpdatesChannel");
     expect(notificationsSource).toContain("extractMobileUpdateNotificationTap");
     expect(navigatorSource).toContain("subscribeToUpdateNotificationRequests");
+    // Direct download links from a notification tap are checked against the central host allowlist
+    expect(navigatorSource).toContain("isAllowedUpdateDownloadUrl(directUrl)");
   });
 });

@@ -13,6 +13,9 @@ import {
   APP_UPDATE_NOTIFICATION_KIND_OTA,
   extractMobileUpdateNotificationTap,
   extractNotificationTapTarget,
+  UPDATE_DOWNLOAD_ALLOWED_HOSTS,
+  isAllowedUpdateDownloadHost,
+  isAllowedUpdateDownloadUrl,
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
 } from "../shared";
@@ -49,6 +52,20 @@ function createProvider(envOverrides: Record<string, unknown> = {}): RouterConte
     ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
   });
   return provider;
+}
+
+async function postNotify(body: unknown, envOverrides: Record<string, unknown> = {}): Promise<Response> {
+  return (await updateNotifyAction({
+    request: new Request("https://synx.christran.io/api/v1/mobile/update-notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer secret-123" },
+      body: JSON.stringify(body),
+    }),
+    context: {
+      cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: "secret-123", ...envOverrides } },
+    } as any,
+    params: {},
+  } as any)) as Response;
 }
 
 describe("OTA and native build push notifications", () => {
@@ -351,6 +368,58 @@ describe("OTA and native build push notifications", () => {
       buildVersion: "32",
     });
     fetchSpy.mockRestore();
+  });
+
+  it("restricts update downloadUrl to the central host allowlist", async () => {
+    expect(UPDATE_DOWNLOAD_ALLOWED_HOSTS).toEqual(
+      expect.arrayContaining(["synx.christran.io", "expo.dev"])
+    );
+    for (const ok of [
+      "https://synx.christran.io/download/android",
+      "https://expo.dev/artifacts/eas/build.apk",
+      "https://EXPO.dev/artifacts/eas/build.apk",
+      "https://artifacts.expo.dev/build.apk",
+    ]) {
+      expect(isAllowedUpdateDownloadUrl(ok), ok).toBe(true);
+    }
+    for (const bad of [
+      "http://expo.dev/artifacts/eas/build.apk",
+      "https://evil.example/build.apk",
+      "https://expo.dev.evil.example/build.apk",
+      "https://evilexpo.dev/build.apk",
+      "https://user:pw@expo.dev/build.apk",
+      "https://expo.dev:8443/build.apk",
+      "https://synx.christran.io.evil.example/download/android",
+      "intent://expo.dev/#Intent;end",
+      "javascript:alert(1)",
+      "",
+      null,
+      undefined,
+      42,
+    ]) {
+      expect(isAllowedUpdateDownloadUrl(bad), String(bad)).toBe(false);
+    }
+    // A wildcard entry matches subdomains only, never the bare apex.
+    expect(isAllowedUpdateDownloadHost("expo.dev", ["*.expo.dev"])).toBe(false);
+    expect(isAllowedUpdateDownloadHost("a.expo.dev", ["*.expo.dev"])).toBe(true);
+
+    const nativeBody = { kind: "native_build", platform: "android", channel: "preview", buildVersion: 40 };
+    for (const downloadUrl of [
+      "https://evil.example/build.apk",
+      "https://expo.dev.evil.example/build.apk",
+      "http://expo.dev/artifacts/eas/build.apk",
+    ]) {
+      const rejected = await postNotify({ ...nativeBody, downloadUrl });
+      expect(rejected.status, downloadUrl).toBe(400);
+    }
+    for (const downloadUrl of [
+      "https://expo.dev/artifacts/eas/build.apk",
+      "https://synx.christran.io/download/android",
+    ]) {
+      const accepted = await postNotify({ ...nativeBody, downloadUrl });
+      expect(accepted.status, downloadUrl).toBe(200);
+      expect(await accepted.json()).toEqual({ targeted: 0, sent: 0, failed: 0 });
+    }
   });
 
   it("extracts update notification taps cleanly without triggering task tap navigation", () => {

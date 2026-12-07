@@ -530,6 +530,57 @@ export function isHttpsUpdateUrl(value: unknown): value is string {
 }
 
 /**
+ * Hosts a native update `downloadUrl` may point at: the Worker's own
+ * `/download/android` redirect and Expo/EAS artifact hosts. This is the single
+ * place to add a host; both the push notify endpoint and the mobile tap handler
+ * read it. An entry starting with `*.` matches subdomains only (not the apex).
+ */
+export const UPDATE_DOWNLOAD_ALLOWED_HOSTS: readonly string[] = [
+  "synx.christran.io",
+  "expo.dev",
+  "*.expo.dev",
+];
+
+/** Returns true when `hostname` matches an entry of the update download host allowlist. */
+export function isAllowedUpdateDownloadHost(
+  hostname: unknown,
+  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS
+): boolean {
+  if (typeof hostname !== "string") return false;
+  const host = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (!host) return false;
+  return allowedHosts.some((entry) => {
+    const pattern = entry.trim().toLowerCase();
+    if (!pattern) return false;
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(1);
+      return host.length > suffix.length && host.endsWith(suffix);
+    }
+    return host === pattern;
+  });
+}
+
+/**
+ * Returns true only for `https://` URLs on an allowed download host, with no
+ * embedded credentials and no custom port. Used to validate native update
+ * download links on the push notify endpoint and before `Linking.openURL`.
+ */
+export function isAllowedUpdateDownloadUrl(
+  value: unknown,
+  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS
+): value is string {
+  const candidate = nonEmptyString(value);
+  if (!candidate || !isHttpsUpdateUrl(candidate)) return false;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.username || parsed.password || parsed.port) return false;
+    return isAllowedUpdateDownloadHost(parsed.hostname, allowedHosts);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Extracts OTA / native update navigation details when a user taps a push
  * notification dispatched by `/api/v1/mobile/update-notify`.
  */

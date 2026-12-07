@@ -29,7 +29,7 @@ import { useToast } from "../context/ToastContext";
 import { typography } from "../theme/theme";
 import {
   APP_UPDATE_NOTIFICATION_KIND_OTA,
-  isHttpsUpdateUrl,
+  isAllowedUpdateDownloadUrl,
   parseDeepLinkUrl,
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
@@ -262,7 +262,7 @@ const MainAppContent: React.FC = () => {
       void (async () => {
         const nativeResult = await checkNativeAppUpdate();
         const directUrl = tap.downloadUrl?.trim();
-        if (isHttpsUpdateUrl(directUrl) && typeof Linking.openURL === "function") {
+        if (isAllowedUpdateDownloadUrl(directUrl) && typeof Linking.openURL === "function") {
           try {
             await Linking.openURL(directUrl);
             return;

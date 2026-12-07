@@ -4,7 +4,7 @@ import {
   normalizeRecurrence,
   type RecurrencePattern,
 } from "./recurrence";
-import { isHttpsUpdateUrl } from "./native-update";
+import { isAllowedUpdateDownloadUrl } from "./native-update";
 
 // Share mode enum definition
 export type ShareMode = "private" | "public_read" | "public_edit";
@@ -324,7 +324,10 @@ export const NotifyMobileUpdateSchema = v.object({
         v.trim(),
         v.minLength(1),
         v.maxLength(1024),
-        v.check((value) => isHttpsUpdateUrl(value), "downloadUrl must be a valid https:// URL")
+        v.check(
+          (value) => isAllowedUpdateDownloadUrl(value),
+          "downloadUrl must be an https:// URL on an allowed download host"
+        )
       )
     )
   ),
