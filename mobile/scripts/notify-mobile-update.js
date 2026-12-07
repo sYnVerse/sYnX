@@ -1,7 +1,8 @@
 /**
  * EAS Workflow step: notifies registered mobile devices (via the Worker
  * `/api/v1/mobile/update-notify` endpoint) when an Android preview OTA update
- * is published or a fresh preview APK is compiled.
+ * is published or a fresh preview APK is compiled. A run that does both sends one
+ * notification for each, and the APK notification skips devices that get the OTA one.
  *
  * Required env (soft-skips when unset):
  *   - MOBILE_UPDATE_NOTIFY_SECRET (shared Bearer secret matching Worker env)
@@ -47,27 +48,37 @@ function parsePositiveInt(value) {
   return null;
 }
 
-async function buildNotifyRequestPayload(env = process.env, fetchImpl = globalThis.fetch) {
+/**
+ * Builds every notify payload this run needs, OTA first.
+ *
+ * A run can publish an OTA update, build a new APK, or both. Each gets its own
+ * payload. When both exist, the APK payload excludes the OTA runtime so a device
+ * that can simply apply the OTA update is not also sent the APK push.
+ */
+async function buildNotifyRequestPayloads(env = process.env, fetchImpl = globalThis.fetch) {
   const channel = (env.UPDATE_CHANNEL || "preview").trim().toLowerCase() || "preview";
   const updateId = (env.UPDATE_ID || "").trim();
   const buildId = (env.BUILD_ID || "").trim();
   const buildStatus = (env.BUILD_STATUS || "").trim();
+
+  const payloads = [];
+  let otaRuntimeVersion = null;
 
   if (updateId) {
     const runtimeVersion =
       parseUpdateRuntimeVersion(env.UPDATES_JSON) ||
       (env.MATCHED_RUNTIME_VERSION || env.FINGERPRINT_HASH || env.RUNTIME_VERSION || "").trim() ||
       null;
-    if (!runtimeVersion) {
-      return null;
+    if (runtimeVersion) {
+      otaRuntimeVersion = runtimeVersion;
+      payloads.push({
+        kind: "ota",
+        platform: "android",
+        channel,
+        runtimeVersion,
+        updateId,
+      });
     }
-    return {
-      kind: "ota",
-      platform: "android",
-      channel,
-      runtimeVersion,
-      updateId,
-    };
   }
 
   if (buildStatus === "success" && buildId) {
@@ -75,33 +86,78 @@ async function buildNotifyRequestPayload(env = process.env, fetchImpl = globalTh
       (env.RUNTIME_VERSION || env.FINGERPRINT_HASH || "").trim() || null;
     const appVersion = (env.APP_VERSION || "").trim() || null;
     const buildVersion = parsePositiveInt(env.APP_BUILD_VERSION);
-    if (buildVersion == null && !runtimeVersion) {
-      return null;
-    }
-
-    let downloadUrl = DEFAULT_ANDROID_DOWNLOAD_URL;
-    if ((env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim()) {
-      try {
-        downloadUrl = await fetchExpoBuildArtifactUrl(buildId, env, fetchImpl);
-      } catch (err) {
-        console.warn(
-          `Could not resolve direct APK URL, falling back to ${DEFAULT_ANDROID_DOWNLOAD_URL}: ${err instanceof Error ? err.message : "unknown error"}`
-        );
+    if (buildVersion != null || runtimeVersion) {
+      let downloadUrl = DEFAULT_ANDROID_DOWNLOAD_URL;
+      if ((env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim()) {
+        try {
+          downloadUrl = await fetchExpoBuildArtifactUrl(buildId, env, fetchImpl);
+        } catch (err) {
+          console.warn(
+            `Could not resolve direct APK URL, falling back to ${DEFAULT_ANDROID_DOWNLOAD_URL}: ${err instanceof Error ? err.message : "unknown error"}`
+          );
+        }
       }
-    }
 
-    return {
-      kind: "native_build",
-      platform: "android",
-      channel,
-      ...(runtimeVersion ? { runtimeVersion } : {}),
-      ...(appVersion ? { appVersion } : {}),
-      ...(buildVersion != null ? { buildVersion } : {}),
-      downloadUrl,
-    };
+      payloads.push({
+        kind: "native_build",
+        platform: "android",
+        channel,
+        ...(runtimeVersion ? { runtimeVersion } : {}),
+        ...(appVersion ? { appVersion } : {}),
+        ...(buildVersion != null ? { buildVersion } : {}),
+        ...(otaRuntimeVersion ? { excludeRuntimeVersions: [otaRuntimeVersion] } : {}),
+        downloadUrl,
+      });
+    }
   }
 
-  return null;
+  return payloads;
+}
+
+/** First payload for this run (OTA when there is one), or null when nothing is eligible. */
+async function buildNotifyRequestPayload(env = process.env, fetchImpl = globalThis.fetch) {
+  const payloads = await buildNotifyRequestPayloads(env, fetchImpl);
+  return payloads[0] ?? null;
+}
+
+async function postNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
+  return fetchImpl(notifyUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${secret}`,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+async function sendNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
+  let sentPayload = payload;
+  let res = await postNotifyPayload(notifyUrl, secret, sentPayload, fetchImpl);
+
+  // The Worker rejects download links outside its host allowlist with a 400. The
+  // default /download/android redirect is always allowed, so retry once with it
+  // instead of losing the whole native build notification.
+  if (
+    res.status === 400 &&
+    payload.kind === "native_build" &&
+    payload.downloadUrl !== DEFAULT_ANDROID_DOWNLOAD_URL
+  ) {
+    console.warn(
+      `Notify endpoint rejected the APK link; retrying with ${DEFAULT_ANDROID_DOWNLOAD_URL}.`
+    );
+    sentPayload = { ...payload, downloadUrl: DEFAULT_ANDROID_DOWNLOAD_URL };
+    res = await postNotifyPayload(notifyUrl, secret, sentPayload, fetchImpl);
+  }
+
+  if (!res.ok) {
+    throw new Error(`Mobile update notify HTTP ${res.status}: ${await res.text()}`);
+  }
+
+  const result = await res.json();
+  const kindLabel = sentPayload.kind === "ota" ? "ota" : "native_build";
+  console.log(`Notified ${result.sent ?? 0}/${result.targeted ?? 0} device(s) for ${kindLabel}.`);
+  return { payload: sentPayload, result };
 }
 
 async function main(env = process.env, fetchImpl = globalThis.fetch) {
@@ -111,30 +167,36 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
     return { skipped: true, reason: "missing_secret" };
   }
 
-  const payload = await buildNotifyRequestPayload(env, fetchImpl);
-  if (!payload) {
+  const payloads = await buildNotifyRequestPayloads(env, fetchImpl);
+  if (payloads.length === 0) {
     console.warn("No eligible OTA update or native build outputs; skipping device push notification.");
     return { skipped: true, reason: "no_eligible_update" };
   }
 
   const notifyUrl = (env.MOBILE_UPDATE_NOTIFY_URL || DEFAULT_NOTIFY_URL).trim();
-  const res = await fetchImpl(notifyUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${secret}`,
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Mobile update notify HTTP ${res.status}: ${await res.text()}`);
+  const results = [];
+  const errors = [];
+  // Send every payload even if one fails, so an OTA push is not lost to an APK error or vice versa.
+  for (const payload of payloads) {
+    try {
+      results.push(await sendNotifyPayload(notifyUrl, secret, payload, fetchImpl));
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  if (errors.length > 0) {
+    throw errors.length === 1
+      ? errors[0]
+      : new Error(errors.map((e) => (e instanceof Error ? e.message : String(e))).join("; "));
   }
 
-  const result = await res.json();
-  const kindLabel = payload.kind === "ota" ? "ota" : "native_build";
-  console.log(`Notified ${result.sent ?? 0}/${result.targeted ?? 0} device(s) for ${kindLabel}.`);
-  return { skipped: false, payload, result };
+  return {
+    skipped: false,
+    payload: results[0].payload,
+    result: results[0].result,
+    payloads: results.map((entry) => entry.payload),
+    results: results.map((entry) => entry.result),
+  };
 }
 
 if (require.main === module) {
@@ -147,6 +209,7 @@ if (require.main === module) {
 module.exports = {
   main,
   buildNotifyRequestPayload,
+  buildNotifyRequestPayloads,
   parseUpdateRuntimeVersion,
   parsePositiveInt,
 };

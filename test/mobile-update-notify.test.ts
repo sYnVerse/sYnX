@@ -19,7 +19,11 @@ import {
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
 } from "../shared";
-import { main as notifyMain, buildNotifyRequestPayload } from "../mobile/scripts/notify-mobile-update.js";
+import {
+  main as notifyMain,
+  buildNotifyRequestPayload,
+  buildNotifyRequestPayloads,
+} from "../mobile/scripts/notify-mobile-update.js";
 
 async function makeTempServiceAccountJson(): Promise<string> {
   const keyPair = (await crypto.subtle.generateKey(
@@ -595,6 +599,198 @@ describe("OTA and native build push notifications", () => {
         isNativeBlocking: true,
       })
     ).toBe(false);
+  });
+
+  it("notifies for both an OTA update and a new APK published in the same run, without notifying one device twice", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const runEnv = {
+      MOBILE_UPDATE_NOTIFY_SECRET: "sec-2",
+      BUILD_ID: "bld-50",
+      BUILD_STATUS: "success",
+      APP_VERSION: "4.2.0",
+      APP_BUILD_VERSION: "50",
+      RUNTIME_VERSION: "fp-new",
+      UPDATE_ID: "upd-50",
+      UPDATES_JSON: JSON.stringify([{ runtimeVersion: "fp-ota" }]),
+      UPDATE_CHANNEL: "preview",
+    };
+
+    const expectedOta = {
+      kind: "ota",
+      platform: "android",
+      channel: "preview",
+      runtimeVersion: "fp-ota",
+      updateId: "upd-50",
+    };
+    const expectedNative = {
+      kind: "native_build",
+      platform: "android",
+      channel: "preview",
+      runtimeVersion: "fp-new",
+      appVersion: "4.2.0",
+      buildVersion: 50,
+      excludeRuntimeVersions: ["fp-ota"],
+      downloadUrl: "https://synx.christran.io/download/android",
+    };
+    expect(await buildNotifyRequestPayloads(runEnv)).toEqual([expectedOta, expectedNative]);
+    // The single-payload helper still reports the OTA payload first.
+    expect(await buildNotifyRequestPayload(runEnv)).toEqual(expectedOta);
+    // An OTA run without a runtime and a successful APK still notifies for the APK.
+    expect(
+      await buildNotifyRequestPayloads({ ...runEnv, UPDATES_JSON: "", RUNTIME_VERSION: "fp-new" })
+    ).toEqual([{ ...expectedOta, runtimeVersion: "fp-new" }, { ...expectedNative, excludeRuntimeVersions: ["fp-new"] }]);
+
+    const posted: any[] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      posted.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ targeted: 1, sent: 1, failed: 0 }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const result = await notifyMain(runEnv, fetchMock);
+    expect(result.skipped).toBe(false);
+    expect(posted).toEqual([expectedOta, expectedNative]);
+    expect(result.payloads).toEqual([expectedOta, expectedNative]);
+
+    // One failing notification must not stop the other from being sent.
+    const failingOta = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      return body.kind === "ota"
+        ? new Response("boom", { status: 500 })
+        : new Response(JSON.stringify({ targeted: 1, sent: 1, failed: 0 }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await expect(notifyMain(runEnv, failingOta)).rejects.toThrow(/HTTP 500/);
+    expect(failingOta).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a rejected native_build notification with the default download link", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bodies: any[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://api.expo.dev/graphql") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              builds: {
+                byId: { status: "FINISHED", artifacts: { buildUrl: "https://cdn.other.example/app.apk" } },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      if (new URL(body.downloadUrl).hostname !== "synx.christran.io") {
+        return new Response("downloadUrl must be an https:// URL on an allowed download host", { status: 400 });
+      }
+      return new Response(JSON.stringify({ targeted: 3, sent: 3, failed: 0 }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const res = await notifyMain(
+      {
+        MOBILE_UPDATE_NOTIFY_SECRET: "sec-3",
+        EXPO_TOKEN: "expo-tok",
+        BUILD_ID: "bld-60",
+        BUILD_STATUS: "success",
+        APP_VERSION: "4.2.0",
+        APP_BUILD_VERSION: "60",
+        RUNTIME_VERSION: "fp-new",
+        UPDATE_CHANNEL: "preview",
+      },
+      fetchMock
+    );
+    expect(bodies.map((b) => b.downloadUrl)).toEqual([
+      "https://cdn.other.example/app.apk",
+      "https://synx.christran.io/download/android",
+    ]);
+    expect(res.payload.downloadUrl).toBe("https://synx.christran.io/download/android");
+    expect(res.result).toEqual({ targeted: 3, sent: 3, failed: 0 });
+  });
+
+  it("fills in metadata for legacy device tokens the next time the app registers, from request headers alone", async () => {
+    const localEnv = { ...env, ALLOW_DEV_TEST_AUTH: "true" };
+    const bearer = mintLocalTestToken({ userId: "legacy-user", email: "legacy@e2e.local" });
+    await env.DB.prepare(
+      "INSERT INTO device_tokens (id, user_id, token, platform, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("legacy-1", "legacy-user", "tok-legacy", "android", 100)
+      .run();
+
+    const register = async (headers: Record<string, string>) =>
+      (await devicesAction({
+        request: new Request("http://127.0.0.1:8787/api/v1/devices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}`, ...headers },
+          body: JSON.stringify({ token: "tok-legacy", platform: "android" }),
+        }),
+        context: { cloudflare: { env: localEnv } } as any,
+        params: {},
+      } as any)) as Response;
+    const readRow = () =>
+      env.DB.prepare(
+        "SELECT channel, runtime_version, app_version, build_version FROM device_tokens WHERE token = ?"
+      )
+        .bind("tok-legacy")
+        .first();
+
+    // Before re-registering, a legacy token has no metadata and is deliberately not targeted.
+    const beforeRes = await postNotify({
+      kind: "ota",
+      platform: "android",
+      channel: "preview",
+      runtimeVersion: "fp-legacy",
+    });
+    expect(await beforeRes.json()).toEqual({ targeted: 0, sent: 0, failed: 0 });
+
+    // The headers an already-installed app sends on every API call are enough to fill the row in.
+    expect(
+      (
+        await register({
+          "X-sYnX-Channel": "Preview",
+          "X-sYnX-Runtime-Version": "fp-legacy",
+          "X-sYnX-Client-Version": "4.1.0",
+          "X-App-Build": "35",
+        })
+      ).status
+    ).toBe(201);
+    expect(await readRow()).toEqual({
+      channel: "preview",
+      runtime_version: "fp-legacy",
+      app_version: "4.1.0",
+      build_version: 35,
+    });
+
+    // A later registration with no metadata, or with oversized values, never wipes or corrupts it.
+    expect((await register({})).status).toBe(201);
+    expect(
+      (await register({ "X-sYnX-Channel": "x".repeat(65), "X-sYnX-Runtime-Version": "y".repeat(129) })).status
+    ).toBe(201);
+    expect(await readRow()).toEqual({
+      channel: "preview",
+      runtime_version: "fp-legacy",
+      app_version: "4.1.0",
+      build_version: 35,
+    });
+
+    // Now the token is targetable.
+    const serviceAccountJson = await makeTempServiceAccountJson();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const target = new URL(typeof url === "string" ? url : url.toString());
+      if (target.hostname === "oauth2.googleapis.com") {
+        return new Response(JSON.stringify({ access_token: "ya29.test" }), { status: 200 });
+      }
+      if (target.hostname === "fcm.googleapis.com") {
+        return new Response(JSON.stringify({ name: "msg/5" }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${target.toString()}`);
+    });
+    const afterRes = await postNotify(
+      { kind: "ota", platform: "android", channel: "preview", runtimeVersion: "fp-legacy" },
+      { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson }
+    );
+    expect(await afterRes.json()).toEqual({ targeted: 1, sent: 1, failed: 0 });
   });
 
   it("runs notify-mobile-update.js cleanly for skip, OTA, and native_build runs", async () => {

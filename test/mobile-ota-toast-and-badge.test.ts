@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // eslint-disable-next-line import/no-duplicates
 import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 import notificationsSource from "../mobile/src/services/notifications.ts?raw";
+import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
+import apiClientSource from "../mobile/src/api/client.ts?raw";
 
 const harness = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -720,5 +722,21 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     expect(navigatorSource).toContain("subscribeToUpdateNotificationRequests");
     // Direct download links from a notification tap are checked against the central host allowlist
     expect(navigatorSource).toContain("isAllowedUpdateDownloadUrl(directUrl)");
+  });
+
+  it("re-sends device channel, runtime and build metadata on every launch registration so existing tokens fill in", () => {
+    // The launch effect registers the push token each time the signed-in app opens...
+    expect(pushPromptSource).toContain("await registerPushTokenIfPermitted()");
+    // ...and every API call, including that registration, carries the metadata as headers.
+    for (const header of [
+      "X-sYnX-Channel",
+      "X-sYnX-Runtime-Version",
+      "X-sYnX-Client-Version",
+      "X-App-Build",
+    ]) {
+      expect(apiClientSource).toContain(`config.headers["${header}"]`);
+    }
+    // Registration goes through the shared apiClient, so those headers are attached to it.
+    expect(notificationsSource).toContain('"/api/v1/devices"');
   });
 });

@@ -7,10 +7,11 @@ import { RegisterDeviceTokenSchema, parseBuildNumber } from "@synx/shared";
 /** FCM and APNs tokens are a few hundred characters at most. */
 const MAX_PUSH_TOKEN_LENGTH = 1024;
 
-function trimNonEmpty(value: unknown): string | null {
+/** Trims a metadata string and drops it when empty or longer than the stored-field limit. */
+function trimNonEmpty(value: unknown, maxLength = 128): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return trimmed.length > 0 && trimmed.length <= maxLength ? trimmed : null;
 }
 
 /** Parsed DELETE payload for unregistering one or all accounts for a device token. */
@@ -114,14 +115,15 @@ export async function action({ request, context }: ApiRouteArgs) {
       const id = crypto.randomUUID();
       const updatedAt = Date.now();
       const rawChannel =
-        trimNonEmpty(parsed.channel) ?? trimNonEmpty(request.headers.get("X-sYnX-Channel"));
+        trimNonEmpty(parsed.channel, 64) ??
+        trimNonEmpty(request.headers.get("X-sYnX-Channel"), 64);
       const channel = rawChannel ? rawChannel.toLowerCase() : null;
       const runtimeVersion =
-        trimNonEmpty(parsed.runtimeVersion) ??
-        trimNonEmpty(request.headers.get("X-sYnX-Runtime-Version"));
+        trimNonEmpty(parsed.runtimeVersion, 128) ??
+        trimNonEmpty(request.headers.get("X-sYnX-Runtime-Version"), 128);
       const appVersion =
-        trimNonEmpty(parsed.appVersion) ??
-        trimNonEmpty(request.headers.get("X-sYnX-Client-Version"));
+        trimNonEmpty(parsed.appVersion, 64) ??
+        trimNonEmpty(request.headers.get("X-sYnX-Client-Version"), 64);
       const buildVersion =
         parsed.buildVersion ??
         parseBuildNumber(
