@@ -1,7 +1,6 @@
 import type { TodoManager } from "@synx/backend/services/to-do-manager";
 import { mapTodoConcurrencyError } from "@synx/backend/services/api-helpers.server";
 import type { logListActivity } from "@synx/backend/services/list-activity.server";
-import { TodoBaseFieldsSchema } from "@synx/shared";
 import * as v from "valibot";
 
 export interface ListActionContext {
@@ -26,10 +25,10 @@ export interface ListActionContext {
 export type ListActionHandler = (ctx: ListActionContext) => Promise<unknown> | unknown;
 
 export function parseConcurrencyOptions<
-  TSchema extends v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>> = typeof TodoBaseFieldsSchema,
+  TSchema extends v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>,
 >(
   formData: FormData,
-  schema: TSchema = TodoBaseFieldsSchema as TSchema
+  schema: TSchema
 ): { ok: true; baseFields?: v.InferOutput<TSchema> } | { ok: false; response: Response } {
   let baseFields: v.InferOutput<TSchema> | undefined;
   const rawBase = formData.get("baseFields");

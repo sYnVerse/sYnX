@@ -3,7 +3,7 @@ import {
   parseConcurrencyOptions,
   type ListActionContext,
 } from "./context";
-import { formatRecurrenceLabel, normalizeRecurrence } from "@synx/shared";
+import { formatRecurrenceLabel, normalizeRecurrence, TodoBaseFieldsSchema } from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 
@@ -28,7 +28,7 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     return Response.json({ error: "Invalid priority" }, { status: 400 });
   }
   const priority = priorityRaw as "low" | "medium" | "high" | "none";
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   let todo;
   try {
@@ -91,7 +91,7 @@ export async function handleUpdateText(ctx: ListActionContext) {
       return Response.json({ error: "Only the user who set the reminder can edit this task's text." }, { status: 403 });
     }
   }
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   let todo;
   try {
@@ -134,7 +134,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
@@ -187,7 +187,7 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
   if (!recurrence) {
     return Response.json({ error: "Invalid recurrence" }, { status: 400 });
   }
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
@@ -225,7 +225,7 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
