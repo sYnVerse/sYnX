@@ -1,10 +1,16 @@
 import {
   mapConcurrencyError,
   parseConcurrencyOptions,
+  parseOptionalBaseStartedAt,
   parseOptionalExpectedReminderAt,
   type ListActionContext,
 } from "./context";
-import { normalizeRecurrence } from "@synx/shared";
+import {
+  normalizeRecurrence,
+  SetTodoCompletedBaseFieldsSchema,
+  StartTodoBaseFieldsSchema,
+  UndoRepeatBaseFieldsSchema,
+} from "@synx/shared";
 import { taskTextError, TASK_LIMIT_ERROR } from "@synx/shared/write-limits";
 import { GUEST_REMINDER_DENIAL, isListFull } from "@synx/backend/services/guest-access.server";
 import { getUserTimeZone } from "@synx/backend/services/user-profile.server";
@@ -191,7 +197,7 @@ export async function handleSetCompleted(ctx: ListActionContext) {
   const completed = completedRaw === "true" || completedRaw === "1";
   const expectedReminderParsed = parseOptionalExpectedReminderAt(formData, { emptyAsNull: true });
   if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, SetTodoCompletedBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   const reminderRow = await db
     .prepare("SELECT reminder_user_id FROM todos WHERE id = ? AND list_id = ?")
@@ -211,7 +217,7 @@ export async function handleSetCompleted(ctx: ListActionContext) {
       userId: isLoggedIn ? userId : undefined,
       isOwner: hasOwnership,
       expectedReminderAt: expectedReminderParsed.value,
-      expectedVersion: concurrency.expectedVersion,
+      baseFields: concurrency.baseFields,
       source: "web",
     });
   } catch (err) {
@@ -255,13 +261,13 @@ export async function handleStartTask(ctx: ListActionContext) {
   if (startedAt !== undefined && !Number.isFinite(startedAt)) {
     return Response.json({ error: "Invalid startedAt timestamp" }, { status: 400 });
   }
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, StartTodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   const expectedReminderParsed = parseOptionalExpectedReminderAt(formData);
   if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
   try {
     const todo = await todoManager.startTodo(id, userId, startedAt, {
-      expectedVersion: concurrency.expectedVersion,
+      baseFields: concurrency.baseFields,
       expectedReminderAt: expectedReminderParsed.value,
     });
     return { success: true, todo };
@@ -278,13 +284,13 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
   if (typeof id !== "string" || !id) {
     return Response.json({ error: "Invalid task id" }, { status: 400 });
   }
-  const concurrency = parseConcurrencyOptions(formData);
-  if (!concurrency.ok) return concurrency.response;
+  const baseStartedAtParsed = parseOptionalBaseStartedAt(formData);
+  if (!baseStartedAtParsed.ok) return baseStartedAtParsed.response;
   const expectedReminderParsed = parseOptionalExpectedReminderAt(formData);
   if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
   try {
     const todo = await todoManager.cancelStartTodo(id, {
-      expectedVersion: concurrency.expectedVersion,
+      baseStartedAt: baseStartedAtParsed.baseStartedAt,
       expectedReminderAt: expectedReminderParsed.value,
     });
     return { success: true, todo };
@@ -316,7 +322,7 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       ? rawCompletionId.trim()
       : undefined;
 
-  const concurrency = parseConcurrencyOptions(formData);
+  const concurrency = parseConcurrencyOptions(formData, UndoRepeatBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   let todo: Awaited<ReturnType<typeof todoManager.undoRepeatCompletion>>["todo"];
   let undone = false;
@@ -325,7 +331,7 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       completionId,
       userId: isLoggedIn ? userId : undefined,
       isOwner: hasOwnership,
-      expectedVersion: concurrency.expectedVersion,
+      baseFields: concurrency.baseFields,
     }));
   } catch (err) {
     const mapped = mapConcurrencyError(err);

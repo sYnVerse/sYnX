@@ -6,7 +6,11 @@ import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpe
 import { logListActivity } from "../../services/list-activity.server";
 import { getUserTimeZone } from "../../services/user-profile.server";
 import * as v from "valibot";
-import { SetTodoCompletedSchema, type CompletionSource } from "@synx/shared";
+import {
+  SetTodoCompletedSchema,
+  type CompletionSource,
+  type SetTodoCompletedBaseFields,
+} from "@synx/shared";
 
 /**
  * POST /api/v1/todos/:id/completed
@@ -50,7 +54,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   let expectedReminderAt: number | null | undefined;
   let source: CompletionSource | undefined;
   let opId: string | undefined;
-  let expectedVersion: number | undefined;
+  let baseFields: SetTodoCompletedBaseFields | undefined;
   try {
     const body = await request.json();
     const parsed = v.parse(SetTodoCompletedSchema, body);
@@ -60,7 +64,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     expectedReminderAt = parsed.expectedReminderAt;
     source = parsed.source;
     opId = parsed.opId;
-    expectedVersion = parsed.expectedVersion;
+    baseFields = parsed.baseFields;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "";
     return Response.json(
@@ -93,7 +97,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       expectedReminderAt,
       source: source ?? "app",
       opId,
-      expectedVersion,
+      baseFields,
     });
     todo = result.todo;
     rescheduled = result.rescheduled;

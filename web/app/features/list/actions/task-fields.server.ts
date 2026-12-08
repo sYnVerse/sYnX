@@ -28,14 +28,14 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     return Response.json({ error: "Invalid priority" }, { status: 400 });
   }
   const priority = priorityRaw as "low" | "medium" | "high" | "none";
-  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  const concurrency = parseConcurrencyOptions(formData);
   if (!concurrency.ok) return concurrency.response;
   let todo;
   try {
     todo = await todoManager.updateFields(
       id,
       { priority },
-      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+      { baseFields: concurrency.baseFields }
     );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
@@ -91,14 +91,14 @@ export async function handleUpdateText(ctx: ListActionContext) {
       return Response.json({ error: "Only the user who set the reminder can edit this task's text." }, { status: 403 });
     }
   }
-  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  const concurrency = parseConcurrencyOptions(formData);
   if (!concurrency.ok) return concurrency.response;
   let todo;
   try {
     todo = await todoManager.updateFields(
       id,
       { text: text.trim() },
-      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+      { baseFields: concurrency.baseFields }
     );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
@@ -134,7 +134,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
-  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  const concurrency = parseConcurrencyOptions(formData);
   if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
@@ -142,7 +142,6 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
       { reminderAt: reminderAt ?? null },
       {
         reminderUserId: isLoggedIn ? userId : null,
-        expectedVersion: concurrency.expectedVersion,
         baseFields: concurrency.baseFields,
       }
     );
@@ -188,13 +187,13 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
   if (!recurrence) {
     return Response.json({ error: "Invalid recurrence" }, { status: 400 });
   }
-  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  const concurrency = parseConcurrencyOptions(formData);
   if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
       id,
       { recurrence },
-      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+      { baseFields: concurrency.baseFields }
     );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
@@ -226,13 +225,13 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
-  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  const concurrency = parseConcurrencyOptions(formData);
   if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
       id,
       { durationMinutes },
-      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+      { baseFields: concurrency.baseFields }
     );
   } catch (err) {
     const mapped = mapConcurrencyError(err);

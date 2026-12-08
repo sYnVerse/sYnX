@@ -303,16 +303,16 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(res403After.status).toBe(403);
   });
 
-  it("enforces expectedVersion cleanly in setCompleted with subtasks and uncomplete atomicity", async () => {
+  it("enforces field-level baseFields cleanly in setCompleted across concurrent unrelated edits, subtasks, and uncomplete", async () => {
     const parent = await manager.create("Parent task");
     const subComplete = await manager.create("Sub A", "none", undefined, parent.id);
     const subPromote = await manager.create("Sub B", "none", undefined, parent.id);
 
-    // Advance parent version to 2
+    // Unrelated edit on another device advances parent version to 2
     await manager.updateFields(parent.id, { text: "Parent updated" });
     const revBeforeConflict = await getListRevision();
 
-    // Stale expectedVersion with subtaskAction: "complete" -> 409 without mutating subtasks or inserting completions
+    // Conflicting baseFields.completed with subtaskAction: "complete" -> 409 without mutating subtasks or inserting completions
     const { ctx } = makeApiContext(ownerId);
     const conflictRes = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
@@ -321,7 +321,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
         body: JSON.stringify({
           completed: true,
           subtaskAction: "complete",
-          expectedVersion: 1,
+          baseFields: { completed: true },
         }),
       }),
       params: { id: parent.id },
@@ -330,9 +330,11 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(conflictRes.status).toBe(409);
     const conflictBody = (await conflictRes.json()) as {
       code: string;
+      conflictingFields?: string[];
       todo: { completed: boolean; version: number };
     };
     expect(conflictBody.code).toBe("version_conflict");
+    expect(conflictBody.conflictingFields).toEqual(["completed"]);
     expect(conflictBody.todo.completed).toBe(false);
     expect(conflictBody.todo.version).toBe(2);
     expect(await getListRevision()).toBe(revBeforeConflict);
@@ -346,7 +348,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
       .all();
     expect(completionRows.results).toHaveLength(0);
 
-    // Matching expectedVersion completes parent + subtasks and returns incremented subtask versions
+    // Matching baseFields succeeds even though unrelated field (text) moved parent to version 2
     const okRes = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
         method: "POST",
@@ -354,7 +356,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
         body: JSON.stringify({
           completed: true,
           subtaskAction: "complete",
-          expectedVersion: 2,
+          baseFields: { completed: false, reminderAt: null, recurrence: "none" },
         }),
       }),
       params: { id: parent.id },
@@ -370,34 +372,39 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(okBody.updatedSubtasks).toHaveLength(2);
     expect(okBody.updatedSubtasks.every((s) => s.completed && s.version === 2)).toBe(true);
 
-    // Stale expectedVersion on uncomplete -> 409 without voiding completion
+    // Another unrelated edit advances version to 4
+    await manager.updateFields(parent.id, { priority: "low" });
+
+    // Stale baseFields.completed on uncomplete -> 409 without voiding completion
     const uncompleteConflict = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           completed: false,
-          expectedVersion: 2,
+          baseFields: { completed: false },
         }),
       }),
       params: { id: parent.id },
       context: ctx,
     });
     expect(uncompleteConflict.status).toBe(409);
+    const uncompleteConflictBody = (await uncompleteConflict.json()) as { conflictingFields?: string[] };
+    expect(uncompleteConflictBody.conflictingFields).toEqual(["completed"]);
     const activeParentComp = await db
       .prepare("SELECT voided_at FROM task_completions WHERE todo_id = ?")
       .bind(parent.id)
       .first<{ voided_at: number | null }>();
     expect(activeParentComp?.voided_at).toBeNull();
 
-    // Matching expectedVersion uncompletes and voids completion atomically
+    // Matching baseFields.completed uncompletes and voids completion atomically despite unrelated priority edit
     const uncompleteOk = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           completed: false,
-          expectedVersion: 3,
+          baseFields: { completed: true },
         }),
       }),
       params: { id: parent.id },
@@ -410,21 +417,21 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
       .first<{ voided_at: number | null }>();
     expect(voidedParentComp?.voided_at).not.toBeNull();
 
-    // Stale expectedVersion with subtaskAction: "promote" also rejects cleanly
-    await manager.updateFields(parent.id, { priority: "medium" }); // version 4 -> 5
+    // Stale baseFields with subtaskAction: "promote" also rejects cleanly
+    await manager.updateFields(parent.id, { priority: "medium" }); // version 5 -> 6
     await expect(
       manager.setCompleted(parent.id, true, {
         userId: ownerId,
         isOwner: true,
         subtaskAction: "promote",
-        expectedVersion: 4,
+        baseFields: { completed: true },
       })
     ).rejects.toBeInstanceOf(VersionConflictError);
     const afterPromoteConflict = await manager.list();
     expect(afterPromoteConflict.find((t) => t.id === subPromote.id)?.parentId).toBe(parent.id);
   });
 
-  it("enforces expectedVersion & expectedReminderAt on startTodo, cancelStartTodo, and undoRepeatCompletion", async () => {
+  it("enforces field-level checks and query-param cancel-start on startTodo, cancelStartTodo, and undoRepeatCompletion", async () => {
     const reminderAt = Date.now() + 120_000;
     const created = await manager.create(
       "Timed repeat",
@@ -438,10 +445,13 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     );
     const { ctx } = makeApiContext(ownerId);
 
-    // Cancelling when idle returns 200 without bumping version or revision (even with stale expectedVersion, matching startTodo)
+    // Unrelated text edit moves version 1 -> 2
+    await manager.updateFields(created.id, { text: "Timed repeat edited" });
+
+    // Cancelling when idle returns 200 without bumping version or revision
     const revBeforeIdleCancel = await getListRevision();
     const idleRes = await todoStartAction({
-      request: new Request(`https://example.com/api/v1/todos/${created.id}/start?expectedVersion=99`, {
+      request: new Request(`https://example.com/api/v1/todos/${created.id}/start?baseStartedAt=99`, {
         method: "DELETE",
       }),
       params: { id: created.id },
@@ -449,17 +459,16 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     });
     expect(idleRes.status).toBe(200);
     const idleBody = (await idleRes.json()) as { todo: { version: number } };
-    expect(idleBody.todo.version).toBe(1);
+    expect(idleBody.todo.version).toBe(2);
     expect(await getListRevision()).toBe(revBeforeIdleCancel);
 
-    // Start rejects wrong expectedReminderAt
+    // Start rejects wrong reminderAt with non-empty conflictingFields
     const startBadReminder = await todoStartAction({
       request: new Request(`https://example.com/api/v1/todos/${created.id}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          expectedVersion: 1,
-          expectedReminderAt: reminderAt + 1000,
+          baseFields: { startedAt: null, reminderAt: reminderAt + 1000 },
         }),
       }),
       params: { id: created.id },
@@ -469,28 +478,27 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     const startBadReminderBody = (await startBadReminder.json()) as { conflictingFields?: string[] };
     expect(startBadReminderBody.conflictingFields).toEqual(["reminderAt"]);
 
-    // Start rejects wrong expectedVersion with non-empty conflictingFields
-    const startBadVersion = await todoStartAction({
+    // Start rejects wrong baseFields.startedAt with non-empty conflictingFields
+    const startBadBase = await todoStartAction({
       request: new Request(`https://example.com/api/v1/todos/${created.id}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedVersion: 99 }),
+        body: JSON.stringify({ baseFields: { startedAt: 12345 } }),
       }),
       params: { id: created.id },
       context: ctx,
     });
-    expect(startBadVersion.status).toBe(409);
-    const startBadVersionBody = (await startBadVersion.json()) as { conflictingFields: string[] };
-    expect(startBadVersionBody.conflictingFields).toEqual(["startedAt"]);
+    expect(startBadBase.status).toBe(409);
+    const startBadBaseBody = (await startBadBase.json()) as { conflictingFields: string[] };
+    expect(startBadBaseBody.conflictingFields).toEqual(["startedAt"]);
 
-    // Start succeeds with matching expectedVersion and expectedReminderAt (v1 -> v2)
+    // Start succeeds with matching baseFields even after unrelated text edit (v2 -> v3)
     const startOk = await todoStartAction({
       request: new Request(`https://example.com/api/v1/todos/${created.id}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          expectedVersion: 1,
-          expectedReminderAt: reminderAt,
+          baseFields: { startedAt: null, reminderAt },
         }),
       }),
       params: { id: created.id },
@@ -498,16 +506,35 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     });
     expect(startOk.status).toBe(200);
     const startOkBody = (await startOk.json()) as { todo: { version: number; startedAt?: number } };
-    expect(startOkBody.todo.version).toBe(2);
+    expect(startOkBody.todo.version).toBe(3);
     expect(startOkBody.todo.startedAt).toBeTruthy();
 
-    // DELETE /start with stale expectedVersion in query or body returns 409 with conflictingFields
-    const cancelConflict = await todoStartAction({
+    // Concurrent start from another device expecting idle (startedAt: null) -> 409
+    const startAlreadyRunningConflict = await todoStartAction({
       request: new Request(`https://example.com/api/v1/todos/${created.id}/start`, {
-        method: "DELETE",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedVersion: 1 }),
+        body: JSON.stringify({ baseFields: { startedAt: null } }),
       }),
+      params: { id: created.id },
+      context: ctx,
+    });
+    expect(startAlreadyRunningConflict.status).toBe(409);
+    const runningConflictBody = (await startAlreadyRunningConflict.json()) as {
+      conflictingFields: string[];
+    };
+    expect(runningConflictBody.conflictingFields).toEqual(["startedAt"]);
+
+    // DELETE /start reads query param ONLY (ignores body) and returns 409 on stale baseStartedAt
+    const cancelConflict = await todoStartAction({
+      request: new Request(
+        `https://example.com/api/v1/todos/${created.id}/start?baseStartedAt=111`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ baseStartedAt: startOkBody.todo.startedAt }),
+        }
+      ),
       params: { id: created.id },
       context: ctx,
     });
@@ -515,10 +542,13 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     const cancelConflictBody = (await cancelConflict.json()) as { conflictingFields: string[] };
     expect(cancelConflictBody.conflictingFields).toEqual(["startedAt"]);
 
-    // DELETE /start with matching expectedVersion succeeds (v2 -> v3)
+    // Unrelated priority edit moves version 3 -> 4
+    await manager.updateFields(created.id, { priority: "low" });
+
+    // DELETE /start with matching query-param baseStartedAt succeeds even after unrelated edit (v4 -> v5)
     const cancelOk = await todoStartAction({
       request: new Request(
-        `https://example.com/api/v1/todos/${created.id}/start?expectedVersion=2&expectedReminderAt=${reminderAt}`,
+        `https://example.com/api/v1/todos/${created.id}/start?baseStartedAt=${startOkBody.todo.startedAt}&expectedReminderAt=${reminderAt}`,
         { method: "DELETE" }
       ),
       params: { id: created.id },
@@ -526,42 +556,48 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     });
     expect(cancelOk.status).toBe(200);
     const cancelOkBody = (await cancelOk.json()) as { todo: { version: number; startedAt?: number } };
-    expect(cancelOkBody.todo.version).toBe(3);
+    expect(cancelOkBody.todo.version).toBe(5);
     expect(cancelOkBody.todo.startedAt).toBeUndefined();
 
-    // Complete recurring task (v3 -> v4) then test undoRepeatCompletion version conflict
+    // Complete recurring task (v5 -> v6), then apply an unrelated edit (v6 -> v7)
     const completed = await manager.setCompleted(created.id, true, {
       userId: ownerId,
       isOwner: true,
-      expectedVersion: 3,
+      baseFields: { completed: false, reminderAt, recurrence: "daily" },
     });
     expect(completed.rescheduled).toBe(true);
-    expect(completed.todo.version).toBe(4);
+    expect(completed.todo.version).toBe(6);
     const completionId = completed.completion!.id;
+    await manager.updateFields(created.id, { text: "Timed repeat edited again" }); // v6 -> v7
 
+    // Undo rejects when restored/rolled schedule field in baseFields differs
     const undoConflict = await todoUndoRepeatAction({
       request: new Request(`https://example.com/api/v1/todos/${created.id}/undo-repeat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ completionId, expectedVersion: 3 }),
+        body: JSON.stringify({ completionId, baseFields: { reminderAt } }),
       }),
       params: { id: created.id },
       context: ctx,
     });
     expect(undoConflict.status).toBe(409);
     const undoConflictBody = (await undoConflict.json()) as { conflictingFields: string[] };
-    expect(undoConflictBody.conflictingFields).toEqual(["completed", "reminderAt"]);
+    expect(undoConflictBody.conflictingFields).toEqual(["reminderAt"]);
     const stillUnvoided = await db
       .prepare("SELECT voided_at FROM task_completions WHERE id = ?")
       .bind(completionId)
       .first<{ voided_at: number | null }>();
     expect(stillUnvoided?.voided_at).toBeNull();
 
+    // Undo succeeds with matching baseFields despite unrelated text edit (v7 -> v8)
     const undoOk = await todoUndoRepeatAction({
       request: new Request(`https://example.com/api/v1/todos/${created.id}/undo-repeat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ completionId, expectedVersion: 4 }),
+        body: JSON.stringify({
+          completionId,
+          baseFields: { completed: false, reminderAt: completed.todo.reminderAt ?? null },
+        }),
       }),
       params: { id: created.id },
       context: ctx,
@@ -569,7 +605,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(undoOk.status).toBe(200);
     const undoOkBody = (await undoOk.json()) as { undone: boolean; todo: { version: number; reminderAt?: number } };
     expect(undoOkBody.undone).toBe(true);
-    expect(undoOkBody.todo.version).toBe(5);
+    expect(undoOkBody.todo.version).toBe(8);
     expect(undoOkBody.todo.reminderAt).toBe(reminderAt);
   });
 
@@ -760,23 +796,28 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(textResult.todo.text).toBe("Web task edited");
     expect(textResult.todo.version).toBe(3);
 
-    // Start, cancelStart, setCompleted, and undoRepeat propagate 409 cleanly
+    // Start, cancelStart, setCompleted, and undoRepeat propagate field-level 409 cleanly
     const staleStartForm = new FormData();
     staleStartForm.set("id", todo.id);
-    staleStartForm.set("expectedVersion", "2");
+    staleStartForm.set("baseFields", JSON.stringify({ startedAt: 12345 }));
     expect(((await handleStartTask(makeWebCtx(staleStartForm))) as Response).status).toBe(409);
 
-    // Cancel on an idle task with stale expectedVersion returns 200 no-op; start it first to test 409
+    // Invalid baseStartedAt -> 400; cancel on started task with stale baseStartedAt -> 409
     await manager.startTodo(todo.id, ownerId); // v3 -> v4
+    const badCancelForm = new FormData();
+    badCancelForm.set("id", todo.id);
+    badCancelForm.set("baseStartedAt", "not-a-number");
+    expect(((await handleCancelStartTask(makeWebCtx(badCancelForm))) as Response).status).toBe(400);
+
     const staleCancelForm = new FormData();
     staleCancelForm.set("id", todo.id);
-    staleCancelForm.set("expectedVersion", "2");
+    staleCancelForm.set("baseStartedAt", "12345");
     expect(((await handleCancelStartTask(makeWebCtx(staleCancelForm))) as Response).status).toBe(409);
 
     const staleCompleteForm = new FormData();
     staleCompleteForm.set("id", todo.id);
     staleCompleteForm.set("completed", "true");
-    staleCompleteForm.set("expectedVersion", "2");
+    staleCompleteForm.set("baseFields", JSON.stringify({ completed: true }));
     expect(((await handleSetCompleted(makeWebCtx(staleCompleteForm))) as Response).status).toBe(409);
 
     // Set up repeat undo conflict
@@ -784,7 +825,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     await manager.setCompleted(todo.id, true, { userId: ownerId, isOwner: true }); // v5 -> v6
     const staleUndoForm = new FormData();
     staleUndoForm.set("id", todo.id);
-    staleUndoForm.set("expectedVersion", "4");
+    staleUndoForm.set("baseFields", JSON.stringify({ completed: true }));
     expect(((await handleUndoRepeatTask(makeWebCtx(staleUndoForm))) as Response).status).toBe(409);
 
     // Web list rename / category / share mode bump revision only when changed
@@ -1078,10 +1119,10 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(putConflictBody.todo.priority).toBe("medium");
   });
 
-  it("enforces legacy expectedVersion-only edits and guarantees non-empty conflictingFields on every 409", async () => {
+  it("reports only conflicting fields on field-level 409s and guarantees non-empty conflictingFields", async () => {
     const { ctx } = makeApiContext(ownerId);
     const task = await manager.create(
-      "Legacy version task",
+      "Field-level conflict task",
       "none",
       Date.now() + 60_000,
       undefined,
@@ -1092,33 +1133,41 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     );
     const revAfterCreate = await getListRevision();
 
-    // Matching expectedVersion succeeds (v1 -> v2)
-    const ok = await manager.updateFields(task.id, { text: "Updated v2" }, { expectedVersion: 1 });
+    // Update text only on remote device (v1 -> v2); priority remains "none"
+    const ok = await manager.updateFields(
+      task.id,
+      { text: "Updated v2" },
+      { baseFields: { text: "Field-level conflict task", priority: "none" } }
+    );
     expect(ok.version).toBe(2);
     expect(await getListRevision()).toBe(revAfterCreate + 1);
 
-    // Stale expectedVersion-only PUT returns 409 with non-empty conflictingFields
-    const putStale = await todoByIdAction({
+    // Submitting both text and priority where only text diverged reports only ["text"]
+    const putPartialConflict = await todoByIdAction({
       request: new Request(`https://example.com/api/v1/todos/${task.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "Stale write", priority: "high", expectedVersion: 1 }),
+        body: JSON.stringify({
+          text: "Stale write",
+          priority: "high",
+          baseFields: { text: "Field-level conflict task", priority: "none" },
+        }),
       }),
       params: { id: task.id },
       context: ctx,
     });
-    expect(putStale.status).toBe(409);
-    const putStaleBody = (await putStale.json()) as { conflictingFields: string[] };
-    expect(putStaleBody.conflictingFields).toEqual(["text", "priority"]);
+    expect(putPartialConflict.status).toBe(409);
+    const putPartialBody = (await putPartialConflict.json()) as { conflictingFields: string[] };
+    expect(putPartialBody.conflictingFields).toEqual(["text"]);
 
-    // One-time task POST /completed with stale expectedVersion returns non-empty conflictingFields
+    // One-time task POST /completed with stale baseFields returns non-empty conflictingFields
     const oneTime = await manager.create("One time");
-    await manager.updateFields(oneTime.id, { priority: "low" }); // v1 -> v2
+    await manager.updateFields(oneTime.id, { priority: "low" }); // unrelated edit v1 -> v2
     const compStale = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${oneTime.id}/completed`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ completed: true, expectedVersion: 1 }),
+        body: JSON.stringify({ completed: true, baseFields: { completed: true } }),
       }),
       params: { id: oneTime.id },
       context: ctx,
@@ -1132,8 +1181,9 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(directErr.conflictingFields.length).toBeGreaterThan(0);
   });
 
-  it("executes recurring setCompleted atomically in a single batch and rejects stale expectedVersion cleanly", async () => {
+  it("executes recurring setCompleted atomically in a single batch and rejects touched schedule conflicts cleanly", async () => {
     const reminderAt = Date.now() + 60_000;
+    const updatedReminderAt = reminderAt + 3_600_000;
     const { ctx } = makeApiContext(ownerId);
     const parent = await manager.create(
       "Recurring parent",
@@ -1147,10 +1197,11 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     );
     const sub = await manager.create("Recurring child", "none", null, parent.id);
     await manager.setCompleted(sub.id, true, { userId: ownerId, isOwner: true });
-    await manager.updateFields(parent.id, { priority: "medium" }); // v1 -> v2
+    await manager.updateFields(parent.id, { priority: "medium" }); // unrelated edit v1 -> v2
+    await manager.updateFields(parent.id, { reminderAt: updatedReminderAt }); // schedule edit v2 -> v3
     const revBeforeConflict = await getListRevision();
 
-    // Stale expectedVersion on recurring POST /completed returns 409 with conflictingFields
+    // Stale baseFields.reminderAt on recurring POST /completed returns 409 naming only reminderAt
     // and leaves parent reminder, subtask completion, task_completions, and list revision untouched.
     const conflictRes = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
@@ -1158,7 +1209,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           completed: true,
-          expectedVersion: 1,
+          baseFields: { completed: false, reminderAt, recurrence: "daily" },
           opId: "recurring-stale-op",
         }),
       }),
@@ -1167,17 +1218,37 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     });
     expect(conflictRes.status).toBe(409);
     const conflictBody = (await conflictRes.json()) as { conflictingFields: string[] };
-    expect(conflictBody.conflictingFields).toEqual(["completed", "reminderAt"]);
+    expect(conflictBody.conflictingFields).toEqual(["reminderAt"]);
     expect(await getListRevision()).toBe(revBeforeConflict);
 
     const rows = await manager.list();
-    expect(rows.find((r) => r.id === parent.id)?.reminderAt).toBe(reminderAt);
+    expect(rows.find((r) => r.id === parent.id)?.reminderAt).toBe(updatedReminderAt);
     expect(rows.find((r) => r.id === sub.id)?.completed).toBe(true);
     const ghostCompletion = await db
       .prepare("SELECT id FROM task_completions WHERE op_id = ?")
       .bind("recurring-stale-op")
       .first<{ id: string }>();
     expect(ghostCompletion).toBeNull();
+
+    // Unrelated text edit (v3 -> v4) does not block completing with current schedule baseFields
+    await manager.updateFields(parent.id, { text: "Recurring parent renamed" });
+    const okRes = await todoCompletedAction({
+      request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: true,
+          baseFields: { completed: false, reminderAt: updatedReminderAt, recurrence: "daily" },
+          opId: "recurring-ok-op",
+        }),
+      }),
+      params: { id: parent.id },
+      context: ctx,
+    });
+    expect(okRes.status).toBe(200);
+    const okBody = (await okRes.json()) as { rescheduled: boolean; todo: { version: number } };
+    expect(okBody.rescheduled).toBe(true);
+    expect(okBody.todo.version).toBe(5);
   });
 
   it("bumps revision on delete and clearCompleted (promoting orphan subtasks), and skips bump on no-op reorder", async () => {

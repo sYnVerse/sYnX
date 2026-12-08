@@ -162,7 +162,7 @@ describe("TodoManager", () => {
       const todo = await manager.create("Test todo");
       expect(todo.priority).toBe("none");
 
-      const updated = await manager.updatePriority(todo.id, "high");
+      const updated = await manager.updateFields(todo.id, { priority: "high" });
       expect(updated.priority).toBe("high");
 
       const storedTodos = await manager.list();
@@ -173,7 +173,7 @@ describe("TodoManager", () => {
       const todo = await manager.create("Test todo", "high");
       expect(todo.priority).toBe("high");
 
-      const updated = await manager.updatePriority(todo.id, "none");
+      const updated = await manager.updateFields(todo.id, { priority: "none" });
       expect(updated.priority).toBe("none");
 
       const storedTodos = await manager.list();
@@ -186,7 +186,7 @@ describe("TodoManager", () => {
       const todo = await manager.create("Old text");
       expect(todo.text).toBe("Old text");
 
-      const updated = await manager.updateText(todo.id, "New text");
+      const updated = await manager.updateFields(todo.id, { text: "New text" });
       expect(updated.text).toBe("New text");
 
       const storedTodos = await manager.list();
@@ -200,7 +200,7 @@ describe("TodoManager", () => {
       expect(todo.reminderAt).toBeUndefined();
 
       const reminderTime = Date.now() + 120000;
-      const updated = await manager.updateReminder(todo.id, reminderTime);
+      const updated = await manager.updateFields(todo.id, { reminderAt: reminderTime });
       expect(updated.reminderAt).toBe(reminderTime);
       expect(updated.reminderSent).toBe(false);
 
@@ -214,7 +214,7 @@ describe("TodoManager", () => {
       const todo = await manager.create("Test todo", "medium", reminderTime);
       expect(todo.reminderAt).toBe(reminderTime);
 
-      const updated = await manager.updateReminder(todo.id, undefined);
+      const updated = await manager.updateFields(todo.id, { reminderAt: null });
       expect(updated.reminderAt).toBeUndefined();
       expect(updated.reminderSent).toBeUndefined();
 
@@ -303,7 +303,7 @@ describe("TodoManager", () => {
       const todo = await manager.create("Recurring task");
       expect(todo.recurrence).toBe("none");
 
-      const updated = await manager.updateRecurrence(todo.id, "daily");
+      const updated = await manager.updateFields(todo.id, { recurrence: "daily" });
       expect(updated.recurrence).toBe("daily");
 
       const stored = await manager.list();
@@ -356,10 +356,10 @@ describe("TodoManager", () => {
       const todo = await manager.create("Timed task", "medium", undefined, undefined, "none", 30);
       expect(todo.durationMinutes).toBe(30);
 
-      const updated = await manager.updateDuration(todo.id, 60);
+      const updated = await manager.updateFields(todo.id, { durationMinutes: 60 });
       expect(updated.durationMinutes).toBe(60);
 
-      const cleared = await manager.updateDuration(todo.id, null);
+      const cleared = await manager.updateFields(todo.id, { durationMinutes: null });
       expect(cleared.durationMinutes).toBeUndefined();
     });
   });
@@ -389,11 +389,11 @@ describe("TodoManager", () => {
       expect(todo.reminderUserId).toBeUndefined();
 
       const reminderTime = Date.now() + 120000;
-      const updated = await manager.updateReminder(todo.id, reminderTime, "collab-user-456");
+      const updated = await manager.updateFields(todo.id, { reminderAt: reminderTime }, { reminderUserId: "collab-user-456" });
       expect(updated.reminderAt).toBe(reminderTime);
       expect(updated.reminderUserId).toBe("collab-user-456");
 
-      const cleared = await manager.updateReminder(todo.id, undefined, "collab-user-456");
+      const cleared = await manager.updateFields(todo.id, { reminderAt: null }, { reminderUserId: "collab-user-456" });
       expect(cleared.reminderAt).toBeUndefined();
       expect(cleared.reminderUserId).toBeUndefined();
     });
@@ -951,11 +951,11 @@ describe("TodoManager", () => {
       expect(res.rescheduled).toBe(true);
       expect(res.todo.reminderAt).toBe(due + 14 * 24 * 60 * 60 * 1000);
 
-      const updated = await manager.updateRecurrence(created.id, "every:3:days");
+      const updated = await manager.updateFields(created.id, { recurrence: "every:3:days" });
       expect(updated.recurrence).toBe("every:3:days");
 
       await expect(
-        manager.updateRecurrence(created.id, "every:500:days" as unknown as "daily")
+        manager.updateFields(created.id, { recurrence: "every:500:days" as unknown as "daily" })
       ).rejects.toThrow(/Invalid recurrence pattern/);
     });
   });

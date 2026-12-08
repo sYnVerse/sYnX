@@ -44,26 +44,23 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const manager = new TodoManager(db, todoRow.list_id);
 
   if (request.method === "DELETE") {
-    let expectedVersion: number | undefined;
+    let baseStartedAt: number | null | undefined;
     let expectedReminderAt: number | null | undefined;
     try {
       const url = new URL(request.url);
-      const rawVersion = url.searchParams.get("expectedVersion");
+      const rawStartedAt = url.searchParams.get("baseStartedAt");
       const rawReminderAt = url.searchParams.get("expectedReminderAt");
       const queryPayload: Record<string, unknown> = {};
-      if (rawVersion !== null && rawVersion.trim() !== "") {
-        queryPayload.expectedVersion = Number(rawVersion);
+      if (rawStartedAt !== null) {
+        queryPayload.baseStartedAt =
+          rawStartedAt === "null" || rawStartedAt === "" ? null : Number(rawStartedAt);
       }
       if (rawReminderAt !== null) {
         queryPayload.expectedReminderAt =
           rawReminderAt === "null" || rawReminderAt === "" ? null : Number(rawReminderAt);
       }
-      // Some clients send DELETE params in query string while others send a JSON body;
-      // merge both with body overriding query while Issue #302 Open Technical Question 6 is open.
-      const rawBody = await request.text();
-      const bodyPayload = rawBody.trim().length > 0 ? JSON.parse(rawBody) : {};
-      const parsed = v.parse(CancelStartTodoSchema, { ...queryPayload, ...bodyPayload });
-      expectedVersion = parsed.expectedVersion;
+      const parsed = v.parse(CancelStartTodoSchema, queryPayload);
+      baseStartedAt = parsed.baseStartedAt;
       expectedReminderAt = parsed.expectedReminderAt;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "";
@@ -72,7 +69,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
 
     try {
       const todo = await manager.cancelStartTodo(todoId, {
-        expectedVersion,
+        baseStartedAt,
         expectedReminderAt,
       });
       return Response.json({ success: true, todo });
@@ -84,7 +81,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   let startedAt: number | undefined;
-  let expectedVersion: number | undefined;
+  let baseFields: { startedAt?: number | null; reminderAt?: number | null } | undefined;
   let expectedReminderAt: number | null | undefined;
   try {
     const raw = await request.text();
@@ -92,7 +89,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       const body = JSON.parse(raw);
       const parsed = v.parse(StartTodoSchema, body);
       startedAt = parsed.startedAt;
-      expectedVersion = parsed.expectedVersion;
+      baseFields = parsed.baseFields;
       expectedReminderAt = parsed.expectedReminderAt;
     }
   } catch (err: unknown) {
@@ -105,7 +102,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
 
   try {
     const todo = await manager.startTodo(todoId, user.userId, startedAt, {
-      expectedVersion,
+      baseFields,
       expectedReminderAt,
     });
     return Response.json({ success: true, todo });

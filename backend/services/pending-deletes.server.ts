@@ -256,7 +256,7 @@ export async function requestOrPerformDelete(
 }
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
-async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<boolean> {
+export async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<boolean> {
   if (ids.length === 0) return false;
   const promoteStmts = await buildPromoteOrphanedSubtasksStatements(db, listId, ids);
   const cleanupReqStmt = db
@@ -268,41 +268,21 @@ async function deleteTasksById(db: D1Database, listId: string, ids: string[]): P
     )
     .bind(listId, listId);
 
-  const CHUNK_SIZE = 80;
-  if (ids.length <= CHUNK_SIZE) {
-    const placeholders = ids.map(() => "?").join(", ");
-    const statements: D1PreparedStatement[] = [...promoteStmts];
-    statements.push(
-      db
-        .prepare(`DELETE FROM todos WHERE list_id = ? AND id IN (${placeholders})`)
-        .bind(listId, ...ids)
-    );
-    const deleteStmtIndex = statements.length - 1;
-    statements.push(prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }));
-    statements.push(cleanupReqStmt);
-
-    const results = await runD1Batch(db, statements);
-    return (
-      hasStatementChanged(results[deleteStmtIndex]) ||
-      results.slice(0, deleteStmtIndex).some(hasStatementChanged)
-    );
-  }
-
   const statements: D1PreparedStatement[] = [...promoteStmts];
-  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
-    const chunk = ids.slice(i, i + CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
-    statements.push(
-      db
-        .prepare(`DELETE FROM todos WHERE list_id = ? AND id IN (${placeholders})`)
-        .bind(listId, ...chunk)
-    );
-  }
+  statements.push(
+    db
+      .prepare(`DELETE FROM todos WHERE list_id = ? AND id IN (SELECT value FROM json_each(?))`)
+      .bind(listId, JSON.stringify(ids))
+  );
+  const deleteStmtIndex = statements.length - 1;
+  statements.push(prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }));
   statements.push(cleanupReqStmt);
-  statements.push(prepareBumpListRevision(db, listId));
 
   const results = await runD1Batch(db, statements);
-  return results.slice(0, statements.length - 1).some(hasStatementChanged);
+  return (
+    hasStatementChanged(results[deleteStmtIndex]) ||
+    results.slice(0, deleteStmtIndex).some(hasStatementChanged)
+  );
 }
 
 async function performDelete(

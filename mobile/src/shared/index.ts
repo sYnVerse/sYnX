@@ -231,11 +231,30 @@ export const TodoBaseFieldsSchema = v.object({
 
 export type TodoBaseFields = v.InferOutput<typeof TodoBaseFieldsSchema>;
 
-export const ExpectedVersionSchema = v.pipe(
-  v.number(),
-  v.integer("expectedVersion must be an integer"),
-  v.minValue(1, "expectedVersion must be at least 1")
-);
+export const StartTodoBaseFieldsSchema = v.object({
+  startedAt: v.optional(v.nullable(v.number())),
+  reminderAt: v.optional(v.nullable(v.number())),
+});
+
+export type StartTodoBaseFields = v.InferOutput<typeof StartTodoBaseFieldsSchema>;
+
+export const SetTodoCompletedBaseFieldsSchema = v.object({
+  completed: v.optional(v.boolean()),
+  reminderAt: v.optional(v.nullable(v.number())),
+  recurrence: v.optional(v.nullable(RecurrencePatternSchema)),
+  startedAt: v.optional(v.nullable(v.number())),
+});
+
+export type SetTodoCompletedBaseFields = v.InferOutput<typeof SetTodoCompletedBaseFieldsSchema>;
+
+export const UndoRepeatBaseFieldsSchema = v.object({
+  completed: v.optional(v.boolean()),
+  reminderAt: v.optional(v.nullable(v.number())),
+  reminderSent: v.optional(v.nullable(v.boolean())),
+  startedAt: v.optional(v.nullable(v.number())),
+});
+
+export type UndoRepeatBaseFields = v.InferOutput<typeof UndoRepeatBaseFieldsSchema>;
 
 export const UpdateTodoSchema = v.object({
   text: v.optional(v.pipe(v.string(), v.minLength(1))),
@@ -244,7 +263,6 @@ export const UpdateTodoSchema = v.object({
   recurrence: v.optional(RecurrencePatternSchema),
   durationMinutes: v.optional(v.nullable(v.number())),
   baseFields: v.optional(TodoBaseFieldsSchema),
-  expectedVersion: v.optional(ExpectedVersionSchema),
 });
 
 export type UpdateTodoInput = v.InferOutput<typeof UpdateTodoSchema>;
@@ -259,14 +277,14 @@ export type CompletionSource = v.InferOutput<typeof CompletionSourceSchema>;
 
 export const StartTodoSchema = v.object({
   startedAt: v.optional(v.number()),
-  expectedVersion: v.optional(ExpectedVersionSchema),
+  baseFields: v.optional(StartTodoBaseFieldsSchema),
   expectedReminderAt: v.optional(v.nullable(v.number())),
 });
 
 export type StartTodoInput = v.InferOutput<typeof StartTodoSchema>;
 
 export const CancelStartTodoSchema = v.object({
-  expectedVersion: v.optional(ExpectedVersionSchema),
+  baseStartedAt: v.optional(v.nullable(v.number())),
   expectedReminderAt: v.optional(v.nullable(v.number())),
 });
 
@@ -303,9 +321,9 @@ export const SetTodoCompletedSchema = v.object({
   subtaskAction: v.optional(SubtaskCompletionActionSchema),
   completedAt: v.optional(v.number()),
   expectedReminderAt: v.optional(v.nullable(v.number())),
+  baseFields: v.optional(SetTodoCompletedBaseFieldsSchema),
   source: v.optional(CompletionSourceSchema),
   opId: v.optional(v.string()),
-  expectedVersion: v.optional(ExpectedVersionSchema),
 });
 
 export type SetTodoCompletedInput = v.InferOutput<typeof SetTodoCompletedSchema>;
@@ -397,7 +415,7 @@ export type SetCompletionDurationInput = v.InferOutput<typeof SetCompletionDurat
 
 export const UndoRepeatSchema = v.object({
   completionId: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
-  expectedVersion: v.optional(ExpectedVersionSchema),
+  baseFields: v.optional(UndoRepeatBaseFieldsSchema),
 });
 
 export type UndoRepeatInput = v.InferOutput<typeof UndoRepeatSchema>;

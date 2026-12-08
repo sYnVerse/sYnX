@@ -91,7 +91,6 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         {
           reminderUserId: user.userId,
           baseFields: parsed.baseFields,
-          expectedVersion: parsed.expectedVersion,
         }
       );
 

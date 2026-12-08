@@ -382,6 +382,7 @@ export function CalendarView({
         {
           intent: "cancelStart",
           id: todo.id,
+          ...(todo.startedAt != null ? { baseStartedAt: String(todo.startedAt) } : {}),
         },
         { method: "post" }
       );

@@ -25,43 +25,47 @@ export interface ListActionContext {
 
 export type ListActionHandler = (ctx: ListActionContext) => Promise<unknown> | unknown;
 
-export function parseConcurrencyOptions(
+export function parseConcurrencyOptions<
+  TSchema extends v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>> = typeof TodoBaseFieldsSchema,
+>(
   formData: FormData,
-  options: { includeBaseFields?: boolean } = {}
-): { ok: true; expectedVersion?: number; baseFields?: TodoBaseFields } | { ok: false; response: Response } {
-  const rawVersion = formData.get("expectedVersion");
-  let expectedVersion: number | undefined;
-  if (rawVersion !== null) {
-    if (typeof rawVersion !== "string") {
-      return { ok: false, response: Response.json({ error: "Invalid expectedVersion" }, { status: 400 }) };
+  schema: TSchema = TodoBaseFieldsSchema as TSchema
+): { ok: true; baseFields?: v.InferOutput<TSchema> } | { ok: false; response: Response } {
+  let baseFields: v.InferOutput<TSchema> | undefined;
+  const rawBase = formData.get("baseFields");
+  if (rawBase !== null) {
+    if (typeof rawBase !== "string") {
+      return { ok: false, response: Response.json({ error: "Invalid baseFields" }, { status: 400 }) };
     }
-    if (rawVersion.trim() !== "") {
-      const parsed = Number(rawVersion);
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        return { ok: false, response: Response.json({ error: "Invalid expectedVersion" }, { status: 400 }) };
-      }
-      expectedVersion = parsed;
-    }
-  }
-
-  let baseFields: TodoBaseFields | undefined;
-  if (options.includeBaseFields) {
-    const rawBase = formData.get("baseFields");
-    if (rawBase !== null) {
-      if (typeof rawBase !== "string") {
+    if (rawBase.trim() !== "") {
+      try {
+        baseFields = v.parse(schema, JSON.parse(rawBase));
+      } catch {
         return { ok: false, response: Response.json({ error: "Invalid baseFields" }, { status: 400 }) };
       }
-      if (rawBase.trim() !== "") {
-        try {
-          baseFields = v.parse(TodoBaseFieldsSchema, JSON.parse(rawBase));
-        } catch {
-          return { ok: false, response: Response.json({ error: "Invalid baseFields" }, { status: 400 }) };
-        }
-      }
     }
   }
 
-  return { ok: true, expectedVersion, baseFields };
+  return { ok: true, baseFields };
+}
+
+export function parseOptionalBaseStartedAt(
+  formData: FormData
+): { ok: true; baseStartedAt?: number | null } | { ok: false; response: Response } {
+  const raw = formData.get("baseStartedAt");
+  if (raw === null) return { ok: true, baseStartedAt: undefined };
+  if (typeof raw !== "string") {
+    return { ok: false, response: Response.json({ error: "Invalid baseStartedAt" }, { status: 400 }) };
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "null") {
+    return { ok: true, baseStartedAt: null };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { ok: false, response: Response.json({ error: "Invalid baseStartedAt" }, { status: 400 }) };
+  }
+  return { ok: true, baseStartedAt: parsed };
 }
 
 export function parseOptionalExpectedReminderAt(

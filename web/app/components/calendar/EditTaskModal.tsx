@@ -192,6 +192,7 @@ export function EditTaskModal({
       void submitStartField(null, {
         intent: "cancelStart",
         id: todo.id,
+        ...(todo.startedAt != null ? { baseStartedAt: String(todo.startedAt) } : {}),
       });
     } else {
       if (!isLoggedIn) {
