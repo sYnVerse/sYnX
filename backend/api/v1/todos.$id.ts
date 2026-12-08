@@ -1,7 +1,11 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager, type TodoRow } from "../../services/to-do-manager";
+import {
+  TodoManager,
+  TodoNotFoundError,
+  VersionConflictError,
+} from "../../services/to-do-manager";
 import { getListAccess } from "../../services/api-helpers.server";
 import {
   deleteRequestActivitySummary,
@@ -50,11 +54,10 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       if (textError) {
         return Response.json({ error: textError }, { status: 400 });
       }
-      let updatedTodo;
       const textChanged =
         parsed.text !== undefined && parsed.text !== todoRow.text;
 
-      if (textChanged && todoRow.reminder_at != null && parsed.reminderAt === undefined) {
+      if (textChanged && todoRow.reminder_at != null) {
         if (!canEditReminderText(todoRow.reminder_user_id, access.list?.owner_id, user.userId)) {
           return Response.json(
             { error: "Only the user who set the reminder can edit this task's text." },
@@ -63,24 +66,21 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         }
       }
 
-      if (parsed.text !== undefined) {
-        updatedTodo = await manager.updateText(todoId, parsed.text);
-      }
-      if (parsed.priority !== undefined) {
-        updatedTodo = await manager.updatePriority(todoId, parsed.priority);
-      }
-      if (parsed.reminderAt !== undefined) {
-        updatedTodo = await manager.updateReminder(todoId, parsed.reminderAt ?? undefined, user.userId);
-      }
-      if (parsed.recurrence !== undefined) {
-        updatedTodo = await manager.updateRecurrence(todoId, parsed.recurrence);
-      }
-      if (parsed.durationMinutes !== undefined) {
-        updatedTodo = await manager.updateDuration(todoId, parsed.durationMinutes);
-      }
-
-      const current = await db.prepare("SELECT * FROM todos WHERE id = ?").bind(todoId).first<TodoRow>();
-      updatedTodo = current;
+      const updatedTodo = await manager.updateFields(
+        todoId,
+        {
+          text: parsed.text,
+          priority: parsed.priority,
+          reminderAt: parsed.reminderAt,
+          recurrence: parsed.recurrence,
+          durationMinutes: parsed.durationMinutes,
+        },
+        {
+          reminderUserId: user.userId,
+          baseFields: parsed.baseFields,
+          expectedVersion: parsed.expectedVersion,
+        }
+      );
 
       const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
       const logPromise = logListActivity(db, {
@@ -97,6 +97,20 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
 
       return Response.json({ success: true, todo: updatedTodo });
     } catch (err: unknown) {
+      if (err instanceof VersionConflictError) {
+        return Response.json(
+          {
+            error: err.message,
+            code: err.code,
+            todo: err.currentTodo,
+            ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
+          },
+          { status: 409 }
+        );
+      }
+      if (err instanceof TodoNotFoundError) {
+        return Response.json({ error: err.message }, { status: 404 });
+      }
       const message = err instanceof Error ? err.message : "";
       return Response.json({ error: message || "Invalid update payload" }, { status: 400 });
     }

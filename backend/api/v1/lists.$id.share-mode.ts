@@ -38,7 +38,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     const parsed = v.parse(UpdateShareModeSchema, body);
     const previousShareMode = listRow.share_mode || "private";
 
-    await db.prepare("UPDATE lists SET share_mode = ? WHERE id = ?").bind(parsed.shareMode, listId).run();
+    if (parsed.shareMode !== previousShareMode) {
+      await db
+        .prepare("UPDATE lists SET share_mode = ?, revision = revision + 1 WHERE id = ?")
+        .bind(parsed.shareMode, listId)
+        .run();
+    }
     const updated = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
     if (!updated) {
       return Response.json({ error: "List not found" }, { status: 404 });

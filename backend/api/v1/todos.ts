@@ -58,6 +58,7 @@ export async function loader({  request, context  }: ApiRouteArgs) {
     success: true,
     todos: todosWithPending,
     pendingDeleteRequests,
+    listRevision: Number(access.list?.revision ?? 0),
   });
 }
 
@@ -128,7 +129,13 @@ export async function action({  request, context  }: ApiRouteArgs) {
       waitUntil,
     });
 
-    return Response.json({ success: true, todo, unarchivedList }, { status: 201 });
+    const revRow = await db
+      .prepare("SELECT revision FROM lists WHERE id = ?")
+      .bind(parsed.listId)
+      .first<{ revision: number | null }>();
+    const listRevision = Number(revRow?.revision ?? Number(access.list?.revision ?? 0) + 1);
+
+    return Response.json({ success: true, todo, unarchivedList, listRevision }, { status: 201 });
   } catch (err: unknown) {
     if (err instanceof InvalidSubtaskParentError) {
       return Response.json(

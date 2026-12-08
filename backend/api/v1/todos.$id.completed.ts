@@ -6,6 +6,8 @@ import {
   InvalidSubtaskParentError,
   OpenSubtasksError,
   TodoManager,
+  TodoNotFoundError,
+  VersionConflictError,
 } from "../../services/to-do-manager";
 import { getListAccess } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
@@ -55,6 +57,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   let expectedReminderAt: number | null | undefined;
   let source: CompletionSource | undefined;
   let opId: string | undefined;
+  let expectedVersion: number | undefined;
   try {
     const body = await request.json();
     const parsed = v.parse(SetTodoCompletedSchema, body);
@@ -64,6 +67,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     expectedReminderAt = parsed.expectedReminderAt;
     source = parsed.source;
     opId = parsed.opId;
+    expectedVersion = parsed.expectedVersion;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "";
     return Response.json(
@@ -96,6 +100,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       expectedReminderAt,
       source: source ?? "app",
       opId,
+      expectedVersion,
     });
     todo = result.todo;
     rescheduled = result.rescheduled;
@@ -103,6 +108,20 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     updatedSubtasks = result.updatedSubtasks;
     completion = result.completion;
   } catch (err) {
+    if (err instanceof VersionConflictError) {
+      return Response.json(
+        {
+          error: err.message,
+          code: err.code,
+          todo: err.currentTodo,
+          ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
+        },
+        { status: 409 }
+      );
+    }
+    if (err instanceof TodoNotFoundError) {
+      return Response.json({ error: err.message }, { status: 404 });
+    }
     if (err instanceof CompletionAttributionError) {
       return Response.json({ error: err.message }, { status: 403 });
     }

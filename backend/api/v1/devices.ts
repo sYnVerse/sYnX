@@ -2,7 +2,11 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import * as v from "valibot";
-import { RegisterDeviceTokenSchema, parseBuildNumber } from "@synx/shared";
+import {
+  RegisterDeviceTokenSchema,
+  X_SYNX_DEVICE_ID_HEADER,
+  parseBuildNumber,
+} from "@synx/shared";
 
 /** FCM and APNs tokens are a few hundred characters at most. */
 const MAX_PUSH_TOKEN_LENGTH = 1024;
@@ -131,18 +135,22 @@ export async function action({ request, context }: ApiRouteArgs) {
             request.headers.get("X-sYnX-Build-Number") ||
             request.headers.get("X-sYnX-Binary-Version")
         );
+      const deviceId =
+        trimNonEmpty(parsed.deviceId) ??
+        trimNonEmpty(request.headers.get(X_SYNX_DEVICE_ID_HEADER));
 
       await db
         .prepare(
-          `INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version, device_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id, token) DO UPDATE SET
              platform = excluded.platform,
              updated_at = excluded.updated_at,
              channel = COALESCE(excluded.channel, device_tokens.channel),
              runtime_version = COALESCE(excluded.runtime_version, device_tokens.runtime_version),
              app_version = COALESCE(excluded.app_version, device_tokens.app_version),
-             build_version = COALESCE(excluded.build_version, device_tokens.build_version)`
+             build_version = COALESCE(excluded.build_version, device_tokens.build_version),
+             device_id = COALESCE(excluded.device_id, device_tokens.device_id)`
         )
         .bind(
           id,
@@ -153,7 +161,8 @@ export async function action({ request, context }: ApiRouteArgs) {
           channel,
           runtimeVersion,
           appVersion,
-          buildVersion
+          buildVersion,
+          deviceId
         )
         .run();
 

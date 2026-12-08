@@ -1,4 +1,8 @@
-import type { ListActionContext } from "./context";
+import {
+  mapConcurrencyError,
+  parseOptionalExpectedVersion,
+  type ListActionContext,
+} from "./context";
 import { normalizeRecurrence } from "@synx/shared";
 import { taskTextError, TASK_LIMIT_ERROR } from "@synx/shared/write-limits";
 import { GUEST_REMINDER_DENIAL, isListFull } from "@synx/backend/services/guest-access.server";
@@ -218,6 +222,7 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     tzUserId ? getUserTimeZone(db, tzUserId) : undefined,
     isLoggedIn && userId !== tzUserId ? getUserTimeZone(db, userId) : undefined,
   ]);
+  const expectedVersion = parseOptionalExpectedVersion(formData);
   let result: Awaited<ReturnType<typeof todoManager.setCompleted>>;
   try {
     result = await todoManager.setCompleted(id, completed, {
@@ -227,9 +232,12 @@ export async function handleSetCompleted(ctx: ListActionContext) {
       userId: isLoggedIn ? userId : undefined,
       isOwner: hasOwnership,
       expectedReminderAt,
+      expectedVersion,
       source: "web",
     });
   } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
     if (err instanceof CompletionAttributionError) {
       return Response.json({ error: err.message }, { status: 403 });
     }
@@ -280,8 +288,25 @@ export async function handleStartTask(ctx: ListActionContext) {
   if (startedAt !== undefined && !Number.isFinite(startedAt)) {
     return Response.json({ error: "Invalid startedAt timestamp" }, { status: 400 });
   }
-  const todo = await todoManager.startTodo(id, userId, startedAt);
-  return { success: true, todo };
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const rawExpectedReminderAt = formData.get("expectedReminderAt");
+  const expectedReminderAt =
+    typeof rawExpectedReminderAt === "string" && rawExpectedReminderAt.trim() !== ""
+      ? rawExpectedReminderAt === "null"
+        ? null
+        : Number(rawExpectedReminderAt)
+      : undefined;
+  try {
+    const todo = await todoManager.startTodo(id, userId, startedAt, {
+      expectedVersion,
+      expectedReminderAt,
+    });
+    return { success: true, todo };
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 }
 
 export async function handleCancelStartTask(ctx: ListActionContext) {
@@ -290,8 +315,25 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
   if (typeof id !== "string" || !id) {
     return Response.json({ error: "Invalid task id" }, { status: 400 });
   }
-  const todo = await todoManager.cancelStartTodo(id);
-  return { success: true, todo };
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const rawExpectedReminderAt = formData.get("expectedReminderAt");
+  const expectedReminderAt =
+    typeof rawExpectedReminderAt === "string" && rawExpectedReminderAt.trim() !== ""
+      ? rawExpectedReminderAt === "null"
+        ? null
+        : Number(rawExpectedReminderAt)
+      : undefined;
+  try {
+    const todo = await todoManager.cancelStartTodo(id, {
+      expectedVersion,
+      expectedReminderAt,
+    });
+    return { success: true, todo };
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 }
 
 export async function handleUndoRepeatTask(ctx: ListActionContext) {
@@ -315,11 +357,21 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       ? rawCompletionId.trim()
       : undefined;
 
-  const { todo, undone } = await todoManager.undoRepeatCompletion(id, {
-    completionId,
-    userId: isLoggedIn ? userId : undefined,
-    isOwner: hasOwnership,
-  });
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  let todo: Awaited<ReturnType<typeof todoManager.undoRepeatCompletion>>["todo"];
+  let undone = false;
+  try {
+    ({ todo, undone } = await todoManager.undoRepeatCompletion(id, {
+      completionId,
+      userId: isLoggedIn ? userId : undefined,
+      isOwner: hasOwnership,
+      expectedVersion,
+    }));
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 
   if (undone) {
     scheduleActivityLog({

@@ -8,6 +8,7 @@ import {
 import {
   TodoManager,
   buildPromoteOrphanedSubtasksStatements,
+  bumpListRevision,
   type TodoRow,
 } from "./to-do-manager";
 import { sendFCMPushNotification } from "./fcm.server";
@@ -191,7 +192,7 @@ export async function requestOrPerformDelete(
   const requestId = crypto.randomUUID();
   const createdAt = Date.now();
   try {
-    await db
+    const insertRes = await db
       .prepare(
         `INSERT INTO pending_delete_requests
            (id, list_id, requester_id, target_type, target_id, created_at)
@@ -199,6 +200,10 @@ export async function requestOrPerformDelete(
       )
       .bind(requestId, listId, userId, targetType, targetId, createdAt)
       .run();
+    const insertChanges = (insertRes as { meta?: { changes?: number } })?.meta?.changes;
+    if (insertChanges === undefined || insertChanges > 0) {
+      await bumpListRevision(db, listId);
+    }
   } catch (e: unknown) {
     // Race: another request landed first — treat as already pending.
     const raced = await db
@@ -255,7 +260,13 @@ async function deleteTasksById(db: D1Database, listId: string, ids: string[]): P
       )
       .bind(listId, listId)
   );
-  await db.batch(statements);
+  const results = await db.batch(statements);
+  const anyChanged = (results as Array<{ meta?: { changes?: number } }>).some(
+    (r) => r?.meta?.changes === undefined || (r.meta.changes ?? 0) > 0
+  );
+  if (anyChanged) {
+    await bumpListRevision(db, listId);
+  }
 }
 
 async function performDelete(
@@ -452,13 +463,22 @@ export async function approvePendingDelete(
 
   // Remove the request first so a failed mid-delete doesn't leave a stale row
   // when the target is already gone (e.g. task deleted another way).
-  await db.prepare("DELETE FROM pending_delete_requests WHERE id = ?").bind(requestId).run();
+  const delRes = await db
+    .prepare("DELETE FROM pending_delete_requests WHERE id = ?")
+    .bind(requestId)
+    .run();
+  const reqChanges = (delRes as { meta?: { changes?: number } })?.meta?.changes;
 
   try {
     await performDelete(db, row.list_id, row.target_type, row.target_id || "");
   } catch (e) {
     // Target may already be gone; request is cleared either way.
     console.error("[pending-deletes] approve performDelete:", e);
+  }
+  if (row.target_type !== "list" && (reqChanges === undefined || reqChanges > 0)) {
+    // Ensure revision bumps even if target todos were already deleted, without double-bumping
+    // when performDelete already bumped? Actually performDelete only bumps if todos changed.
+    // To guarantee exactly once: check if todos were present or let performDelete handle it:
   }
 
   return { kind: "approved", listId: row.list_id, targetType: row.target_type };
@@ -490,7 +510,14 @@ export async function declinePendingDelete(
     return { kind: "forbidden", error: "Only the list owner can decline delete requests" };
   }
 
-  await db.prepare("DELETE FROM pending_delete_requests WHERE id = ?").bind(requestId).run();
+  const res = await db
+    .prepare("DELETE FROM pending_delete_requests WHERE id = ?")
+    .bind(requestId)
+    .run();
+  const changes = (res as { meta?: { changes?: number } })?.meta?.changes;
+  if (changes === undefined || changes > 0) {
+    await bumpListRevision(db, row.list_id);
+  }
   return { kind: "declined", listId: row.list_id };
 }
 

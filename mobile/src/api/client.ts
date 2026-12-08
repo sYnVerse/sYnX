@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
+import { X_SYNX_DEVICE_ID_HEADER } from "../shared";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   MOBILE_ACCESS_TOKEN_KEY,
@@ -33,6 +34,50 @@ export const TOKEN_KEY = MOBILE_ACCESS_TOKEN_KEY;
 export const REFRESH_TOKEN_KEY = MOBILE_REFRESH_TOKEN_KEY;
 /** FCM/device push token — distinct from the OAuth access token */
 export const DEVICE_PUSH_TOKEN_KEY = "synx_device_push_token";
+/** Stable per-install device identifier for multi-device sync and push exclusion */
+export const DEVICE_ID_KEY = "synx_device_id";
+
+let cachedDeviceId: string | null = null;
+let deviceIdInflight: Promise<string> | null = null;
+
+function generateDeviceId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export async function getOrCreateDeviceId(): Promise<string> {
+  if (cachedDeviceId) return cachedDeviceId;
+  if (!deviceIdInflight) {
+    deviceIdInflight = (async () => {
+      try {
+        const existing = await SecureStore.getItemAsync(DEVICE_ID_KEY);
+        if (existing && existing.trim().length > 0) {
+          cachedDeviceId = existing.trim();
+          return cachedDeviceId;
+        }
+      } catch {
+        // Fall through to generate a new device ID.
+      }
+      const nextId = generateDeviceId();
+      cachedDeviceId = nextId;
+      try {
+        await SecureStore.setItemAsync(DEVICE_ID_KEY, nextId);
+      } catch {
+        // Best-effort persistence; keep in-memory ID for this session.
+      }
+      return nextId;
+    })().finally(() => {
+      deviceIdInflight = null;
+    });
+  }
+  return deviceIdInflight;
+}
 
 declare module "axios" {
   interface AxiosRequestConfig {
@@ -165,6 +210,8 @@ apiClient.interceptors.request.use(
     if (Updates.isEmergencyLaunch) {
       config.headers["X-sYnX-Emergency-Launch"] = "1";
     }
+    const deviceId = await getOrCreateDeviceId();
+    config.headers[X_SYNX_DEVICE_ID_HEADER] = deviceId;
 
     if (!config.headers.Authorization) {
       const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);

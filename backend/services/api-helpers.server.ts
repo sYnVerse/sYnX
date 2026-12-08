@@ -13,6 +13,7 @@ export interface ListRow {
   expiration_ttl: number | null;
   share_mode: string | null;
   category: string | null;
+  revision?: number | null;
 }
 
 export function parseListScope(raw: string | null): ListScope {
@@ -222,6 +223,7 @@ export async function serializeListRow(
     allTasksCompleted: totalTaskCount > 0 && openTotalCount === 0,
     archivedAt,
     isArchived: archivedAt !== null,
+    revision: Number(row.revision ?? 0),
   };
 }
 

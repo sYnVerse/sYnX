@@ -138,6 +138,12 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
           for (let i = 0; i < statements.length; i += BATCH_SIZE) {
             await db.batch(statements.slice(i, i + BATCH_SIZE));
           }
+          if (statements.length > 0) {
+            await db
+              .prepare("UPDATE lists SET revision = revision + 1 WHERE id = ?")
+              .bind(newListId)
+              .run();
+          }
           if (guestListId) {
             importedIds.push(guestListId);
           }

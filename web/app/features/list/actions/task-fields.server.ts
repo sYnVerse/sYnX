@@ -1,4 +1,9 @@
-import type { ListActionContext } from "./context";
+import {
+  mapConcurrencyError,
+  parseOptionalBaseFields,
+  parseOptionalExpectedVersion,
+  type ListActionContext,
+} from "./context";
 import { formatRecurrenceLabel, normalizeRecurrence } from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
@@ -24,7 +29,16 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     return Response.json({ error: "Invalid priority" }, { status: 400 });
   }
   const priority = priorityRaw as "low" | "medium" | "high" | "none";
-  const todo = await todoManager.updatePriority(id, priority);
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const baseFields = parseOptionalBaseFields(formData);
+  let todo;
+  try {
+    todo = await todoManager.updateFields(id, { priority }, { expectedVersion, baseFields });
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -74,7 +88,20 @@ export async function handleUpdateText(ctx: ListActionContext) {
       return Response.json({ error: "Only the user who set the reminder can edit this task's text." }, { status: 403 });
     }
   }
-  const todo = await todoManager.updateText(id, text.trim());
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const baseFields = parseOptionalBaseFields(formData);
+  let todo;
+  try {
+    todo = await todoManager.updateFields(
+      id,
+      { text: text.trim() },
+      { expectedVersion, baseFields }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -104,7 +131,23 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
-  await todoManager.updateReminder(id, reminderAt, isLoggedIn ? userId : null);
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const baseFields = parseOptionalBaseFields(formData);
+  try {
+    await todoManager.updateFields(
+      id,
+      { reminderAt: reminderAt ?? null },
+      {
+        reminderUserId: isLoggedIn ? userId : null,
+        expectedVersion,
+        baseFields,
+      }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -142,7 +185,15 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
   if (!recurrence) {
     return Response.json({ error: "Invalid recurrence" }, { status: 400 });
   }
-  await todoManager.updateRecurrence(id, recurrence);
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const baseFields = parseOptionalBaseFields(formData);
+  try {
+    await todoManager.updateFields(id, { recurrence }, { expectedVersion, baseFields });
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -168,7 +219,15 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
-  await todoManager.updateDuration(id, durationMinutes);
+  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const baseFields = parseOptionalBaseFields(formData);
+  try {
+    await todoManager.updateFields(id, { durationMinutes }, { expectedVersion, baseFields });
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
