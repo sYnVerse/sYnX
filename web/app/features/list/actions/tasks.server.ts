@@ -12,10 +12,8 @@ import { unarchiveListIfArchivedOnTaskAdd } from "@synx/backend/services/list-ar
 import { requestOrPerformDelete } from "@synx/backend/services/pending-deletes.server";
 import { deleteRequestActivitySummary } from "@synx/backend/services/list-activity.server";
 import {
-  CompletionAttributionError,
   InvalidSubtaskParentError,
   MAX_STAT_DURATION_SECONDS,
-  OpenSubtasksError,
   setCompletionDuration,
   validateSubtaskParent,
 } from "@synx/backend/services/to-do-manager";
@@ -141,18 +139,8 @@ export async function handleToggleTask(ctx: ListActionContext) {
       source: "web",
     });
   } catch (err) {
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
-    if (err instanceof OpenSubtasksError) {
-      return Response.json(
-        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
-        { status: 409 }
-      );
-    }
-    if (err instanceof InvalidSubtaskParentError) {
-      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
-    }
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
   scheduleActivityLog({
@@ -229,18 +217,6 @@ export async function handleSetCompleted(ctx: ListActionContext) {
   } catch (err) {
     const mapped = mapConcurrencyError(err);
     if (mapped) return mapped;
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
-    if (err instanceof OpenSubtasksError) {
-      return Response.json(
-        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
-        { status: 409 }
-      );
-    }
-    if (err instanceof InvalidSubtaskParentError) {
-      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
-    }
     throw err;
   }
   const { todo, rescheduled, alreadyCompleted, updatedSubtasks, completion } = result;

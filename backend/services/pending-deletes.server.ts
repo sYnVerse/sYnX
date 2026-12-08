@@ -7,8 +7,8 @@ import {
 } from "@synx/shared";
 import {
   TodoManager,
+  assertD1Success,
   buildPromoteOrphanedSubtasksStatements,
-  bumpListRevision,
   hasStatementChanged,
   prepareBumpListRevision,
   runD1Batch,
@@ -257,36 +257,60 @@ export async function requestOrPerformDelete(
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
 async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
   const promoteStmts = await buildPromoteOrphanedSubtasksStatements(db, listId, ids);
-  const statements: D1PreparedStatement[] = [...promoteStmts];
-  for (const id of ids) {
+  const cleanupReqStmt = db
+    .prepare(
+      `DELETE FROM pending_delete_requests
+       WHERE list_id = ?
+         AND target_type = 'task'
+         AND target_id NOT IN (SELECT id FROM todos WHERE list_id = ?)`
+    )
+    .bind(listId, listId);
+
+  const CHUNK_SIZE = 80;
+  if (ids.length <= CHUNK_SIZE) {
+    const placeholders = ids.map(() => "?").join(", ");
+    const statements: D1PreparedStatement[] = [...promoteStmts];
     statements.push(
-      db.prepare("DELETE FROM todos WHERE id = ? AND list_id = ?").bind(id, listId)
+      db
+        .prepare(`DELETE FROM todos WHERE list_id = ? AND id IN (${placeholders})`)
+        .bind(listId, ...ids)
+    );
+    const deleteStmtIndex = statements.length - 1;
+    statements.push(prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }));
+    statements.push(cleanupReqStmt);
+
+    const results = await runD1Batch(db, statements);
+    return (
+      hasStatementChanged(results[deleteStmtIndex]) ||
+      results.slice(0, deleteStmtIndex).some(hasStatementChanged)
     );
   }
-  statements.push(
-    db
-      .prepare(
-        `DELETE FROM pending_delete_requests
-         WHERE list_id = ?
-           AND target_type = 'task'
-           AND target_id NOT IN (SELECT id FROM todos WHERE list_id = ?)`
-      )
-      .bind(listId, listId)
-  );
-  const results = await runD1Batch(db, statements);
-  if (results.some(hasStatementChanged)) {
-    await bumpListRevision(db, listId);
-    return true;
+
+  const statements: D1PreparedStatement[] = [...promoteStmts];
+  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    statements.push(
+      db
+        .prepare(`DELETE FROM todos WHERE list_id = ? AND id IN (${placeholders})`)
+        .bind(listId, ...chunk)
+    );
   }
-  return false;
+  statements.push(cleanupReqStmt);
+  statements.push(prepareBumpListRevision(db, listId));
+
+  const results = await runD1Batch(db, statements);
+  return results.slice(0, statements.length - 1).some(hasStatementChanged);
 }
 
 async function performDelete(
   db: D1Database,
   listId: string,
   targetType: DeleteTargetType,
-  targetId: string
+  targetId: string,
+  approvedRequestId?: string
 ): Promise<boolean> {
   const manager = new TodoManager(db, listId);
   if (targetType === "task") {
@@ -295,12 +319,14 @@ async function performDelete(
       .prepare(
         `DELETE FROM pending_delete_requests
          WHERE list_id = ?
-           AND target_type = 'task'
-           AND (target_id = ? OR target_id NOT IN (SELECT id FROM todos WHERE list_id = ?))`
+           AND (
+             (? IS NOT NULL AND id = ?)
+             OR (target_type = 'task' AND (target_id = ? OR target_id NOT IN (SELECT id FROM todos WHERE list_id = ?)))
+           )`
       )
-      .bind(listId, targetId, listId);
+      .bind(listId, approvedRequestId ?? null, approvedRequestId ?? null, targetId, listId);
     if (todoBumped) {
-      await reqStmt.run();
+      assertD1Success(await reqStmt.run());
       return true;
     }
     const batchRes = await runD1Batch(db, [
@@ -311,32 +337,36 @@ async function performDelete(
   }
   if (targetType === "clear_completed") {
     const todoBumped = await manager.clearCompleted();
-    const clearReqRes = await db
-      .prepare(
-        `DELETE FROM pending_delete_requests
-         WHERE list_id = ? AND target_type = 'clear_completed'`
-      )
-      .bind(listId)
-      .run();
-    // Drop task delete requests whose todos were removed with clear-completed.
-    const orphanReqRes = await db
+    const cleanupReqStmt = db
       .prepare(
         `DELETE FROM pending_delete_requests
          WHERE list_id = ?
-           AND target_type = 'task'
-           AND target_id NOT IN (SELECT id FROM todos WHERE list_id = ?)`
+           AND (
+             (? IS NOT NULL AND id = ?)
+             OR target_type = 'clear_completed'
+             OR (target_type = 'task' AND target_id NOT IN (SELECT id FROM todos WHERE list_id = ?))
+           )`
       )
-      .bind(listId, listId)
-      .run();
-    const reqChanged = hasStatementChanged(clearReqRes) || hasStatementChanged(orphanReqRes);
-    if (!todoBumped && reqChanged) {
-      await bumpListRevision(db, listId);
+      .bind(listId, approvedRequestId ?? null, approvedRequestId ?? null, listId);
+    if (todoBumped) {
+      assertD1Success(await cleanupReqStmt.run());
       return true;
     }
-    return todoBumped;
+    const batchRes = await runD1Batch(db, [
+      cleanupReqStmt,
+      prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
+    ]);
+    return hasStatementChanged(batchRes[0]);
   }
   // list — cascades to todos and pending_delete_requests
-  await db.prepare("DELETE FROM lists WHERE id = ?").bind(listId).run();
+  if (approvedRequestId) {
+    await runD1Batch(db, [
+      db.prepare("DELETE FROM pending_delete_requests WHERE id = ?").bind(approvedRequestId),
+      db.prepare("DELETE FROM lists WHERE id = ?").bind(listId),
+    ]);
+  } else {
+    assertD1Success(await db.prepare("DELETE FROM lists WHERE id = ?").bind(listId).run());
+  }
   return false;
 }
 
@@ -487,23 +517,20 @@ export async function approvePendingDelete(
     return { kind: "forbidden", error: "Only the list owner can approve delete requests" };
   }
 
-  // Remove the request first so a failed mid-delete doesn't leave a stale row
-  // when the target is already gone (e.g. task deleted another way).
-  const delRes = await db
-    .prepare("DELETE FROM pending_delete_requests WHERE id = ?")
-    .bind(requestId)
-    .run();
-  const reqChanged = hasStatementChanged(delRes);
-
-  let performBumped = false;
   try {
-    performBumped = await performDelete(db, row.list_id, row.target_type, row.target_id || "");
+    await performDelete(db, row.list_id, row.target_type, row.target_id || "", requestId);
   } catch (e) {
-    // Target may already be gone; request is cleared either way.
+    // Target may already be gone or failed mid-delete; clear the request and bump atomically.
     console.error("[pending-deletes] approve performDelete:", e);
-  }
-  if (row.target_type !== "list" && !performBumped && reqChanged) {
-    await bumpListRevision(db, row.list_id);
+    const cleanupStmts: D1PreparedStatement[] = [
+      db.prepare("DELETE FROM pending_delete_requests WHERE id = ?").bind(requestId),
+    ];
+    if (row.target_type !== "list") {
+      cleanupStmts.push(
+        prepareBumpListRevision(db, row.list_id, { onlyIfPreviousChanged: true })
+      );
+    }
+    await runD1Batch(db, cleanupStmts);
   }
 
   return { kind: "approved", listId: row.list_id, targetType: row.target_type };

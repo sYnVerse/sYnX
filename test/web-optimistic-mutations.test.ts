@@ -747,6 +747,8 @@ describe("server idempotency and D1 error safeguards (#170)", () => {
 
   it("returns an error status and never reports success when D1 fails", async () => {
     const failingDb = {
+      batch: async (stmts: Array<{ run: () => Promise<unknown> }>) =>
+        Promise.all(stmts.map((s) => s.run())),
       prepare: (sql: string) => ({
         bind: () => ({
           first: async () => {

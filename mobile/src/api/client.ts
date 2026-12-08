@@ -53,11 +53,6 @@ function generateDeviceId(): string {
   });
 }
 
-export function resetCachedDeviceIdForTesting(): void {
-  cachedDeviceId = null;
-  deviceIdInflight = null;
-}
-
 export async function getOrCreateDeviceId(): Promise<string | null> {
   if (cachedDeviceId) return cachedDeviceId;
   if (!deviceIdInflight) {

@@ -511,6 +511,9 @@ describe("app/routes/_index loader behavior (#196)", () => {
     const listId = "3f2b8c1e-9a4d-4f6b-8e2a-1c5d7e9f0a3b";
     let insertedTodo: any = null;
     const mockDb = {
+      batch: vi.fn((stmts: Array<{ run: () => Promise<unknown> }>) =>
+        Promise.all(stmts.map((s) => s.run()))
+      ),
       prepare: vi.fn((sql: string) => {
         return {
           bind: vi.fn((...args: any[]) => {
@@ -581,6 +584,9 @@ describe("app/routes/_index loader behavior (#196)", () => {
     const insertedLists: unknown[] = [];
 
     const mockDb = {
+      batch: vi.fn((stmts: Array<{ run: () => Promise<unknown> }>) =>
+        Promise.all(stmts.map((s) => s.run()))
+      ),
       prepare: vi.fn((sql: string) => ({
         bind: vi.fn((...args: any[]) => {
           if (sql.includes("INSERT INTO todos")) {
@@ -665,6 +671,9 @@ describe("app/routes/_index loader behavior (#196)", () => {
     const insertedTodos: Array<{ list_id: string; text: string }> = [];
 
     const createMockDb = () => ({
+      batch: vi.fn((stmts: Array<{ run: () => Promise<unknown> }>) =>
+        Promise.all(stmts.map((s) => s.run()))
+      ),
       prepare: vi.fn((sql: string) => ({
         bind: vi.fn((...args: any[]) => {
           if (sql.includes("INSERT INTO todos")) {
@@ -751,6 +760,9 @@ describe("app/routes/_index loader behavior (#196)", () => {
     const insertedLists: unknown[] = [];
 
     const mockDb = {
+      batch: vi.fn((stmts: Array<{ run: () => Promise<unknown> }>) =>
+        Promise.all(stmts.map((s) => s.run()))
+      ),
       prepare: vi.fn((sql: string) => ({
         bind: vi.fn((...args: any[]) => {
           if (sql.includes("INSERT INTO lists")) {

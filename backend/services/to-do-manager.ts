@@ -435,18 +435,27 @@ export class TodoNotFoundError extends Error {
   }
 }
 
+export const ALL_EDITABLE_TODO_FIELDS = [
+  "text",
+  "priority",
+  "reminderAt",
+  "recurrence",
+  "durationMinutes",
+] as const;
+
 export class VersionConflictError extends Error {
   readonly code = "version_conflict" as const;
   readonly currentTodo: Todo;
-  readonly conflictingFields?: string[];
+  readonly conflictingFields: string[];
 
   constructor(currentTodo: Todo, conflictingFields?: string[], message?: string) {
     super(message ?? "Task was updated on another device");
     this.name = "VersionConflictError";
     this.currentTodo = currentTodo;
-    if (conflictingFields && conflictingFields.length > 0) {
-      this.conflictingFields = conflictingFields;
-    }
+    this.conflictingFields =
+      conflictingFields && conflictingFields.length > 0
+        ? conflictingFields
+        : [...ALL_EDITABLE_TODO_FIELDS];
   }
 }
 
@@ -476,22 +485,20 @@ export async function runD1Batch(
   statements: D1PreparedStatement[]
 ): Promise<Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>> {
   if (statements.length === 0) return [];
-  if (typeof db.batch === "function") {
-    const results = await db.batch(statements);
-    for (const r of results) {
-      assertD1Success(r);
-    }
-    return results as Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>;
+  const results = await db.batch(statements);
+  for (const r of results) {
+    assertD1Success(r);
   }
-  const results: Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }> = [];
-  for (const stmt of statements) {
-    const res = await stmt.run();
-    assertD1Success(res);
-    results.push(res as { meta?: { changes?: number }; results?: Array<Record<string, unknown>> });
-  }
-  return results;
+  return results as Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>;
 }
 
+/**
+ * Prepares a list revision increment statement inside a `db.batch`.
+ * Note: SQLite `changes()` only reflects the immediately preceding statement in the
+ * batch, so `{ onlyIfPreviousChanged: true }` must only be placed directly after
+ * the single guarded write statement. Multi-statement batches (such as `reorder`)
+ * should pre-filter no-ops and append an unconditional bump in the same batch.
+ */
 export function prepareBumpListRevision(
   db: D1Database,
   listId: string,
@@ -500,11 +507,6 @@ export function prepareBumpListRevision(
   const where = options.onlyIfPreviousChanged ? "WHERE id = ? AND changes() > 0" : "WHERE id = ?";
   const returning = options.returning ? " RETURNING revision" : "";
   return db.prepare(`UPDATE lists SET revision = revision + 1 ${where}${returning}`).bind(listId);
-}
-
-export async function bumpListRevision(db: D1Database, listId: string): Promise<void> {
-  const res = await prepareBumpListRevision(db, listId).run();
-  assertD1Success(res);
 }
 
 export class CompletionAttributionError extends Error {
@@ -733,7 +735,7 @@ export class TodoManager {
       prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
     ]);
     if (!hasStatementChanged(results[0]) && options.expectedVersion !== undefined) {
-      await this.resolveMissingOrConflict(id);
+      await this.resolveMissingOrConflict(id, ["startedAt"]);
     }
 
     const updated = await this.db
@@ -790,7 +792,7 @@ export class TodoManager {
     ]);
     if (!hasStatementChanged(results[0])) {
       if (options.expectedVersion !== undefined) {
-        await this.resolveMissingOrConflict(id);
+        await this.resolveMissingOrConflict(id, ["startedAt"]);
       }
       const current = await this.db
         .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
@@ -964,11 +966,11 @@ export class TodoManager {
     timeZone?: string;
     source: CompletionSource;
     opId: string | null;
-    onlyWhenReminderAt?: number;
     onlyWhenTodoGate?: {
       id: string;
       expectedCompleted?: 0 | 1;
       expectedVersion?: number;
+      expectedReminderAt?: number | null;
     };
   }): { stmt: D1PreparedStatement; summary: CompletionSummary } {
     const completionId = crypto.randomUUID();
@@ -1014,20 +1016,6 @@ export class TodoManager {
 
     const whereConditions: string[] = [];
     const whereBindings: unknown[] = [];
-    if (params.onlyWhenReminderAt !== undefined) {
-      whereConditions.push(
-        "EXISTS (SELECT 1 FROM todos WHERE id = ? AND list_id = ? AND reminder_at = ?)",
-        "NOT EXISTS (SELECT 1 FROM task_completions WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL AND reminder_at IS ?)"
-      );
-      whereBindings.push(
-        params.todo.id,
-        this.listId,
-        params.onlyWhenReminderAt,
-        params.todo.id,
-        this.listId,
-        prevReminderAt
-      );
-    }
     if (params.onlyWhenTodoGate !== undefined) {
       const gatePredicates = ["id = ?", "list_id = ?"];
       whereBindings.push(params.onlyWhenTodoGate.id, this.listId);
@@ -1038,6 +1026,10 @@ export class TodoManager {
       if (params.onlyWhenTodoGate.expectedVersion !== undefined) {
         gatePredicates.push("COALESCE(version, 1) = ?");
         whereBindings.push(params.onlyWhenTodoGate.expectedVersion);
+      }
+      if (params.onlyWhenTodoGate.expectedReminderAt !== undefined) {
+        gatePredicates.push("reminder_at IS ?");
+        whereBindings.push(params.onlyWhenTodoGate.expectedReminderAt);
       }
       whereConditions.push(`EXISTS (SELECT 1 FROM todos WHERE ${gatePredicates.join(" AND ")})`);
     }
@@ -1249,28 +1241,104 @@ export class TodoManager {
         (r) => Boolean(r.completed) || r.started_at != null || r.started_by != null
       );
 
+      const stmts: D1PreparedStatement[] = [];
+      const subtaskParentGateSql =
+        options.expectedVersion !== undefined
+          ? " AND EXISTS (SELECT 1 FROM todos AS p WHERE p.id = ? AND p.list_id = ? AND p.reminder_at IS ? AND COALESCE(p.version, 1) = ?)"
+          : " AND EXISTS (SELECT 1 FROM todos AS p WHERE p.id = ? AND p.list_id = ? AND p.reminder_at IS ?)";
+      const subtaskParentGateBindings: unknown[] = [id, this.listId, currentReminderAt];
+      if (options.expectedVersion !== undefined) {
+        subtaskParentGateBindings.push(options.expectedVersion);
+      }
+
+      for (const row of rowsToReset) {
+        stmts.push(
+          this.db
+            .prepare(
+              `UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`
+            )
+            .bind(row.id, this.listId, ...subtaskParentGateBindings)
+        );
+      }
+
+      let pendingCompletion: CompletionSummary | null = null;
+      if (canLog && options.userId) {
+        const prepared = this.prepareCompletionInsert({
+          todo,
+          userId: options.userId,
+          completedAt: effectiveCompletedAt,
+          timeZone: completionTimeZone,
+          source,
+          opId,
+          onlyWhenTodoGate: {
+            id,
+            expectedReminderAt: currentReminderAt,
+            expectedVersion: options.expectedVersion,
+          },
+        });
+        stmts.push(prepared.stmt);
+        pendingCompletion = prepared.summary;
+      }
+
       const versionClause = options.expectedVersion !== undefined ? " AND COALESCE(version, 1) = ?" : "";
-      const updateSql =
-        currentReminderAt !== null
-          ? `UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at = ?${versionClause}`
-          : `UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS NULL${versionClause}`;
-      const updateBindings: unknown[] =
-        currentReminderAt !== null
-          ? [nextReminder, id, this.listId, currentReminderAt]
-          : [nextReminder, id, this.listId];
+      const updateSql = `UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS ?${versionClause}`;
+      const updateBindings: unknown[] = [nextReminder, id, this.listId, currentReminderAt];
       if (options.expectedVersion !== undefined) {
         updateBindings.push(options.expectedVersion);
       }
-      const updateStmt = this.db.prepare(updateSql).bind(...updateBindings);
+      stmts.push(this.db.prepare(updateSql).bind(...updateBindings));
+      const parentResultIndex = stmts.length - 1;
+      stmts.push(prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }));
 
-      // Execute the conditional parent UPDATE (+ atomic revision bump) first so a
-      // losing concurrent race (0 rows matched) never logs a duplicate completion
-      // or resets subtasks.
-      const updateResults = await this.runBatch([
-        updateStmt,
-        prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
-      ]);
-      if (!hasStatementChanged(updateResults[0])) {
+      const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
+      if (batchOutcome.idempotentHit && opId) {
+        const existing = await this.db
+          .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+          .bind(opId)
+          .first<{ id: string; duration_seconds: number | null }>();
+        const currentRow = await this.db
+          .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+          .bind(id, this.listId)
+          .first<TodoRow>();
+        return {
+          todo: this.mapRow(currentRow ?? todo),
+          rescheduled: false,
+          completion: existing
+            ? {
+                id: existing.id,
+                durationSeconds:
+                  existing.duration_seconds !== null && existing.duration_seconds !== undefined
+                    ? Number(existing.duration_seconds)
+                    : null,
+              }
+            : null,
+        };
+      }
+
+      if (!hasStatementChanged(batchOutcome.results[parentResultIndex])) {
+        if (opId) {
+          const existing = await this.db
+            .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+            .bind(opId)
+            .first<{ id: string; duration_seconds: number | null }>();
+          if (existing) {
+            const currentRow = await this.db
+              .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+              .bind(id, this.listId)
+              .first<TodoRow>();
+            return {
+              todo: this.mapRow(currentRow ?? todo),
+              rescheduled: false,
+              completion: {
+                id: existing.id,
+                durationSeconds:
+                  existing.duration_seconds !== null && existing.duration_seconds !== undefined
+                    ? Number(existing.duration_seconds)
+                    : null,
+              },
+            };
+          }
+        }
         const currentRow = await this.db
           .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
           .bind(id, this.listId)
@@ -1287,7 +1355,7 @@ export class TodoManager {
           Number(currentRow.version ?? 1) !== options.expectedVersion &&
           rowReminderAt === currentReminderAt
         ) {
-          throw new VersionConflictError(this.mapRow(currentRow));
+          throw new VersionConflictError(this.mapRow(currentRow), ["completed", "reminderAt"]);
         }
         return {
           todo: this.mapRow(currentRow),
@@ -1297,60 +1365,12 @@ export class TodoManager {
         };
       }
 
-      const followUpStmts: D1PreparedStatement[] = [];
-      let pendingCompletion: CompletionSummary | null = null;
-      if (canLog && options.userId) {
-        const prepared = this.prepareCompletionInsert({
-          todo,
-          userId: options.userId,
-          completedAt: effectiveCompletedAt,
-          timeZone: completionTimeZone,
-          source,
-          opId,
-          onlyWhenReminderAt: nextReminder,
-        });
-        followUpStmts.push(prepared.stmt);
-        pendingCompletion = prepared.summary;
-      }
-      for (const row of rowsToReset) {
-        followUpStmts.push(
-          this.db
-            .prepare(
-              "UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?"
-            )
-            .bind(row.id, this.listId)
-        );
-      }
-
-      const batchOutcome =
-        followUpStmts.length > 0
-          ? await executeBatchIdempotent(followUpStmts, pendingCompletion)
-          : { summary: null, idempotentHit: false, results: [] };
       const updated = await this.db
         .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!updated) {
         throw new TodoNotFoundError(id);
-      }
-      if (batchOutcome.idempotentHit && opId) {
-        const existing = await this.db
-          .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
-          .bind(opId)
-          .first<{ id: string; duration_seconds: number | null }>();
-        return {
-          todo: this.mapRow(updated),
-          rescheduled: false,
-          completion: existing
-            ? {
-                id: existing.id,
-                durationSeconds:
-                  existing.duration_seconds !== null && existing.duration_seconds !== undefined
-                    ? Number(existing.duration_seconds)
-                    : null,
-              }
-            : null,
-        };
       }
       const updatedSubtasks: Todo[] | undefined =
         rowsToReset.length > 0
@@ -1366,7 +1386,7 @@ export class TodoManager {
         todo: this.mapRow(updated),
         rescheduled: true,
         ...(updatedSubtasks ? { updatedSubtasks } : {}),
-        completion: batchOutcome.idempotentHit ? null : batchOutcome.summary,
+        completion: batchOutcome.summary,
       };
     }
 
@@ -1485,6 +1505,8 @@ export class TodoManager {
           stmts.push(
             prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true })
           );
+        } else if (stmts.length > 0) {
+          stmts.push(prepareBumpListRevision(this.db, this.listId));
         }
 
         const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
@@ -1514,7 +1536,7 @@ export class TodoManager {
               }
             }
             if (options.expectedVersion !== undefined) {
-              await this.resolveMissingOrConflict(id);
+              await this.resolveMissingOrConflict(id, ["completed"]);
             }
             const current = await this.db
               .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
@@ -1524,10 +1546,6 @@ export class TodoManager {
               throw new TodoNotFoundError(id);
             }
             return { todo: this.mapRow(current), rescheduled: false, completion: null };
-          }
-        } else if (!batchOutcome.idempotentHit && stmts.length > 0) {
-          if (batchOutcome.results.some(hasStatementChanged)) {
-            await bumpListRevision(this.db, this.listId);
           }
         }
         if (batchOutcome.idempotentHit && opId) {
@@ -1613,7 +1631,7 @@ export class TodoManager {
       const uncompleteResults = await this.runBatch(stmts);
       if (!hasStatementChanged(uncompleteResults[todoResultIndex])) {
         if (options.expectedVersion !== undefined) {
-          await this.resolveMissingOrConflict(id);
+          await this.resolveMissingOrConflict(id, ["completed"]);
         }
         const current = await this.db
           .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
@@ -1767,7 +1785,7 @@ export class TodoManager {
     ]);
     if (!hasStatementChanged(batchRes[0]) || !hasStatementChanged(batchRes[1])) {
       if (options.expectedVersion !== undefined) {
-        await this.resolveMissingOrConflict(id);
+        await this.resolveMissingOrConflict(id, ["completed", "reminderAt"]);
       }
       const current = await this.db
         .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
@@ -2051,10 +2069,16 @@ export class TodoManager {
             !f.matchesRow(current, f.normalizedNew)
         )
         .map((f) => f.name);
-      const conflicts =
-        hasAnyBaseField && computedConflicts.length === 0
-          ? checkedFields.filter((f) => f.hasBase).map((f) => f.name)
-          : computedConflicts;
+      const differingFields = checkedFields
+        .filter((f) => !f.matchesRow(current, f.normalizedNew))
+        .map((f) => f.name);
+      const conflicts = hasAnyBaseField
+        ? computedConflicts.length > 0
+          ? computedConflicts
+          : checkedFields.filter((f) => f.hasBase).map((f) => f.name)
+        : differingFields.length > 0
+          ? differingFields
+          : checkedFields.map((f) => f.name);
       throw new VersionConflictError(this.mapRow(current), conflicts);
     }
 

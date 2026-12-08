@@ -28,9 +28,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   }
 
   const todoRow = await db
-    .prepare("SELECT list_id, text, reminder_at, reminder_user_id FROM todos WHERE id = ?")
+    .prepare("SELECT list_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?")
     .bind(todoId)
-    .first<{ list_id: string; text: string; reminder_at: number | null; reminder_user_id: string | null }>();
+    .first<{
+      list_id: string;
+      text: string;
+      reminder_at: number | null;
+      reminder_user_id: string | null;
+      version: number | null;
+    }>();
   if (!todoRow) {
     return Response.json({ error: "Todo not found" }, { status: 404 });
   }
@@ -46,13 +52,17 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     try {
       const body = await request.json();
       const parsed = v.parse(UpdateTodoSchema, body);
-      const textError = parsed.text !== undefined ? taskTextError(parsed.text) : null;
+      const trimmedText = parsed.text !== undefined ? parsed.text.trim() : undefined;
+      if (trimmedText !== undefined && trimmedText.length === 0) {
+        return Response.json({ error: "Text cannot be empty" }, { status: 400 });
+      }
+      const textError = trimmedText !== undefined ? taskTextError(trimmedText) : null;
       if (textError) {
         return Response.json({ error: textError }, { status: 400 });
       }
       // Check reminder ownership against the pre-read row before attempting an atomic update.
       const textChanged =
-        parsed.text !== undefined && parsed.text.trim() !== todoRow.text.trim();
+        trimmedText !== undefined && trimmedText !== todoRow.text.trim();
       const reminderChanged =
         parsed.reminderAt !== undefined &&
         (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
@@ -69,7 +79,9 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       const updatedTodo = await manager.updateFields(
         todoId,
         {
-          text: parsed.text,
+          // Only write trimmed text when it actually changed so whitespace-only submissions
+          // never mutate a reminder-owned task or store untrimmed text.
+          text: textChanged ? trimmedText : undefined,
           priority: parsed.priority,
           // Preserve reminder_user_id and reminder_sent when Mobile re-submits an unchanged reminderAt.
           reminderAt: reminderChanged ? parsed.reminderAt : undefined,
@@ -83,18 +95,20 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         }
       );
 
-      const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
-      const logPromise = logListActivity(db, {
-        listId: todoRow.list_id,
-        taskId: todoId,
-        action: "task_edited",
-        actorId: user.userId,
-        isOwner: access.isOwner,
-        shareMode: access.list?.share_mode,
-        request,
-        summary: textChanged ? parsed.text : undefined,
-      });
-      if (waitUntil) waitUntil(logPromise); else await logPromise;
+      if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
+        const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+        const logPromise = logListActivity(db, {
+          listId: todoRow.list_id,
+          taskId: todoId,
+          action: "task_edited",
+          actorId: user.userId,
+          isOwner: access.isOwner,
+          shareMode: access.list?.share_mode,
+          request,
+          summary: textChanged ? trimmedText : undefined,
+        });
+        if (waitUntil) waitUntil(logPromise); else await logPromise;
+      }
 
       return Response.json({ success: true, todo: updatedTodo });
     } catch (err: unknown) {

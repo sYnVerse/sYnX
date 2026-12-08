@@ -15,7 +15,7 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
         error: err.message,
         code: err.code,
         todo: err.currentTodo,
-        ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
+        conflictingFields: err.conflictingFields,
       },
       { status: 409 }
     );

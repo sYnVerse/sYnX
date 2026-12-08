@@ -1,8 +1,5 @@
-import {
-  TodoNotFoundError,
-  VersionConflictError,
-  type TodoManager,
-} from "@synx/backend/services/to-do-manager";
+import type { TodoManager } from "@synx/backend/services/to-do-manager";
+import { mapTodoConcurrencyError } from "@synx/backend/services/api-helpers.server";
 import type { logListActivity } from "@synx/backend/services/list-activity.server";
 import { TodoBaseFieldsSchema, type TodoBaseFields } from "@synx/shared";
 import * as v from "valibot";
@@ -92,23 +89,7 @@ export function parseOptionalExpectedReminderAt(
   return { ok: true, value: parsed };
 }
 
-export function mapConcurrencyError(err: unknown): Response | null {
-  if (err instanceof VersionConflictError) {
-    return Response.json(
-      {
-        error: err.message,
-        code: err.code,
-        todo: err.currentTodo,
-        ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
-      },
-      { status: 409 }
-    );
-  }
-  if (err instanceof TodoNotFoundError) {
-    return Response.json({ error: err.message }, { status: 404 });
-  }
-  return null;
-}
+export { mapTodoConcurrencyError as mapConcurrencyError };
 
 // Local redirect helper so action handlers and dispatch maps can be loaded and
 // tested under Vitest/Miniflare without importing @remix-run/cloudflare runtime,
