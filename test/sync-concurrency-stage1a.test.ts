@@ -22,23 +22,29 @@ import { action as todoByIdAction } from "../backend/api/v1/todos.$id";
 import { action as todoCompletedAction } from "../backend/api/v1/todos.$id.completed";
 import { action as todoStartAction } from "../backend/api/v1/todos.$id.start";
 import { action as todoUndoRepeatAction } from "../backend/api/v1/todos.$id.undo-repeat";
+import { action as todoToggleAction } from "../backend/api/v1/todos.$id.toggle";
+import { action as todoMarkReminderSentAction } from "../backend/api/v1/todos.$id.mark-reminder-sent";
+import { action as completionDurationAction } from "../backend/api/v1/completions.$id.duration";
 import { loader as todosLoader, action as todosAction } from "../backend/api/v1/todos";
 import { action as listsAction } from "../backend/api/v1/lists";
 import { action as listByIdAction } from "../backend/api/v1/lists.$id";
 import { action as listShareModeAction } from "../backend/api/v1/lists.$id.share-mode";
 import { action as devicesAction } from "../backend/api/v1/devices";
+import { suppressDueRemindersForArchivedRecipients } from "../backend/services/due-reminders.server";
 import {
   approvePendingDelete,
   declinePendingDelete,
   requestOrPerformDelete,
 } from "../backend/services/pending-deletes.server";
 import type { ListActionContext } from "../web/app/features/list/actions/context";
+import { handleMigrateGuestLists } from "../web/app/features/list/actions/account.server";
 import {
   handleUpdatePriority,
   handleUpdateText,
 } from "../web/app/features/list/actions/task-fields.server";
 import {
   handleCancelStartTask,
+  handleCreateTask,
   handleSetCompleted,
   handleStartTask,
   handleUndoRepeatTask,
@@ -81,6 +87,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     await db.exec("DELETE FROM list_activity");
     await db.exec("DELETE FROM pending_delete_requests");
     await db.exec("DELETE FROM task_completions");
+    await db.exec("DELETE FROM list_archives");
     await db.exec("DELETE FROM todos");
     await db.exec("DELETE FROM lists");
   });
@@ -156,16 +163,18 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(await getListRevision()).toBe(revBeforeConflict);
   });
 
-  it("treats convergent edits (server already equals new value) as non-conflicting", async () => {
+  it("treats convergent edits (server already equals new value) as non-conflicting without bumping version or revision", async () => {
     const created = await manager.create("Old");
     await manager.updateFields(created.id, { text: "Same target" });
+    const revBeforeConvergent = await getListRevision();
     const converged = await manager.updateFields(
       created.id,
       { text: "Same target" },
       { baseFields: { text: "Old" } }
     );
     expect(converged.text).toBe("Same target");
-    expect(converged.version).toBe(3);
+    expect(converged.version).toBe(2);
+    expect(await getListRevision()).toBe(revBeforeConvergent);
   });
 
   it("throws TodoNotFoundError when updating a missing todo", async () => {
@@ -403,7 +412,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
 
     // Stale expectedVersion with subtaskAction: "promote" also rejects cleanly
     await manager.updateFields(parent.id, { priority: "medium" }); // version 4 -> 5
-    const promoteConflict = await expect(
+    await expect(
       manager.setCompleted(parent.id, true, {
         userId: ownerId,
         isOwner: true,
@@ -411,7 +420,6 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
         expectedVersion: 4,
       })
     ).rejects.toBeInstanceOf(VersionConflictError);
-    void promoteConflict;
     const afterPromoteConflict = await manager.list();
     expect(afterPromoteConflict.find((t) => t.id === subPromote.id)?.parentId).toBe(parent.id);
   });
@@ -430,10 +438,10 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     );
     const { ctx } = makeApiContext(ownerId);
 
-    // Cancelling when idle does not bump version or revision
+    // Cancelling when idle returns 200 without bumping version or revision (even with stale expectedVersion, matching startTodo)
     const revBeforeIdleCancel = await getListRevision();
     const idleRes = await todoStartAction({
-      request: new Request(`https://example.com/api/v1/todos/${created.id}/start?expectedVersion=1`, {
+      request: new Request(`https://example.com/api/v1/todos/${created.id}/start?expectedVersion=99`, {
         method: "DELETE",
       }),
       params: { id: created.id },
@@ -655,9 +663,8 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
       .first<{ revision: number }>();
     expect(revRowAfterDecline?.revision).toBe(5);
 
-    // Collaborator requests delete again (5 -> 6), target todo is deleted by owner directly (6 -> 7),
-    // wait: request another todo so request stays pending, then delete the todo via SQL to simulate stale target,
-    // and verify approvePendingDelete still bumps revision once (6 -> 7)
+    // Create a second todo (rev 5 -> 6), request delete (6 -> 7), delete the todo
+    // directly in SQL to simulate a stale target, then approvePendingDelete (7 -> 8).
     const secondTodo = await new TodoManager(db, newListId).create("Stale target"); // rev 6
     const req2 = await requestOrPerformDelete(db, {
       listId: newListId,
@@ -753,6 +760,8 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     staleStartForm.set("expectedVersion", "2");
     expect(((await handleStartTask(makeWebCtx(staleStartForm))) as Response).status).toBe(409);
 
+    // Cancel on an idle task with stale expectedVersion returns 200 no-op; start it first to test 409
+    await manager.startTodo(todo.id, ownerId); // v3 -> v4
     const staleCancelForm = new FormData();
     staleCancelForm.set("id", todo.id);
     staleCancelForm.set("expectedVersion", "2");
@@ -765,8 +774,8 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(((await handleSetCompleted(makeWebCtx(staleCompleteForm))) as Response).status).toBe(409);
 
     // Set up repeat undo conflict
-    await manager.updateFields(todo.id, { recurrence: "daily" }); // v3 -> v4
-    await manager.setCompleted(todo.id, true, { userId: ownerId, isOwner: true }); // v4 -> v5
+    await manager.updateFields(todo.id, { recurrence: "daily" }); // v4 -> v5
+    await manager.setCompleted(todo.id, true, { userId: ownerId, isOwner: true }); // v5 -> v6
     const staleUndoForm = new FormData();
     staleUndoForm.set("id", todo.id);
     staleUndoForm.set("expectedVersion", "4");
@@ -797,10 +806,11 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(await getListRevision()).toBe(revBeforeListUpdates + 3);
   });
 
-  it("persists device_id on POST /api/v1/devices from body or X-sYnX-Device-Id header", async () => {
+  it("persists device_id on POST /api/v1/devices from body/header, enforces precedence, preserves COALESCE, and drops >128-char headers", async () => {
     const { ctx } = makeApiContext(ownerId);
 
-    const res = await devicesAction({
+    // 1. Header fallback when body omits deviceId
+    const res1 = await devicesAction({
       request: new Request("https://example.com/api/v1/devices", {
         method: "POST",
         headers: {
@@ -815,12 +825,494 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
       params: {},
       context: ctx,
     });
-    expect(res.status).toBe(201);
+    expect(res1.status).toBe(201);
 
-    const row = await db
+    const row1 = await db
       .prepare("SELECT device_id FROM device_tokens WHERE user_id = ? AND token = ?")
       .bind(ownerId, "fcm-token-1")
       .first<{ device_id: string | null }>();
-    expect(row?.device_id).toBe("device-abc-123");
+    expect(row1?.device_id).toBe("device-abc-123");
+
+    // 2. Body deviceId takes precedence over header
+    const res2 = await devicesAction({
+      request: new Request("https://example.com/api/v1/devices", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [X_SYNX_DEVICE_ID_HEADER]: "header-device",
+        },
+        body: JSON.stringify({
+          token: "fcm-token-1",
+          platform: "android",
+          deviceId: "body-device-wins",
+        }),
+      }),
+      params: {},
+      context: ctx,
+    });
+    expect(res2.status).toBe(201);
+    const row2 = await db
+      .prepare("SELECT device_id FROM device_tokens WHERE user_id = ? AND token = ?")
+      .bind(ownerId, "fcm-token-1")
+      .first<{ device_id: string | null }>();
+    expect(row2?.device_id).toBe("body-device-wins");
+
+    // 3. Re-registering without deviceId preserves stored device_id via COALESCE
+    const res3 = await devicesAction({
+      request: new Request("https://example.com/api/v1/devices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: "fcm-token-1",
+          platform: "android",
+        }),
+      }),
+      params: {},
+      context: ctx,
+    });
+    expect(res3.status).toBe(201);
+    const row3 = await db
+      .prepare("SELECT device_id FROM device_tokens WHERE user_id = ? AND token = ?")
+      .bind(ownerId, "fcm-token-1")
+      .first<{ device_id: string | null }>();
+    expect(row3?.device_id).toBe("body-device-wins");
+
+    // 4. Over-long header (> 128 chars) is dropped (stored as null)
+    const tooLongHeader = "d".repeat(129);
+    const res4 = await devicesAction({
+      request: new Request("https://example.com/api/v1/devices", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [X_SYNX_DEVICE_ID_HEADER]: tooLongHeader,
+        },
+        body: JSON.stringify({
+          token: "fcm-token-long",
+          platform: "android",
+        }),
+      }),
+      params: {},
+      context: ctx,
+    });
+    expect(res4.status).toBe(201);
+    const row4 = await db
+      .prepare("SELECT device_id FROM device_tokens WHERE user_id = ? AND token = ?")
+      .bind(ownerId, "fcm-token-long")
+      .first<{ device_id: string | null }>();
+    expect(row4?.device_id).toBeNull();
+  });
+
+  it("handles field-level merge normalization, partial conflicts, clearing reminders, no-op guards, and PUT 409 shape", async () => {
+    const reminderAt = Date.now() + 60_000;
+    const created = await manager.create(
+      "Normalized task",
+      "none",
+      null,
+      undefined,
+      "none",
+      null,
+      ownerId,
+      ownerId
+    );
+    const revAfterCreate = await getListRevision();
+
+    // True no-op updateFields (identical values) does NOT bump version or revision
+    const noopUpdate = await manager.updateFields(created.id, {
+      text: "Normalized task",
+      priority: "none",
+      reminderAt: null,
+      recurrence: "none",
+      durationMinutes: null,
+    });
+    expect(noopUpdate.version).toBe(1);
+    expect(await getListRevision()).toBe(revAfterCreate);
+
+    // null vs missing / "none" normalizations for baseFields on untouched fields
+    const afterNorm = await manager.updateFields(
+      created.id,
+      { text: "Updated via normalized baseFields", recurrence: "daily" },
+      {
+        baseFields: {
+          priority: "none",
+          reminderAt: null,
+          durationMinutes: null,
+          recurrence: null,
+        },
+      }
+    );
+    expect(afterNorm.version).toBe(2);
+    expect(afterNorm.recurrence).toBe("daily");
+
+    // Equivalent recurrence spellings in baseFields ("every:1:days" == "daily")
+    const afterRecurrenceNorm = await manager.updateFields(
+      created.id,
+      { durationMinutes: 25 },
+      {
+        baseFields: {
+          recurrence: "every:1:days",
+          durationMinutes: null,
+        },
+      }
+    );
+    expect(afterRecurrenceNorm.version).toBe(3);
+    expect(afterRecurrenceNorm.durationMinutes).toBe(25);
+
+    // Multi-field partial conflict: whole save rejected, only conflicting field reported
+    await manager.updateFields(created.id, { priority: "high" }); // v3 -> v4
+    const revBeforePartial = await getListRevision();
+    let partialErr: unknown;
+    try {
+      await manager.updateFields(
+        created.id,
+        { text: "Should not apply", priority: "low" },
+        {
+          baseFields: {
+            text: "Updated via normalized baseFields",
+            priority: "none",
+          },
+        }
+      );
+    } catch (err) {
+      partialErr = err;
+    }
+    expect(partialErr).toBeInstanceOf(VersionConflictError);
+    const vc = partialErr as VersionConflictError;
+    expect(vc.conflictingFields).toEqual(["priority"]);
+    expect(vc.currentTodo.text).toBe("Updated via normalized baseFields");
+    expect(vc.currentTodo.priority).toBe("high");
+    expect(await getListRevision()).toBe(revBeforePartial);
+
+    // Clearing reminder works and allows stale-reminder baseFields conflict check
+    const withReminder = await manager.updateFields(
+      created.id,
+      { reminderAt },
+      { reminderUserId: ownerId }
+    );
+    expect(withReminder.reminderAt).toBe(reminderAt);
+    const cleared = await manager.updateFields(
+      created.id,
+      { reminderAt: null },
+      { baseFields: { reminderAt } }
+    );
+    expect(cleared.reminderAt).toBeUndefined();
+
+    // PUT /api/v1/todos/:id returns 409 shape on conflict and ignores whitespace-only text changes on reminder-owned tasks
+    const { ctx: collabCtx } = makeApiContext(collabId);
+    const ownedReminderTask = await manager.create(
+      "Reminder owned",
+      "none",
+      reminderAt,
+      undefined,
+      "none",
+      null,
+      ownerId,
+      ownerId
+    );
+    const whitespacePutRes = await todoByIdAction({
+      request: new Request(`https://example.com/api/v1/todos/${ownedReminderTask.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: "  Reminder owned  ",
+          priority: "medium",
+          baseFields: { priority: "none" },
+        }),
+      }),
+      params: { id: ownedReminderTask.id },
+      context: collabCtx,
+    });
+    expect(whitespacePutRes.status).toBe(200);
+
+    const putConflictRes = await todoByIdAction({
+      request: new Request(`https://example.com/api/v1/todos/${ownedReminderTask.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          priority: "low",
+          baseFields: { priority: "none" },
+        }),
+      }),
+      params: { id: ownedReminderTask.id },
+      context: collabCtx,
+    });
+    expect(putConflictRes.status).toBe(409);
+    const putConflictBody = (await putConflictRes.json()) as {
+      code: string;
+      conflictingFields?: string[];
+      todo: { priority: string; version: number };
+    };
+    expect(putConflictBody.code).toBe("version_conflict");
+    expect(putConflictBody.conflictingFields).toEqual(["priority"]);
+    expect(putConflictBody.todo.priority).toBe("medium");
+  });
+
+  it("covers remaining revision bump paths, no-op reorder, partial clear_completed single bump, concurrent undo-repeat, and route error mapping", async () => {
+    const { ctx } = makeApiContext(ownerId);
+
+    // 1. TodoManager.delete (actual), clearCompleted (actual + subtask promote), and no-op reorder
+    const t1 = await manager.create("Delete me");
+    const t2 = await manager.create("Parent done");
+    const sub2 = await manager.create("Orphan sub", "none", null, t2.id);
+    // Reorder [t2, t1] first (densely ordered), then re-calling exact same order is a no-op
+    await manager.reorder([t2.id, t1.id]);
+    const revAfterFirstReorder = await getListRevision();
+    await manager.reorder([t2.id, t1.id]);
+    expect(await getListRevision()).toBe(revAfterFirstReorder);
+
+    const deleted = await manager.delete(t1.id);
+    expect(deleted).toBe(true);
+    expect(await getListRevision()).toBe(revAfterFirstReorder + 1);
+
+    await manager.setCompleted(t2.id, true, {
+      userId: ownerId,
+      isOwner: true,
+      subtaskAction: "complete",
+    });
+    // Reopen sub2 while t2 stays completed so clearCompleted promotes sub2 and bumps its version
+    await db
+      .prepare("UPDATE todos SET completed = 0 WHERE id = ? AND list_id = ?")
+      .bind(sub2.id, listId)
+      .run();
+    const revBeforeClear = await getListRevision();
+    const clearedAny = await manager.clearCompleted();
+    expect(clearedAny).toBe(true);
+    expect(await getListRevision()).toBe(revBeforeClear + 1);
+    const promotedSub = (await manager.list()).find((t) => t.id === sub2.id);
+    expect(promotedSub?.parentId).toBeUndefined();
+    expect(promotedSub?.version).toBe((sub2.version ?? 1) + 2); // +1 complete, +1 promote
+
+    // 2. toggle route, POST /mark-reminder-sent route, POST /completions/:id/duration route, and error mapping
+    const revBeforeToggle = await getListRevision();
+    const toggleRes = await todoToggleAction({
+      request: new Request(`https://example.com/api/v1/todos/${sub2.id}/toggle`, {
+        method: "POST",
+      }),
+      params: { id: sub2.id },
+      context: ctx,
+    });
+    expect(toggleRes.status).toBe(200);
+    expect(await getListRevision()).toBe(revBeforeToggle + 1);
+
+    // completion duration HTTP endpoint
+    const latestComp = await db
+      .prepare("SELECT id FROM task_completions WHERE todo_id = ? AND voided_at IS NULL")
+      .bind(sub2.id)
+      .first<{ id: string }>();
+    expect(latestComp?.id).toBeTruthy();
+    const durRes = await completionDurationAction({
+      request: new Request(`https://example.com/api/v1/completions/${latestComp!.id}/duration`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ durationMinutes: 10 }),
+      }),
+      params: { id: latestComp!.id },
+      context: ctx,
+    });
+    expect(durRes.status).toBe(200);
+    expect(await getListRevision()).toBe(revBeforeToggle + 2);
+
+    // 404 on toggle and mark-reminder-sent
+    const toggleMissing = await todoToggleAction({
+      request: new Request("https://example.com/api/v1/todos/missing-id/toggle", {
+        method: "POST",
+      }),
+      params: { id: "missing-id" },
+      context: ctx,
+    });
+    expect(toggleMissing.status).toBe(404);
+    const markMissing = await todoMarkReminderSentAction({
+      request: new Request("https://example.com/api/v1/todos/missing-id/mark-reminder-sent", {
+        method: "POST",
+      }),
+      params: { id: "missing-id" },
+      context: ctx,
+    });
+    expect(markMissing.status).toBe(404);
+
+    // mark-reminder-sent succeeds without bumping version or revision
+    const revBeforeMarkSent = await getListRevision();
+    const markOk = await todoMarkReminderSentAction({
+      request: new Request(`https://example.com/api/v1/todos/${sub2.id}/mark-reminder-sent`, {
+        method: "POST",
+      }),
+      params: { id: sub2.id },
+      context: ctx,
+    });
+    expect(markOk.status).toBe(200);
+    const markOkBody = (await markOk.json()) as { todo: { reminderSent?: boolean; version?: number } };
+    expect(markOkBody.todo.reminderSent).toBe(true);
+    expect(await getListRevision()).toBe(revBeforeMarkSent);
+
+    // 409 OpenSubtasksError & InvalidSubtaskParentError on toggle
+    const pOpen = await manager.create("Parent with child");
+    const cOpen = await manager.create("Open child", "none", null, pOpen.id);
+    const openErrRes = await todoToggleAction({
+      request: new Request(`https://example.com/api/v1/todos/${pOpen.id}/toggle`, {
+        method: "POST",
+      }),
+      params: { id: pOpen.id },
+      context: ctx,
+    });
+    expect(openErrRes.status).toBe(409);
+
+    // Complete pOpen via manager, reopen cOpen failure via toggle -> 409 InvalidSubtaskParentError
+    await manager.setCompleted(pOpen.id, true, {
+      userId: ownerId,
+      isOwner: true,
+      subtaskAction: "complete",
+    });
+    const reopenSubErrRes = await todoToggleAction({
+      request: new Request(`https://example.com/api/v1/todos/${cOpen.id}/toggle`, {
+        method: "POST",
+      }),
+      params: { id: cOpen.id },
+      context: ctx,
+    });
+    expect(reopenSubErrRes.status).toBe(409);
+    const reopenSubBody = (await reopenSubErrRes.json()) as { code?: string };
+    expect(reopenSubBody.code).toBe("parent_completed");
+
+    // 3. PUT /api/v1/lists/:id category update bumps revision
+    const revBeforeListCat = await getListRevision();
+    const listCatRes = await listByIdAction({
+      request: new Request(`https://example.com/api/v1/lists/${listId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: "Personal" }),
+      }),
+      params: { id: listId },
+      context: ctx,
+    });
+    expect(listCatRes.status).toBe(200);
+    expect(((await listCatRes.json()) as { list: { revision: number } }).list.revision).toBe(
+      revBeforeListCat + 1
+    );
+
+    // 4. Web handleCreateTask & handleMigrateGuestLists bump revision atomically
+    const revBeforeWebCreate = await getListRevision();
+    const createForm = new FormData();
+    createForm.set("text", "Created from web");
+    await handleCreateTask({
+      request: new Request("https://example.com/"),
+      db,
+      env,
+      userId: ownerId,
+      email: `${ownerId}@example.com`,
+      isLoggedIn: true,
+      activeListId: listId,
+      formData: createForm,
+      intent: "create",
+      hasOwnership: true,
+      isCollaborative: false,
+      activeShareMode: "public_edit",
+      listOwnerId: ownerId,
+      todoManager: manager,
+      scheduleActivityLog: () => {},
+      waitUntil: () => {},
+    });
+    expect(await getListRevision()).toBe(revBeforeWebCreate + 1);
+
+    const migrateForm = new FormData();
+    migrateForm.set(
+      "guestLists",
+      JSON.stringify([
+        {
+          id: "guest-1",
+          name: "Imported Guest List",
+          created_at: Date.now(),
+          todos: [{ id: "g1", text: "Guest item 1", completed: false }],
+        },
+      ])
+    );
+    await handleMigrateGuestLists({
+      request: new Request("https://example.com/"),
+      db,
+      env,
+      userId: ownerId,
+      email: `${ownerId}@example.com`,
+      isLoggedIn: true,
+      activeListId: listId,
+      formData: migrateForm,
+      intent: "migrateGuestLists",
+      hasOwnership: true,
+      isCollaborative: false,
+      activeShareMode: null,
+      listOwnerId: ownerId,
+      todoManager: manager,
+      scheduleActivityLog: () => {},
+      waitUntil: () => {},
+    });
+    const migratedRow = await db
+      .prepare("SELECT revision FROM lists WHERE owner_id = ? AND name = ?")
+      .bind(ownerId, "Imported Guest List")
+      .first<{ revision: number }>();
+    expect(migratedRow?.revision).toBe(1);
+
+    // 5. Partial clear_completed bumps list revision only once (not twice)
+    const ownerDone = await manager.create("Owner done", "none", null, undefined, "none", null, ownerId, ownerId);
+    const collabDone = await manager.create("Collab done", "none", null, undefined, "none", null, ownerId, collabId);
+    await manager.setCompleted(ownerDone.id, true, { userId: ownerId, isOwner: true });
+    await manager.setCompleted(collabDone.id, true, { userId: collabId, isOwner: false });
+    const revBeforePartialClear = await getListRevision();
+    const partialClearRes = await requestOrPerformDelete(db, {
+      listId,
+      userId: collabId,
+      isOwner: false,
+      canEdit: true,
+      targetType: "clear_completed",
+    });
+    expect(partialClearRes.kind).toBe("requested");
+    expect(await getListRevision()).toBe(revBeforePartialClear + 1);
+
+    // 6. Concurrent double undoRepeatCompletion without expectedVersion voids once & bumps revision once
+    const rep = await manager.create("Repeat double undo", "none", Date.now() + 60_000, undefined, "daily", null, ownerId, ownerId);
+    await manager.setCompleted(rep.id, true, { userId: ownerId, isOwner: true });
+    const revBeforeDoubleUndo = await getListRevision();
+    const [undo1, undo2] = await Promise.all([
+      manager.undoRepeatCompletion(rep.id, { userId: ownerId, isOwner: true }),
+      manager.undoRepeatCompletion(rep.id, { userId: ownerId, isOwner: true }),
+    ]);
+    expect([undo1.undone, undo2.undone].sort()).toEqual([false, true]);
+    expect(await getListRevision()).toBe(revBeforeDoubleUndo + 1);
+
+    // 7. Cron suppressDueRemindersForArchivedRecipients does NOT bump version or revision
+    const archListId = "archived-cron-list";
+    const pastReminder = Date.now() - 10_000;
+    await db
+      .prepare("INSERT INTO lists (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)")
+      .bind(archListId, "Archived Cron", ownerId, Date.now())
+      .run();
+    const archManager = new TodoManager(db, archListId);
+    const archTask = await archManager.create(
+      "Due while archived",
+      "none",
+      pastReminder,
+      undefined,
+      "none",
+      null,
+      ownerId,
+      ownerId
+    );
+    await db
+      .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
+      .bind(ownerId, archListId, Date.now())
+      .run();
+    const revBeforeSuppress = await db
+      .prepare("SELECT revision FROM lists WHERE id = ?")
+      .bind(archListId)
+      .first<{ revision: number }>();
+    const suppressedCount = await suppressDueRemindersForArchivedRecipients(db, Date.now());
+    expect(suppressedCount).toBe(1);
+    const revAfterSuppress = await db
+      .prepare("SELECT revision FROM lists WHERE id = ?")
+      .bind(archListId)
+      .first<{ revision: number }>();
+    const suppressedRow = await db
+      .prepare("SELECT version, reminder_sent FROM todos WHERE id = ?")
+      .bind(archTask.id)
+      .first<{ version: number; reminder_sent: number }>();
+    expect(suppressedRow?.reminder_sent).toBe(1);
+    expect(suppressedRow?.version).toBe(1);
+    expect(revAfterSuppress?.revision).toBe(revBeforeSuppress?.revision);
   });
 });

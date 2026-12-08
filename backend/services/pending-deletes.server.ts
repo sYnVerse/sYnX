@@ -9,6 +9,9 @@ import {
   TodoManager,
   buildPromoteOrphanedSubtasksStatements,
   bumpListRevision,
+  hasStatementChanged,
+  prepareBumpListRevision,
+  runD1Batch,
   type TodoRow,
 } from "./to-do-manager";
 import { sendFCMPushNotification } from "./fcm.server";
@@ -147,28 +150,31 @@ export async function requestOrPerformDelete(
   }
 
   let deletedOwnCount: number | undefined;
+  let deletedOwnBumped = false;
   if (targetType === "clear_completed") {
     const tasks = await loadTaskCreators(db, listId);
     const completed = tasks.filter((t) => t.completed);
     const ownIds = completed
       .filter((t) => isOwnTaskTree(tasks, t.id, userId))
       .map((t) => t.id);
-    let deletedOwnBumped = false;
     if (ownIds.length > 0) {
       deletedOwnBumped = await deleteTasksById(db, listId, ownIds);
     }
     if (ownIds.length === completed.length) {
       // Nothing added by others is left to clear, so any earlier request is moot.
-      const clearReqRes = await db
+      const clearReqStmt = db
         .prepare(
           `DELETE FROM pending_delete_requests
            WHERE list_id = ? AND target_type = 'clear_completed'`
         )
-        .bind(listId)
-        .run();
-      const clearReqChanges = (clearReqRes as { meta?: { changes?: number } })?.meta?.changes;
-      if (!deletedOwnBumped && clearReqChanges !== undefined && clearReqChanges > 0) {
-        await bumpListRevision(db, listId);
+        .bind(listId);
+      if (deletedOwnBumped) {
+        await clearReqStmt.run();
+      } else {
+        await runD1Batch(db, [
+          clearReqStmt,
+          prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
+        ]);
       }
       return { kind: "deleted" };
     }
@@ -197,17 +203,20 @@ export async function requestOrPerformDelete(
   const requestId = crypto.randomUUID();
   const createdAt = Date.now();
   try {
-    const insertRes = await db
+    const insertStmt = db
       .prepare(
         `INSERT INTO pending_delete_requests
            (id, list_id, requester_id, target_type, target_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`
       )
-      .bind(requestId, listId, userId, targetType, targetId, createdAt)
-      .run();
-    const insertChanges = (insertRes as { meta?: { changes?: number } })?.meta?.changes;
-    if (insertChanges === undefined || insertChanges > 0) {
-      await bumpListRevision(db, listId);
+      .bind(requestId, listId, userId, targetType, targetId, createdAt);
+    if (deletedOwnBumped) {
+      await insertStmt.run();
+    } else {
+      await runD1Batch(db, [
+        insertStmt,
+        prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
+      ]);
     }
   } catch (e: unknown) {
     // Race: another request landed first — treat as already pending.
@@ -265,11 +274,8 @@ async function deleteTasksById(db: D1Database, listId: string, ids: string[]): P
       )
       .bind(listId, listId)
   );
-  const results = await db.batch(statements);
-  const anyChanged = (results as Array<{ meta?: { changes?: number } }>).some(
-    (r) => r?.meta?.changes === undefined || (r.meta.changes ?? 0) > 0
-  );
-  if (anyChanged) {
+  const results = await runD1Batch(db, statements);
+  if (results.some(hasStatementChanged)) {
     await bumpListRevision(db, listId);
     return true;
   }
@@ -285,21 +291,23 @@ async function performDelete(
   const manager = new TodoManager(db, listId);
   if (targetType === "task") {
     const todoBumped = await manager.delete(targetId);
-    const reqRes = await db
+    const reqStmt = db
       .prepare(
         `DELETE FROM pending_delete_requests
          WHERE list_id = ?
            AND target_type = 'task'
            AND (target_id = ? OR target_id NOT IN (SELECT id FROM todos WHERE list_id = ?))`
       )
-      .bind(listId, targetId, listId)
-      .run();
-    const reqChanges = (reqRes as { meta?: { changes?: number } })?.meta?.changes ?? 0;
-    if (!todoBumped && reqChanges > 0) {
-      await bumpListRevision(db, listId);
+      .bind(listId, targetId, listId);
+    if (todoBumped) {
+      await reqStmt.run();
       return true;
     }
-    return todoBumped;
+    const batchRes = await runD1Batch(db, [
+      reqStmt,
+      prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
+    ]);
+    return hasStatementChanged(batchRes[0]);
   }
   if (targetType === "clear_completed") {
     const todoBumped = await manager.clearCompleted();
@@ -320,10 +328,8 @@ async function performDelete(
       )
       .bind(listId, listId)
       .run();
-    const reqChanges =
-      ((clearReqRes as { meta?: { changes?: number } })?.meta?.changes ?? 0) +
-      ((orphanReqRes as { meta?: { changes?: number } })?.meta?.changes ?? 0);
-    if (!todoBumped && reqChanges > 0) {
+    const reqChanged = hasStatementChanged(clearReqRes) || hasStatementChanged(orphanReqRes);
+    if (!todoBumped && reqChanged) {
       await bumpListRevision(db, listId);
       return true;
     }
@@ -487,7 +493,7 @@ export async function approvePendingDelete(
     .prepare("DELETE FROM pending_delete_requests WHERE id = ?")
     .bind(requestId)
     .run();
-  const reqChanges = (delRes as { meta?: { changes?: number } })?.meta?.changes;
+  const reqChanged = hasStatementChanged(delRes);
 
   let performBumped = false;
   try {
@@ -496,7 +502,7 @@ export async function approvePendingDelete(
     // Target may already be gone; request is cleared either way.
     console.error("[pending-deletes] approve performDelete:", e);
   }
-  if (row.target_type !== "list" && !performBumped && (reqChanges === undefined || reqChanges > 0)) {
+  if (row.target_type !== "list" && !performBumped && reqChanged) {
     await bumpListRevision(db, row.list_id);
   }
 
@@ -529,14 +535,10 @@ export async function declinePendingDelete(
     return { kind: "forbidden", error: "Only the list owner can decline delete requests" };
   }
 
-  const res = await db
-    .prepare("DELETE FROM pending_delete_requests WHERE id = ?")
-    .bind(requestId)
-    .run();
-  const changes = (res as { meta?: { changes?: number } })?.meta?.changes;
-  if (changes === undefined || changes > 0) {
-    await bumpListRevision(db, row.list_id);
-  }
+  await runD1Batch(db, [
+    db.prepare("DELETE FROM pending_delete_requests WHERE id = ?").bind(requestId),
+    prepareBumpListRevision(db, row.list_id, { onlyIfPreviousChanged: true }),
+  ]);
   return { kind: "declined", listId: row.list_id };
 }
 

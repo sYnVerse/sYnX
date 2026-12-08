@@ -225,7 +225,7 @@ export const TodoBaseFieldsSchema = v.object({
   text: v.optional(v.string()),
   priority: v.optional(PriorityLevelSchema),
   reminderAt: v.optional(v.nullable(v.number())),
-  recurrence: v.optional(RecurrencePatternSchema),
+  recurrence: v.optional(v.nullable(RecurrencePatternSchema)),
   durationMinutes: v.optional(v.nullable(v.number())),
 });
 

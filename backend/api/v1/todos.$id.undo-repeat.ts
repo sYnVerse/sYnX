@@ -1,13 +1,8 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import {
-  CompletionAttributionError,
-  TodoManager,
-  TodoNotFoundError,
-  VersionConflictError,
-} from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
 import * as v from "valibot";
 import { UndoRepeatSchema } from "@synx/shared";
@@ -74,23 +69,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       expectedVersion,
     }));
   } catch (err) {
-    if (err instanceof VersionConflictError) {
-      return Response.json(
-        {
-          error: err.message,
-          code: err.code,
-          todo: err.currentTodo,
-          ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
-        },
-        { status: 409 }
-      );
-    }
-    if (err instanceof TodoNotFoundError) {
-      return Response.json({ error: err.message }, { status: 404 });
-    }
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
+    const mapped = mapTodoConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
 

@@ -96,7 +96,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
     }
 
     const manager = new TodoManager(db, parsed.listId);
-    const todo = await manager.create(
+    const { todo, listRevision } = await manager.createWithRevision(
       parsed.text,
       parsed.priority,
       parsed.reminderAt,
@@ -128,12 +128,6 @@ export async function action({  request, context  }: ApiRouteArgs) {
       request,
       waitUntil,
     });
-
-    const revRow = await db
-      .prepare("SELECT revision FROM lists WHERE id = ?")
-      .bind(parsed.listId)
-      .first<{ revision: number | null }>();
-    const listRevision = Number(revRow?.revision ?? Number(access.list?.revision ?? 0) + 1);
 
     return Response.json({ success: true, todo, unarchivedList, listRevision }, { status: 201 });
   } catch (err: unknown) {

@@ -1,12 +1,8 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import {
-  TodoManager,
-  TodoNotFoundError,
-  VersionConflictError,
-} from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import {
   deleteRequestActivitySummary,
   logListActivity,
@@ -54,8 +50,9 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       if (textError) {
         return Response.json({ error: textError }, { status: 400 });
       }
+      // Check reminder ownership against the pre-read row before attempting an atomic update.
       const textChanged =
-        parsed.text !== undefined && parsed.text !== todoRow.text;
+        parsed.text !== undefined && parsed.text.trim() !== todoRow.text.trim();
       const reminderChanged =
         parsed.reminderAt !== undefined &&
         (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
@@ -101,20 +98,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
 
       return Response.json({ success: true, todo: updatedTodo });
     } catch (err: unknown) {
-      if (err instanceof VersionConflictError) {
-        return Response.json(
-          {
-            error: err.message,
-            code: err.code,
-            todo: err.currentTodo,
-            ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
-          },
-          { status: 409 }
-        );
-      }
-      if (err instanceof TodoNotFoundError) {
-        return Response.json({ error: err.message }, { status: 404 });
-      }
+      const mapped = mapTodoConcurrencyError(err);
+      if (mapped) return mapped;
       const message = err instanceof Error ? err.message : "";
       return Response.json({ error: message || "Invalid update payload" }, { status: 400 });
     }

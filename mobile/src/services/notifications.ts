@@ -175,20 +175,21 @@ export async function registerPushTokenForAllAccounts(
     if (!token) return null;
 
     const deviceId = await getOrCreateDeviceId();
+    const payload = {
+      token,
+      platform: Platform.OS,
+      ...(deviceId ? { deviceId } : {}),
+    };
 
     if (accounts.length === 0) {
-      await apiClient.post("/api/v1/devices", {
-        token,
-        platform: Platform.OS,
-        deviceId,
-      });
+      await apiClient.post("/api/v1/devices", payload);
     } else {
       await Promise.all(
         accounts.map((acc) =>
           apiClient
             .post(
               "/api/v1/devices",
-              { token, platform: Platform.OS, deviceId },
+              payload,
               {
                 skipAuthRefresh: true,
                 headers: { Authorization: `Bearer ${acc.accessToken}` },
@@ -225,6 +226,11 @@ export async function registerPushTokenIfPermitted(options?: {
     if (!token) return null;
 
     const deviceId = await getOrCreateDeviceId();
+    const payload = {
+      token,
+      platform: Platform.OS,
+      ...(deviceId ? { deviceId } : {}),
+    };
     const store = await readSafeAccountStore();
     if (store && store.accounts.length > 0) {
       await Promise.all(
@@ -232,7 +238,7 @@ export async function registerPushTokenIfPermitted(options?: {
           apiClient
             .post(
               "/api/v1/devices",
-              { token, platform: Platform.OS, deviceId },
+              payload,
               {
                 skipAuthRefresh: true,
                 headers: { Authorization: `Bearer ${acc.accessToken}` },
@@ -242,11 +248,7 @@ export async function registerPushTokenIfPermitted(options?: {
         ),
       );
     } else {
-      await apiClient.post("/api/v1/devices", {
-        token,
-        platform: Platform.OS,
-        deviceId,
-      });
+      await apiClient.post("/api/v1/devices", payload);
     }
     await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, token);
     return token;

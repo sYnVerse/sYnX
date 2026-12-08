@@ -28,24 +28,6 @@ export interface ListActionContext {
 
 export type ListActionHandler = (ctx: ListActionContext) => Promise<unknown> | unknown;
 
-export function parseOptionalExpectedVersion(formData: FormData): number | undefined {
-  const raw = formData.get("expectedVersion");
-  if (typeof raw !== "string" || raw.trim() === "") return undefined;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) return undefined;
-  return parsed;
-}
-
-export function parseOptionalBaseFields(formData: FormData): TodoBaseFields | undefined {
-  const raw = formData.get("baseFields");
-  if (typeof raw !== "string" || raw.trim() === "") return undefined;
-  try {
-    return v.parse(TodoBaseFieldsSchema, JSON.parse(raw));
-  } catch {
-    return undefined;
-  }
-}
-
 export function parseConcurrencyOptions(
   formData: FormData,
   options: { includeBaseFields?: boolean } = {}

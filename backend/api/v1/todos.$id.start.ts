@@ -1,12 +1,8 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import {
-  TodoManager,
-  TodoNotFoundError,
-  VersionConflictError,
-} from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import * as v from "valibot";
 import { CancelStartTodoSchema, StartTodoSchema } from "@synx/shared";
 
@@ -62,6 +58,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         queryPayload.expectedReminderAt =
           rawReminderAt === "null" || rawReminderAt === "" ? null : Number(rawReminderAt);
       }
+      // Some clients send DELETE params in query string while others send a JSON body;
+      // merge both with body overriding query while Issue #302 Open Technical Question 6 is open.
       const rawBody = await request.text();
       const bodyPayload = rawBody.trim().length > 0 ? JSON.parse(rawBody) : {};
       const parsed = v.parse(CancelStartTodoSchema, { ...queryPayload, ...bodyPayload });
@@ -79,20 +77,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       });
       return Response.json({ success: true, todo });
     } catch (err) {
-      if (err instanceof VersionConflictError) {
-        return Response.json(
-          {
-            error: err.message,
-            code: err.code,
-            todo: err.currentTodo,
-            ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
-          },
-          { status: 409 }
-        );
-      }
-      if (err instanceof TodoNotFoundError) {
-        return Response.json({ error: err.message }, { status: 404 });
-      }
+      const mapped = mapTodoConcurrencyError(err);
+      if (mapped) return mapped;
       throw err;
     }
   }
@@ -124,20 +110,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     });
     return Response.json({ success: true, todo });
   } catch (err) {
-    if (err instanceof VersionConflictError) {
-      return Response.json(
-        {
-          error: err.message,
-          code: err.code,
-          todo: err.currentTodo,
-          ...(err.conflictingFields ? { conflictingFields: err.conflictingFields } : {}),
-        },
-        { status: 409 }
-      );
-    }
-    if (err instanceof TodoNotFoundError) {
-      return Response.json({ error: err.message }, { status: 404 });
-    }
+    const mapped = mapTodoConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
 }

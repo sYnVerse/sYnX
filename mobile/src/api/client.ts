@@ -38,12 +38,14 @@ export const DEVICE_PUSH_TOKEN_KEY = "synx_device_push_token";
 export const DEVICE_ID_KEY = "synx_device_id";
 
 let cachedDeviceId: string | null = null;
-let deviceIdInflight: Promise<string> | null = null;
+let deviceIdInflight: Promise<string | null> | null = null;
 
 function generateDeviceId(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return globalThis.crypto.randomUUID();
   }
+  // Hermes does not expose crypto.randomUUID by default; keep this JS UUID v4 fallback
+  // instead of adding a native crypto dependency so the Expo native fingerprint stays intact.
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
     const v = c === "x" ? r : (r & 0x3) | 0x8;
@@ -51,18 +53,26 @@ function generateDeviceId(): string {
   });
 }
 
-export async function getOrCreateDeviceId(): Promise<string> {
+export function resetCachedDeviceIdForTesting(): void {
+  cachedDeviceId = null;
+  deviceIdInflight = null;
+}
+
+export async function getOrCreateDeviceId(): Promise<string | null> {
   if (cachedDeviceId) return cachedDeviceId;
   if (!deviceIdInflight) {
     deviceIdInflight = (async () => {
+      let existing: string | null = null;
       try {
-        const existing = await SecureStore.getItemAsync(DEVICE_ID_KEY);
-        if (existing && existing.trim().length > 0) {
-          cachedDeviceId = existing.trim();
-          return cachedDeviceId;
-        }
+        existing = await SecureStore.getItemAsync(DEVICE_ID_KEY);
       } catch {
-        // Fall through to generate a new device ID.
+        // Do not overwrite an existing stored device ID or cache null on transient SecureStore failures;
+        // returning null lets the next call retry reading SecureStore.
+        return null;
+      }
+      if (existing && existing.trim().length > 0) {
+        cachedDeviceId = existing.trim();
+        return cachedDeviceId;
       }
       const nextId = generateDeviceId();
       cachedDeviceId = nextId;
@@ -211,7 +221,9 @@ apiClient.interceptors.request.use(
       config.headers["X-sYnX-Emergency-Launch"] = "1";
     }
     const deviceId = await getOrCreateDeviceId();
-    config.headers[X_SYNX_DEVICE_ID_HEADER] = deviceId;
+    if (deviceId) {
+      config.headers[X_SYNX_DEVICE_ID_HEADER] = deviceId;
+    }
 
     if (!config.headers.Authorization) {
       const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
