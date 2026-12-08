@@ -46,6 +46,70 @@ export function parseOptionalBaseFields(formData: FormData): TodoBaseFields | un
   }
 }
 
+export function parseConcurrencyOptions(
+  formData: FormData,
+  options: { includeBaseFields?: boolean } = {}
+): { ok: true; expectedVersion?: number; baseFields?: TodoBaseFields } | { ok: false; response: Response } {
+  const rawVersion = formData.get("expectedVersion");
+  let expectedVersion: number | undefined;
+  if (rawVersion !== null) {
+    if (typeof rawVersion !== "string") {
+      return { ok: false, response: Response.json({ error: "Invalid expectedVersion" }, { status: 400 }) };
+    }
+    if (rawVersion.trim() !== "") {
+      const parsed = Number(rawVersion);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return { ok: false, response: Response.json({ error: "Invalid expectedVersion" }, { status: 400 }) };
+      }
+      expectedVersion = parsed;
+    }
+  }
+
+  let baseFields: TodoBaseFields | undefined;
+  if (options.includeBaseFields) {
+    const rawBase = formData.get("baseFields");
+    if (rawBase !== null) {
+      if (typeof rawBase !== "string") {
+        return { ok: false, response: Response.json({ error: "Invalid baseFields" }, { status: 400 }) };
+      }
+      if (rawBase.trim() !== "") {
+        try {
+          baseFields = v.parse(TodoBaseFieldsSchema, JSON.parse(rawBase));
+        } catch {
+          return { ok: false, response: Response.json({ error: "Invalid baseFields" }, { status: 400 }) };
+        }
+      }
+    }
+  }
+
+  return { ok: true, expectedVersion, baseFields };
+}
+
+export function parseOptionalExpectedReminderAt(
+  formData: FormData,
+  options: { emptyAsNull?: boolean } = {}
+): { ok: true; value: number | null | undefined } | { ok: false; response: Response } {
+  const raw = formData.get("expectedReminderAt");
+  if (raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, response: Response.json({ error: "Invalid expectedReminderAt" }, { status: 400 }) };
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return { ok: true, value: options.emptyAsNull ? null : undefined };
+  }
+  if (trimmed === "null") {
+    return { ok: true, value: null };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) {
+    return { ok: false, response: Response.json({ error: "Invalid expectedReminderAt" }, { status: 400 }) };
+  }
+  return { ok: true, value: parsed };
+}
+
 export function mapConcurrencyError(err: unknown): Response | null {
   if (err instanceof VersionConflictError) {
     return Response.json(

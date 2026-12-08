@@ -1,7 +1,6 @@
 import {
   mapConcurrencyError,
-  parseOptionalBaseFields,
-  parseOptionalExpectedVersion,
+  parseConcurrencyOptions,
   type ListActionContext,
 } from "./context";
 import { formatRecurrenceLabel, normalizeRecurrence } from "@synx/shared";
@@ -29,11 +28,15 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     return Response.json({ error: "Invalid priority" }, { status: 400 });
   }
   const priority = priorityRaw as "low" | "medium" | "high" | "none";
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const baseFields = parseOptionalBaseFields(formData);
+  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  if (!concurrency.ok) return concurrency.response;
   let todo;
   try {
-    todo = await todoManager.updateFields(id, { priority }, { expectedVersion, baseFields });
+    todo = await todoManager.updateFields(
+      id,
+      { priority },
+      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+    );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
     if (mapped) return mapped;
@@ -88,14 +91,14 @@ export async function handleUpdateText(ctx: ListActionContext) {
       return Response.json({ error: "Only the user who set the reminder can edit this task's text." }, { status: 403 });
     }
   }
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const baseFields = parseOptionalBaseFields(formData);
+  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  if (!concurrency.ok) return concurrency.response;
   let todo;
   try {
     todo = await todoManager.updateFields(
       id,
       { text: text.trim() },
-      { expectedVersion, baseFields }
+      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
     );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
@@ -131,16 +134,16 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const baseFields = parseOptionalBaseFields(formData);
+  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  if (!concurrency.ok) return concurrency.response;
   try {
     await todoManager.updateFields(
       id,
       { reminderAt: reminderAt ?? null },
       {
         reminderUserId: isLoggedIn ? userId : null,
-        expectedVersion,
-        baseFields,
+        expectedVersion: concurrency.expectedVersion,
+        baseFields: concurrency.baseFields,
       }
     );
   } catch (err) {
@@ -185,10 +188,14 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
   if (!recurrence) {
     return Response.json({ error: "Invalid recurrence" }, { status: 400 });
   }
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const baseFields = parseOptionalBaseFields(formData);
+  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  if (!concurrency.ok) return concurrency.response;
   try {
-    await todoManager.updateFields(id, { recurrence }, { expectedVersion, baseFields });
+    await todoManager.updateFields(
+      id,
+      { recurrence },
+      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+    );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
     if (mapped) return mapped;
@@ -219,10 +226,14 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const baseFields = parseOptionalBaseFields(formData);
+  const concurrency = parseConcurrencyOptions(formData, { includeBaseFields: true });
+  if (!concurrency.ok) return concurrency.response;
   try {
-    await todoManager.updateFields(id, { durationMinutes }, { expectedVersion, baseFields });
+    await todoManager.updateFields(
+      id,
+      { durationMinutes },
+      { expectedVersion: concurrency.expectedVersion, baseFields: concurrency.baseFields }
+    );
   } catch (err) {
     const mapped = mapConcurrencyError(err);
     if (mapped) return mapped;

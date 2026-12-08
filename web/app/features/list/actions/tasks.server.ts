@@ -1,6 +1,7 @@
 import {
   mapConcurrencyError,
-  parseOptionalExpectedVersion,
+  parseConcurrencyOptions,
+  parseOptionalExpectedReminderAt,
   type ListActionContext,
 } from "./context";
 import { normalizeRecurrence } from "@synx/shared";
@@ -200,19 +201,10 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     subtaskAction = subtaskActionRaw;
   }
   const completed = completedRaw === "true" || completedRaw === "1";
-  const expectedReminderRaw = formData.get("expectedReminderAt");
-  let expectedReminderAt: number | null | undefined;
-  if (expectedReminderRaw !== null) {
-    if (expectedReminderRaw === "") {
-      expectedReminderAt = null;
-    } else {
-      const parsedExpected = Number(expectedReminderRaw);
-      if (!Number.isFinite(parsedExpected)) {
-        return Response.json({ error: "Invalid expectedReminderAt" }, { status: 400 });
-      }
-      expectedReminderAt = parsedExpected;
-    }
-  }
+  const expectedReminderParsed = parseOptionalExpectedReminderAt(formData, { emptyAsNull: true });
+  if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
+  const concurrency = parseConcurrencyOptions(formData);
+  if (!concurrency.ok) return concurrency.response;
   const reminderRow = await db
     .prepare("SELECT reminder_user_id FROM todos WHERE id = ? AND list_id = ?")
     .bind(id, activeListId)
@@ -222,7 +214,6 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     tzUserId ? getUserTimeZone(db, tzUserId) : undefined,
     isLoggedIn && userId !== tzUserId ? getUserTimeZone(db, userId) : undefined,
   ]);
-  const expectedVersion = parseOptionalExpectedVersion(formData);
   let result: Awaited<ReturnType<typeof todoManager.setCompleted>>;
   try {
     result = await todoManager.setCompleted(id, completed, {
@@ -231,8 +222,8 @@ export async function handleSetCompleted(ctx: ListActionContext) {
       subtaskAction,
       userId: isLoggedIn ? userId : undefined,
       isOwner: hasOwnership,
-      expectedReminderAt,
-      expectedVersion,
+      expectedReminderAt: expectedReminderParsed.value,
+      expectedVersion: concurrency.expectedVersion,
       source: "web",
     });
   } catch (err) {
@@ -288,18 +279,14 @@ export async function handleStartTask(ctx: ListActionContext) {
   if (startedAt !== undefined && !Number.isFinite(startedAt)) {
     return Response.json({ error: "Invalid startedAt timestamp" }, { status: 400 });
   }
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const rawExpectedReminderAt = formData.get("expectedReminderAt");
-  const expectedReminderAt =
-    typeof rawExpectedReminderAt === "string" && rawExpectedReminderAt.trim() !== ""
-      ? rawExpectedReminderAt === "null"
-        ? null
-        : Number(rawExpectedReminderAt)
-      : undefined;
+  const concurrency = parseConcurrencyOptions(formData);
+  if (!concurrency.ok) return concurrency.response;
+  const expectedReminderParsed = parseOptionalExpectedReminderAt(formData);
+  if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
   try {
     const todo = await todoManager.startTodo(id, userId, startedAt, {
-      expectedVersion,
-      expectedReminderAt,
+      expectedVersion: concurrency.expectedVersion,
+      expectedReminderAt: expectedReminderParsed.value,
     });
     return { success: true, todo };
   } catch (err) {
@@ -315,18 +302,14 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
   if (typeof id !== "string" || !id) {
     return Response.json({ error: "Invalid task id" }, { status: 400 });
   }
-  const expectedVersion = parseOptionalExpectedVersion(formData);
-  const rawExpectedReminderAt = formData.get("expectedReminderAt");
-  const expectedReminderAt =
-    typeof rawExpectedReminderAt === "string" && rawExpectedReminderAt.trim() !== ""
-      ? rawExpectedReminderAt === "null"
-        ? null
-        : Number(rawExpectedReminderAt)
-      : undefined;
+  const concurrency = parseConcurrencyOptions(formData);
+  if (!concurrency.ok) return concurrency.response;
+  const expectedReminderParsed = parseOptionalExpectedReminderAt(formData);
+  if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
   try {
     const todo = await todoManager.cancelStartTodo(id, {
-      expectedVersion,
-      expectedReminderAt,
+      expectedVersion: concurrency.expectedVersion,
+      expectedReminderAt: expectedReminderParsed.value,
     });
     return { success: true, todo };
   } catch (err) {
@@ -357,7 +340,8 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       ? rawCompletionId.trim()
       : undefined;
 
-  const expectedVersion = parseOptionalExpectedVersion(formData);
+  const concurrency = parseConcurrencyOptions(formData);
+  if (!concurrency.ok) return concurrency.response;
   let todo: Awaited<ReturnType<typeof todoManager.undoRepeatCompletion>>["todo"];
   let undone = false;
   try {
@@ -365,7 +349,7 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       completionId,
       userId: isLoggedIn ? userId : undefined,
       isOwner: hasOwnership,
-      expectedVersion,
+      expectedVersion: concurrency.expectedVersion,
     }));
   } catch (err) {
     const mapped = mapConcurrencyError(err);

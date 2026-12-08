@@ -56,6 +56,9 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       }
       const textChanged =
         parsed.text !== undefined && parsed.text !== todoRow.text;
+      const reminderChanged =
+        parsed.reminderAt !== undefined &&
+        (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
 
       if (textChanged && todoRow.reminder_at != null) {
         if (!canEditReminderText(todoRow.reminder_user_id, access.list?.owner_id, user.userId)) {
@@ -71,7 +74,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         {
           text: parsed.text,
           priority: parsed.priority,
-          reminderAt: parsed.reminderAt,
+          // Preserve reminder_user_id and reminder_sent when Mobile re-submits an unchanged reminderAt.
+          reminderAt: reminderChanged ? parsed.reminderAt : undefined,
           recurrence: parsed.recurrence,
           durationMinutes: parsed.durationMinutes,
         },

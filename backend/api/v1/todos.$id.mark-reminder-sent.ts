@@ -1,7 +1,7 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager } from "../../services/to-do-manager";
+import { TodoManager, TodoNotFoundError } from "../../services/to-do-manager";
 import { getListAccess } from "../../services/api-helpers.server";
 
 export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
@@ -33,7 +33,13 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   }
 
   const manager = new TodoManager(db, todoRow.list_id);
-  const updatedTodo = await manager.markReminderSent(todoId);
-
-  return Response.json({ success: true, todo: updatedTodo });
+  try {
+    const updatedTodo = await manager.markReminderSent(todoId);
+    return Response.json({ success: true, todo: updatedTodo });
+  } catch (err) {
+    if (err instanceof TodoNotFoundError) {
+      return Response.json({ error: err.message }, { status: 404 });
+    }
+    throw err;
+  }
 }

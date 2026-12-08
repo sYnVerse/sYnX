@@ -153,18 +153,23 @@ export async function requestOrPerformDelete(
     const ownIds = completed
       .filter((t) => isOwnTaskTree(tasks, t.id, userId))
       .map((t) => t.id);
+    let deletedOwnBumped = false;
     if (ownIds.length > 0) {
-      await deleteTasksById(db, listId, ownIds);
+      deletedOwnBumped = await deleteTasksById(db, listId, ownIds);
     }
     if (ownIds.length === completed.length) {
       // Nothing added by others is left to clear, so any earlier request is moot.
-      await db
+      const clearReqRes = await db
         .prepare(
           `DELETE FROM pending_delete_requests
            WHERE list_id = ? AND target_type = 'clear_completed'`
         )
         .bind(listId)
         .run();
+      const clearReqChanges = (clearReqRes as { meta?: { changes?: number } })?.meta?.changes;
+      if (!deletedOwnBumped && clearReqChanges !== undefined && clearReqChanges > 0) {
+        await bumpListRevision(db, listId);
+      }
       return { kind: "deleted" };
     }
     deletedOwnCount = ownIds.length;
@@ -242,7 +247,7 @@ export async function requestOrPerformDelete(
 }
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
-async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<void> {
+async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<boolean> {
   const promoteStmts = await buildPromoteOrphanedSubtasksStatements(db, listId, ids);
   const statements: D1PreparedStatement[] = [...promoteStmts];
   for (const id of ids) {
@@ -266,7 +271,9 @@ async function deleteTasksById(db: D1Database, listId: string, ids: string[]): P
   );
   if (anyChanged) {
     await bumpListRevision(db, listId);
+    return true;
   }
+  return false;
 }
 
 async function performDelete(
@@ -274,11 +281,11 @@ async function performDelete(
   listId: string,
   targetType: DeleteTargetType,
   targetId: string
-): Promise<void> {
+): Promise<boolean> {
   const manager = new TodoManager(db, listId);
   if (targetType === "task") {
-    await manager.delete(targetId);
-    await db
+    const todoBumped = await manager.delete(targetId);
+    const reqRes = await db
       .prepare(
         `DELETE FROM pending_delete_requests
          WHERE list_id = ?
@@ -287,11 +294,16 @@ async function performDelete(
       )
       .bind(listId, targetId, listId)
       .run();
-    return;
+    const reqChanges = (reqRes as { meta?: { changes?: number } })?.meta?.changes ?? 0;
+    if (!todoBumped && reqChanges > 0) {
+      await bumpListRevision(db, listId);
+      return true;
+    }
+    return todoBumped;
   }
   if (targetType === "clear_completed") {
-    await manager.clearCompleted();
-    await db
+    const todoBumped = await manager.clearCompleted();
+    const clearReqRes = await db
       .prepare(
         `DELETE FROM pending_delete_requests
          WHERE list_id = ? AND target_type = 'clear_completed'`
@@ -299,7 +311,7 @@ async function performDelete(
       .bind(listId)
       .run();
     // Drop task delete requests whose todos were removed with clear-completed.
-    await db
+    const orphanReqRes = await db
       .prepare(
         `DELETE FROM pending_delete_requests
          WHERE list_id = ?
@@ -308,10 +320,18 @@ async function performDelete(
       )
       .bind(listId, listId)
       .run();
-    return;
+    const reqChanges =
+      ((clearReqRes as { meta?: { changes?: number } })?.meta?.changes ?? 0) +
+      ((orphanReqRes as { meta?: { changes?: number } })?.meta?.changes ?? 0);
+    if (!todoBumped && reqChanges > 0) {
+      await bumpListRevision(db, listId);
+      return true;
+    }
+    return todoBumped;
   }
   // list — cascades to todos and pending_delete_requests
   await db.prepare("DELETE FROM lists WHERE id = ?").bind(listId).run();
+  return false;
 }
 
 async function notifyOwnerOfDeleteRequest(
@@ -469,16 +489,15 @@ export async function approvePendingDelete(
     .run();
   const reqChanges = (delRes as { meta?: { changes?: number } })?.meta?.changes;
 
+  let performBumped = false;
   try {
-    await performDelete(db, row.list_id, row.target_type, row.target_id || "");
+    performBumped = await performDelete(db, row.list_id, row.target_type, row.target_id || "");
   } catch (e) {
     // Target may already be gone; request is cleared either way.
     console.error("[pending-deletes] approve performDelete:", e);
   }
-  if (row.target_type !== "list" && (reqChanges === undefined || reqChanges > 0)) {
-    // Ensure revision bumps even if target todos were already deleted, without double-bumping
-    // when performDelete already bumped? Actually performDelete only bumps if todos changed.
-    // To guarantee exactly once: check if todos were present or let performDelete handle it:
+  if (row.target_type !== "list" && !performBumped && (reqChanges === undefined || reqChanges > 0)) {
+    await bumpListRevision(db, row.list_id);
   }
 
   return { kind: "approved", listId: row.list_id, targetType: row.target_type };
