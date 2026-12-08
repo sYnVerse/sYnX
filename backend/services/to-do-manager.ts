@@ -465,7 +465,7 @@ function buildStateBaseChecks(
       field: "completed",
       sqlPredicate: `${col("completed")} = ?`,
       sqlBindings: [expected],
-      matchesRow: (row) => (Boolean(row.completed) ? 1 : 0) === expected,
+      matchesRow: (row) => (row.completed ? 1 : 0) === expected,
     });
   }
 
@@ -517,7 +517,7 @@ function buildStateBaseChecks(
         field: "reminderSent",
         sqlPredicate: `COALESCE(${col("reminder_sent")}, 0) = ?`,
         sqlBindings: [expected],
-        matchesRow: (row) => (Boolean(row.reminder_sent) ? 1 : 0) === expected,
+        matchesRow: (row) => (row.reminder_sent ? 1 : 0) === expected,
       });
     }
   }

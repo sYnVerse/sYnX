@@ -1,7 +1,7 @@
 import type { TodoManager } from "@synx/backend/services/to-do-manager";
 import { mapTodoConcurrencyError } from "@synx/backend/services/api-helpers.server";
 import type { logListActivity } from "@synx/backend/services/list-activity.server";
-import { TodoBaseFieldsSchema, type TodoBaseFields } from "@synx/shared";
+import { TodoBaseFieldsSchema } from "@synx/shared";
 import * as v from "valibot";
 
 export interface ListActionContext {
