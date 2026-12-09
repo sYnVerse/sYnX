@@ -4,47 +4,25 @@ import pinnedListWidgetSource from "../mobile/src/widgets/PinnedListWidget.tsx?r
 import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
 import taskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
 
-vi.mock("react-native", () => ({
-  AppState: { addEventListener: vi.fn() },
-  Platform: { OS: "android" },
-}));
-vi.mock("../node_modules/react-native", () => ({
-  AppState: { addEventListener: vi.fn() },
-  Platform: { OS: "android" },
-}));
-
-vi.mock("expo-widgets", () => ({
-  addUserInteractionListener: vi.fn(),
-  createWidget: vi.fn(() => ({ updateSnapshot: vi.fn(), getSnapshot: vi.fn() })),
-}));
-vi.mock("../node_modules/expo-widgets", () => ({
-  addUserInteractionListener: vi.fn(),
-  createWidget: vi.fn(() => ({ updateSnapshot: vi.fn(), getSnapshot: vi.fn() })),
+const mocks = vi.hoisted(() => ({
+  apiClient: {
+    post: vi.fn(async () => ({ data: { todo: { id: "t-1", listId: "l-1", completed: true } } })),
+    get: vi.fn(async () => ({ data: { todos: null } })),
+    delete: vi.fn(),
+  },
 }));
 
-vi.mock("../mobile/src/widgets/CurrentListWidget", () => ({
-  default: { updateSnapshot: vi.fn(), getSnapshot: vi.fn() },
-  initialSnapshot: {},
-}));
-
-vi.mock("../mobile/src/widgets/PinnedListWidget", () => ({
-  default: { updateSnapshot: vi.fn(), getSnapshot: vi.fn() },
-  initialSnapshot: {},
-}));
-
-vi.mock("../mobile/src/widgets/ListProgressWidget", () => ({
-  default: { updateSnapshot: vi.fn(), getSnapshot: vi.fn() },
-  initialProgressSnapshot: {},
-}));
-
-vi.mock("../mobile/src/services/widgetPreferences", () => ({
-  getLastActiveListId: vi.fn(),
-  getPinnedWidgetConfig: vi.fn(),
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) },
 }));
 
 vi.mock("../mobile/src/api/client", () => ({
-  apiClient: { post: vi.fn(), get: vi.fn(), delete: vi.fn() },
-  secureSessionStore: { getAccessToken: vi.fn() },
+  apiClient: mocks.apiClient,
+  readMobileAccountStore: vi.fn(async () => ({ activeUserId: null, accounts: [] })),
+  resolveAccountRequestAuth: vi.fn(async () => ({ isNonActiveAccount: false })),
+  executeWithAccountAuth: vi.fn(async (_auth: unknown, fn: (cfg?: unknown) => Promise<unknown>) =>
+    fn(undefined)
+  ),
 }));
 
 vi.mock("../mobile/src/services/calendar", () => ({
@@ -55,42 +33,46 @@ vi.mock("../mobile/src/services/listNames", () => ({
   getCachedListName: vi.fn(),
 }));
 
-vi.mock("../mobile/src/services/taskSortPreferences", () => ({
-  getTaskSortPreferences: vi.fn(),
-  loadTaskSortPreferences: vi.fn(),
-  subscribeTaskSortPreferences: vi.fn(),
+vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
+  notifyOpenSubtasksForTask: vi.fn(),
 }));
 
-import { buildWidgetReplayPayload } from "../mobile/src/services/widgetSync";
+import { fromWidgetPendingOp } from "../shared";
+import { replayOutboxOp } from "../mobile/src/services/offlineOutbox";
 
 describe("mobile timer & widget check-off ops (#102)", () => {
-  it("builds widget replay payload with completedAt tap timestamp, widget source, and opId", () => {
-    expect(
-      buildWidgetReplayPayload({
+  it("replays widget op with completedAt tap timestamp, widget source, and opId via offlineOutbox", async () => {
+    mocks.apiClient.post.mockClear();
+    await replayOutboxOp(
+      fromWidgetPendingOp({
         todoId: "t-1",
         listId: "l-1",
         completed: true,
         at: 1_795_100_000_000,
         opId: "w_t-1_1795100000000_abc",
       })
-    ).toEqual({
+    );
+    expect(mocks.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/t-1/completed", {
       completed: true,
       completedAt: 1_795_100_000_000,
       source: "widget",
       opId: "w_t-1_1795100000000_abc",
     });
 
-    expect(
-      buildWidgetReplayPayload({
+    mocks.apiClient.post.mockClear();
+    await replayOutboxOp(
+      fromWidgetPendingOp({
         todoId: "t-2",
         listId: "l-1",
         completed: true,
         at: 1_795_100_001_000,
       })
-    ).toEqual({
+    );
+    expect(mocks.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/t-2/completed", {
       completed: true,
       completedAt: 1_795_100_001_000,
       source: "widget",
+      opId: "widget:l-1:t-2:1795100001000",
     });
   });
 
