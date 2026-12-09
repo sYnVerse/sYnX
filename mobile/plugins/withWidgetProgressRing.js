@@ -1,3 +1,4 @@
+// native plugin cache-miss verification
 /**
  * Expo config plugin: writes the List Progress widget's ring drawables into the
  * Android project at prebuild (res/drawable/synx_widget_ring_<theme>_<percent>.xml),
