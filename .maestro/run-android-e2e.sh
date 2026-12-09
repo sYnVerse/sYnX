@@ -232,8 +232,8 @@ node -e '
     const todosRes = await fetch(base + "/api/v1/todos?listId=" + encodeURIComponent(list.id), { headers });
     if (!todosRes.ok) throw new Error("todos fetch failed: " + todosRes.status);
     const { todos } = await todosRes.json();
-    const task = (todos || []).find((t) => t.text === "Conflict Daily Task");
-    if (!task) throw new Error("Conflict Daily Task not found");
+    const task = (todos || []).find((t) => t.text === "Conflict Sync Task");
+    if (!task) throw new Error("Conflict Sync Task not found");
     const nextReminder = (task.reminderAt || Date.now()) + 3600 * 1000;
     const putRes = await fetch(base + "/api/v1/todos/" + encodeURIComponent(task.id), {
       method: "PUT",

@@ -34,11 +34,11 @@ appId: io.christran.synx
     timeout: 15000
 - tapOn: "Add task"
 - tapOn: "What needs to be done.*"
-- inputText: "Conflict Daily Task"
+- inputText: "Conflict Sync Task"
 - hideKeyboard
 - tapOn: "Recurrence Daily"
 - tapOn: "Create task"
 
 - extendedWaitUntil:
-    visible: "Conflict Daily Task"
+    visible: "Conflict Sync Task"
     timeout: 15000

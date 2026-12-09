@@ -527,7 +527,7 @@ describe("web subtask completion prompt (#213)", () => {
   });
 
   it("preserves server pendingDeleteCount when re-prompted after 409 open_subtasks (#302)", () => {
-    const parent = makeTodo({ id: "p1", text: "Parent", hasOpenSubtasks: false });
+    const parent = makeTodo({ id: "p1", text: "Parent" });
     const staleOpenSub = makeTodo({
       id: "s1",
       text: "Open sub",
