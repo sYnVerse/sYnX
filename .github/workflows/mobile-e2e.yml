@@ -11,7 +11,7 @@ name: Mobile E2E (Maestro)
 # - `changes` detects mobile/shared/Maestro/test-login/package changes via
 #   dorny/paths-filter@v4 (excluding **/*.md).
 # - `build-apk` builds the debug APK (x86_64) + web bundle once per PR run. On
-#   push to main, only `build-apk` runs to save Gradle/CMake caches for PRs.
+#   push to main, only `build-apk` runs to save Gradle caches for PRs.
 # - `maestro-shard` runs 4 parallel shards with fixed flow membership, isolated
 #   runners, fresh local D1 state, and 1 automatic retry for emulator boot errors.
 # - `Mobile E2E (Maestro)` gate job reports the required status check on every
@@ -169,14 +169,6 @@ jobs:
               fs.writeFileSync(gradleProps, props, "utf8");
             }
           '
-
-      - name: Cache native CMake / .cxx outputs
-        uses: actions/cache@v4
-        with:
-          path: |
-            mobile/android/app/.cxx
-            mobile/android/app/build/intermediates/cxx
-          key: cxx-x86_64-${{ hashFiles('package-lock.json', 'mobile/app.json', 'mobile/plugins/**', 'mobile/scripts/patch-expo-widgets.js', 'mobile/scripts/sync-shared.js') }}
 
       - name: Build Android debug APK (x86_64)
         working-directory: mobile/android
