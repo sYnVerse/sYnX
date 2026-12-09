@@ -573,6 +573,10 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     const firstPutPromise = new Promise((res) => {
       resolveFirstPut = res;
     });
+    let notifyFirstPutStarted!: () => void;
+    const firstPutStarted = new Promise<void>((res) => {
+      notifyFirstPutStarted = res;
+    });
 
     const getSpy = vi
       .spyOn(apiClient, "get")
@@ -581,30 +585,38 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
 
     const putSpy = vi
       .spyOn(apiClient, "put")
-      .mockImplementationOnce(() => firstPutPromise as any)
+      .mockImplementationOnce(() => {
+        notifyFirstPutStarted();
+        return firstPutPromise as any;
+      })
       .mockResolvedValueOnce({
         data: { todo: makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT2 }) },
       } as any);
 
     const drainPromise = drainOfflineOutbox(new QueryClient());
-    // Let drain start and reach the first PUT
-    for (let i = 0; i < 6; i++) await Promise.resolve();
-    expect(putSpy).toHaveBeenCalledTimes(1);
+    let outcomes: Awaited<ReturnType<typeof drainOfflineOutbox>> = [];
+    try {
+      await firstPutStarted;
+      expect(putSpy).toHaveBeenCalledTimes(1);
 
-    // Enqueue a second snooze while the first is still in flight
-    await enqueueOfflineOutboxOp({
-      opId: "snooze-inflight-2",
-      kind: "snooze",
-      todoId: "t-drain-snooze",
-      listId: "list-1",
-      expectedReminderAt: serverT0,
-      at: 2000,
-      payload: { reminderAt: snoozeT2 },
-    });
+      // Enqueue a second snooze while the first is still in flight
+      await enqueueOfflineOutboxOp({
+        opId: "snooze-inflight-2",
+        kind: "snooze",
+        todoId: "t-drain-snooze",
+        listId: "list-1",
+        expectedReminderAt: serverT0,
+        at: 2000,
+        payload: { reminderAt: snoozeT2 },
+      });
 
-    // Finish first PUT -> drain loops and replays second snooze with expectedReminderAt = snoozeT1
-    resolveFirstPut({ data: { todo: makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT1 }) } });
-    const outcomes = await drainPromise;
+      // Finish first PUT -> drain loops and replays second snooze with expectedReminderAt = snoozeT1
+      resolveFirstPut({ data: { todo: makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT1 }) } });
+      outcomes = await drainPromise;
+    } finally {
+      resolveFirstPut({ data: { todo: makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT1 }) } });
+      await drainPromise.catch(() => {});
+    }
 
     expect(getSpy).toHaveBeenCalledTimes(2);
     expect(putSpy).toHaveBeenCalledTimes(2);

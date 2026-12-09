@@ -199,8 +199,8 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
     const s2 = await manager.create("Pending sub 2", "none", undefined, parent.id);
     await db
       .prepare(
-        `INSERT INTO pending_delete_requests (id, list_id, target_type, target_id, requested_by, created_at)
-         VALUES ('req-1', ?, 'task', ?, 'collab-1', ?)`
+        `INSERT INTO pending_delete_requests (id, list_id, requester_id, target_type, target_id, created_at)
+         VALUES ('req-1', ?, 'collab-1', 'task', ?, ?)`
       )
       .bind(listId, s2.id, Date.now())
       .run();
