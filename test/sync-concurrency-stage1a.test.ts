@@ -1221,6 +1221,25 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(conflictBody.conflictingFields).toEqual(["reminderAt"]);
     expect(await getListRevision()).toBe(revBeforeConflict);
 
+    // Recurrence changed on another device -> returns 409 naming recurrence.
+    const recurrenceConflictRes = await todoCompletedAction({
+      request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: true,
+          baseFields: { completed: false, reminderAt: updatedReminderAt, recurrence: "weekly" },
+          opId: "recurring-stale-op-2",
+        }),
+      }),
+      params: { id: parent.id },
+      context: ctx,
+    });
+    expect(recurrenceConflictRes.status).toBe(409);
+    const recurrenceConflictBody = (await recurrenceConflictRes.json()) as { conflictingFields: string[] };
+    expect(recurrenceConflictBody.conflictingFields).toEqual(["recurrence"]);
+    expect(await getListRevision()).toBe(revBeforeConflict);
+
     const rows = await manager.list();
     expect(rows.find((r) => r.id === parent.id)?.reminderAt).toBe(updatedReminderAt);
     expect(rows.find((r) => r.id === sub.id)?.completed).toBe(true);

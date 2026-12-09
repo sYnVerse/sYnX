@@ -600,8 +600,9 @@ export class CompletionAttributionError extends Error {
 export class OpenSubtasksError extends Error {
   readonly code = "open_subtasks" as const;
   readonly openSubtaskCount: number;
+  readonly pendingDeleteCount: number;
 
-  constructor(openSubtaskCount: number) {
+  constructor(openSubtaskCount: number, pendingDeleteCount = 0) {
     super(
       openSubtaskCount === 1
         ? "This task has 1 open subtask. Complete or promote subtasks first."
@@ -609,6 +610,7 @@ export class OpenSubtasksError extends Error {
     );
     this.name = "OpenSubtasksError";
     this.openSubtaskCount = openSubtaskCount;
+    this.pendingDeleteCount = Math.max(0, Math.min(openSubtaskCount, pendingDeleteCount));
   }
 }
 
@@ -1363,7 +1365,9 @@ export class TodoManager {
             completion: null,
           };
         }
-        // Nobody completed this occurrence — another device edited the reminder time -> real 409 conflict.
+        // Nobody completed this occurrence — another device edited the reminder time (including
+        // moving it earlier) -> return 409 so the client refreshes and shows the conflict toast
+        // rather than silently succeeding as alreadyCompleted. This is intentional.
         const preConflicts = baseChecks.filter((c) => !c.matchesRow(todo)).map((c) => c.field);
         throw new VersionConflictError(
           this.mapRow(todo),
@@ -1594,7 +1598,16 @@ export class TodoManager {
       const openDescendants = descendants.filter((r) => !r.completed);
 
       if (!currentlyCompleted && openDescendants.length > 0 && !options.subtaskAction) {
-        throw new OpenSubtasksError(openDescendants.length);
+        const { results: pendingRows } = await this.db
+          .prepare(
+            `SELECT target_id FROM pending_delete_requests
+             WHERE list_id = ? AND target_type = 'task' AND target_id != ''`
+          )
+          .bind(this.listId)
+          .all<{ target_id: string }>();
+        const pendingIds = new Set((pendingRows || []).map((r) => r.target_id));
+        const pendingDeleteCount = openDescendants.filter((r) => pendingIds.has(r.id)).length;
+        throw new OpenSubtasksError(openDescendants.length, pendingDeleteCount);
       }
 
       if (!currentlyCompleted || (openDescendants.length > 0 && options.subtaskAction)) {
@@ -2301,6 +2314,7 @@ export class TodoManager {
    * and normalizes `sort_order` densely (`0..n-1`) for all siblings in that scope.
    */
   async reorder(orderedIds: string[], parentId: string | null = null): Promise<Todo[]> {
+    const normalizedParentId = parentId && parentId.trim() ? parentId.trim() : null;
     if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
       throw new Error("Invalid reorder task IDs");
     }
@@ -2314,11 +2328,11 @@ export class TodoManager {
 
     const { results: scopeRows } = await this.db
       .prepare(
-        parentId
+        normalizedParentId
           ? "SELECT id, sort_order FROM todos WHERE list_id = ? AND parent_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC, id ASC"
           : "SELECT id, sort_order FROM todos WHERE list_id = ? AND parent_id IS NULL ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC, id ASC"
       )
-      .bind(...(parentId ? [this.listId, parentId] : [this.listId]))
+      .bind(...(normalizedParentId ? [this.listId, normalizedParentId] : [this.listId]))
       .all<{ id: string; sort_order: number | null }>();
 
     const scopeIds = new Set(scopeRows.map((r) => r.id));
@@ -2366,7 +2380,7 @@ export class TodoManager {
            AND parent_id IS ?
            AND id IN (SELECT json_extract(je.value, '$.id') FROM json_each(?) AS je)`
       )
-      .bind(payloadJson, this.listId, parentId, payloadJson);
+      .bind(payloadJson, this.listId, normalizedParentId, payloadJson);
     await this.runBatch([
       updateStmt,
       prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),

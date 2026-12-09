@@ -32,6 +32,11 @@ const OUTBOX_SERVER_CHECK_TIMEOUT_MS = 5000;
 let outboxQueueLock: Promise<unknown> = Promise.resolve();
 let isDrainingOutbox = false;
 let drainOutboxRequestedWhileBusy = false;
+const inFlightSnoozeByScope = new Map<string, Extract<OutboxOp, { kind: "snooze" }>>();
+
+function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string {
+  return `${op.accountUserId ?? ""}::${op.todoId}`;
+}
 
 function withOutboxQueueLock<T>(work: () => Promise<T>): Promise<T> {
   const run = outboxQueueLock.then(work, work);
@@ -121,8 +126,23 @@ export async function writeOfflineOutboxOps(ops: readonly OutboxOp[]): Promise<v
 export async function enqueueOfflineOutboxOp(op: OutboxOp): Promise<void> {
   await withOutboxQueueLock(async () => {
     const existing = await readOfflineOutboxOps();
-    const reconciled = reconcileOutboxOps([...existing, op]);
-    await writeOfflineOutboxOps(reconciled);
+    const scope = outboxScopeKey(op);
+    const inFlightSnooze = inFlightSnoozeByScope.get(scope);
+    if (op.kind === "snooze" && inFlightSnooze) {
+      const nextOp: Extract<OutboxOp, { kind: "snooze" }> = {
+        ...op,
+        expectedReminderAt: inFlightSnooze.payload.reminderAt,
+      };
+      const remaining = existing.filter((e) => e.opId !== inFlightSnooze.opId);
+      const coalescedPending = reconcileOutboxOps([...remaining, nextOp]);
+      await writeOfflineOutboxOps([inFlightSnooze, ...coalescedPending]);
+    } else {
+      const reconciled = reconcileOutboxOps([...existing, op]);
+      await writeOfflineOutboxOps(reconciled);
+    }
+    if (isDrainingOutbox) {
+      drainOutboxRequestedWhileBusy = true;
+    }
   });
 }
 
@@ -406,26 +426,37 @@ export async function drainOfflineOutbox(
       if (snapshot.length === 0) continue;
 
       const reconciled = reconcileOutboxOps(snapshot);
-      const outcomes: OutboxReplayOutcome[] = [];
       for (const op of reconciled) {
-        outcomes.push(await replayOutboxOp(op));
+        if (op.kind === "snooze") {
+          inFlightSnoozeByScope.set(outboxScopeKey(op), op);
+        }
       }
-      allOutcomes.push(...outcomes);
+      const outcomes: OutboxReplayOutcome[] = [];
+      try {
+        for (const op of reconciled) {
+          outcomes.push(await replayOutboxOp(op));
+        }
+        allOutcomes.push(...outcomes);
 
-      const handledKeys = new Set(
-        outcomes
-          .filter((o) => o.status !== "retry")
-          .map((o) => `${o.op.accountUserId ?? ""}::${o.op.todoId}`)
-      );
-      const handled = snapshot.filter((op) =>
-        handledKeys.has(`${op.accountUserId ?? ""}::${op.todoId}`)
-      );
+        const handledKeys = new Set(
+          outcomes
+            .filter((o) => o.status !== "retry")
+            .map((o) => outboxScopeKey(o.op))
+        );
+        const handled = snapshot.filter((op) => handledKeys.has(outboxScopeKey(op)));
 
-      if (handled.length > 0) {
-        await withOutboxQueueLock(async () => {
-          const latest = await readOfflineOutboxOps();
-          await writeOfflineOutboxOps(removeHandledOutboxOps(latest, handled));
-        });
+        if (handled.length > 0) {
+          await withOutboxQueueLock(async () => {
+            const latest = await readOfflineOutboxOps();
+            await writeOfflineOutboxOps(removeHandledOutboxOps(latest, handled));
+          });
+        }
+      } finally {
+        for (const op of reconciled) {
+          if (op.kind === "snooze" && inFlightSnoozeByScope.get(outboxScopeKey(op))?.opId === op.opId) {
+            inFlightSnoozeByScope.delete(outboxScopeKey(op));
+          }
+        }
       }
 
       await reconcileOutboxOutcomes(outcomes, {

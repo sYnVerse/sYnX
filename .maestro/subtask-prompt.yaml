@@ -1,0 +1,34 @@
+appId: io.christran.synx
+---
+# Opens the seeded Subtask Prompt List (containing an open subtask and a
+# pending-delete subtask), completes the parent, and verifies the dialog copy & buttons.
+- launchApp:
+    clearState: false
+
+- extendedWaitUntil:
+    visible: "Lists"
+    timeout: 20000
+- tapOn: "Lists"
+
+- extendedWaitUntil:
+    visible: "Subtask Prompt List"
+    timeout: 15000
+- tapOn: "Subtask Prompt List"
+
+- extendedWaitUntil:
+    visible: "Parent With Subs"
+    timeout: 15000
+- tapOn: "Mark Parent With Subs complete"
+
+- extendedWaitUntil:
+    visible: "Complete subtasks too\\?"
+    timeout: 15000
+- assertVisible: ".*waiting for delete approval.*"
+- assertVisible: "Yes, complete all"
+- assertVisible: "No, keep open"
+- assertVisible: "Cancel"
+- tapOn: "Yes, complete all"
+
+- extendedWaitUntil:
+    visible: "Completed \\(1\\)"
+    timeout: 15000

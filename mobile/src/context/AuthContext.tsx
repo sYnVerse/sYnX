@@ -17,6 +17,8 @@ import {
   OPENAUTH_ISSUER,
   OPENAUTH_CLIENT_ID,
   OPENAUTH_TOKEN_ENDPOINT,
+  mutateMobileAccountStore,
+  readMobileAccountStore,
   registerMobileSession,
   revokeMobileSession,
   sessionRefresh,
@@ -25,14 +27,10 @@ import {
 import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import {
   MAX_MOBILE_ACCOUNTS,
-  MOBILE_ACCOUNTS_STORE_KEY,
   MOBILE_SESSION_ID_KEY,
   clearAllMobileAccounts,
-  createEmptyMobileAccountStore,
   migrateLegacyMobileSession,
-  parseMobileAccountStore,
   removeMobileAccountOnSignOut,
-  serializeMobileAccountStore,
   shouldSignOutAfterRefreshFailure,
   switchMobileAccount,
   updateMobileAccountProfile,
@@ -123,23 +121,6 @@ function tryDecodeJwtUser(token: string): AuthUser | null {
   } catch {
     return null;
   }
-}
-
-async function readAccountsStoreFromSecureStore(): Promise<MobileAccountStore> {
-  try {
-    const raw = await SecureStore.getItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
-    return parseMobileAccountStore(raw);
-  } catch {
-    return createEmptyMobileAccountStore();
-  }
-}
-
-async function writeAccountsStoreToSecureStore(store: MobileAccountStore): Promise<void> {
-  if (store.accounts.length === 0) {
-    await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY).catch(() => {});
-    return;
-  }
-  await SecureStore.setItemAsync(MOBILE_ACCOUNTS_STORE_KEY, serializeMobileAccountStore(store));
 }
 
 async function persistTokenPair(
@@ -246,72 +227,76 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const syncAccountToStore = useCallback(async (account: StoredMobileAccount): Promise<MobileAccountStore> => {
-    const existing = await readAccountsStoreFromSecureStore();
-    const res = upsertMobileAccount(existing, account, MAX_MOBILE_ACCOUNTS);
-    if (!res.ok) {
-      return existing;
-    }
-    await writeAccountsStoreToSecureStore(res.store);
-    setAccounts(res.store.accounts);
-    return res.store;
+    const nextStore = await mutateMobileAccountStore((existing) => {
+      const res = upsertMobileAccount(existing, account, MAX_MOBILE_ACCOUNTS);
+      return { store: res.ok ? res.store : existing, result: res.ok ? res.store : existing };
+    });
+    setAccounts(nextStore.accounts);
+    return nextStore;
   }, []);
 
   const clearLocalSessionState = useCallback(async () => {
-    const store = await readAccountsStoreFromSecureStore();
-    const activeId = store.activeUserId ?? userRef.current?.userId ?? null;
-    if (store.accounts.length <= 1) {
-      await clearSignedOutDeviceData();
-      await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY).catch(() => {});
-      resetTimeZoneSync();
-      resetDisplayNameSuggestion();
-      setToken(null);
-      setUser(null);
-      setAccounts([]);
-      return;
-    }
+    const fallbackActiveId = userRef.current?.userId ?? null;
+    const fallbackToken = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
+    const outcome = await mutateMobileAccountStore((store) => {
+      const activeId = store.activeUserId ?? fallbackActiveId;
+      if (store.accounts.length <= 1) {
+        return {
+          store: clearAllMobileAccounts(),
+          result: { type: "cleared" as const },
+        };
+      }
+      const activeToken =
+        (activeId && store.accounts.find((a) => a.userId === activeId)?.accessToken) ||
+        fallbackToken;
+      const res = removeMobileAccountOnSignOut(store, activeId);
+      if (res.outcome === "auto_switched" || res.outcome === "select_account") {
+        return {
+          store: res.store,
+          result: { type: "removed" as const, outcome: res, activeId, activeToken },
+        };
+      }
+      return {
+        store: clearAllMobileAccounts(),
+        result: { type: "cleared" as const },
+      };
+    });
 
-    const activeToken =
-      (activeId && store.accounts.find((a) => a.userId === activeId)?.accessToken) ||
-      (await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null));
-    const outcome = removeMobileAccountOnSignOut(store, activeId);
-    if (outcome.outcome === "auto_switched") {
+    if (outcome.type === "removed" && outcome.outcome.outcome === "auto_switched") {
       await clearSignedOutDeviceData({
         keepPushTokenStored: true,
-        signedOutUserId: activeId ?? undefined,
-        signedOutAccessToken: activeToken ?? undefined,
+        signedOutUserId: outcome.activeId ?? undefined,
+        signedOutAccessToken: outcome.activeToken ?? undefined,
       });
       await persistTokenPair(
-        outcome.nextAccount.accessToken,
-        outcome.nextAccount.refreshToken,
-        outcome.nextAccount.sessionId ?? null,
+        outcome.outcome.nextAccount.accessToken,
+        outcome.outcome.nextAccount.refreshToken,
+        outcome.outcome.nextAccount.sessionId ?? null,
       );
-      await writeAccountsStoreToSecureStore(outcome.store);
       resetTimeZoneSync();
       resetDisplayNameSuggestion();
-      setAccounts(outcome.store.accounts);
-      applyAccessToken(outcome.nextAccount.accessToken);
+      setAccounts(outcome.outcome.store.accounts);
+      applyAccessToken(outcome.outcome.nextAccount.accessToken);
       setUser({
-        userId: outcome.nextAccount.userId,
-        email: outcome.nextAccount.email,
+        userId: outcome.outcome.nextAccount.userId,
+        email: outcome.outcome.nextAccount.email,
       });
       return;
     }
-    if (outcome.outcome === "select_account") {
+    if (outcome.type === "removed" && outcome.outcome.outcome === "select_account") {
       await clearSignedOutDeviceData({
         keepPushTokenStored: true,
-        signedOutUserId: activeId ?? undefined,
-        signedOutAccessToken: activeToken ?? undefined,
+        signedOutUserId: outcome.activeId ?? undefined,
+        signedOutAccessToken: outcome.activeToken ?? undefined,
       });
-      await writeAccountsStoreToSecureStore(outcome.store);
       resetTimeZoneSync();
       resetDisplayNameSuggestion();
-      setAccounts(outcome.remainingAccounts);
+      setAccounts(outcome.outcome.remainingAccounts);
       setToken(null);
       setUser(null);
       return;
     }
     await clearSignedOutDeviceData();
-    await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY).catch(() => {});
     resetTimeZoneSync();
     resetDisplayNameSuggestion();
     setToken(null);
@@ -323,16 +308,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const loaded = await fetchSessionUser();
     if (loaded) {
       setUser({ userId: loaded.userId, email: loaded.email });
-      const store = await readAccountsStoreFromSecureStore();
-      if (store.accounts.length > 0) {
+      const updated = await mutateMobileAccountStore((store) => {
+        if (store.accounts.length === 0) return { store, result: null };
         const nextStore = updateMobileAccountProfile(store, loaded.userId, {
           email: loaded.email,
           displayName: loaded.displayName ?? null,
         });
-        if (nextStore !== store) {
-          await writeAccountsStoreToSecureStore(nextStore);
-          setAccounts(nextStore.accounts);
-        }
+        return {
+          store: nextStore,
+          result: nextStore !== store ? nextStore.accounts : null,
+        };
+      });
+      if (updated) {
+        setAccounts(updated);
       }
     }
   }, []);
@@ -389,22 +377,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     async function loadSession() {
       try {
-        let store = await readAccountsStoreFromSecureStore();
+        let store = await readMobileAccountStore();
         const storedToken = await SecureStore.getItemAsync(TOKEN_KEY);
         const storedRefresh = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
         const storedSessionId = await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
 
         if (store.accounts.length === 0 && storedToken) {
           const decoded = tryDecodeJwtUser(storedToken);
-          const migrated = migrateLegacyMobileSession(store, {
-            userId: decoded?.userId || "user_mobile_e2e",
-            email: decoded?.email || "mobile-e2e@e2e.local",
-            accessToken: storedToken,
-            refreshToken: storedRefresh,
-            sessionId: storedSessionId,
+          store = await mutateMobileAccountStore((current) => {
+            if (current.accounts.length > 0) {
+              return { store: current, result: current };
+            }
+            const migrated = migrateLegacyMobileSession(current, {
+              userId: decoded?.userId || "user_mobile_e2e",
+              email: decoded?.email || "mobile-e2e@e2e.local",
+              accessToken: storedToken,
+              refreshToken: storedRefresh,
+              sessionId: storedSessionId,
+            });
+            return { store: migrated, result: migrated };
           });
-          await writeAccountsStoreToSecureStore(migrated);
-          store = migrated;
         }
 
         if (store.accounts.length > 0 && !store.activeUserId) {
@@ -461,16 +453,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .then(async (loaded) => {
         if (!cancelled && loaded) {
           setUser({ userId: loaded.userId, email: loaded.email });
-          const store = await readAccountsStoreFromSecureStore();
-          if (store.accounts.length > 0) {
+          const updated = await mutateMobileAccountStore((store) => {
+            if (store.accounts.length === 0) return { store, result: null };
             const nextStore = updateMobileAccountProfile(store, loaded.userId, {
               email: loaded.email,
               displayName: loaded.displayName ?? null,
             });
-            if (nextStore !== store) {
-              await writeAccountsStoreToSecureStore(nextStore);
-              if (!cancelled) setAccounts(nextStore.accounts);
-            }
+            return {
+              store: nextStore,
+              result: nextStore !== store ? nextStore.accounts : null,
+            };
+          });
+          if (updated && !cancelled) {
+            setAccounts(updated);
           }
         }
       })
@@ -500,8 +495,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const switchAccount = useCallback(
     async (targetUserId: string): Promise<boolean> => {
-      const store = await readAccountsStoreFromSecureStore();
-      const switched = switchMobileAccount(store, targetUserId);
+      const switched = await mutateMobileAccountStore((store) => {
+        const res = switchMobileAccount(store, targetUserId);
+        return { store: res.ok ? res.store : store, result: res };
+      });
       if (!switched.ok) return false;
 
       await clearWidgetPreferences().catch(() => {});
@@ -514,7 +511,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         switched.account.refreshToken,
         switched.account.sessionId ?? null,
       );
-      await writeAccountsStoreToSecureStore(switched.store);
       setAccounts(switched.store.accounts);
       applyAccessToken(switched.account.accessToken);
       setUser({
@@ -539,24 +535,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(async () => {
     try {
-      const store = await readAccountsStoreFromSecureStore();
-      const activeId = store.activeUserId ?? userRef.current?.userId ?? null;
-      const activeToken =
+      const fallbackActiveId = userRef.current?.userId ?? null;
+      const fallbackToken =
         tokenRef.current ?? (await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null));
-      const outcome = removeMobileAccountOnSignOut(store, activeId);
+      const { activeId, outcome } = await mutateMobileAccountStore((store) => {
+        const currentActiveId = store.activeUserId ?? fallbackActiveId;
+        const res = removeMobileAccountOnSignOut(store, currentActiveId);
+        return {
+          store:
+            res.outcome === "auto_switched" || res.outcome === "select_account"
+              ? res.store
+              : clearAllMobileAccounts(),
+          result: { activeId: currentActiveId, outcome: res },
+        };
+      });
 
       if (outcome.outcome === "auto_switched") {
         await clearSignedOutDeviceData({
           keepPushTokenStored: true,
           signedOutUserId: activeId ?? undefined,
-          signedOutAccessToken: activeToken ?? undefined,
+          signedOutAccessToken: fallbackToken ?? undefined,
         });
         await persistTokenPair(
           outcome.nextAccount.accessToken,
           outcome.nextAccount.refreshToken,
           outcome.nextAccount.sessionId ?? null,
         );
-        await writeAccountsStoreToSecureStore(outcome.store);
         resetTimeZoneSync();
         resetDisplayNameSuggestion();
         setAccounts(outcome.store.accounts);
@@ -577,9 +581,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await clearSignedOutDeviceData({
           keepPushTokenStored: true,
           signedOutUserId: activeId ?? undefined,
-          signedOutAccessToken: activeToken ?? undefined,
+          signedOutAccessToken: fallbackToken ?? undefined,
         });
-        await writeAccountsStoreToSecureStore(outcome.store);
         resetTimeZoneSync();
         resetDisplayNameSuggestion();
         setAccounts(outcome.remainingAccounts);
@@ -589,7 +592,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       await clearSignedOutDeviceData();
-      await writeAccountsStoreToSecureStore(clearAllMobileAccounts());
 
       if (!DEV_TEST_AUTH_ENABLED) {
         const logoutUrl = `${OPENAUTH_ISSUER}/logout?client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
@@ -612,7 +614,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logoutAll = useCallback(async () => {
     try {
-      const store = await readAccountsStoreFromSecureStore();
+      const store = await mutateMobileAccountStore((current) => ({
+        store: clearAllMobileAccounts(),
+        result: current,
+      }));
       await Promise.all(
         store.accounts
           .filter((a) => a.userId !== store.activeUserId)
@@ -624,7 +629,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ),
       );
       await clearSignedOutDeviceData({ allAccountsPush: true });
-      await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY).catch(() => {});
 
       if (!DEV_TEST_AUTH_ENABLED) {
         const logoutUrl = `${OPENAUTH_ISSUER}/logout?client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
@@ -711,7 +715,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const addAccount = async () => {
-    const store = await readAccountsStoreFromSecureStore();
+    const store = await readMobileAccountStore();
     if (store.accounts.length >= MAX_MOBILE_ACCOUNTS) {
       return;
     }
@@ -729,7 +733,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!DEV_TEST_AUTH_ENABLED) {
       return;
     }
-    const existingStore = await readAccountsStoreFromSecureStore();
+    const existingStore = await readMobileAccountStore();
     let payload: { userId?: string; email?: string; displayName?: string } = {};
     if (opts?.userId) {
       payload = opts;
@@ -788,7 +792,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const addTestAccount = useCallback(
     async (opts?: { userId?: string; email?: string; displayName?: string }) => {
-      const store = await readAccountsStoreFromSecureStore();
+      const store = await readMobileAccountStore();
       if (store.accounts.length >= MAX_MOBILE_ACCOUNTS) {
         throw new Error(`Maximum ${MAX_MOBILE_ACCOUNTS} accounts reached`);
       }

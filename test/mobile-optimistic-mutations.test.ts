@@ -937,4 +937,32 @@ describe("mobile optimistic update safeguards (#170)", () => {
     expect(afterComplete?.version).toBe(3);
     expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
   });
+
+  it("re-prompt on 409 open_subtasks uses server openSubtaskCount and pendingDeleteCount even when cache is stale", async () => {
+    // Local cache has only the parent (no subtasks cached yet)
+    const staleParent: TodoItem = { ...baseTask, id: "p-stale", text: "Stale parent" };
+    queryClient.setQueryData(["todos", "list-1"], [staleParent]);
+
+    const openSubtasksErr: any = new Error("Open subtasks");
+    openSubtasksErr.isAxiosError = true;
+    openSubtasksErr.response = {
+      status: 409,
+      data: {
+        code: "open_subtasks",
+        openSubtaskCount: 3,
+        pendingDeleteCount: 2,
+      },
+    };
+    mocks.apiClient.post.mockRejectedValueOnce(openSubtasksErr);
+    const alertSpy = vi.spyOn(mocks.reactNative.Alert, "alert");
+
+    const completedHook = mountCompletedHook();
+    completedHook().setCompleted(staleParent, true);
+    await flushAsync();
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    const [title, message] = alertSpy.mock.calls[0];
+    expect(title).toBe("Complete subtasks too?");
+    expect(message).toContain("3 incomplete subtasks, including 2 waiting for delete approval");
+  });
 });

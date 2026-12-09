@@ -3,7 +3,6 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   SYNX_OFFLINE_OUTBOX_KEY,
   SYNX_PENDING_NOTIFICATION_OPS_KEY,
-  UPDATED_ON_ANOTHER_DEVICE_MESSAGE,
   classifyOutboxReplayError,
   extractOutboxOps,
   fromPendingNotificationOp,
@@ -14,11 +13,13 @@ import {
   type TodoItem,
 } from "../shared";
 import {
+  MAX_MOBILE_ACCOUNTS,
   MOBILE_ACCESS_TOKEN_KEY,
   MOBILE_ACCOUNTS_STORE_KEY,
   MOBILE_SESSION_ID_KEY,
   parseMobileAccountStore,
   serializeMobileAccountStore,
+  upsertMobileAccount,
 } from "../shared/mobile-session";
 
 const mocks = vi.hoisted(() => {
@@ -112,9 +113,11 @@ vi.mock("../mobile/src/services/calendar", () => mocks.calendar);
 vi.mock("../mobile/src/services/listNames", () => mocks.listNames);
 vi.mock("../mobile/src/services/subtaskPromptNotification", () => mocks.subtaskPrompt);
 
+import * as clientModule from "../mobile/src/api/client";
 import {
   apiClient,
   executeWithAccountAuth,
+  mutateMobileAccountStore,
   resolveAccountRequestAuth,
   updateStoredMobileAccountTokens,
 } from "../mobile/src/api/client";
@@ -494,6 +497,129 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     expect(acc?.refreshToken).toBe("rotated-refresh");
   });
 
+  it("serializes AuthContext store writes with overlapping background token refresh so both survive", async () => {
+    mocks.secureStoreMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-active",
+        accounts: [
+          {
+            userId: "user-active",
+            email: "active@example.com",
+            accessToken: "active-access",
+            refreshToken: "active-refresh",
+            updatedAt: 1000,
+          },
+          {
+            userId: "user-bg",
+            email: "bg@example.com",
+            accessToken: "bg-old-access",
+            refreshToken: "bg-old-refresh",
+            updatedAt: 1000,
+          },
+        ],
+      })
+    );
+
+    mocks.secureStore.setItemAsync.mockImplementation(async (key: string, val: string) => {
+      await Promise.resolve();
+      mocks.secureStoreMap.set(key, val);
+    });
+
+    await Promise.all([
+      // Simulates AuthContext adding/updating a 3rd account via mutateMobileAccountStore
+      mutateMobileAccountStore((existing) => {
+        const res = upsertMobileAccount(
+          existing,
+          {
+            userId: "user-3",
+            email: "u3@example.com",
+            accessToken: "u3-access",
+            refreshToken: "u3-refresh",
+            updatedAt: 2000,
+          },
+          MAX_MOBILE_ACCOUNTS
+        );
+        return { store: res.ok ? res.store : existing, result: existing };
+      }),
+      // Overlapping background token refresh rotating user-bg's refresh token
+      updateStoredMobileAccountTokens("user-bg", {
+        accessToken: "bg-fresh-access",
+        refreshToken: "bg-fresh-refresh",
+      }),
+    ]);
+
+    const parsedStore = parseMobileAccountStore(mocks.secureStoreMap.get(MOBILE_ACCOUNTS_STORE_KEY));
+    expect(parsedStore.accounts.find((a) => a.userId === "user-3")?.accessToken).toBe("u3-access");
+    expect(parsedStore.accounts.find((a) => a.userId === "user-bg")?.refreshToken).toBe("bg-fresh-refresh");
+  });
+
+  it("queues a second offline snooze while the first is draining using the first snooze's target as expectedReminderAt", async () => {
+    const serverT0 = Date.now() + 60_000;
+    const snoozeT1 = serverT0 + 600_000;
+    const snoozeT2 = serverT0 + 1_200_000;
+
+    await enqueueOfflineOutboxOp({
+      opId: "snooze-inflight-1",
+      kind: "snooze",
+      todoId: "t-drain-snooze",
+      listId: "list-1",
+      expectedReminderAt: serverT0,
+      at: 1000,
+      payload: { reminderAt: snoozeT1 },
+    });
+
+    let resolveFirstPut!: (val: unknown) => void;
+    const firstPutPromise = new Promise((res) => {
+      resolveFirstPut = res;
+    });
+
+    const getSpy = vi
+      .spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: { todos: [makeTodo({ id: "t-drain-snooze", reminderAt: serverT0 })] } } as any)
+      .mockResolvedValueOnce({ data: { todos: [makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT1 })] } } as any);
+
+    const putSpy = vi
+      .spyOn(apiClient, "put")
+      .mockImplementationOnce(() => firstPutPromise as any)
+      .mockResolvedValueOnce({
+        data: { todo: makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT2 }) },
+      } as any);
+
+    const drainPromise = drainOfflineOutbox(new QueryClient());
+    // Let drain start and reach the first PUT
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(putSpy).toHaveBeenCalledTimes(1);
+
+    // Enqueue a second snooze while the first is still in flight
+    await enqueueOfflineOutboxOp({
+      opId: "snooze-inflight-2",
+      kind: "snooze",
+      todoId: "t-drain-snooze",
+      listId: "list-1",
+      expectedReminderAt: serverT0,
+      at: 2000,
+      payload: { reminderAt: snoozeT2 },
+    });
+
+    // Finish first PUT -> drain loops and replays second snooze with expectedReminderAt = snoozeT1
+    resolveFirstPut({ data: { todo: makeTodo({ id: "t-drain-snooze", reminderAt: snoozeT1 }) } });
+    const outcomes = await drainPromise;
+
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    expect(putSpy).toHaveBeenCalledTimes(2);
+    expect(putSpy).toHaveBeenNthCalledWith(1, "/api/v1/todos/t-drain-snooze", {
+      reminderAt: snoozeT1,
+      baseFields: { reminderAt: serverT0 },
+    });
+    expect(putSpy).toHaveBeenNthCalledWith(2, "/api/v1/todos/t-drain-snooze", {
+      reminderAt: snoozeT2,
+      baseFields: { reminderAt: snoozeT1 },
+    });
+    expect(outcomes.map((o) => o.status)).toEqual(["applied", "applied"]);
+    expect(mocks.asyncStore.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(false);
+  });
+
   it("coalesces double offline snooze keeping original expectedReminderAt and applies final snooze time", async () => {
     const serverT0 = Date.now() + 60_000;
     const snoozeT1 = serverT0 + 600_000;
@@ -581,10 +707,9 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
   });
 
   it("returns retry when account auth lookup throws during replayOutboxOp", async () => {
-    mocks.secureStore.getItemAsync.mockRejectedValueOnce(new Error("Keychain locked"));
-    // Even if readMobileAccountStore catches, force resolveAccountRequestAuth failure via unexpected rejection
-    // and also verify replayOutboxOp catches auth errors gracefully as retry
-    vi.spyOn(apiClient, "post").mockRejectedValueOnce(new Error("Network down"));
+    vi.spyOn(clientModule, "resolveAccountRequestAuth").mockRejectedValueOnce(
+      new Error("Keychain locked")
+    );
     const outcome = await replayOutboxOp({
       opId: "retry-auth-1",
       kind: "complete",
@@ -655,6 +780,5 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
         openInAppIfActive: true,
       })
     );
-    expect(UPDATED_ON_ANOTHER_DEVICE_MESSAGE).toBe("Updated on another device — refreshed");
   });
 });

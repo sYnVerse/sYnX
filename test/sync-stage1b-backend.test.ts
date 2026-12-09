@@ -62,6 +62,7 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
   });
 
   afterEach(async () => {
+    await db.prepare("DELETE FROM pending_delete_requests WHERE list_id = ?").bind(listId).run();
     await db.prepare("DELETE FROM task_completions WHERE list_id = ?").bind(listId).run();
     await db.prepare("DELETE FROM todos WHERE list_id = ?").bind(listId).run();
     await db.prepare("DELETE FROM lists WHERE id = ?").bind(listId).run();
@@ -145,6 +146,85 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
       context: ctx,
     });
     expect(allGoneRes.status).toBe(400);
+
+    // Empty-string parentId is treated as top level (null)
+    const revBeforeEmptyParent = await getListRevision();
+    const emptyParentReordered = await manager.reorder([a.id, c.id], "");
+    expect(emptyParentReordered.map((t) => t.id)).toEqual([a.id, c.id]);
+    expect(await getListRevision()).toBe(revBeforeEmptyParent + 1);
+
+    // No-op reorder leaves lists.revision alone
+    const revBeforeNoop = await getListRevision();
+    await manager.reorder([a.id, c.id], null);
+    expect(await getListRevision()).toBe(revBeforeNoop);
+  });
+
+  it("reorder skips a task moved to another parent mid-request and leaves revision unchanged when nothing moves", async () => {
+    const p1 = await manager.create("Parent 1", "none");
+    const p2 = await manager.create("Parent 2", "none");
+    const subA = await manager.create("Sub A", "none", undefined, p1.id);
+    const subB = await manager.create("Sub B", "none", undefined, p1.id);
+    // Normalize initial sort orders on p1 subtasks
+    await manager.reorder([subA.id, subB.id], p1.id);
+    const revBefore = await getListRevision();
+
+    // Move subA under p2 right before db.batch runs (simulating concurrent re-parenting mid-request)
+    const originalBatch = db.batch.bind(db);
+    let intercepted = false;
+    vi.spyOn(db, "batch").mockImplementation(async (stmts: D1PreparedStatement[]) => {
+      if (!intercepted) {
+        intercepted = true;
+        await db
+          .prepare("UPDATE todos SET parent_id = ?, sort_order = 99 WHERE id = ? AND list_id = ?")
+          .bind(p2.id, subA.id, listId)
+          .run();
+      }
+      return originalBatch(stmts);
+    });
+
+    await manager.reorder([subB.id, subA.id], p1.id);
+    const rows = await manager.list();
+    // subA moved to p2 so its sortOrder under p2 must NOT be overwritten to 1
+    const movedSubA = rows.find((r) => r.id === subA.id);
+    expect(movedSubA?.parentId).toBe(p2.id);
+    expect(movedSubA?.sortOrder).toBe(99);
+    // subB was updated to sortOrder 0, so revision bumped by 1
+    expect(rows.find((r) => r.id === subB.id)?.sortOrder).toBe(0);
+    expect(await getListRevision()).toBe(revBefore + 1);
+  });
+
+  it("409 open_subtasks includes openSubtaskCount and pendingDeleteCount", async () => {
+    const parent = await manager.create("Parent with pending subs", "none");
+    const s1 = await manager.create("Open sub 1", "none", undefined, parent.id);
+    const s2 = await manager.create("Pending sub 2", "none", undefined, parent.id);
+    await db
+      .prepare(
+        `INSERT INTO pending_delete_requests (id, list_id, target_type, target_id, requested_by, created_at)
+         VALUES ('req-1', ?, 'task', ?, 'collab-1', ?)`
+      )
+      .bind(listId, s2.id, Date.now())
+      .run();
+
+    const ctx = makeContext(db);
+    const res = await todoCompletedAction({
+      request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ completed: true }),
+      }),
+      params: { id: parent.id },
+      context: ctx,
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as {
+      code: string;
+      openSubtaskCount: number;
+      pendingDeleteCount: number;
+    };
+    expect(body.code).toBe("open_subtasks");
+    expect(body.openSubtaskCount).toBe(2);
+    expect(body.pendingDeleteCount).toBe(1);
+    expect(s1.id).toBeDefined();
   });
 
   it("#300 item 5: stale undoRepeatCompletion cannot rewind reminder_at past a newer completion", async () => {

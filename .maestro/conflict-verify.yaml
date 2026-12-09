@@ -1,0 +1,8 @@
+appId: io.christran.synx
+---
+# Quick-taps Complete after a simulated second device edited the reminder time,
+# verifying the "Updated on another device" refresh toast appears.
+- tapOn: "Mark Conflict Daily Task complete"
+- extendedWaitUntil:
+    visible: ".*Updated on another device.*"
+    timeout: 15000

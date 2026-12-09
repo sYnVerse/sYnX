@@ -123,6 +123,28 @@ function withAccountStoreLock<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Serializes read-modify-write operations on `MOBILE_ACCOUNTS_STORE_KEY`
+ * so concurrent sign-in, account switch, sign-out, or background token refresh
+ * cannot overwrite each other's changes.
+ */
+export async function mutateMobileAccountStore<T = MobileAccountStore>(
+  mutator: (
+    store: MobileAccountStore
+  ) =>
+    | Promise<{ store: MobileAccountStore; result: T }>
+    | { store: MobileAccountStore; result: T }
+): Promise<T> {
+  return withAccountStoreLock(async () => {
+    const current = await readMobileAccountStore();
+    const { store: nextStore, result } = await mutator(current);
+    if (nextStore !== current) {
+      await writeMobileAccountStore(nextStore);
+    }
+    return result;
+  });
+}
+
+/**
  * Serializes read-modify-write token updates against `MOBILE_ACCOUNTS_STORE_KEY`
  * so concurrent refreshes or sign-ins cannot overwrite a freshly rotated token.
  */
@@ -134,13 +156,9 @@ export async function updateStoredMobileAccountTokens(
     sessionId?: string | null;
   }
 ): Promise<MobileAccountStore> {
-  return withAccountStoreLock(async () => {
-    const store = await readMobileAccountStore();
+  return mutateMobileAccountStore((store) => {
     const nextStore = updateMobileAccountTokens(store, accountUserId, patch);
-    if (nextStore !== store) {
-      await writeMobileAccountStore(nextStore);
-    }
-    return nextStore;
+    return { store: nextStore, result: nextStore };
   });
 }
 
@@ -150,13 +168,10 @@ export async function syncActiveAccountTokenPatch(patch: {
   sessionId?: string | null;
 }): Promise<void> {
   try {
-    await withAccountStoreLock(async () => {
-      const store = await readMobileAccountStore();
-      if (!store.activeUserId) return;
+    await mutateMobileAccountStore((store) => {
+      if (!store.activeUserId) return { store, result: store };
       const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
-      if (nextStore !== store) {
-        await writeMobileAccountStore(nextStore);
-      }
+      return { store: nextStore, result: nextStore };
     });
   } catch {
     // Best-effort sync with multi-account store.

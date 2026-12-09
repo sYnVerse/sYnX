@@ -481,16 +481,25 @@ export function useSetTodoCompleted(listId: string | undefined) {
         if (listId) {
           queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
         }
-        const countRaw = (error.response?.data as { openSubtaskCount?: unknown } | undefined)
-          ?.openSubtaskCount;
-        const openCount = typeof countRaw === "number" && countRaw > 0 ? countRaw : 1;
-        const cachedTodos = listId
-          ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
-          : undefined;
-        const cachedParent = findTodoInCache(cachedTodos, vars.id);
-        const pendingDeleteCount = cachedParent
-          ? getIncompleteSubtasks(cachedParent, cachedTodos).filter((st) => st.pendingDelete).length
-          : 0;
+        const errData = error.response?.data as
+          | { openSubtaskCount?: unknown; pendingDeleteCount?: unknown }
+          | undefined;
+        const openCount =
+          typeof errData?.openSubtaskCount === "number" && errData.openSubtaskCount > 0
+            ? errData.openSubtaskCount
+            : 1;
+        let pendingDeleteCount: number;
+        if (typeof errData?.pendingDeleteCount === "number" && errData.pendingDeleteCount >= 0) {
+          pendingDeleteCount = errData.pendingDeleteCount;
+        } else {
+          const cachedTodos = listId
+            ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
+            : undefined;
+          const cachedParent = findTodoInCache(cachedTodos, vars.id);
+          pendingDeleteCount = cachedParent
+            ? getIncompleteSubtasks(cachedParent, cachedTodos).filter((st) => st.pendingDelete).length
+            : 0;
+        }
         promptOpenSubtasksAlert(
           openCount,
           (subtaskAction) => {

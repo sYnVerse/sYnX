@@ -1,0 +1,12 @@
+appId: io.christran.synx
+---
+# Opens the app while adb reverse tcp:8787 is removed (offline), then backgrounds
+# so the widget op stays queued in SharedPreferences until connectivity returns.
+- launchApp:
+    clearState: false
+    stopApp: false
+
+- extendedWaitUntil:
+    visible: "Widget Task Three"
+    timeout: 15000
+- pressKey: Home
