@@ -1,4 +1,4 @@
-// cross-commit cache-hit parity check
+// release branch JS cache-hit check
 import React, { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
@@ -23,7 +23,7 @@ function UpdatesBridge() {
   return null;
 }
 
-const __CI_PARITY_MARKER = "cross-commit-js"; export default function App() {
+export default function App() {
   useEffect(() => {
     const unsubWidgets = startWidgetSyncService(queryClient);
     const unsubCalendar = startCalendarReconcileService(queryClient);
