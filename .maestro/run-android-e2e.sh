@@ -139,6 +139,7 @@ trap restore_adb_reverse EXIT
 
 adb shell input keyevent KEYCODE_HOME
 adb reverse --remove tcp:8787
+adb reverse --list || true
 
 adb shell am broadcast \
   -a expo.modules.widgets.ACTION_WIDGET_INTERACTION \
