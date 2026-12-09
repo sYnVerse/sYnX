@@ -4,28 +4,7 @@ appId: io.christran.synx
 # so CI can fire an ACTION_WIDGET_INTERACTION broadcast for the middle task.
 - launchApp:
     clearState: true
-
-# Fresh installs show the welcome tour on the signed-out screen first.
-- extendedWaitUntil:
-    visible: "Welcome to sYnX"
-    timeout: 30000
-- tapOn: "Skip"
-
-- extendedWaitUntil:
-    visible: "Test Sign In"
-    timeout: 30000
-- tapOn: "Test Sign In"
-
-# New installs see only the tour: no What's New after sign-in.
-
-- waitForAnimationToEnd:
-    timeout: 2000
-- tapOn:
-    text: "Not now"
-    optional: true
-- tapOn:
-    text: "Not now"
-    optional: true
+- runFlow: common/sign-in.yaml
 
 - extendedWaitUntil:
     visible: "Lists"
