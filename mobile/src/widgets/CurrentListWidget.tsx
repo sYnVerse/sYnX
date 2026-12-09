@@ -31,7 +31,7 @@ export function CurrentListWidget(
   // title a width that leaves room for both, and use a compact "+" button
   // when the widget is narrow.
   const widgetWidth = environment?.width ?? 300;
-  const isNarrowHeader = widgetWidth < 240;
+  const isNarrowHeader = widgetWidth < 241;
   const countLabel = `${props.doneCount}/${props.totalCount}`;
   const countWidth = countLabel.length * 7 + 12;
   const addButtonWidth = props.canEdit ? (isNarrowHeader ? 36 : 64) : 0;
