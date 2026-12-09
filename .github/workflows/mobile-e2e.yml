@@ -153,6 +153,9 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs");
+            const os = require("node:os");
+            const path = require("node:path");
+
             const buildGradle = "mobile/android/app/build.gradle";
             let src = fs.readFileSync(buildGradle, "utf8");
             const target = "// debuggableVariants = [\"liteDebug\", \"prodDebug\"]";
@@ -168,6 +171,20 @@ jobs:
               props += "\norg.gradle.caching=true\n";
               fs.writeFileSync(gradleProps, props, "utf8");
             }
+
+            // Only push to Gradle local build cache on `push` (main); PR runs read without writing.
+            const initDir = path.join(os.homedir(), ".gradle", "init.d");
+            fs.mkdirSync(initDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(initDir, "build-cache.init.gradle"),
+              "gradle.settingsEvaluated { settings ->\n" +
+              "  settings.buildCache {\n" +
+              "    local {\n" +
+              "      push = (System.getenv(\"GITHUB_EVENT_NAME\") == \"push\")\n" +
+              "    }\n" +
+              "  }\n" +
+              "}\n"
+            );
           '
 
       - name: Build Android debug APK (x86_64)
