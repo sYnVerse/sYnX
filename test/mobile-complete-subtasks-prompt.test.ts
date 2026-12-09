@@ -257,7 +257,7 @@ describe("complete subtasks prompt (#204)", () => {
       "/api/v1/todos/solo/completed",
       expect.objectContaining({
         completed: true,
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
 
@@ -293,7 +293,7 @@ describe("complete subtasks prompt (#204)", () => {
       expect.objectContaining({
         completed: true,
         subtaskAction: "complete",
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     const afterYes = mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
@@ -320,7 +320,7 @@ describe("complete subtasks prompt (#204)", () => {
       expect.objectContaining({
         completed: true,
         subtaskAction: "promote",
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     const afterNo = mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
@@ -433,7 +433,7 @@ describe("check-off requests from widgets and reminders (#225)", () => {
       expect.objectContaining({
         completed: true,
         subtaskAction: "complete",
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(true);
@@ -459,7 +459,7 @@ describe("check-off requests from widgets and reminders (#225)", () => {
       expect.objectContaining({
         completed: true,
         subtaskAction: "promote",
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     const shown = listInCache();
@@ -484,7 +484,7 @@ describe("check-off requests from widgets and reminders (#225)", () => {
       "/api/v1/todos/p-1/completed",
       expect.objectContaining({
         completed: true,
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(true);

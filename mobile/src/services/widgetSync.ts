@@ -188,23 +188,6 @@ function clearHandledWidgetOps(
   widget.updateSnapshot(toNativeWidgetProps({ ...snap, tasks: nextTasks, pendingOps: remaining } as any));
 }
 
-/** Builds the API completion payload for a queued widget check-off op. */
-export function buildWidgetReplayPayload(op: WidgetPendingOp): {
-  completed: boolean;
-  completedAt: number;
-  source: 'widget';
-  opId?: string;
-  expectedReminderAt?: number | null;
-} {
-  return {
-    completed: op.completed,
-    completedAt: op.at,
-    source: 'widget',
-    ...(op.opId ? { opId: op.opId } : {}),
-    ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
-  };
-}
-
 /**
  * Replays every checkoff queued in the Current and Pinned list widgets
  * (stored in Android SharedPreferences and read with getSnapshot()).

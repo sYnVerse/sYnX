@@ -168,9 +168,8 @@ async function fetchServerTodosForOutbox(
  *   queued snoozes without `expectedReminderAt` still replay when the task is open.
  */
 export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome> {
-  const accountAuth = await resolveAccountRequestAuth(op.accountUserId);
-
   try {
+    const accountAuth = await resolveAccountRequestAuth(op.accountUserId);
     if (op.kind === "complete") {
       if (op.payload.completed && op.listId) {
         const serverTodos = await fetchServerTodosForOutbox(op.listId, accountAuth);
@@ -225,10 +224,16 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
       }
     }
 
+    const snoozeBody = {
+      reminderAt: op.payload.reminderAt,
+      ...(op.expectedReminderAt !== undefined
+        ? { baseFields: { reminderAt: op.expectedReminderAt } }
+        : {}),
+    };
     const res = await executeWithAccountAuth(accountAuth, (extra) =>
       extra
-        ? apiClient.put(`/api/v1/todos/${op.todoId}`, { reminderAt: op.payload.reminderAt }, extra)
-        : apiClient.put(`/api/v1/todos/${op.todoId}`, { reminderAt: op.payload.reminderAt })
+        ? apiClient.put(`/api/v1/todos/${op.todoId}`, snoozeBody, extra)
+        : apiClient.put(`/api/v1/todos/${op.todoId}`, snoozeBody)
     );
     let todo = res.data?.todo as TodoItem | undefined;
     if (op.payload.reminderAt <= Date.now()) {

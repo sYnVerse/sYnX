@@ -11,15 +11,15 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
-        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and calls them out clearly in the completion prompt.",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
       },
       {
         type: "FIX",
-        text: "Queued offline notification snoozes no longer overwrite tasks completed or rescheduled on another device, and rejected widget or notification replays now refresh your in-app list and widgets.",
+        text: "Offline reminder snoozes no longer overwrite tasks you already finished or rescheduled on another device, and widgets now stay up to date when an offline action is skipped.",
       },
       {
         type: "FIX",
-        text: "Hardened multi-device task sync: stale repeat undos can no longer rewind newer completions, drag-to-reorder skips tasks deleted elsewhere, starting a timer on a stale repeat occurrence is caught, and quick-tap conflicts refresh cleanly from the server.",
+        text: "Fixed rare multi-device issues where undoing a repeating task, reordering a list, or starting a timer could conflict with changes made on another device.",
       },
     ],
   },

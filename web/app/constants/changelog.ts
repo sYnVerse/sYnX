@@ -10,11 +10,11 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
-        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and calls them out clearly in the completion prompt.",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
       },
       {
         type: "FIX",
-        text: "Hardened multi-device and shared-list sync: stale repeat undos no longer rewind newer completions, reordering skips tasks removed on another device, and deleted subtasks no longer record ghost completion entries.",
+        text: "Fixed rare multi-device and shared-list issues where undoing a repeating task, reordering a list, or completing subtasks could conflict with changes made on another device.",
       },
     ],
   },

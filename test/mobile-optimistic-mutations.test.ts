@@ -507,7 +507,7 @@ describe("mobile optimistic update safeguards (#170)", () => {
       "/api/v1/todos/todo-1/completed",
       expect.objectContaining({
         completed: true,
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
@@ -515,7 +515,7 @@ describe("mobile optimistic update safeguards (#170)", () => {
       "/api/v1/todos/todo-1/completed",
       expect.objectContaining({
         completed: false,
-        baseFields: { completed: false, startedAt: null },
+        baseFields: { completed: false },
       })
     );
     expect(

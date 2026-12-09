@@ -269,46 +269,6 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
 }
 
 /**
- * Deduplicates pending notification actions by `todoId`, keeping the latest action.
- */
-export function reconcilePendingNotificationOps(
-  ops: readonly PendingNotificationOp[]
-): PendingNotificationOp[] {
-  if (!ops.length) return [];
-  const sorted = [...ops].sort((a, b) => a.at - b.at);
-  const byTodoId = new Map<string, PendingNotificationOp>();
-  for (const op of sorted) {
-    byTodoId.set(op.todoId, op);
-  }
-  return Array.from(byTodoId.values());
-}
-
-function sameNotificationOp(a: PendingNotificationOp, b: PendingNotificationOp): boolean {
-  if (a.kind !== b.kind || a.todoId !== b.todoId || a.at !== b.at) {
-    return false;
-  }
-  if (a.kind === "complete" && b.kind === "complete") {
-    return (
-      a.expectedReminderAt === undefined ||
-      b.expectedReminderAt === undefined ||
-      a.expectedReminderAt === b.expectedReminderAt
-    );
-  }
-  if (a.kind === "snooze" && b.kind === "snooze") {
-    return a.reminderAt === b.reminderAt;
-  }
-  return true;
-}
-
-export function removeHandledNotificationOps(
-  pendingOps: readonly PendingNotificationOp[],
-  handled: readonly PendingNotificationOp[]
-): PendingNotificationOp[] {
-  if (!handled.length) return [...pendingOps];
-  return pendingOps.filter((op) => !handled.some((h) => sameNotificationOp(op, h)));
-}
-
-/**
  * Follow-up notification shown when reminder Complete is tapped on a task that
  * still has open subtasks. Complete can't open the app or ask a question from
  * the notification shade, so this one asks the user to tap; the tap opens the

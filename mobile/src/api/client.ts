@@ -114,18 +114,50 @@ export async function writeMobileAccountStore(store: MobileAccountStore): Promis
   await SecureStore.setItemAsync(MOBILE_ACCOUNTS_STORE_KEY, serializeMobileAccountStore(store));
 }
 
+let accountStoreLock: Promise<unknown> = Promise.resolve();
+
+function withAccountStoreLock<T>(work: () => Promise<T>): Promise<T> {
+  const run = accountStoreLock.then(work, work);
+  accountStoreLock = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Serializes read-modify-write token updates against `MOBILE_ACCOUNTS_STORE_KEY`
+ * so concurrent refreshes or sign-ins cannot overwrite a freshly rotated token.
+ */
+export async function updateStoredMobileAccountTokens(
+  accountUserId: string,
+  patch: {
+    accessToken?: string;
+    refreshToken?: string | null;
+    sessionId?: string | null;
+  }
+): Promise<MobileAccountStore> {
+  return withAccountStoreLock(async () => {
+    const store = await readMobileAccountStore();
+    const nextStore = updateMobileAccountTokens(store, accountUserId, patch);
+    if (nextStore !== store) {
+      await writeMobileAccountStore(nextStore);
+    }
+    return nextStore;
+  });
+}
+
 export async function syncActiveAccountTokenPatch(patch: {
   accessToken?: string;
   refreshToken?: string | null;
   sessionId?: string | null;
 }): Promise<void> {
   try {
-    const store = await readMobileAccountStore();
-    if (!store.activeUserId) return;
-    const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
-    if (nextStore !== store) {
-      await writeMobileAccountStore(nextStore);
-    }
+    await withAccountStoreLock(async () => {
+      const store = await readMobileAccountStore();
+      if (!store.activeUserId) return;
+      const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
+      if (nextStore !== store) {
+        await writeMobileAccountStore(nextStore);
+      }
+    });
   } catch {
     // Best-effort sync with multi-account store.
   }
@@ -173,34 +205,26 @@ function getOrCreateAccountRefreshController(accountUserId: string) {
         return store.accounts.find((a) => a.userId === accountUserId)?.refreshToken ?? null;
       },
       setAccessToken: async (token) => {
-        const store = await readMobileAccountStore();
-        const nextStore = updateMobileAccountTokens(store, accountUserId, { accessToken: token });
-        if (nextStore !== store) {
-          await writeMobileAccountStore(nextStore);
-        }
-        if (store.activeUserId === accountUserId) {
+        const nextStore = await updateStoredMobileAccountTokens(accountUserId, {
+          accessToken: token,
+        });
+        if (nextStore.activeUserId === accountUserId) {
           await SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, token);
         }
       },
       setRefreshToken: async (token) => {
-        const store = await readMobileAccountStore();
-        const nextStore = updateMobileAccountTokens(store, accountUserId, { refreshToken: token });
-        if (nextStore !== store) {
-          await writeMobileAccountStore(nextStore);
-        }
-        if (store.activeUserId === accountUserId) {
+        const nextStore = await updateStoredMobileAccountTokens(accountUserId, {
+          refreshToken: token,
+        });
+        if (nextStore.activeUserId === accountUserId) {
           await SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, token);
         }
       },
       clearSessionTokens: async () => {
-        const store = await readMobileAccountStore();
-        const nextStore = updateMobileAccountTokens(store, accountUserId, {
+        await updateStoredMobileAccountTokens(accountUserId, {
           accessToken: "",
           refreshToken: null,
         });
-        if (nextStore !== store) {
-          await writeMobileAccountStore(nextStore);
-        }
       },
     };
     controller = createSessionRefreshController({
@@ -232,7 +256,9 @@ export async function refreshAccountAccessToken(accountUserId: string): Promise<
   const controller = getOrCreateAccountRefreshController(accountUserId);
   const refreshed = await controller.refresh();
   if (refreshed.ok) {
-    void registerMobileSession(refreshed.tokens.accessToken);
+    // Do NOT call registerMobileSession for non-active accounts: registerMobileSession
+    // reads/writes the active account's MOBILE_SESSION_ID_KEY and would swap the active
+    // device session to this background account.
     return refreshed.tokens.accessToken;
   }
   return null;

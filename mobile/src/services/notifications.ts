@@ -414,7 +414,7 @@ export async function scheduleLocalNotification(
   title: string,
   body: string,
   triggerTimestamp: number,
-  options?: { todoId?: string; listId?: string; recurrence?: string }
+  options?: { todoId?: string; listId?: string; recurrence?: string; expectedReminderAt?: number | null }
 ) {
   if (triggerTimestamp <= Date.now()) return;
   await ensureReminderNotificationCategory().catch(() => {});
@@ -430,6 +430,9 @@ export async function scheduleLocalNotification(
         todoId,
         ...(options?.listId ? { listId: options.listId } : {}),
         ...(options?.recurrence ? { recurrence: options.recurrence } : {}),
+        ...(options?.expectedReminderAt !== undefined
+          ? { expectedReminderAt: options.expectedReminderAt }
+          : {}),
         title,
         message: body,
         categoryId: REMINDER_NOTIFICATION_CATEGORY,
@@ -971,6 +974,7 @@ export async function handleReminderNotificationAction(
         todoId: payload.todoId,
         listId: payload.listId,
         ...(effectiveRecurrence ? { recurrence: effectiveRecurrence } : {}),
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       }
     ).catch(() => {});
 

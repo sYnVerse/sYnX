@@ -148,25 +148,26 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
   });
 
   it("#300 item 5: stale undoRepeatCompletion cannot rewind reminder_at past a newer completion", async () => {
-    const mon = Date.UTC(2026, 11, 7, 9, 0, 0);
+    const now = Date.now();
+    const mon = now - 2 * 60 * 60 * 1000;
     const task = await manager.create("Daily standup", "none", mon, undefined, "daily", null, ownerId, ownerId);
 
-    // Device A completes Monday -> advances to Tuesday
+    // Device A completes first occurrence -> advances to next day
     const c1 = await manager.setCompleted(task.id, true, {
       userId: ownerId,
       isOwner: true,
-      completedAt: mon + 60_000,
+      completedAt: now - 60_000,
       timeZone: "UTC",
     });
     expect(c1.rescheduled).toBe(true);
     const tue = c1.todo.reminderAt!;
     expect(tue).toBeGreaterThan(mon);
 
-    // Device B completes Tuesday -> advances to Wednesday
+    // Device B completes second occurrence -> advances another day
     const c2 = await manager.setCompleted(task.id, true, {
       userId: ownerId,
       isOwner: true,
-      completedAt: tue + 60_000,
+      completedAt: now - 10_000,
       timeZone: "UTC",
     });
     expect(c2.rescheduled).toBe(true);
@@ -203,12 +204,13 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
   });
 
   it("#300 item 7: starting a timer on a stale repeating occurrence returns 409 with refreshed todo", async () => {
-    const mon = Date.UTC(2026, 11, 7, 9, 0, 0);
+    const now = Date.now();
+    const mon = now - 2 * 60 * 60 * 1000;
     const task = await manager.create("Daily workout", "none", mon, undefined, "daily", null, ownerId, ownerId);
     const completed = await manager.setCompleted(task.id, true, {
       userId: ownerId,
       isOwner: true,
-      completedAt: mon + 60_000,
+      completedAt: now - 30_000,
       timeZone: "UTC",
     });
     const tue = completed.todo.reminderAt!;
@@ -261,13 +263,14 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
     expect(dupCompleteRes.status).toBe(200);
     expect(await getListRevision()).toBe(revAfterFirst);
 
-    // 2. Repeating task with stale baseFields.reminderAt returns quiet alreadyCompleted (200)
-    const mon = Date.UTC(2026, 11, 7, 9, 0, 0);
+    // 2. Repeating task: completing after another device COMPLETED that occurrence returns quiet alreadyCompleted (200)
+    const now = Date.now();
+    const mon = now - 2 * 60 * 60 * 1000;
     const recurring = await manager.create("Repeating task", "none", mon, undefined, "daily", null, ownerId, ownerId);
     const firstRepeat = await manager.setCompleted(recurring.id, true, {
       userId: ownerId,
       isOwner: true,
-      completedAt: mon + 60_000,
+      completedAt: now - 30_000,
       timeZone: "UTC",
     });
     const tue = firstRepeat.todo.reminderAt!;
@@ -293,6 +296,58 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
     expect(staleRepeatBody.alreadyCompleted).toBe(true);
     expect(staleRepeatBody.rescheduled).toBe(false);
     expect(await getListRevision()).toBe(revAfterRepeat);
+
+    // 2b. Repeating task: when another device only EDITED reminderAt (nobody completed it),
+    // completing with stale baseFields.reminderAt returns a real 409 conflict with conflictingFields.
+    const editedRepeat = await manager.create("Edited repeat", "none", mon, undefined, "daily", null, ownerId, ownerId);
+    const editedReminderAt = mon + 3 * 60 * 60 * 1000;
+    await manager.updateFields(editedRepeat.id, { reminderAt: editedReminderAt });
+    const revAfterEdit = await getListRevision();
+
+    const editConflictRes = await todoCompletedAction({
+      request: new Request(`https://example.com/api/v1/todos/${editedRepeat.id}/completed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: true,
+          baseFields: { completed: false, reminderAt: mon, recurrence: "daily" },
+        }),
+      }),
+      params: { id: editedRepeat.id },
+      context: ctx,
+    });
+    expect(editConflictRes.status).toBe(409);
+    const editConflictBody = (await editConflictRes.json()) as {
+      code: string;
+      conflictingFields: string[];
+      todo: { reminderAt: number };
+    };
+    expect(editConflictBody.code).toBe("version_conflict");
+    expect(editConflictBody.conflictingFields).toEqual(["reminderAt"]);
+    expect(editConflictBody.todo.reminderAt).toBe(editedReminderAt);
+    expect(await getListRevision()).toBe(revAfterEdit);
+
+    // 2c. Completing does NOT conflict when another device only started or cancelled the timer.
+    const timedTask = await manager.create("Timed task", "none");
+    await manager.startTodo(timedTask.id, ownerId, now - 5_000);
+    const completeWhileTimedRes = await todoCompletedAction({
+      request: new Request(`https://example.com/api/v1/todos/${timedTask.id}/completed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: true,
+          baseFields: { completed: false, startedAt: null },
+        }),
+      }),
+      params: { id: timedTask.id },
+      context: ctx,
+    });
+    expect(completeWhileTimedRes.status).toBe(200);
+    const completeWhileTimedBody = (await completeWhileTimedRes.json()) as {
+      todo: { completed: boolean; startedAt?: number };
+    };
+    expect(completeWhileTimedBody.todo.completed).toBe(true);
+    expect(completeWhileTimedBody.todo.startedAt).toBeUndefined();
 
     // 3. reminderSent null normalizes to 0 in baseFields check on undoRepeatCompletion
     const undoWithNullReminderSent = await manager.undoRepeatCompletion(recurring.id, {
@@ -357,6 +412,10 @@ describe("Stage 1b: #300 race fixes, subtask prompt, and review follow-ups", () 
       "This task has 2 incomplete subtasks waiting for delete approval. Would you like to mark them complete too, or keep them open as top-level tasks?"
     );
     expect(formatSubtaskCompletionPrompt(1, 1).message).toBe(
+      "This task has 1 incomplete subtask waiting for delete approval. Would you like to mark it complete too, or keep it open as a top-level task?"
+    );
+    // Pending-delete count is capped at the open-subtask count
+    expect(formatSubtaskCompletionPrompt(1, 5).message).toBe(
       "This task has 1 incomplete subtask waiting for delete approval. Would you like to mark it complete too, or keep it open as a top-level task?"
     );
   });

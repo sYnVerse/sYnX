@@ -484,11 +484,22 @@ export function useSetTodoCompleted(listId: string | undefined) {
         const countRaw = (error.response?.data as { openSubtaskCount?: unknown } | undefined)
           ?.openSubtaskCount;
         const openCount = typeof countRaw === "number" && countRaw > 0 ? countRaw : 1;
-        promptOpenSubtasksAlert(openCount, (subtaskAction) => {
-          if (inFlightDesiredByIdRef.current.get(vars.id) === true) return;
-          inFlightDesiredByIdRef.current.set(vars.id, true);
-          mutation.mutate({ id: vars.id, completed: true, subtaskAction });
-        });
+        const cachedTodos = listId
+          ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
+          : undefined;
+        const cachedParent = findTodoInCache(cachedTodos, vars.id);
+        const pendingDeleteCount = cachedParent
+          ? getIncompleteSubtasks(cachedParent, cachedTodos).filter((st) => st.pendingDelete).length
+          : 0;
+        promptOpenSubtasksAlert(
+          openCount,
+          (subtaskAction) => {
+            if (inFlightDesiredByIdRef.current.get(vars.id) === true) return;
+            inFlightDesiredByIdRef.current.set(vars.id, true);
+            mutation.mutate({ id: vars.id, completed: true, subtaskAction });
+          },
+          pendingDeleteCount
+        );
         return;
       }
       triggerErrorHaptic(hapticsEnabled);
@@ -682,7 +693,6 @@ export function useSetTodoCompleted(listId: string | undefined) {
         const repeating = isRecurring(todo.recurrence);
         return {
           completed: Boolean(todo.completed),
-          startedAt: todo.startedAt ?? null,
           ...(repeating
             ? {
                 reminderAt: todo.reminderAt ?? null,

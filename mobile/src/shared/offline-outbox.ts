@@ -87,16 +87,30 @@ function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string 
 /**
  * Collapses queued outbox ops so only the latest action per `(accountUserId, todoId)`
  * is replayed, preserving ascending `at` order.
+ * When consecutive `"snooze"` ops are coalesced for the same task, keeps the earlier
+ * snooze's original `expectedReminderAt` (the server's pre-snooze reminder time) while
+ * adopting the newer snooze's target `payload.reminderAt`.
  */
 export function reconcileOutboxOps(ops: readonly OutboxOp[]): OutboxOp[] {
+  const ordered = ops
+    .map((op, idx) => ({ op, idx }))
+    .sort((a, b) => a.op.at - b.op.at || a.idx - b.idx);
   const latestByScope = new Map<string, { op: OutboxOp; idx: number }>();
-  ops.forEach((op, idx) => {
-    const key = outboxScopeKey(op);
+  for (const entry of ordered) {
+    const key = outboxScopeKey(entry.op);
     const prev = latestByScope.get(key);
-    if (!prev || op.at >= prev.op.at) {
-      latestByScope.set(key, { op, idx });
+    let nextOp = entry.op;
+    if (prev && prev.op.kind === "snooze" && entry.op.kind === "snooze") {
+      const coalesced: Extract<OutboxOp, { kind: "snooze" }> = { ...entry.op };
+      if (prev.op.expectedReminderAt !== undefined) {
+        coalesced.expectedReminderAt = prev.op.expectedReminderAt;
+      } else {
+        delete coalesced.expectedReminderAt;
+      }
+      nextOp = coalesced;
     }
-  });
+    latestByScope.set(key, { op: nextOp, idx: entry.idx });
+  }
   return Array.from(latestByScope.values())
     .sort((a, b) => a.op.at - b.op.at || a.idx - b.idx)
     .map((entry) => entry.op);
