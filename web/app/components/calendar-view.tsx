@@ -22,7 +22,11 @@ interface CalendarViewProps {
   canEdit?: boolean;
   onNotify?: (message: string) => void;
   onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
-  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number) => void;
+  onOpenSubtasksError?: (
+    todo: Todo,
+    openSubtaskCount: number,
+    pendingDeleteCount?: number
+  ) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -56,6 +60,7 @@ export function CalendarView({
     error?: string;
     code?: string;
     openSubtaskCount?: number;
+    pendingDeleteCount?: number;
   }>();
   const lastToggledTodoRef = useRef<Todo | null>(null);
   const timerFetcher = useFetcher<{ success?: boolean; todo?: Todo; error?: string }>();
@@ -139,7 +144,7 @@ export function CalendarView({
       if (data.code === "open_subtasks" && onOpenSubtasksError && lastToggledTodoRef.current) {
         const target = lastToggledTodoRef.current;
         lastToggledTodoRef.current = null;
-        onOpenSubtasksError(target, data.openSubtaskCount ?? 1);
+        onOpenSubtasksError(target, data.openSubtaskCount ?? 1, data.pendingDeleteCount);
         return;
       }
       onNotify?.(data.error);

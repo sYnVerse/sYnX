@@ -719,9 +719,13 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
   });
 
   it("returns retry when account auth lookup throws during replayOutboxOp", async () => {
-    vi.spyOn(clientModule, "resolveAccountRequestAuth").mockRejectedValueOnce(
-      new Error("Keychain locked")
-    );
+    const lookupSpy = vi
+      .spyOn(clientModule, "resolveAccountRequestAuth")
+      .mockRejectedValueOnce(new Error("Keychain locked"));
+    const getSpy = vi.spyOn(clientModule.apiClient, "get");
+    const postSpy = vi.spyOn(clientModule.apiClient, "post");
+    const putSpy = vi.spyOn(clientModule.apiClient, "put");
+
     const outcome = await replayOutboxOp({
       opId: "retry-auth-1",
       kind: "complete",
@@ -731,6 +735,10 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       payload: { completed: true, source: "notification" },
     });
     expect(outcome.status).toBe("retry");
+    expect(lookupSpy).toHaveBeenCalledWith("user-bg");
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(postSpy).not.toHaveBeenCalled();
+    expect(putSpy).not.toHaveBeenCalled();
   });
 
   it("reconciles caches, calendar, widgets, and subtask notifications for applied and open_subtasks outcomes", async () => {

@@ -21,9 +21,12 @@ appId: io.christran.synx
 - hideKeyboard
 - tapOn: "Create List"
 
-- extendedWaitUntil:
-    visible: "Conflict Sync List"
+- scrollUntilVisible:
+    element: "Conflict Sync List"
+    direction: DOWN
+    speed: 70
     timeout: 15000
+    centerElement: true
 - tapOn: "Conflict Sync List"
 
 - extendedWaitUntil:

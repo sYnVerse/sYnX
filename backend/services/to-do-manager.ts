@@ -1601,9 +1601,9 @@ export class TodoManager {
         const { results: pendingRows } = await this.db
           .prepare(
             `SELECT target_id FROM pending_delete_requests
-             WHERE list_id = ? AND target_type = 'task' AND target_id != ''`
+             WHERE list_id = ? AND target_type = 'task' AND target_id IN (SELECT value FROM json_each(?))`
           )
-          .bind(this.listId)
+          .bind(this.listId, JSON.stringify(openDescendants.map((r) => r.id)))
           .all<{ target_id: string }>();
         const pendingIds = new Set((pendingRows || []).map((r) => r.target_id));
         const pendingDeleteCount = openDescendants.filter((r) => pendingIds.has(r.id)).length;

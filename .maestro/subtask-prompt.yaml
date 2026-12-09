@@ -11,8 +11,14 @@ appId: io.christran.synx
 - tapOn: "Lists"
 
 - extendedWaitUntil:
-    visible: "Subtask Prompt List"
+    visible: "Create list"
     timeout: 15000
+- scrollUntilVisible:
+    element: "Subtask Prompt List"
+    direction: DOWN
+    speed: 70
+    timeout: 15000
+    centerElement: true
 - tapOn: "Subtask Prompt List"
 
 - extendedWaitUntil:

@@ -129,12 +129,22 @@ export function useSubtaskCompletionPrompt({
     setPromptState(null);
   }, []);
 
-  const promptForOpenSubtasks = useCallback((todo: Todo, openSubtaskCount: number) => {
-    setPromptState({
-      todo,
-      incompleteCount: Math.max(1, openSubtaskCount),
-    });
-  }, []);
+  const promptForOpenSubtasks = useCallback(
+    (todo: Todo, openSubtaskCount: number, pendingDeleteCount?: number) => {
+      const resolvedPendingDeleteCount =
+        typeof pendingDeleteCount === "number"
+          ? Math.max(0, pendingDeleteCount)
+          : getIncompleteSubtasks(todo, optimisticTodos).filter((item) => item.pendingDelete).length;
+      setPromptState({
+        todo,
+        incompleteCount: Math.max(1, openSubtaskCount),
+        ...(resolvedPendingDeleteCount > 0
+          ? { pendingDeleteCount: resolvedPendingDeleteCount }
+          : {}),
+      });
+    },
+    [optimisticTodos]
+  );
 
   return {
     optimisticTodos,

@@ -8,6 +8,9 @@ export MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
 adb reverse tcp:8787 tcp:8787
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
+# These Maestro flows and API seed/verification steps depend on running
+# sequentially in order: later flows reuse authenticated session state, lists,
+# and widget snapshot data left behind by earlier flows.
 maestro test .maestro/smoke.yaml --debug-output /tmp/maestro-debug
 maestro test .maestro/welcome-tour.yaml --debug-output /tmp/maestro-debug/welcome-tour
 maestro test .maestro/widget-checkoff-seed.yaml --debug-output /tmp/maestro-debug/widget-seed
@@ -87,9 +90,11 @@ LIST_ID="$LIST_ID" node -e '
       headers: { "Content-Type": "application/json" },
       body: "{}"
     });
+    if (!loginRes.ok) throw new Error("test-login failed: " + loginRes.status);
     const { token } = await loginRes.json();
     const headers = { Authorization: "Bearer " + token };
     const todosRes = await fetch(base + "/api/v1/todos?listId=" + encodeURIComponent(process.env.LIST_ID), { headers });
+    if (!todosRes.ok) throw new Error("todos fetch failed: " + todosRes.status);
     const { todos } = await todosRes.json();
     const byText = Object.fromEntries((todos || []).map((t) => [t.text, t]));
     if (byText["Widget Task One"]?.completed !== false) {
@@ -105,7 +110,7 @@ LIST_ID="$LIST_ID" node -e '
   })().catch((e) => { console.error(e); process.exit(1); });
 '
 
-# Stage 1b (9a): Offline widget complete -> restore reverse -> foreground replay
+# Stage 1b (9a): Offline widget complete -> verify still open on server -> restore reverse -> foreground replay
 TASK_ONE_ID="$(LIST_ID="$LIST_ID" node -e '
   (async () => {
     const base = "http://127.0.0.1:8787";
@@ -114,10 +119,12 @@ TASK_ONE_ID="$(LIST_ID="$LIST_ID" node -e '
       headers: { "Content-Type": "application/json" },
       body: "{}"
     });
+    if (!loginRes.ok) throw new Error("test-login failed: " + loginRes.status);
     const { token } = await loginRes.json();
     const todosRes = await fetch(base + "/api/v1/todos?listId=" + encodeURIComponent(process.env.LIST_ID), {
       headers: { Authorization: "Bearer " + token }
     });
+    if (!todosRes.ok) throw new Error("todos fetch failed: " + todosRes.status);
     const { todos } = await todosRes.json();
     const t1 = (todos || []).find((x) => x.text === "Widget Task One");
     if (!t1 || t1.completed) throw new Error("Expected open Widget Task One");
@@ -125,7 +132,14 @@ TASK_ONE_ID="$(LIST_ID="$LIST_ID" node -e '
   })().catch((e) => { console.error(e); process.exit(1); });
 ')"
 
+restore_adb_reverse() {
+  adb reverse tcp:8787 tcp:8787 >/dev/null 2>&1 || true
+}
+trap restore_adb_reverse EXIT
+
 adb shell input keyevent KEYCODE_HOME
+adb reverse --remove tcp:8787
+
 adb shell am broadcast \
   -a expo.modules.widgets.ACTION_WIDGET_INTERACTION \
   -n io.christran.synx/.PinnedListWidgetProvider \
@@ -145,8 +159,31 @@ if [ "$FOUND_OFFLINE_PENDING" -ne 1 ]; then
   exit 1
 fi
 
-adb reverse --remove tcp:8787
 maestro test .maestro/offline-complete-wait.yaml --debug-output /tmp/maestro-debug/offline-wait
+
+LIST_ID="$LIST_ID" node -e '
+  (async () => {
+    const base = "http://127.0.0.1:8787";
+    const loginRes = await fetch(base + "/api/v1/dev/test-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
+    if (!loginRes.ok) throw new Error("test-login failed: " + loginRes.status);
+    const { token } = await loginRes.json();
+    const todosRes = await fetch(base + "/api/v1/todos?listId=" + encodeURIComponent(process.env.LIST_ID), {
+      headers: { Authorization: "Bearer " + token }
+    });
+    if (!todosRes.ok) throw new Error("todos fetch failed: " + todosRes.status);
+    const { todos } = await todosRes.json();
+    const t1 = (todos || []).find((x) => x.text === "Widget Task One");
+    if (!t1 || t1.completed !== false) {
+      throw new Error("Expected Widget Task One to still be open on server while offline: " + JSON.stringify(t1));
+    }
+    console.log("Verified Widget Task One remains open on server while emulator is offline");
+  })().catch((e) => { console.error(e); process.exit(1); });
+'
+
 adb reverse tcp:8787 tcp:8787
 maestro test .maestro/offline-complete-reconnect.yaml --debug-output /tmp/maestro-debug/offline-reconnect
 
@@ -158,10 +195,12 @@ LIST_ID="$LIST_ID" node -e '
       headers: { "Content-Type": "application/json" },
       body: "{}"
     });
+    if (!loginRes.ok) throw new Error("test-login failed: " + loginRes.status);
     const { token } = await loginRes.json();
     const todosRes = await fetch(base + "/api/v1/todos?listId=" + encodeURIComponent(process.env.LIST_ID), {
       headers: { Authorization: "Bearer " + token }
     });
+    if (!todosRes.ok) throw new Error("todos fetch failed: " + todosRes.status);
     const { todos } = await todosRes.json();
     const t1 = (todos || []).find((x) => x.text === "Widget Task One");
     if (!t1 || t1.completed !== true) {
@@ -182,13 +221,16 @@ node -e '
       headers: { "Content-Type": "application/json" },
       body: "{}"
     });
+    if (!loginRes.ok) throw new Error("test-login failed: " + loginRes.status);
     const { token } = await loginRes.json();
     const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
     const listsRes = await fetch(base + "/api/v1/lists", { headers });
+    if (!listsRes.ok) throw new Error("lists fetch failed: " + listsRes.status);
     const { lists } = await listsRes.json();
     const list = (lists || []).find((l) => l.name === "Conflict Sync List");
     if (!list) throw new Error("Conflict Sync List not found");
     const todosRes = await fetch(base + "/api/v1/todos?listId=" + encodeURIComponent(list.id), { headers });
+    if (!todosRes.ok) throw new Error("todos fetch failed: " + todosRes.status);
     const { todos } = await todosRes.json();
     const task = (todos || []).find((t) => t.text === "Conflict Daily Task");
     if (!task) throw new Error("Conflict Daily Task not found");
@@ -214,6 +256,7 @@ node -e '
       headers: { "Content-Type": "application/json" },
       body: "{}"
     });
+    if (!ownerLogin.ok) throw new Error("Owner test-login failed: " + ownerLogin.status);
     const { token: ownerToken } = await ownerLogin.json();
     const ownerHeaders = { Authorization: "Bearer " + ownerToken, "Content-Type": "application/json" };
 
@@ -237,18 +280,21 @@ node -e '
       headers: ownerHeaders,
       body: JSON.stringify({ listId: list.id, text: "Parent With Subs" })
     });
+    if (!parentRes.ok) throw new Error("Failed to create Parent With Subs: " + parentRes.status);
     const { todo: parent } = await parentRes.json();
 
-    await fetch(base + "/api/v1/todos", {
+    const sub1Res = await fetch(base + "/api/v1/todos", {
       method: "POST",
       headers: ownerHeaders,
       body: JSON.stringify({ listId: list.id, text: "Open Sub 1", parentId: parent.id })
     });
+    if (!sub1Res.ok) throw new Error("Failed to create Open Sub 1: " + sub1Res.status);
     const sub2Res = await fetch(base + "/api/v1/todos", {
       method: "POST",
       headers: ownerHeaders,
       body: JSON.stringify({ listId: list.id, text: "Pending Del Sub 2", parentId: parent.id })
     });
+    if (!sub2Res.ok) throw new Error("Failed to create Pending Del Sub 2: " + sub2Res.status);
     const { todo: sub2 } = await sub2Res.json();
 
     const collabLogin = await fetch(base + "/api/v1/dev/test-login", {
@@ -256,6 +302,7 @@ node -e '
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId: "user_collab_e2e", email: "collab-e2e@e2e.local" })
     });
+    if (!collabLogin.ok) throw new Error("Collaborator test-login failed: " + collabLogin.status);
     const { token: collabToken } = await collabLogin.json();
     const delRes = await fetch(base + "/api/v1/todos/" + encodeURIComponent(sub2.id), {
       method: "DELETE",

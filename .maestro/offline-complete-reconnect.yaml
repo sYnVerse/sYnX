@@ -1,7 +1,8 @@
 appId: io.christran.synx
 ---
 # Brings the app back to the foreground after adb reverse tcp:8787 is restored,
-# verifying the queued offline widget completion replays and persists.
+# verifying the queued offline widget completion replays and persists regardless
+# of whether the Completed section was left expanded or collapsed.
 - launchApp:
     clearState: false
     stopApp: false
@@ -9,11 +10,16 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Completed \\(2\\)"
     timeout: 25000
-- assertVisible: "Widget Task Three"
-- assertNotVisible: "Widget Task One"
+- assertVisible: "Mark Widget Task Three complete"
+- assertNotVisible: "Mark Widget Task One complete"
 
-- tapOn: "Completed \\(2\\)"
+- runFlow:
+    when:
+      notVisible: "Mark Widget Task One incomplete"
+    commands:
+      - tapOn: "Completed \\(2\\)"
+
 - extendedWaitUntil:
-    visible: "Widget Task One"
+    visible: "Mark Widget Task One incomplete"
     timeout: 10000
 - assertVisible: "Widget Task One"

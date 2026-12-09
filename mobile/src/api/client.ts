@@ -108,7 +108,11 @@ export async function readMobileAccountStore(): Promise<MobileAccountStore> {
 
 export async function writeMobileAccountStore(store: MobileAccountStore): Promise<void> {
   if (store.accounts.length === 0) {
-    await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
+    try {
+      await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
+    } catch (error) {
+      console.warn("Failed to delete mobile account store during sign-out:", error);
+    }
     return;
   }
   await SecureStore.setItemAsync(MOBILE_ACCOUNTS_STORE_KEY, serializeMobileAccountStore(store));
