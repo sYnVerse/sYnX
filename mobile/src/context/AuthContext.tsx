@@ -227,7 +227,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const syncAccountToStore = useCallback(async (account: StoredMobileAccount): Promise<MobileAccountStore> => {
-    const nextStore = await mutateMobileAccountStore((existing) => {
+    const nextStore = await mutateMobileAccountStore<MobileAccountStore>((existing) => {
       const res = upsertMobileAccount(existing, account, MAX_MOBILE_ACCOUNTS);
       return { store: res.ok ? res.store : existing, result: res.ok ? res.store : existing };
     });
@@ -236,14 +236,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const clearLocalSessionState = useCallback(async () => {
+    type ClearLocalOutcome =
+      | { type: "cleared" }
+      | {
+          type: "removed";
+          outcome: Exclude<ReturnType<typeof removeMobileAccountOnSignOut>, { outcome: "clear_all" }>;
+          activeId: string | null;
+          activeToken: string | null;
+        };
     const fallbackActiveId = userRef.current?.userId ?? null;
     const fallbackToken = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
-    const outcome = await mutateMobileAccountStore((store) => {
+    const outcome = await mutateMobileAccountStore<ClearLocalOutcome>((store) => {
       const activeId = store.activeUserId ?? fallbackActiveId;
       if (store.accounts.length <= 1) {
         return {
           store: clearAllMobileAccounts(),
-          result: { type: "cleared" as const },
+          result: { type: "cleared" },
         };
       }
       const activeToken =
@@ -253,12 +261,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.outcome === "auto_switched" || res.outcome === "select_account") {
         return {
           store: res.store,
-          result: { type: "removed" as const, outcome: res, activeId, activeToken },
+          result: { type: "removed", outcome: res, activeId, activeToken },
         };
       }
       return {
         store: clearAllMobileAccounts(),
-        result: { type: "cleared" as const },
+        result: { type: "cleared" },
       };
     });
 
@@ -308,7 +316,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const loaded = await fetchSessionUser();
     if (loaded) {
       setUser({ userId: loaded.userId, email: loaded.email });
-      const updated = await mutateMobileAccountStore((store) => {
+      const updated = await mutateMobileAccountStore<StoredMobileAccount[] | null>((store) => {
         if (store.accounts.length === 0) return { store, result: null };
         const nextStore = updateMobileAccountProfile(store, loaded.userId, {
           email: loaded.email,
@@ -384,7 +392,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (store.accounts.length === 0 && storedToken) {
           const decoded = tryDecodeJwtUser(storedToken);
-          store = await mutateMobileAccountStore((current) => {
+          store = await mutateMobileAccountStore<MobileAccountStore>((current) => {
             if (current.accounts.length > 0) {
               return { store: current, result: current };
             }
@@ -453,7 +461,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .then(async (loaded) => {
         if (!cancelled && loaded) {
           setUser({ userId: loaded.userId, email: loaded.email });
-          const updated = await mutateMobileAccountStore((store) => {
+          const updated = await mutateMobileAccountStore<StoredMobileAccount[] | null>((store) => {
             if (store.accounts.length === 0) return { store, result: null };
             const nextStore = updateMobileAccountProfile(store, loaded.userId, {
               email: loaded.email,
@@ -495,7 +503,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const switchAccount = useCallback(
     async (targetUserId: string): Promise<boolean> => {
-      const switched = await mutateMobileAccountStore((store) => {
+      const switched = await mutateMobileAccountStore<ReturnType<typeof switchMobileAccount>>((store) => {
         const res = switchMobileAccount(store, targetUserId);
         return { store: res.ok ? res.store : store, result: res };
       });
@@ -538,7 +546,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const fallbackActiveId = userRef.current?.userId ?? null;
       const fallbackToken =
         tokenRef.current ?? (await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null));
-      const { activeId, outcome } = await mutateMobileAccountStore((store) => {
+      const { activeId, outcome } = await mutateMobileAccountStore<{
+        activeId: string | null;
+        outcome: ReturnType<typeof removeMobileAccountOnSignOut>;
+      }>((store) => {
         const currentActiveId = store.activeUserId ?? fallbackActiveId;
         const res = removeMobileAccountOnSignOut(store, currentActiveId);
         return {
@@ -614,7 +625,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logoutAll = useCallback(async () => {
     try {
-      const store = await mutateMobileAccountStore((current) => ({
+      const store = await mutateMobileAccountStore<MobileAccountStore>((current) => ({
         store: clearAllMobileAccounts(),
         result: current,
       }));
