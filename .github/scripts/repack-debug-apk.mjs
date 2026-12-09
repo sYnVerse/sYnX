@@ -81,6 +81,7 @@ function run(cmd, args, cwd = repoRoot) {
 }
 
 function main() {
+  throw new Error("deliberate repack failure for fallback test");
   const opts = parseArgs(process.argv.slice(2));
   for (const [label, filePath] of [
     ["base APK", opts.baseApk],

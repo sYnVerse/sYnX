@@ -1,3 +1,4 @@
+// phase2 cache-hit bench run 1
 import React, { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
