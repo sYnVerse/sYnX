@@ -57,6 +57,7 @@ if missing or extra:
 
 required_keys = [
     "AndroidManifest.xml",
+    "assets/app.manifest",
     "assets/index.android.bundle",
     "res/raw/expo_widgets_bundle.bundle",
     "res/raw/expo_widgets_layout_registry.json",
@@ -66,12 +67,33 @@ for req in required_keys:
         print(f"MISSING REQUIRED ENTRY: {req}", file=sys.stderr)
         sys.exit(1)
 
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+
+def read_raw_entry(path, name):
+    with zipfile.ZipFile(path, "r") as zf:
+        return zf.read(name)
+
 mismatches = []
 comp_mismatches = []
 for name in sorted(g_keys):
     gh, gc, gl = g[name]
     rh, rc, rl = r[name]
-    if gh != rh:
+    if name == "assets/app.manifest":
+        # createManifestForBuildAsync generates fresh random UUID id & commitTime per build;
+        # assert exact schema shape and identical assets payload.
+        gm = json.loads(read_raw_entry(gradle_apk, name).decode("utf-8"))
+        rm = json.loads(read_raw_entry(repacked_apk, name).decode("utf-8"))
+        if (
+            set(gm.keys()) != {"id", "commitTime", "assets"}
+            or set(rm.keys()) != {"id", "commitTime", "assets"}
+            or not isinstance(gm["id"], str) or not UUID_RE.match(gm["id"])
+            or not isinstance(rm["id"], str) or not UUID_RE.match(rm["id"])
+            or not isinstance(gm["commitTime"], int)
+            or not isinstance(rm["commitTime"], int)
+            or gm["assets"] != rm["assets"]
+        ):
+            mismatches.append((name, gh, gl, rh, rl))
+    elif gh != rh:
         mismatches.append((name, gh, gl, rh, rl))
     if name == "assets/index.android.bundle" or name == "resources.arsc" or name.startswith("lib/"):
         if gc != rc or gc != zipfile.ZIP_STORED:

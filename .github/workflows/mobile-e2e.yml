@@ -122,10 +122,6 @@ jobs:
           node scripts/sync-shared.js
           node scripts/sync-version.js
 
-      - name: Build web bundle for local Wrangler
-        if: github.event_name != 'push'
-        run: npm run build
-
       - name: Ensure dummy google-services.json for prebuild
         run: |
           node -e '
@@ -174,11 +170,32 @@ jobs:
         env:
           EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH: "true"
           EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
-        run: node .github/scripts/repack-debug-apk.mjs
+        run: |
+          WEB_PID=""
+          if [ "${{ github.event_name }}" != "push" ]; then
+            npm run build > /tmp/web-build.log 2>&1 &
+            WEB_PID=$!
+          fi
+          REPACK_RC=0
+          node .github/scripts/repack-debug-apk.mjs || REPACK_RC=$?
+          if [ -n "${WEB_PID}" ]; then
+            WEB_RC=0
+            wait "${WEB_PID}" || WEB_RC=$?
+            cat /tmp/web-build.log
+            if [ "${WEB_RC}" -ne 0 ]; then
+              echo "::warning::Parallel web build failed during repack (rc=${WEB_RC}); falling back."
+              exit "${WEB_RC}"
+            fi
+          fi
+          exit "${REPACK_RC}"
 
       - name: Preserve repacked APK for verification mode
         if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)) && steps.repack.outcome == 'success'
         run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk /tmp/repacked-app-debug.apk
+
+      - name: Build web bundle for local Wrangler (full build / fallback)
+        if: github.event_name != 'push' && steps.repack.outcome != 'success'
+        run: npm run build
 
       - name: Setup Gradle (full build / fallback / verification)
         if: steps.repack.outcome != 'success' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
@@ -220,7 +237,7 @@ jobs:
         env:
           EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH: "true"
           EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
-        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 -PreactNativeDevServerIp=127.0.0.1
 
       - name: Stage native APK cache payload
         if: (github.event_name == 'push' && steps.apk_cache.outputs.cache-hit != 'true') || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true && steps.repack.outcome != 'success')

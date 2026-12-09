@@ -76,13 +76,13 @@ async function main() {
   const reactNativeDir = path.dirname(reactNativePkgPath);
 
   const extraInputs = {
-    cacheSchemaVersion: 1,
+    cacheSchemaVersion: 2,
     abi: "x86_64",
     expoPublic: expoPublicEnv,
     googleServicesSha256: sha256File(path.join(mobileDir, "google-services.json")),
     buildFlags: {
       prebuild: "npx expo prebuild --platform android --non-interactive",
-      gradle: "./gradlew assembleDebug -PreactNativeArchitectures=x86_64",
+      gradle: "./gradlew assembleDebug -PreactNativeArchitectures=x86_64 -PreactNativeDevServerIp=127.0.0.1",
       debuggableVariants: "[]",
       gradleCaching: "org.gradle.caching=true",
     },

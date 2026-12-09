@@ -7,7 +7,7 @@
  * Designed to fail fast on any mismatch (e.g. a newly added unindexed Metro
  * asset) so the workflow falls back cleanly to a full Gradle build.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -80,7 +80,18 @@ function run(cmd, args, cwd = repoRoot) {
   execFileSync(cmd, args, { cwd, stdio: "inherit", env: process.env });
 }
 
-function main() {
+function runAsync(cmd, args, cwd = repoRoot) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, stdio: "inherit", env: process.env });
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${path.basename(cmd)} exited with ${code ?? signal}`));
+    });
+  });
+}
+
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
   for (const [label, filePath] of [
     ["base APK", opts.baseApk],
@@ -106,9 +117,11 @@ function main() {
     const bundleDir = path.join(tmpDir, "bundle");
     const assetsDest = path.join(tmpDir, "res");
     const sourceMapsDir = path.join(tmpDir, "sourcemaps");
+    const manifestDir = path.join(tmpDir, "manifest");
     fs.mkdirSync(bundleDir, { recursive: true });
     fs.mkdirSync(assetsDest, { recursive: true });
     fs.mkdirSync(sourceMapsDir, { recursive: true });
+    fs.mkdirSync(manifestDir, { recursive: true });
 
     // 1. Export JS bundle + assets matching RN Gradle's BundleHermesCTask
     const entryFile = execFileSync(
@@ -147,41 +160,61 @@ function main() {
       mobileDir
     );
 
-    // 2. Compile to Hermes bytecode matching BundleHermesCTask flags
+    // 2. Compile Hermes bytecode in parallel with expo-widgets & embedded app.manifest
+    //    (Hermes needs no Metro instance; expo-widgets and createManifestForBuildAsync
+    //     run sequentially in the sibling branch so Metro instances never contend.)
     const hermesc = resolveHermescBinary();
     const hbcPath = path.join(bundleDir, "index.android.bundle.hbc");
-    console.log(`[repack] Compiling Hermes bytecode with ${hermesc}...`);
-    run(
-      hermesc,
-      ["-w", "-emit-binary", "-max-diagnostic-width=80", "-out", hbcPath, rawBundlePath, "-O", "-output-source-map"],
-      mobileDir
-    );
-    const hbcHeader = fs.readFileSync(hbcPath).subarray(0, 4);
-    if (hbcHeader.length < 4) {
-      throw new Error("Compiled Hermes bundle is empty or truncated");
-    }
-
-    // 3. Rebuild both expo-widgets resources matching expo-widgets/android/build.gradle
     const expoWidgetsDir = path.dirname(
       require.resolve("expo-widgets/package.json", { paths: [mobileDir, repoRoot] })
     );
     const widgetsBundleOut = path.join(tmpDir, "expo_widgets_bundle.bundle");
     const widgetsRegistryOut = path.join(tmpDir, "expo_widgets_layout_registry.json");
-    console.log("[repack] Building expo-widgets bundle and layout registry...");
-    run(process.execPath, [path.join(expoWidgetsDir, "scripts/build-bundle.mjs"), mobileDir, "android", widgetsBundleOut], repoRoot);
-    run(
-      process.execPath,
-      [path.join(expoWidgetsDir, "scripts/build-layout-registry.mjs"), mobileDir, "android", widgetsRegistryOut, opts.widgetConfig],
-      repoRoot
-    );
+    const expoUpdatesManifestScript = require.resolve("expo-updates/utils/build/createManifestForBuildAsync.js", {
+      paths: [mobileDir, repoRoot],
+    });
+    const appManifestOut = path.join(manifestDir, "app.manifest");
 
-    // 4. Repack APK entries preserving original compression types & stripping old signatures
+    console.log(`[repack] Compiling Hermes bytecode (${hermesc}) alongside expo-widgets & app.manifest...`);
+    await Promise.all([
+      runAsync(
+        hermesc,
+        ["-w", "-emit-binary", "-max-diagnostic-width=80", "-out", hbcPath, rawBundlePath, "-O", "-output-source-map"],
+        mobileDir
+      ),
+      (async () => {
+        await runAsync(process.execPath, [path.join(expoWidgetsDir, "scripts/build-bundle.mjs"), mobileDir, "android", widgetsBundleOut], repoRoot);
+        await runAsync(
+          process.execPath,
+          [path.join(expoWidgetsDir, "scripts/build-layout-registry.mjs"), mobileDir, "android", widgetsRegistryOut, opts.widgetConfig],
+          repoRoot
+        );
+        await runAsync(
+          process.execPath,
+          [
+            "-e",
+            `require(${JSON.stringify(expoUpdatesManifestScript)}).createManifestForBuildAsync("android", ${JSON.stringify(mobileDir)}, ${JSON.stringify(manifestDir)}, ${JSON.stringify(entryFile)}).catch((e) => { console.error(e); process.exit(1); });`,
+          ],
+          mobileDir
+        );
+      })(),
+    ]);
+
+    const hbcHeader = fs.readFileSync(hbcPath).subarray(0, 4);
+    if (hbcHeader.length < 4) {
+      throw new Error("Compiled Hermes bundle is empty or truncated");
+    }
+    if (!fs.existsSync(appManifestOut) || fs.statSync(appManifestOut).size === 0) {
+      throw new Error("Generated app.manifest is missing or empty");
+    }
+
+    // 3. Repack APK entries preserving original compression types & stripping old signatures
     const unalignedApk = path.join(tmpDir, "repacked-unaligned.apk");
     const alignedApk = path.join(tmpDir, "repacked-aligned.apk");
     const pyScript = `
 import os, re, sys, zipfile
 
-base_apk, out_apk, hbc_path, widgets_bundle, widgets_reg, assets_dir = sys.argv[1:7]
+base_apk, out_apk, hbc_path, app_manifest_path, widgets_bundle, widgets_reg, assets_dir = sys.argv[1:8]
 
 SIG_RE = re.compile(r"^META-INF/(MANIFEST\\.MF|.*\\.(SF|RSA|DSA|EC|SIG))$", re.IGNORECASE)
 
@@ -191,6 +224,7 @@ with zipfile.ZipFile(base_apk, "r") as zin:
     replacements = {}
     for req_entry, file_path, force_stored in [
         ("assets/index.android.bundle", hbc_path, True),
+        ("assets/app.manifest", app_manifest_path, False),
         ("res/raw/expo_widgets_bundle.bundle", widgets_bundle, False),
         ("res/raw/expo_widgets_layout_registry.json", widgets_reg, False),
     ]:
@@ -234,11 +268,11 @@ with zipfile.ZipFile(base_apk, "r") as zin:
             new_info.compress_type = ctype
             zout.writestr(new_info, data, compress_type=ctype)
 
-print(f"[repack] Replaced bundle, 2 widget resources, and {matched_assets} Metro assets.")
+print(f"[repack] Replaced bundle, app.manifest, 2 widget resources, and {matched_assets} Metro assets.")
 `;
     const pyPath = path.join(tmpDir, "repack.py");
     fs.writeFileSync(pyPath, pyScript, "utf8");
-    run("python3", [pyPath, opts.baseApk, unalignedApk, hbcPath, widgetsBundleOut, widgetsRegistryOut, assetsDest], repoRoot);
+    run("python3", [pyPath, opts.baseApk, unalignedApk, hbcPath, appManifestOut, widgetsBundleOut, widgetsRegistryOut, assetsDest], repoRoot);
 
     // 5. Zipalign and sign with debug keystore (v1/v2/v3)
     console.log("[repack] Zipaligning and signing APK with debug.keystore...");
@@ -275,4 +309,7 @@ print(f"[repack] Replaced bundle, 2 widget resources, and {matched_assets} Metro
   }
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
