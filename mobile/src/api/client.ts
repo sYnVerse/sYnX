@@ -155,6 +155,164 @@ export const sessionRefresh = createSessionRefreshController({
   clientId: OPENAUTH_CLIENT_ID,
 });
 
+const accountRefreshControllers = new Map<
+  string,
+  ReturnType<typeof createSessionRefreshController>
+>();
+
+function getOrCreateAccountRefreshController(accountUserId: string) {
+  let controller = accountRefreshControllers.get(accountUserId);
+  if (!controller) {
+    const accountStore: SessionTokenStore = {
+      getAccessToken: async () => {
+        const store = await readMobileAccountStore();
+        return store.accounts.find((a) => a.userId === accountUserId)?.accessToken ?? null;
+      },
+      getRefreshToken: async () => {
+        const store = await readMobileAccountStore();
+        return store.accounts.find((a) => a.userId === accountUserId)?.refreshToken ?? null;
+      },
+      setAccessToken: async (token) => {
+        const store = await readMobileAccountStore();
+        const nextStore = updateMobileAccountTokens(store, accountUserId, { accessToken: token });
+        if (nextStore !== store) {
+          await writeMobileAccountStore(nextStore);
+        }
+        if (store.activeUserId === accountUserId) {
+          await SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, token);
+        }
+      },
+      setRefreshToken: async (token) => {
+        const store = await readMobileAccountStore();
+        const nextStore = updateMobileAccountTokens(store, accountUserId, { refreshToken: token });
+        if (nextStore !== store) {
+          await writeMobileAccountStore(nextStore);
+        }
+        if (store.activeUserId === accountUserId) {
+          await SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, token);
+        }
+      },
+      clearSessionTokens: async () => {
+        const store = await readMobileAccountStore();
+        const nextStore = updateMobileAccountTokens(store, accountUserId, {
+          accessToken: "",
+          refreshToken: null,
+        });
+        if (nextStore !== store) {
+          await writeMobileAccountStore(nextStore);
+        }
+      },
+    };
+    controller = createSessionRefreshController({
+      store: accountStore,
+      tokenEndpoint: OPENAUTH_TOKEN_ENDPOINT,
+      clientId: OPENAUTH_CLIENT_ID,
+    });
+    accountRefreshControllers.set(accountUserId, controller);
+  }
+  return controller;
+}
+
+/**
+ * Refreshes the OAuth access token for any signed-in account in `MOBILE_ACCOUNTS_STORE_KEY`
+ * (delegating to `sessionRefresh` when the account is currently active).
+ * Returns the new access token on success, or `null` if refresh failed.
+ */
+export async function refreshAccountAccessToken(accountUserId: string): Promise<string | null> {
+  const store = await readMobileAccountStore();
+  if (!store.activeUserId || store.activeUserId === accountUserId) {
+    const refreshed = await sessionRefresh.refresh();
+    if (refreshed.ok) {
+      void registerMobileSession(refreshed.tokens.accessToken);
+      return refreshed.tokens.accessToken;
+    }
+    return null;
+  }
+
+  const controller = getOrCreateAccountRefreshController(accountUserId);
+  const refreshed = await controller.refresh();
+  if (refreshed.ok) {
+    void registerMobileSession(refreshed.tokens.accessToken);
+    return refreshed.tokens.accessToken;
+  }
+  return null;
+}
+
+export type AccountRequestAuth = {
+  headers?: { Authorization: string };
+  skipAuthRefresh?: boolean;
+  isNonActiveAccount: boolean;
+  accountUserId?: string;
+};
+
+export async function resolveAccountRequestAuth(
+  accountUserId?: string
+): Promise<AccountRequestAuth> {
+  if (!accountUserId) {
+    return { isNonActiveAccount: false };
+  }
+  const store = await readMobileAccountStore();
+  if (!store.activeUserId || store.activeUserId === accountUserId) {
+    return { isNonActiveAccount: false, accountUserId };
+  }
+  const match = store.accounts.find((a) => a.userId === accountUserId);
+  if (!match?.accessToken) {
+    if (match?.refreshToken) {
+      const refreshedToken = await refreshAccountAccessToken(accountUserId);
+      if (refreshedToken) {
+        return {
+          headers: { Authorization: `Bearer ${refreshedToken}` },
+          skipAuthRefresh: true,
+          isNonActiveAccount: true,
+          accountUserId,
+        };
+      }
+    }
+    return { isNonActiveAccount: true, accountUserId };
+  }
+  return {
+    headers: { Authorization: `Bearer ${match.accessToken}` },
+    skipAuthRefresh: true,
+    isNonActiveAccount: true,
+    accountUserId,
+  };
+}
+
+/**
+ * Runs an Axios request scoped to `accountAuth`. For non-active accounts, if the
+ * request returns 401 (expired 15m access token), refreshes that account's token
+ * via `refreshAccountAccessToken` and retries once.
+ */
+export async function executeWithAccountAuth<T>(
+  accountAuth: AccountRequestAuth,
+  requestFn: (config?: { headers?: { Authorization: string }; skipAuthRefresh?: boolean }) => Promise<T>
+): Promise<T> {
+  const initialConfig =
+    accountAuth.skipAuthRefresh || accountAuth.headers
+      ? {
+          ...(accountAuth.skipAuthRefresh ? { skipAuthRefresh: true } : {}),
+          ...(accountAuth.headers ? { headers: accountAuth.headers } : {}),
+        }
+      : undefined;
+
+  try {
+    return await requestFn(initialConfig);
+  } catch (err: unknown) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status === 401 && accountAuth.isNonActiveAccount && accountAuth.accountUserId) {
+      const freshToken = await refreshAccountAccessToken(accountAuth.accountUserId);
+      if (freshToken) {
+        accountAuth.headers = { Authorization: `Bearer ${freshToken}` };
+        return await requestFn({
+          skipAuthRefresh: true,
+          headers: { Authorization: `Bearer ${freshToken}` },
+        });
+      }
+    }
+    throw err;
+  }
+}
+
 /** Called when refresh cannot recover the session (invalid / missing refresh token). */
 let authFailureHandler: (() => Promise<void>) | null = null;
 let authFailureInflight: Promise<void> | null = null;

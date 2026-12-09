@@ -1,8 +1,23 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.1.0";
+export const WEB_VERSION = "v7.0.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.0.0",
+    date: "2026-12-08",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and calls them out clearly in the completion prompt.",
+      },
+      {
+        type: "FIX",
+        text: "Hardened multi-device and shared-list sync: stale repeat undos no longer rewind newer completions, reordering skips tasks removed on another device, and deleted subtasks no longer record ghost completion entries.",
+      },
+    ],
+  },
   {
     version: "v6.1.0",
     date: "2026-12-04",

@@ -380,7 +380,11 @@ describe("web subtask completion prompt (#213)", () => {
 
     const intercepted = hookResult.maybePromptForCompletion(parent, true);
     expect(intercepted).toBe(true);
-    expect(hookResult.promptState).toEqual({ todo: parent, incompleteCount: 1 });
+    expect(hookResult.promptState).toEqual({
+      todo: parent,
+      incompleteCount: 2,
+      pendingDeleteCount: 1,
+    });
 
     // Confirm Yes ("complete")
     hookResult.confirmSubtaskCompletion("complete");
@@ -390,7 +394,7 @@ describe("web subtask completion prompt (#213)", () => {
     expect(hookResult.optimisticTodos.find((t) => t.id === "p1")?.completed).toBe(true);
     expect(hookResult.optimisticTodos.find((t) => t.id === "s1")?.completed).toBe(true);
     expect(hookResult.optimisticTodos.find((t) => t.id === "s2")?.completed).toBe(true);
-    expect(hookResult.optimisticTodos.find((t) => t.id === "s3")?.completed).toBe(false);
+    expect(hookResult.optimisticTodos.find((t) => t.id === "s3")?.completed).toBe(true);
 
     const fetcherState = fetcherMocks.fetchers.get("todo-subtask-completion")!;
     expect(fetcherState.submitCalls[0]).toEqual({
@@ -492,7 +496,14 @@ describe("web subtask completion prompt (#213)", () => {
 
     expect(hookResult.maybePromptForCompletion(soloParent, true)).toBe(false);
     expect(hookResult.maybePromptForCompletion(onlyDoneSubParent, true)).toBe(false);
-    expect(hookResult.maybePromptForCompletion(pendingSubParent, true)).toBe(false);
+    // Pending-delete subtasks still count as open until owner approves deletion (#300 item 9).
+    expect(hookResult.maybePromptForCompletion(pendingSubParent, true)).toBe(true);
+    expect(hookResult.promptState).toEqual({
+      todo: pendingSubParent,
+      incompleteCount: 1,
+      pendingDeleteCount: 1,
+    });
+    hookResult.cancelSubtaskCompletion();
     expect(hookResult.maybePromptForCompletion(recurringParent, true)).toBe(false);
     expect(hookResult.maybePromptForCompletion(recSub, true)).toBe(false);
     expect(hookResult.maybePromptForCompletion(completedParent, false)).toBe(false);

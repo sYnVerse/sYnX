@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import widgetSyncSource from "../mobile/src/services/widgetSync.ts?raw";
+import offlineOutboxSource from "../mobile/src/services/offlineOutbox.ts?raw";
 import appSource from "../mobile/App.tsx?raw";
 
 // Exercises mobile/src/services/calendarReconcile.ts: how the app finds task changes made
@@ -90,7 +91,8 @@ describe("calendar reconcile service", () => {
   });
 
   it("widget check-off replays are applied to the calendar", () => {
-    expect(widgetSyncSource).toContain("reconcileTasksWithNativeCalendar(");
+    expect(widgetSyncSource).toContain("reconcileOutboxOutcomes(");
+    expect(offlineOutboxSource).toContain("reconcileTasksWithNativeCalendar(");
     expect(appSource).toContain("startCalendarReconcileService(queryClient)");
   });
 });

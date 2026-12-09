@@ -504,22 +504,13 @@ function buildStateBaseChecks(
   }
 
   if (Object.prototype.hasOwnProperty.call(base, "reminderSent") && base.reminderSent !== undefined) {
-    if (base.reminderSent === null) {
-      checks.push({
-        field: "reminderSent",
-        sqlPredicate: `${col("reminder_sent")} IS NULL`,
-        sqlBindings: [],
-        matchesRow: (row) => row.reminder_sent === null || row.reminder_sent === undefined,
-      });
-    } else {
-      const expected = base.reminderSent ? 1 : 0;
-      checks.push({
-        field: "reminderSent",
-        sqlPredicate: `COALESCE(${col("reminder_sent")}, 0) = ?`,
-        sqlBindings: [expected],
-        matchesRow: (row) => (row.reminder_sent ? 1 : 0) === expected,
-      });
-    }
+    const expected = base.reminderSent ? 1 : 0;
+    checks.push({
+      field: "reminderSent",
+      sqlPredicate: `COALESCE(${col("reminder_sent")}, 0) = ?`,
+      sqlBindings: [expected],
+      matchesRow: (row) => (row.reminder_sent ? 1 : 0) === expected,
+    });
   }
 
   return checks;
@@ -1080,6 +1071,10 @@ export class TodoManager {
       expectedReminderAt?: number | null;
       baseChecks?: readonly StateFieldCheck[];
     };
+    requireTodoExists?: {
+      id: string;
+      expectedCompleted?: 0 | 1;
+    };
   }): { stmt: D1PreparedStatement; summary: CompletionSummary } {
     const completionId = crypto.randomUUID();
     const startedAt =
@@ -1124,6 +1119,15 @@ export class TodoManager {
 
     const whereConditions: string[] = [];
     const whereBindings: unknown[] = [];
+    if (params.requireTodoExists !== undefined) {
+      const targetPredicates = ["id = ?", "list_id = ?"];
+      whereBindings.push(params.requireTodoExists.id, this.listId);
+      if (params.requireTodoExists.expectedCompleted !== undefined) {
+        targetPredicates.push("completed = ?");
+        whereBindings.push(params.requireTodoExists.expectedCompleted);
+      }
+      whereConditions.push(`EXISTS (SELECT 1 FROM todos WHERE ${targetPredicates.join(" AND ")})`);
+    }
     if (params.onlyWhenTodoGate !== undefined) {
       const gatePredicates = ["id = ?", "list_id = ?"];
       whereBindings.push(params.onlyWhenTodoGate.id, this.listId);
@@ -1323,9 +1327,17 @@ export class TodoManager {
 
       if (
         options.expectedReminderAt !== undefined &&
-        !hasBaseReminder &&
         (options.expectedReminderAt ?? null) !== currentReminderAt
       ) {
+        return {
+          todo: this.mapRow(todo),
+          rescheduled: false,
+          alreadyCompleted: true,
+          completion: null,
+        };
+      }
+
+      if (hasBaseReminder && (options.baseFields?.reminderAt ?? null) !== currentReminderAt) {
         return {
           todo: this.mapRow(todo),
           rescheduled: false,
@@ -1476,7 +1488,9 @@ export class TodoManager {
         if (!currentRow) {
           throw new TodoNotFoundError(id);
         }
-        const conflicts = baseChecks.filter((c) => !c.matchesRow(currentRow)).map((c) => c.field);
+        const conflicts = baseChecks
+          .filter((c) => c.field !== "reminderAt" && !c.matchesRow(currentRow))
+          .map((c) => c.field);
         if (conflicts.length > 0) {
           throw new VersionConflictError(this.mapRow(currentRow), conflicts);
         }
@@ -1513,6 +1527,10 @@ export class TodoManager {
       };
     }
 
+    if (currentlyCompleted === Boolean(completed) && !(completed && options.subtaskAction)) {
+      return { todo: this.mapRow(todo), rescheduled: false, completion: null };
+    }
+
     const preConflicts = baseChecks.filter((c) => !c.matchesRow(todo)).map((c) => c.field);
     if (preConflicts.length > 0) {
       throw new VersionConflictError(this.mapRow(todo), preConflicts);
@@ -1546,13 +1564,6 @@ export class TodoManager {
 
         if (options.subtaskAction === "complete") {
           for (const subRow of openDescendants) {
-            stmts.push(
-              this.db
-                .prepare(
-                  `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`
-                )
-                .bind(subRow.id, this.listId, ...subtaskParentGateBindings)
-            );
             if (canLog && options.userId) {
               const subPrepared = this.prepareCompletionInsert({
                 todo: subRow,
@@ -1561,10 +1572,18 @@ export class TodoManager {
                 timeZone: completionTimeZone,
                 source,
                 opId: null,
+                requireTodoExists: { id: subRow.id, expectedCompleted: 0 },
                 onlyWhenTodoGate: parentGate,
               });
               stmts.push(subPrepared.stmt);
             }
+            stmts.push(
+              this.db
+                .prepare(
+                  `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`
+                )
+                .bind(subRow.id, this.listId, ...subtaskParentGateBindings)
+            );
           }
           updatedSubtasks = openDescendants.map((row) => ({
             ...this.mapRow(row),
@@ -1671,8 +1690,11 @@ export class TodoManager {
               throw new TodoNotFoundError(id);
             }
             const conflicts = baseChecks.filter((c) => !c.matchesRow(current)).map((c) => c.field);
-            if (conflicts.length > 0) {
-              throw new VersionConflictError(this.mapRow(current), conflicts);
+            const realConflicts = current.completed
+              ? conflicts.filter((f) => f !== "completed")
+              : conflicts;
+            if (realConflicts.length > 0) {
+              throw new VersionConflictError(this.mapRow(current), realConflicts);
             }
             return { todo: this.mapRow(current), rescheduled: false, completion: null };
           }
@@ -1758,8 +1780,11 @@ export class TodoManager {
           throw new TodoNotFoundError(id);
         }
         const conflicts = baseChecks.filter((c) => !c.matchesRow(current)).map((c) => c.field);
-        if (conflicts.length > 0) {
-          throw new VersionConflictError(this.mapRow(current), conflicts);
+        const realConflicts = !current.completed
+          ? conflicts.filter((f) => f !== "completed")
+          : conflicts;
+        if (realConflicts.length > 0) {
+          throw new VersionConflictError(this.mapRow(current), realConflicts);
         }
         return { todo: this.mapRow(current), rescheduled: false, completion: null };
       }
@@ -1817,39 +1842,28 @@ export class TodoManager {
       throw new VersionConflictError(this.mapRow(todo), preConflicts);
     }
 
-    const row = options.completionId
-      ? await this.db
-          .prepare(
-            `SELECT id, user_id, started_at, started_by, reminder_at, previous_reminder_sent
-             FROM task_completions
-             WHERE id = ? AND todo_id = ? AND list_id = ? AND voided_at IS NULL`
-          )
-          .bind(options.completionId, id, this.listId)
-          .first<{
-            id: string;
-            user_id: string;
-            started_at: number | null;
-            started_by: string | null;
-            reminder_at: number | null;
-            previous_reminder_sent: number | null;
-          }>()
-      : await this.db
-          .prepare(
-            `SELECT id, user_id, started_at, started_by, reminder_at, previous_reminder_sent
-             FROM task_completions
-             WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
-             ORDER BY completed_at DESC
-             LIMIT 1`
-          )
-          .bind(id, this.listId)
-          .first<{
-            id: string;
-            user_id: string;
-            started_at: number | null;
-            started_by: string | null;
-            reminder_at: number | null;
-            previous_reminder_sent: number | null;
-          }>();
+    const latestRow = await this.db
+      .prepare(
+        `SELECT id, user_id, started_at, started_by, reminder_at, previous_reminder_sent
+         FROM task_completions
+         WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
+         ORDER BY completed_at DESC, rowid DESC
+         LIMIT 1`
+      )
+      .bind(id, this.listId)
+      .first<{
+        id: string;
+        user_id: string;
+        started_at: number | null;
+        started_by: string | null;
+        reminder_at: number | null;
+        previous_reminder_sent: number | null;
+      }>();
+
+    const row =
+      latestRow && (!options.completionId || latestRow.id === options.completionId)
+        ? latestRow
+        : null;
 
     if (!row) {
       return { todo: this.mapRow(todo), undone: false, voidedCompletionId: null };
@@ -1877,10 +1891,24 @@ export class TodoManager {
     const voidSql = `UPDATE task_completions
            SET voided_at = ?
            WHERE id = ? AND voided_at IS NULL
+             AND id = (
+               SELECT id FROM task_completions
+               WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
+               ORDER BY completed_at DESC, rowid DESC
+               LIMIT 1
+             )
              AND EXISTS (SELECT 1 FROM todos WHERE id = ? AND list_id = ?${
                extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
              })`;
-    const voidBindings: unknown[] = [serverNow, row.id, id, this.listId, ...extraBindings];
+    const voidBindings: unknown[] = [
+      serverNow,
+      row.id,
+      id,
+      this.listId,
+      id,
+      this.listId,
+      ...extraBindings,
+    ];
     const undoSql = `UPDATE todos
            SET completed = 0, reminder_at = ?, reminder_sent = ?, started_at = ?, started_by = ?, version = COALESCE(version, 1) + 1
            WHERE id = ? AND list_id = ?${
@@ -2244,17 +2272,17 @@ export class TodoManager {
       .all<{ id: string; sort_order: number | null }>();
 
     const scopeIds = new Set(scopeRows.map((r) => r.id));
-    for (const id of orderedIds) {
-      if (!scopeIds.has(id)) {
-        throw new Error("Invalid reorder task IDs");
-      }
+    const validOrderedIds = orderedIds.filter((id) => scopeIds.has(id));
+    if (validOrderedIds.length === 0) {
+      throw new Error("Invalid reorder task IDs");
     }
+    const validSet = new Set(validOrderedIds);
 
     const mergedIds: string[] = [];
     let queueIdx = 0;
     for (const row of scopeRows) {
-      if (seenRequested.has(row.id)) {
-        mergedIds.push(orderedIds[queueIdx++]);
+      if (validSet.has(row.id)) {
+        mergedIds.push(validOrderedIds[queueIdx++]);
       } else {
         mergedIds.push(row.id);
       }

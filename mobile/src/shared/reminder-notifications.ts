@@ -93,6 +93,7 @@ export interface ReminderNotificationActionPayload {
   listId?: string;
   accountUserId?: string;
   recurrence?: string;
+  reminderAt?: number;
   title?: string;
   body?: string;
 }
@@ -163,6 +164,13 @@ export function extractReminderNotificationActionPayload(
 
   const recurrence = nonEmptyString(data?.recurrence);
   const accountUserId = nonEmptyString(data?.accountUserId);
+  const rawReminderAt = data?.expectedReminderAt ?? data?.reminderAt;
+  const parsedReminderAt =
+    typeof rawReminderAt === "number" && Number.isFinite(rawReminderAt)
+      ? rawReminderAt
+      : typeof rawReminderAt === "string" && rawReminderAt.trim().length > 0 && Number.isFinite(Number(rawReminderAt))
+        ? Number(rawReminderAt)
+        : undefined;
 
   return {
     actionIdentifier,
@@ -171,6 +179,7 @@ export function extractReminderNotificationActionPayload(
     listId: nonEmptyString(data?.listId),
     ...(accountUserId ? { accountUserId } : {}),
     ...(recurrence ? { recurrence } : {}),
+    ...(parsedReminderAt !== undefined ? { reminderAt: parsedReminderAt } : {}),
     title: nonEmptyString(content?.title) ?? nonEmptyString(data?.title),
     body:
       nonEmptyString(content?.body) ??
@@ -182,6 +191,7 @@ export function extractReminderNotificationActionPayload(
 export type PendingNotificationOp =
   | {
       kind: "complete";
+      opId?: string;
       todoId: string;
       listId?: string;
       accountUserId?: string;
@@ -191,10 +201,12 @@ export type PendingNotificationOp =
     }
   | {
       kind: "snooze";
+      opId?: string;
       todoId: string;
       listId?: string;
       accountUserId?: string;
       reminderAt: number;
+      expectedReminderAt?: number | null;
       title?: string;
       body?: string;
       at: number;
@@ -207,20 +219,23 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
   for (const entry of raw) {
     const item = asRecord(entry);
     if (!item) continue;
+    const opId = nonEmptyString(item.opId);
     const todoId = nonEmptyString(item.todoId);
     const listId = nonEmptyString(item.listId);
     const accountUserId = nonEmptyString(item.accountUserId);
     const at = typeof item.at === "number" && Number.isFinite(item.at) ? item.at : null;
     if (!todoId || at === null) continue;
 
+    const expectedReminderAt =
+      (typeof item.expectedReminderAt === "number" && Number.isFinite(item.expectedReminderAt)) ||
+      item.expectedReminderAt === null
+        ? item.expectedReminderAt
+        : undefined;
+
     if (item.kind === "complete" && item.completed === true) {
-      const expectedReminderAt =
-        (typeof item.expectedReminderAt === "number" && Number.isFinite(item.expectedReminderAt)) ||
-        item.expectedReminderAt === null
-          ? item.expectedReminderAt
-          : undefined;
       ops.push({
         kind: "complete",
+        ...(opId ? { opId } : {}),
         todoId,
         ...(listId ? { listId } : {}),
         ...(accountUserId ? { accountUserId } : {}),
@@ -237,10 +252,12 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
       const body = nonEmptyString(item.body);
       ops.push({
         kind: "snooze",
+        ...(opId ? { opId } : {}),
         todoId,
         ...(listId ? { listId } : {}),
         ...(accountUserId ? { accountUserId } : {}),
         reminderAt: item.reminderAt,
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         ...(title ? { title } : {}),
         ...(body ? { body } : {}),
         at,

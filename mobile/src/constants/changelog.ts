@@ -6,6 +6,25 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-08",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and calls them out clearly in the completion prompt.",
+      },
+      {
+        type: "FIX",
+        text: "Queued offline notification snoozes no longer overwrite tasks completed or rescheduled on another device, and rejected widget or notification replays now refresh your in-app list and widgets.",
+      },
+      {
+        type: "FIX",
+        text: "Hardened multi-device task sync: stale repeat undos can no longer rewind newer completions, drag-to-reorder skips tasks deleted elsewhere, starting a timer on a stale repeat occurrence is caught, and quick-tap conflicts refresh cleanly from the server.",
+      },
+    ],
+  },
+  {
+    version: "v4.2.0",
     date: "2026-12-06",
     title: "What's new?",
     changes: [

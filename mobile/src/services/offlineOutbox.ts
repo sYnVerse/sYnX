@@ -1,0 +1,437 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  SYNX_OFFLINE_OUTBOX_KEY,
+  SYNX_PENDING_NOTIFICATION_OPS_KEY,
+  classifyOutboxReplayError,
+  extractOutboxOps,
+  extractPendingNotificationOps,
+  fromPendingNotificationOp,
+  getIncompleteSubtasks,
+  isRecurring,
+  reconcileOutboxOps,
+  removeHandledOutboxOps,
+  shouldPromptSubtaskCompletion,
+  type OutboxOp,
+  type OutboxReplayOutcome,
+  type TodoItem,
+} from "../shared";
+import {
+  apiClient,
+  executeWithAccountAuth,
+  readMobileAccountStore,
+  resolveAccountRequestAuth,
+  type AccountRequestAuth,
+} from "../api/client";
+import { reconcileTasksWithNativeCalendar } from "./calendar";
+import { getCachedListName } from "./listNames";
+import { notifyOpenSubtasksForTask } from "./subtaskPromptNotification";
+
+const OUTBOX_SERVER_CHECK_TIMEOUT_MS = 5000;
+
+let outboxQueueLock: Promise<unknown> = Promise.resolve();
+let isDrainingOutbox = false;
+let drainOutboxRequestedWhileBusy = false;
+
+function withOutboxQueueLock<T>(work: () => Promise<T>): Promise<T> {
+  const run = outboxQueueLock.then(work, work);
+  outboxQueueLock = run.catch(() => undefined);
+  return run;
+}
+
+function findTodoInList(list: readonly TodoItem[] | undefined, todoId: string): TodoItem | undefined {
+  if (!list) return undefined;
+  for (const item of list) {
+    if (item.id === todoId) return item;
+    const nested = item.subtasks?.find((s) => s.id === todoId);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+function patchTodoInQueryCaches(
+  queryClient: QueryClient | undefined,
+  listId: string | undefined,
+  todoId: string,
+  updater: (item: TodoItem) => TodoItem
+): void {
+  if (!queryClient || !listId) return;
+  const patchList = (old: TodoItem[] | undefined): TodoItem[] | undefined => {
+    if (!old) return old;
+    return old.map((t) => {
+      if (t.id === todoId) return updater(t);
+      if (t.subtasks?.some((s) => s.id === todoId)) {
+        return {
+          ...t,
+          subtasks: t.subtasks.map((s) => (s.id === todoId ? updater(s) : s)),
+        };
+      }
+      return t;
+    });
+  };
+  queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
+  queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
+}
+
+/**
+ * Reads queued ops from `SYNX_OFFLINE_OUTBOX`, transparently migrating any legacy
+ * entries stored under `SYNX_PENDING_NOTIFICATION_OPS` without losing ops.
+ */
+export async function readOfflineOutboxOps(): Promise<OutboxOp[]> {
+  let currentOps: OutboxOp[] = [];
+  try {
+    const raw = await AsyncStorage.getItem(SYNX_OFFLINE_OUTBOX_KEY);
+    if (raw) {
+      currentOps = extractOutboxOps(JSON.parse(raw));
+    }
+  } catch {
+    currentOps = [];
+  }
+
+  let legacyOps: OutboxOp[] = [];
+  let hadLegacyKey = false;
+  try {
+    const legacyRaw = await AsyncStorage.getItem(SYNX_PENDING_NOTIFICATION_OPS_KEY);
+    if (legacyRaw !== null) {
+      hadLegacyKey = true;
+      legacyOps = extractPendingNotificationOps(JSON.parse(legacyRaw)).map(fromPendingNotificationOp);
+    }
+  } catch {
+    // Malformed legacy data; drop only if unreadable after migration below.
+  }
+
+  if (hadLegacyKey) {
+    const merged = reconcileOutboxOps([...legacyOps, ...currentOps]);
+    await writeOfflineOutboxOps(merged);
+    await AsyncStorage.removeItem(SYNX_PENDING_NOTIFICATION_OPS_KEY).catch(() => {});
+    return merged;
+  }
+
+  return currentOps;
+}
+
+export async function writeOfflineOutboxOps(ops: readonly OutboxOp[]): Promise<void> {
+  if (ops.length === 0) {
+    await AsyncStorage.removeItem(SYNX_OFFLINE_OUTBOX_KEY);
+  } else {
+    await AsyncStorage.setItem(SYNX_OFFLINE_OUTBOX_KEY, JSON.stringify(ops));
+  }
+}
+
+export async function enqueueOfflineOutboxOp(op: OutboxOp): Promise<void> {
+  await withOutboxQueueLock(async () => {
+    const existing = await readOfflineOutboxOps();
+    const reconciled = reconcileOutboxOps([...existing, op]);
+    await writeOfflineOutboxOps(reconciled);
+  });
+}
+
+async function fetchServerTodosForOutbox(
+  listId: string,
+  accountAuth: AccountRequestAuth
+): Promise<TodoItem[] | null> {
+  if (!listId) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller?.abort();
+        reject(new Error("Timed out"));
+      }, OUTBOX_SERVER_CHECK_TIMEOUT_MS);
+    });
+    const res = await Promise.race([
+      executeWithAccountAuth(accountAuth, (extra) =>
+        apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+          timeout: OUTBOX_SERVER_CHECK_TIMEOUT_MS,
+          ...(controller ? { signal: controller.signal } : {}),
+          ...(extra ?? {}),
+        })
+      ),
+      timeout,
+    ]);
+    const todos = res?.data?.todos;
+    return Array.isArray(todos) ? (todos as TodoItem[]) : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Replays a single canonical outbox op against the server with pre-flight guards:
+ * - `"complete"` omits `baseFields` so cosmetic edits on another device never bounce
+ *   queued offline check-offs, while respecting deleted/already-done tasks and open subtasks.
+ * - `"snooze"` (#300 item 3) drops stale snoozes as `"rejected"` when the task was deleted,
+ *   completed, or its `reminderAt` already moved away from `op.expectedReminderAt`. Legacy
+ *   queued snoozes without `expectedReminderAt` still replay when the task is open.
+ */
+export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome> {
+  const accountAuth = await resolveAccountRequestAuth(op.accountUserId);
+
+  try {
+    if (op.kind === "complete") {
+      if (op.payload.completed && op.listId) {
+        const serverTodos = await fetchServerTodosForOutbox(op.listId, accountAuth);
+        if (serverTodos !== null) {
+          const serverTask = findTodoInList(serverTodos, op.todoId);
+          if (!serverTask) {
+            return { op, status: "rejected" };
+          }
+          if (!isRecurring(serverTask.recurrence) && serverTask.completed) {
+            return { op, status: "applied", todo: serverTask };
+          }
+          if (shouldPromptSubtaskCompletion(serverTask, true, serverTodos)) {
+            return {
+              op,
+              status: "open_subtasks",
+              todo: serverTask,
+              openSubtaskCount: getIncompleteSubtasks(serverTask, serverTodos).length,
+            };
+          }
+        }
+      }
+
+      const body = {
+        completed: op.payload.completed,
+        completedAt: op.at,
+        ...(op.payload.source ? { source: op.payload.source } : {}),
+        ...(op.opId ? { opId: op.opId } : {}),
+        ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
+      };
+      const res = await executeWithAccountAuth(accountAuth, (extra) =>
+        extra
+          ? apiClient.post(`/api/v1/todos/${op.todoId}/completed`, body, extra)
+          : apiClient.post(`/api/v1/todos/${op.todoId}/completed`, body)
+      );
+      return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
+    }
+
+    // kind === "snooze"
+    if (op.listId) {
+      const serverTodos = await fetchServerTodosForOutbox(op.listId, accountAuth);
+      if (serverTodos !== null) {
+        const serverTask = findTodoInList(serverTodos, op.todoId);
+        if (!serverTask || serverTask.completed) {
+          return { op, status: "rejected" };
+        }
+        if (
+          op.expectedReminderAt !== undefined &&
+          (serverTask.reminderAt ?? null) !== (op.expectedReminderAt ?? null)
+        ) {
+          return { op, status: "rejected" };
+        }
+      }
+    }
+
+    const res = await executeWithAccountAuth(accountAuth, (extra) =>
+      extra
+        ? apiClient.put(`/api/v1/todos/${op.todoId}`, { reminderAt: op.payload.reminderAt }, extra)
+        : apiClient.put(`/api/v1/todos/${op.todoId}`, { reminderAt: op.payload.reminderAt })
+    );
+    let todo = res.data?.todo as TodoItem | undefined;
+    if (op.payload.reminderAt <= Date.now()) {
+      try {
+        const marked = await executeWithAccountAuth(accountAuth, (extra) =>
+          extra
+            ? apiClient.post(`/api/v1/todos/${op.todoId}/mark-reminder-sent`, undefined, extra)
+            : apiClient.post(`/api/v1/todos/${op.todoId}/mark-reminder-sent`)
+        );
+        if (marked.data?.todo) {
+          todo = marked.data.todo as TodoItem;
+        }
+      } catch {
+        // Non-fatal: snooze update already landed on the server.
+      }
+    }
+    return { op, status: "applied", todo };
+  } catch (err: unknown) {
+    const responseData = (
+      err as {
+        response?: {
+          status?: number;
+          data?: { code?: string; openSubtaskCount?: number; todo?: TodoItem };
+        };
+      }
+    )?.response;
+    const status = classifyOutboxReplayError(responseData?.status, responseData?.data?.code);
+    if (status === "open_subtasks") {
+      const countRaw = responseData?.data?.openSubtaskCount;
+      return {
+        op,
+        status: "open_subtasks",
+        ...(typeof countRaw === "number" && countRaw > 0 ? { openSubtaskCount: countRaw } : {}),
+      };
+    }
+    if (status === "conflict") {
+      return {
+        op,
+        status: "conflict",
+        ...(responseData?.data?.todo ? { todo: responseData.data.todo } : {}),
+      };
+    }
+    return { op, status };
+  }
+}
+
+/**
+ * Reconciles React Query caches, native calendar events, widgets, and open-subtask
+ * notifications across ALL terminal replay outcomes (`applied`, `conflict`, `rejected`,
+ * `open_subtasks`) for the active account (#300 item 2).
+ */
+export async function reconcileOutboxOutcomes(
+  outcomes: readonly OutboxReplayOutcome[],
+  options?: {
+    queryClient?: QueryClient;
+    syncWidgets?: () => Promise<void>;
+    skipOpenSubtaskNotify?: boolean;
+  }
+): Promise<void> {
+  if (outcomes.length === 0) return;
+
+  const queryClient = options?.queryClient;
+  const activeStore = await readMobileAccountStore().catch(() => null);
+  const activeAccountId = activeStore?.activeUserId;
+  const isForActiveAccount = (op: OutboxOp) =>
+    !op.accountUserId || !activeAccountId || op.accountUserId === activeAccountId;
+
+  const listsToRefresh = new Set<string>();
+  const calendarTodos: TodoItem[] = [];
+  const openSubtaskOutcomes: Extract<OutboxReplayOutcome, { status: "open_subtasks" }>[] = [];
+  let hasActiveTerminalOutcome = false;
+
+  for (const outcome of outcomes) {
+    if (outcome.status === "retry") continue;
+    const forActive = isForActiveAccount(outcome.op);
+
+    if (outcome.status === "open_subtasks") {
+      openSubtaskOutcomes.push(outcome);
+    }
+
+    if (!forActive) continue;
+    hasActiveTerminalOutcome = true;
+
+    const listId =
+      (outcome.status === "applied" || outcome.status === "conflict" || outcome.status === "open_subtasks"
+        ? outcome.todo?.listId
+        : undefined) ?? outcome.op.listId;
+    if (listId) {
+      listsToRefresh.add(listId);
+    }
+
+    if ((outcome.status === "applied" || outcome.status === "conflict") && outcome.todo) {
+      const syncedTodo = outcome.todo;
+      calendarTodos.push(syncedTodo);
+      patchTodoInQueryCaches(queryClient, listId, syncedTodo.id, (item) => ({
+        ...item,
+        ...syncedTodo,
+        subtasks: item.subtasks,
+      }));
+      queryClient?.invalidateQueries({
+        queryKey: ["todo-completions", syncedTodo.id],
+        refetchType: "all",
+      });
+    }
+  }
+
+  if (queryClient && listsToRefresh.size > 0) {
+    for (const listId of listsToRefresh) {
+      queryClient.invalidateQueries({ queryKey: ["todos", listId], refetchType: "all" });
+      queryClient.invalidateQueries({ queryKey: ["list_meta", listId], refetchType: "all" });
+    }
+    queryClient.invalidateQueries({ queryKey: ["lists"] });
+  }
+
+  if (calendarTodos.length > 0) {
+    await reconcileTasksWithNativeCalendar(
+      calendarTodos,
+      queryClient ? (listId) => getCachedListName(queryClient, listId) : undefined
+    ).catch(() => 0);
+  }
+
+  if (hasActiveTerminalOutcome && options?.syncWidgets) {
+    await options.syncWidgets().catch(() => {});
+  }
+
+  if (!options?.skipOpenSubtaskNotify) {
+    for (const outcome of openSubtaskOutcomes) {
+      const listId = outcome.todo?.listId ?? outcome.op.listId;
+      const cachedTask =
+        outcome.todo ??
+        (listId
+          ? queryClient
+              ?.getQueryData<TodoItem[]>(["todos", listId])
+              ?.find((t) => t.id === outcome.op.todoId)
+          : undefined);
+      await notifyOpenSubtasksForTask({
+        todoId: outcome.op.todoId,
+        listId,
+        ...(outcome.op.accountUserId ? { accountUserId: outcome.op.accountUserId } : {}),
+        taskText: cachedTask?.text,
+        openCount: outcome.openSubtaskCount,
+        ...(outcome.op.kind === "complete" && outcome.op.payload.source === "widget"
+          ? {}
+          : { openInAppIfActive: isForActiveAccount(outcome.op) }),
+      });
+    }
+  }
+}
+
+/**
+ * Drains and replays all queued ops from `SYNX_OFFLINE_OUTBOX` (migrating legacy
+ * `SYNX_PENDING_NOTIFICATION_OPS` automatically) and reconciles all terminal outcomes.
+ */
+export async function drainOfflineOutbox(
+  queryClient?: QueryClient,
+  options?: { syncWidgets?: () => Promise<void> }
+): Promise<OutboxReplayOutcome[]> {
+  if (isDrainingOutbox) {
+    drainOutboxRequestedWhileBusy = true;
+    return [];
+  }
+
+  const allOutcomes: OutboxReplayOutcome[] = [];
+  isDrainingOutbox = true;
+  try {
+    do {
+      drainOutboxRequestedWhileBusy = false;
+
+      const snapshot = await withOutboxQueueLock(() => readOfflineOutboxOps());
+      if (snapshot.length === 0) continue;
+
+      const reconciled = reconcileOutboxOps(snapshot);
+      const outcomes: OutboxReplayOutcome[] = [];
+      for (const op of reconciled) {
+        outcomes.push(await replayOutboxOp(op));
+      }
+      allOutcomes.push(...outcomes);
+
+      const handledKeys = new Set(
+        outcomes
+          .filter((o) => o.status !== "retry")
+          .map((o) => `${o.op.accountUserId ?? ""}::${o.op.todoId}`)
+      );
+      const handled = snapshot.filter((op) =>
+        handledKeys.has(`${op.accountUserId ?? ""}::${op.todoId}`)
+      );
+
+      if (handled.length > 0) {
+        await withOutboxQueueLock(async () => {
+          const latest = await readOfflineOutboxOps();
+          await writeOfflineOutboxOps(removeHandledOutboxOps(latest, handled));
+        });
+      }
+
+      await reconcileOutboxOutcomes(outcomes, {
+        queryClient,
+        syncWidgets: options?.syncWidgets,
+      });
+    } while (drainOutboxRequestedWhileBusy);
+  } catch (e) {
+    console.warn("[offlineOutbox] Error draining offline outbox:", e);
+  } finally {
+    isDrainingOutbox = false;
+  }
+  return allOutcomes;
+}

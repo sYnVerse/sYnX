@@ -9,6 +9,7 @@ import {
   QUICK_PICK_DURATION_MINUTES,
   SubtaskCompletionAction,
   TodoItem,
+  UPDATED_ON_ANOTHER_DEVICE_MESSAGE,
   applySetCompletedLocal,
   applySetCompletedWithSubtasksLocal,
   formatRescheduledToast,
@@ -16,6 +17,8 @@ import {
   getIncompleteSubtasks,
   isRecurring,
   shouldPromptSubtaskCompletion,
+  type SetTodoCompletedBaseFields,
+  type UndoRepeatBaseFields,
 } from "../shared";
 import { type ToastAction, useToast } from "../context/ToastContext";
 import { useTheme } from "../context/ThemeContext";
@@ -28,9 +31,10 @@ export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
 
 function promptOpenSubtasksAlert(
   openCount: number,
-  onSelectAction: (action: SubtaskCompletionAction) => void
+  onSelectAction: (action: SubtaskCompletionAction) => void,
+  pendingDeleteCount = 0
 ): void {
-  const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount));
+  const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount), pendingDeleteCount);
   Alert.alert(
     prompt.title,
     prompt.message,
@@ -226,6 +230,7 @@ type SetCompletedVars = {
   completed: boolean;
   subtaskAction?: SubtaskCompletionAction;
   expectedReminderAt?: number | null;
+  baseFields?: SetTodoCompletedBaseFields;
 };
 type SetCompletedResult = {
   todo: TodoItem;
@@ -274,9 +279,28 @@ export function useSetTodoCompleted(listId: string | undefined) {
   );
 
   const undoRepeat = useCallback(
-    async (todoId: string, completionId?: string) => {
+    async (todoId: string, completionId?: string, explicitBaseFields?: UndoRepeatBaseFields) => {
       try {
-        const res = await apiClient.post(`/api/v1/todos/${todoId}/undo-repeat`, completionId ? { completionId } : {});
+        let baseFields = explicitBaseFields;
+        if (!baseFields && listId) {
+          const cached = findTodoInCache(
+            queryClient.getQueryData<TodoItem[]>(["todos", listId]),
+            todoId
+          );
+          if (cached) {
+            baseFields = {
+              completed: Boolean(cached.completed),
+              reminderAt: cached.reminderAt ?? null,
+              reminderSent: Boolean(cached.reminderSent),
+              startedAt: cached.startedAt ?? null,
+            };
+          }
+        }
+        const body = {
+          ...(completionId ? { completionId } : {}),
+          ...(baseFields ? { baseFields } : {}),
+        };
+        const res = await apiClient.post(`/api/v1/todos/${todoId}/undo-repeat`, body);
         const data = res.data as { todo?: TodoItem; undone?: boolean } | undefined;
         const restored = data?.todo;
         if (listId && restored) {
@@ -295,10 +319,32 @@ export function useSetTodoCompleted(listId: string | undefined) {
           showSuccess("Undid repeat completion");
         }
       } catch (err) {
+        if (
+          axios.isAxiosError(err) &&
+          err.response?.status === 409 &&
+          (err.response?.data as { code?: unknown } | undefined)?.code === "version_conflict"
+        ) {
+          const serverTodo = (err.response?.data as { todo?: TodoItem } | undefined)?.todo;
+          if (listId && serverTodo) {
+            queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+              patchTodosCache(old, serverTodo.id, (item) => ({
+                ...item,
+                ...serverTodo,
+                subtasks: item.subtasks ?? serverTodo.subtasks,
+              }))
+            );
+            const listName = getCachedListName(queryClient, serverTodo.listId);
+            syncTaskToNativeCalendar(serverTodo, { listName }).catch(() => {});
+          } else if (listId) {
+            queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
+          }
+          showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+          return;
+        }
         showError(formatRollbackError(err));
       }
     },
-    [listId, queryClient, showError, showSuccess]
+    [listId, queryClient, showError, showSuccess, showToast]
   );
 
   const mutation = useMutation<
@@ -312,11 +358,13 @@ export function useSetTodoCompleted(listId: string | undefined) {
       completed,
       subtaskAction,
       expectedReminderAt,
+      baseFields,
     }: SetCompletedVars) => {
       const body = {
         completed,
         ...(subtaskAction ? { subtaskAction } : {}),
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+        ...(baseFields ? { baseFields } : {}),
       };
       const res = await apiClient.post(`/api/v1/todos/${id}/completed`, body);
       return res.data as SetCompletedResult;
@@ -402,6 +450,28 @@ export function useSetTodoCompleted(listId: string | undefined) {
       }
       if (listId && hadOverlapByIdRef.current.get(vars.id)) {
         needsReconcileRef.current = true;
+      }
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.status === 409 &&
+        (error.response?.data as { code?: unknown } | undefined)?.code === "version_conflict"
+      ) {
+        const serverTodo = (error.response?.data as { todo?: TodoItem } | undefined)?.todo;
+        if (listId && serverTodo) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, serverTodo.id, (item) => ({
+              ...item,
+              ...serverTodo,
+              subtasks: item.subtasks ?? serverTodo.subtasks,
+            }))
+          );
+          const listName = getCachedListName(queryClient, serverTodo.listId);
+          syncTaskToNativeCalendar(serverTodo, { listName }).catch(() => {});
+        } else if (listId) {
+          needsReconcileRef.current = true;
+        }
+        showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+        return;
       }
       if (
         axios.isAxiosError(error) &&
@@ -509,12 +579,18 @@ export function useSetTodoCompleted(listId: string | undefined) {
       if (data?.rescheduled && data.todo?.reminderAt) {
         const actions: ToastAction[] = [...quickPickActions];
         if (completion) {
+          const undoBase: UndoRepeatBaseFields = {
+            completed: Boolean(data.todo.completed),
+            reminderAt: data.todo.reminderAt ?? null,
+            reminderSent: Boolean(data.todo.reminderSent),
+            startedAt: data.todo.startedAt ?? null,
+          };
           actions.push({
             label: "Undo",
             testID: "toast-undo-repeat",
             variant: "ghost",
             onPress: () => {
-              void undoRepeat(data.todo.id, completion.id);
+              void undoRepeat(data.todo.id, completion.id, undoBase);
             },
           });
         }
@@ -567,7 +643,10 @@ export function useSetTodoCompleted(listId: string | undefined) {
     (
       todo: Pick<TodoItem, "id" | "completed"> &
         Partial<
-          Pick<TodoItem, "parentId" | "pendingDelete" | "recurrence" | "reminderAt" | "subtasks">
+          Pick<
+            TodoItem,
+            "parentId" | "pendingDelete" | "recurrence" | "reminderAt" | "startedAt" | "subtasks"
+          >
         >,
       completed?: boolean
     ) => {
@@ -599,13 +678,37 @@ export function useSetTodoCompleted(listId: string | undefined) {
         }
       }
 
+      const buildBaseFields = (): SetTodoCompletedBaseFields => {
+        const repeating = isRecurring(todo.recurrence);
+        return {
+          completed: Boolean(todo.completed),
+          startedAt: todo.startedAt ?? null,
+          ...(repeating
+            ? {
+                reminderAt: todo.reminderAt ?? null,
+                recurrence: todo.recurrence ?? "none",
+              }
+            : {}),
+        };
+      };
+
       if (shouldPromptSubtaskCompletion(todo, desired, cachedTodos)) {
-        const incompleteCount = getIncompleteSubtasks(todo, cachedTodos).length;
-        promptOpenSubtasksAlert(incompleteCount, (subtaskAction) => {
-          if (inFlightDesiredByIdRef.current.get(todo.id) === true) return;
-          inFlightDesiredByIdRef.current.set(todo.id, true);
-          mutation.mutate({ id: todo.id, completed: true, subtaskAction });
-        });
+        const incompleteSubtasks = getIncompleteSubtasks(todo, cachedTodos);
+        const pendingDeleteCount = incompleteSubtasks.filter((st) => st.pendingDelete).length;
+        promptOpenSubtasksAlert(
+          incompleteSubtasks.length,
+          (subtaskAction) => {
+            if (inFlightDesiredByIdRef.current.get(todo.id) === true) return;
+            inFlightDesiredByIdRef.current.set(todo.id, true);
+            mutation.mutate({
+              id: todo.id,
+              completed: true,
+              subtaskAction,
+              baseFields: buildBaseFields(),
+            });
+          },
+          pendingDeleteCount
+        );
         return;
       }
 
@@ -616,6 +719,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         id: todo.id,
         completed: desired,
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+        baseFields: buildBaseFields(),
       });
     },
     [hapticsEnabled, listId, mutation, queryClient, showError]

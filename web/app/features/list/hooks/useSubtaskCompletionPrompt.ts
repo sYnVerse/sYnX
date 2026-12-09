@@ -13,6 +13,7 @@ import { useOptimisticField } from "./useOptimisticField";
 export interface SubtaskPromptState {
   todo: Todo;
   incompleteCount: number;
+  pendingDeleteCount?: number;
 }
 
 interface UseSubtaskCompletionPromptOptions {
@@ -83,8 +84,14 @@ export function useSubtaskCompletionPrompt({
       if (!shouldPromptSubtaskCompletion(todo, nextCompleted, candidates)) {
         return false;
       }
-      const incompleteCount = getIncompleteSubtasks(todo, candidates).length;
-      setPromptState({ todo, incompleteCount });
+      const incompleteSubtasks = getIncompleteSubtasks(todo, candidates);
+      const incompleteCount = incompleteSubtasks.length;
+      const pendingDeleteCount = incompleteSubtasks.filter((item) => item.pendingDelete).length;
+      setPromptState({
+        todo,
+        incompleteCount,
+        ...(pendingDeleteCount > 0 ? { pendingDeleteCount } : {}),
+      });
       return true;
     },
     [optimisticTodos, fetchers]

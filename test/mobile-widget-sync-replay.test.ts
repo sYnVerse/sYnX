@@ -159,6 +159,11 @@ vi.mock(
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
   secureSessionStore: { getAccessToken: mocks.getAccessToken },
+  readMobileAccountStore: vi.fn(async () => ({ activeUserId: null, accounts: [] })),
+  resolveAccountRequestAuth: vi.fn(async () => ({ isNonActiveAccount: false })),
+  executeWithAccountAuth: vi.fn(async (_auth: unknown, fn: (cfg?: unknown) => Promise<unknown>) =>
+    fn(undefined)
+  ),
 }));
 vi.mock("../mobile/src/services/calendar", () => ({
   reconcileTasksWithNativeCalendar: vi.fn(async () => 0),

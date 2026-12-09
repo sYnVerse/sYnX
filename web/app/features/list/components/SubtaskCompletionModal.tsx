@@ -13,7 +13,9 @@ export function SubtaskCompletionModal({
   onConfirm,
   onCancel,
 }: SubtaskCompletionModalProps) {
-  const copy = prompt ? formatSubtaskCompletionPrompt(prompt.incompleteCount) : null;
+  const copy = prompt
+    ? formatSubtaskCompletionPrompt(prompt.incompleteCount, prompt.pendingDeleteCount ?? 0)
+    : null;
 
   return (
     <WebModal
