@@ -31,7 +31,7 @@ export function CurrentListWidget(
   // title a width that leaves room for both, and use a compact "+" button
   // when the widget is narrow.
   const widgetWidth = environment?.width ?? 300;
-  const isNarrowHeader = widgetWidth < 240;
+  const isNarrowHeader = widgetWidth < 241;
   const countLabel = `${props.doneCount}/${props.totalCount}`;
   const countWidth = countLabel.length * 7 + 12;
   const addButtonWidth = props.canEdit ? (isNarrowHeader ? 36 : 64) : 0;
@@ -108,7 +108,7 @@ export function CurrentListWidget(
               color={textPrimary}
               maxLines={1}
             >
-              {`${props.categoryEmoji || '📋'} ${props.listTitle || 'My Tasks'}`}
+              {`${props.categoryEmoji || 'ðŸ“‹'} ${props.listTitle || 'My Tasks'}`}
             </Text>
             {props.ownershipLabel && props.ownershipLabel !== 'Yours' ? (
               <Box
@@ -168,7 +168,7 @@ export function CurrentListWidget(
           verticalArrangement="center"
         >
           <Text style={{ fontSize: 14, fontWeight: '500' }} color={textMuted}>
-            All caught up! 🎉
+            All caught up! ðŸŽ‰
           </Text>
           {props.canEdit ? (
             <Button
@@ -273,7 +273,7 @@ export function CurrentListWidget(
                         contentAlignment="center"
                       >
                         <Text style={{ fontSize: 12, fontWeight: 'bold' }} color="#FFFFFF">
-                          ✓
+                          âœ“
                         </Text>
                       </Box>
                     </Box>
@@ -444,12 +444,12 @@ export function CurrentListWidget(
                           <Row verticalAlignment="center">
                             {task.isRunning ? (
                               <Text style={{ fontSize: 10, fontWeight: 'bold' }} color={accent} maxLines={1}>
-                                {task.subtaskProgress || task.reminderLabel ? '⏱ · ' : '⏱'}
+                                {task.subtaskProgress || task.reminderLabel ? 'â± Â· ' : 'â±'}
                               </Text>
                             ) : null}
                             {task.subtaskProgress ? (
                               <Text style={{ fontSize: 10 }} color={textMuted} maxLines={1}>
-                                {task.reminderLabel ? `${task.subtaskProgress} · ` : task.subtaskProgress}
+                                {task.reminderLabel ? `${task.subtaskProgress} Â· ` : task.subtaskProgress}
                               </Text>
                             ) : null}
                             {task.reminderLabel ? (
@@ -509,12 +509,12 @@ export function CurrentListWidget(
                       <Row verticalAlignment="center">
                         {task.isRunning ? (
                           <Text style={{ fontSize: 10, fontWeight: 'bold' }} color={accent} maxLines={1}>
-                            {task.subtaskProgress || task.reminderLabel ? '⏱ · ' : '⏱'}
+                            {task.subtaskProgress || task.reminderLabel ? 'â± Â· ' : 'â±'}
                           </Text>
                         ) : null}
                         {task.subtaskProgress ? (
                           <Text style={{ fontSize: 10 }} color={textMuted} maxLines={1}>
-                            {task.reminderLabel ? `${task.subtaskProgress} · ` : task.subtaskProgress}
+                            {task.reminderLabel ? `${task.subtaskProgress} Â· ` : task.subtaskProgress}
                           </Text>
                         ) : null}
                         {task.reminderLabel ? (
@@ -545,7 +545,7 @@ export function CurrentListWidget(
 export const initialSnapshot: ListWidgetSnapshot = {
   listId: '',
   listTitle: 'sYnX',
-  categoryEmoji: '📋',
+  categoryEmoji: 'ðŸ“‹',
   canEdit: false,
   isOwner: true,
   ownershipLabel: '',
