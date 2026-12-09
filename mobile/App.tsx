@@ -1,3 +1,4 @@
+// ci cache-hit benchmark run 4
 import React, { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
