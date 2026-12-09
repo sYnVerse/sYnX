@@ -58,7 +58,11 @@ export interface TodoItemProps {
   canEdit?: boolean;
   onNotify?: (message: string) => void;
   onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
-  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number) => void;
+  onOpenSubtasksError?: (
+    todo: Todo,
+    openSubtaskCount: number,
+    pendingDeleteCount?: number
+  ) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -201,6 +205,7 @@ export function TodoItem({
       error?: string;
       code?: string;
       openSubtaskCount?: number;
+      pendingDeleteCount?: number;
     }
   >({
     serverValue: todo.completed,
@@ -208,7 +213,7 @@ export function TodoItem({
     onError: onNotify,
     onErrorData: (data) => {
       if (data.code === "open_subtasks" && onOpenSubtasksError) {
-        onOpenSubtasksError(todo, data.openSubtaskCount ?? 1);
+        onOpenSubtasksError(todo, data.openSubtaskCount ?? 1, data.pendingDeleteCount);
         return true;
       }
       return false;

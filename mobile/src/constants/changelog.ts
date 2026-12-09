@@ -6,6 +6,25 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-08",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
+      },
+      {
+        type: "FIX",
+        text: "Offline reminder snoozes no longer overwrite tasks you already finished or rescheduled on another device, and widgets now stay up to date when an offline action is skipped.",
+      },
+      {
+        type: "FIX",
+        text: "Fixed rare multi-device issues where undoing a repeating task, reordering a list, or starting a timer could conflict with changes made on another device.",
+      },
+    ],
+  },
+  {
+    version: "v4.2.0",
     date: "2026-12-06",
     title: "What's new?",
     changes: [

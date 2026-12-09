@@ -380,7 +380,11 @@ describe("web subtask completion prompt (#213)", () => {
 
     const intercepted = hookResult.maybePromptForCompletion(parent, true);
     expect(intercepted).toBe(true);
-    expect(hookResult.promptState).toEqual({ todo: parent, incompleteCount: 1 });
+    expect(hookResult.promptState).toEqual({
+      todo: parent,
+      incompleteCount: 2,
+      pendingDeleteCount: 1,
+    });
 
     // Confirm Yes ("complete")
     hookResult.confirmSubtaskCompletion("complete");
@@ -390,7 +394,7 @@ describe("web subtask completion prompt (#213)", () => {
     expect(hookResult.optimisticTodos.find((t) => t.id === "p1")?.completed).toBe(true);
     expect(hookResult.optimisticTodos.find((t) => t.id === "s1")?.completed).toBe(true);
     expect(hookResult.optimisticTodos.find((t) => t.id === "s2")?.completed).toBe(true);
-    expect(hookResult.optimisticTodos.find((t) => t.id === "s3")?.completed).toBe(false);
+    expect(hookResult.optimisticTodos.find((t) => t.id === "s3")?.completed).toBe(true);
 
     const fetcherState = fetcherMocks.fetchers.get("todo-subtask-completion")!;
     expect(fetcherState.submitCalls[0]).toEqual({
@@ -492,7 +496,14 @@ describe("web subtask completion prompt (#213)", () => {
 
     expect(hookResult.maybePromptForCompletion(soloParent, true)).toBe(false);
     expect(hookResult.maybePromptForCompletion(onlyDoneSubParent, true)).toBe(false);
-    expect(hookResult.maybePromptForCompletion(pendingSubParent, true)).toBe(false);
+    // Pending-delete subtasks still count as open until owner approves deletion (#300 item 9).
+    expect(hookResult.maybePromptForCompletion(pendingSubParent, true)).toBe(true);
+    expect(hookResult.promptState).toEqual({
+      todo: pendingSubParent,
+      incompleteCount: 1,
+      pendingDeleteCount: 1,
+    });
+    hookResult.cancelSubtaskCompletion();
     expect(hookResult.maybePromptForCompletion(recurringParent, true)).toBe(false);
     expect(hookResult.maybePromptForCompletion(recSub, true)).toBe(false);
     expect(hookResult.maybePromptForCompletion(completedParent, false)).toBe(false);
@@ -513,6 +524,40 @@ describe("web subtask completion prompt (#213)", () => {
       completed: true,
       subtaskAction: "promote",
     });
+  });
+
+  it("preserves server pendingDeleteCount when re-prompted after 409 open_subtasks (#302)", () => {
+    const parent = makeTodo({ id: "p1", text: "Parent" });
+    const staleOpenSub = makeTodo({
+      id: "s1",
+      text: "Open sub",
+      parentId: "p1",
+      pendingDelete: false,
+    });
+    mount([parent, staleOpenSub]);
+
+    // Simulate Web TodoItem / CalendarView 409 open_subtasks callback carrying server counts
+    hookResult.promptForOpenSubtasks(parent, 2, 1);
+    expect(hookResult.promptState).toEqual({
+      todo: parent,
+      incompleteCount: 2,
+      pendingDeleteCount: 1,
+    });
+
+    const copy = formatSubtaskCompletionPrompt(
+      hookResult.promptState!.incompleteCount,
+      hookResult.promptState!.pendingDeleteCount ?? 0
+    );
+    const tree = harness.runRender("modal-reprompt", () =>
+      SubtaskCompletionModal({
+        prompt: hookResult.promptState!,
+        onConfirm: vi.fn(),
+        onCancel: vi.fn(),
+      })
+    );
+    harness.flushEffects();
+    expect(textOf(tree)).toContain(copy.message);
+    expect(textOf(tree)).toContain("waiting for delete approval");
   });
 
   it("renders SubtaskCompletionModal with mobile-aligned copy and action buttons", () => {
@@ -620,7 +665,11 @@ describe("web subtask completion prompt (#213)", () => {
       completed: "true",
     });
     expect(guardRes.status).toBe(409);
-    expect(guardRes.data).toMatchObject({ code: "open_subtasks", openSubtaskCount: 1 });
+    expect(guardRes.data).toMatchObject({
+      code: "open_subtasks",
+      openSubtaskCount: 1,
+      pendingDeleteCount: 0,
+    });
 
     // Reopening a completed subtask under a completed parent is blocked with 409 parent_completed (#283)
     const reopenSub = await postSetCompleted({

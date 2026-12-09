@@ -28,7 +28,12 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
   }
   if (err instanceof OpenSubtasksError) {
     return Response.json(
-      { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
+      {
+        error: err.message,
+        code: err.code,
+        openSubtaskCount: err.openSubtaskCount,
+        pendingDeleteCount: err.pendingDeleteCount,
+      },
       { status: 409 }
     );
   }

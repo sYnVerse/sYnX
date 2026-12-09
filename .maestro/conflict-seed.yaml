@@ -1,0 +1,44 @@
+appId: io.christran.synx
+---
+# Creates a repeating task so CI can update its reminder via the local API as a
+# stand-in for a second device before quick-tap completion.
+- launchApp:
+    clearState: false
+    stopApp: false
+
+- extendedWaitUntil:
+    visible: "Lists"
+    timeout: 20000
+- tapOn: "Lists"
+
+- extendedWaitUntil:
+    visible: "Create list"
+    timeout: 15000
+- tapOn: "Create list"
+
+- tapOn: "e.g. Supermarket, French HW, Big Movies..."
+- inputText: "Conflict Sync List"
+- hideKeyboard
+- tapOn: "Create List"
+
+- scrollUntilVisible:
+    element: "Conflict Sync List"
+    direction: DOWN
+    speed: 70
+    timeout: 15000
+    centerElement: true
+- tapOn: "Conflict Sync List"
+
+- extendedWaitUntil:
+    visible: "Add task"
+    timeout: 15000
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Conflict Sync Task"
+- hideKeyboard
+- tapOn: "Recurrence Daily"
+- tapOn: "Create task"
+
+- extendedWaitUntil:
+    visible: "Conflict Sync Task"
+    timeout: 15000

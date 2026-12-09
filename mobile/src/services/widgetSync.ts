@@ -19,15 +19,13 @@ import {
   extractReplayableWidgetOps,
   reconcileWidgetPendingOps,
   toNativeWidgetProps,
-  classifyWidgetReplayError,
   removeHandledWidgetOps,
   mergePendingOpsIntoSnapshot,
   applyReplayedWidgetOpsToTodos,
   resolveTaskSortMode,
-  shouldPromptSubtaskCompletion,
-  getIncompleteSubtasks,
-  isRecurring,
+  fromWidgetPendingOp,
   type ListWidgetSnapshot,
+  type OutboxReplayOutcome,
   type TaskSortMode,
   type WidgetPendingOp,
   type WidgetReplayOutcome,
@@ -36,9 +34,7 @@ import {
   type TodoList,
 } from '../shared';
 import { apiClient, secureSessionStore } from '../api/client';
-import { reconcileTasksWithNativeCalendar } from './calendar';
-import { getCachedListName } from './listNames';
-import { notifyOpenSubtasksForTask } from './subtaskPromptNotification';
+import { reconcileOutboxOutcomes, replayOutboxOp } from './offlineOutbox';
 import {
   getTaskSortPreferences,
   loadTaskSortPreferences,
@@ -192,117 +188,13 @@ function clearHandledWidgetOps(
   widget.updateSnapshot(toNativeWidgetProps({ ...snap, tasks: nextTasks, pendingOps: remaining } as any));
 }
 
-/** Builds the API completion payload for a queued widget check-off op. */
-export function buildWidgetReplayPayload(op: WidgetPendingOp): {
-  completed: boolean;
-  completedAt: number;
-  source: 'widget';
-  opId?: string;
-  expectedReminderAt?: number | null;
-} {
-  return {
-    completed: op.completed,
-    completedAt: op.at,
-    source: 'widget',
-    ...(op.opId ? { opId: op.opId } : {}),
-    ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
-  };
-}
-
-const WIDGET_SERVER_CHECK_TIMEOUT_MS = 5000;
-
-function findTodoInServerList(todos: TodoItem[], todoId: string): TodoItem | undefined {
-  for (const item of todos) {
-    if (item.id === todoId) return item;
-    const nested = item.subtasks?.find((s) => s.id === todoId);
-    if (nested) return nested;
-  }
-  return undefined;
-}
-
-async function fetchServerTodosForWidget(listId: string): Promise<TodoItem[] | null> {
-  if (!listId) return null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller?.abort();
-        reject(new Error('Timed out'));
-      }, WIDGET_SERVER_CHECK_TIMEOUT_MS);
-    });
-    const res = await Promise.race([
-      apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
-        timeout: WIDGET_SERVER_CHECK_TIMEOUT_MS,
-        ...(controller ? { signal: controller.signal } : {}),
-      }),
-      timeout,
-    ]);
-    const todos = res?.data?.todos;
-    return Array.isArray(todos) ? (todos as TodoItem[]) : null;
-  } catch {
-    return null;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-/**
- * Sends one queued widget checkoff to the API after checking current server
- * state when reachable so open subtasks or already-finished tasks are respected.
- */
-async function replayWidgetOp(op: WidgetPendingOp): Promise<WidgetReplayOutcome> {
-  if (op.completed && op.listId) {
-    const serverTodos = await fetchServerTodosForWidget(op.listId);
-    if (serverTodos !== null) {
-      const serverTask = findTodoInServerList(serverTodos, op.todoId);
-      if (!serverTask) {
-        return { op, status: 'rejected' };
-      }
-      if (!isRecurring(serverTask.recurrence) && serverTask.completed) {
-        return { op, status: 'applied', todo: serverTask };
-      }
-      if (shouldPromptSubtaskCompletion(serverTask, true, serverTodos)) {
-        return {
-          op,
-          status: 'open_subtasks',
-          openSubtaskCount: getIncompleteSubtasks(serverTask, serverTodos).length,
-        };
-      }
-    }
-  }
-
-  try {
-    const res = await apiClient.post(
-      `/api/v1/todos/${op.todoId}/completed`,
-      buildWidgetReplayPayload(op)
-    );
-    return { op, status: 'applied', todo: res.data?.todo as TodoItem | undefined };
-  } catch (err: any) {
-    const status = classifyWidgetReplayError(
-      err?.response?.status,
-      err?.response?.data?.code
-    );
-    console.warn(`[widgetSync] Failed to replay widget op for todo ${op.todoId} (${status}):`, err?.message);
-    if (status === 'open_subtasks') {
-      const countRaw = err?.response?.data?.openSubtaskCount;
-      return {
-        op,
-        status: 'open_subtasks',
-        ...(typeof countRaw === 'number' && countRaw > 0 ? { openSubtaskCount: countRaw } : {}),
-      };
-    }
-    return { op, status };
-  }
-}
-
 /**
  * Replays every checkoff queued in the Current and Pinned list widgets
  * (stored in Android SharedPreferences and read with getSnapshot()).
  *
- * Each op carries the list it was tapped in, so a pinned list that isn't the
- * active list is updated in its own cache entry. Ops that fail for a temporary
- * reason stay queued for the next drain instead of being dropped.
+ * Routes replay and terminal reconciliation through the unified offline outbox
+ * while keeping Android Glance snapshot storage and the ~10-second undo window.
+ * Ops that fail for a temporary reason stay queued for the next drain.
  */
 export async function drainAndReplayPendingWidgetOps(
   queryClient?: QueryClient,
@@ -329,60 +221,57 @@ export async function drainAndReplayPendingWidgetOps(
 
       // Replay only the latest action per task, but clear every queued copy of it.
       const reconciled = reconcileWidgetPendingOps(allOps);
-      const outcomes: WidgetReplayOutcome[] = [];
-      for (const op of reconciled) {
-        outcomes.push(await replayWidgetOp(op));
+      const outboxOutcomes: OutboxReplayOutcome[] = [];
+      const widgetOutcomes: WidgetReplayOutcome[] = [];
+
+      for (const widgetOp of reconciled) {
+        const outboxOp = fromWidgetPendingOp(widgetOp);
+        const outcome = await replayOutboxOp(outboxOp);
+        outboxOutcomes.push(outcome);
+        if (outcome.status === 'applied') {
+          widgetOutcomes.push({ op: widgetOp, status: 'applied', todo: outcome.todo });
+        } else if (outcome.status === 'open_subtasks') {
+          widgetOutcomes.push({
+            op: widgetOp,
+            status: 'open_subtasks',
+            ...(outcome.openSubtaskCount ? { openSubtaskCount: outcome.openSubtaskCount } : {}),
+          });
+        } else if (outcome.status === 'retry') {
+          widgetOutcomes.push({ op: widgetOp, status: 'retry' });
+        } else {
+          widgetOutcomes.push({ op: widgetOp, status: 'rejected' });
+        }
       }
 
       const handledTodoIds = new Set(
-        outcomes.filter((o) => o.status !== 'retry').map((o) => o.op.todoId)
+        outboxOutcomes.filter((o) => o.status !== 'retry').map((o) => o.op.todoId)
       );
       const handled = allOps.filter((op) => handledTodoIds.has(op.todoId));
 
-      const openSubtaskOutcomes = outcomes.filter(
-        (o): o is Extract<WidgetReplayOutcome, { status: 'open_subtasks' }> =>
-          o.status === 'open_subtasks'
+      const restoreOpenSubtasksIds = new Set(
+        outboxOutcomes
+          .filter((o) => o.status === 'open_subtasks')
+          .map((o) => o.op.todoId)
       );
-      const restoreOpenSubtasksIds = new Set(openSubtaskOutcomes.map((o) => o.op.todoId));
 
       if (queryClient) {
-        const outcomesByList = new Map<string, WidgetReplayOutcome[]>();
-        const listsToRefresh = new Set<string>();
-        for (const outcome of outcomes) {
+        // Apply optimistic fallback patch for applied outcomes even when the server
+        // response omits `todo` (or before the background refetch settles).
+        const appliedByList = new Map<string, WidgetReplayOutcome[]>();
+        for (const outcome of widgetOutcomes) {
           if (outcome.status === 'applied') {
-            const list = outcomesByList.get(outcome.op.listId) ?? [];
+            const list = appliedByList.get(outcome.op.listId) ?? [];
             list.push(outcome);
-            outcomesByList.set(outcome.op.listId, list);
-            listsToRefresh.add(outcome.op.listId);
-          } else if (outcome.status === 'open_subtasks') {
-            listsToRefresh.add(outcome.op.listId);
+            appliedByList.set(outcome.op.listId, list);
           }
         }
-
-        for (const [listId, listOutcomes] of outcomesByList) {
-          // Update the cached tasks right away, so a widget rebuild from cache (or the
-          // list screen) can't bring the task back as open while the refetch runs.
+        for (const [listId, listOutcomes] of appliedByList) {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             applyReplayedWidgetOpsToTodos(old, listOutcomes)
           );
           queryClient.setQueryData<TodoItem[]>(['active_list_todos_preview', listId], (old) =>
             applyReplayedWidgetOpsToTodos(old, listOutcomes)
           );
-          for (const outcome of listOutcomes) {
-            queryClient.invalidateQueries({
-              queryKey: ['todo-completions', outcome.op.todoId],
-              refetchType: 'all',
-            });
-          }
-        }
-        for (const listId of listsToRefresh) {
-          // refetchType 'all' also refreshes lists that aren't on screen, such as a
-          // pinned list that isn't the active list.
-          queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
-          queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
-        }
-        if (listsToRefresh.size > 0) {
-          queryClient.invalidateQueries({ queryKey: ['lists'] });
         }
       }
 
@@ -395,28 +284,16 @@ export async function drainAndReplayPendingWidgetOps(
         restoreOpenSubtasksIds,
       });
 
-      for (const outcome of openSubtaskOutcomes) {
-        const cachedList = queryClient?.getQueryData<TodoItem[]>(['todos', outcome.op.listId]);
-        const cachedTask = cachedList?.find((t) => t.id === outcome.op.todoId);
-        await notifyOpenSubtasksForTask({
-          todoId: outcome.op.todoId,
-          listId: outcome.op.listId,
-          taskText: cachedTask?.text,
-          openCount: outcome.openSubtaskCount,
-        });
-      }
-
-      // Widget checkoffs skip the in-app calendar code, so apply them to the device
-      // calendar here (also runs from the background task, without a query cache).
-      const appliedTodos = outcomes.flatMap((o) =>
-        o.status === 'applied' && o.todo ? [o.todo] : []
+      const hasRejectedOrConflict = outboxOutcomes.some(
+        (o) => o.status === 'rejected' || o.status === 'conflict'
       );
-      if (appliedTodos.length > 0) {
-        await reconcileTasksWithNativeCalendar(
-          appliedTodos,
-          queryClient ? (listId) => getCachedListName(queryClient, listId) : undefined
-        ).catch(() => 0);
-      }
+      await reconcileOutboxOutcomes(outboxOutcomes, {
+        queryClient,
+        // Trigger widget refresh when rejected/conflict outcomes stale-out cached rows.
+        syncWidgets: hasRejectedOrConflict
+          ? () => syncAllWidgets(queryClient, options)
+          : undefined,
+      });
     } while (drainRequestedWhileBusy);
   } catch (e) {
     console.warn('[widgetSync] Error draining widget pending ops:', e);

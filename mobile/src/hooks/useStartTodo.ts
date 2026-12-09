@@ -1,9 +1,15 @@
 import { useCallback, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import axios from "axios";
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 import { apiClient } from "../api/client";
-import { applyStartTodoLocal, type TodoItem } from "../shared";
+import {
+  UPDATED_ON_ANOTHER_DEVICE_MESSAGE,
+  applyStartTodoLocal,
+  isRecurring,
+  type TodoItem,
+} from "../shared";
 import { useToast } from "../context/ToastContext";
 import { useTheme } from "../context/ThemeContext";
 import { triggerErrorHaptic } from "../utils/feedback";
@@ -20,7 +26,13 @@ import {
 } from "./useSetTodoCompleted";
 
 type StartTodoVars =
-  | { id: string; action: "start"; startedAt: number; baseStartedAt?: number | null }
+  | {
+      id: string;
+      action: "start";
+      startedAt: number;
+      baseStartedAt?: number | null;
+      expectedReminderAt?: number | null;
+    }
   | { id: string; action: "cancel"; baseStartedAt?: number | null };
 
 type StartTodoResult = {
@@ -36,7 +48,7 @@ type StartTodoContext = { seq: number; completionEpoch: number };
  */
 export function useStartTodo(listId: string | undefined) {
   const queryClient = useQueryClient();
-  const { showError } = useToast();
+  const { showError, showToast } = useToast();
   const { hapticsEnabled } = useTheme();
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
   const seqByIdRef = useRef<Map<string, number>>(new Map());
@@ -54,10 +66,18 @@ export function useStartTodo(listId: string | undefined) {
   >({
     mutationFn: async (vars: StartTodoVars) => {
       if (vars.action === "start") {
+        const baseFields: { startedAt?: number | null; reminderAt?: number | null } = {};
+        if (vars.baseStartedAt !== undefined) {
+          baseFields.startedAt = vars.baseStartedAt;
+        }
+        if (vars.expectedReminderAt !== undefined) {
+          baseFields.reminderAt = vars.expectedReminderAt;
+        }
         const res = await apiClient.post(`/api/v1/todos/${vars.id}/start`, {
           startedAt: vars.startedAt,
-          ...(vars.baseStartedAt !== undefined
-            ? { baseFields: { startedAt: vars.baseStartedAt } }
+          ...(Object.keys(baseFields).length > 0 ? { baseFields } : {}),
+          ...(vars.expectedReminderAt !== undefined
+            ? { expectedReminderAt: vars.expectedReminderAt }
             : {}),
         });
         return res.data as StartTodoResult;
@@ -123,6 +143,26 @@ export function useStartTodo(listId: string | undefined) {
       if (context?.completionEpoch !== getTaskCompletionEpoch(queryClient, listId, vars.id)) {
         return;
       }
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.status === 409 &&
+        (error.response?.data as { code?: unknown } | undefined)?.code === "version_conflict"
+      ) {
+        const serverTodo = (error.response?.data as { todo?: TodoItem } | undefined)?.todo;
+        if (listId && serverTodo) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, serverTodo.id, (item) => ({
+              ...item,
+              ...serverTodo,
+              subtasks: item.subtasks ?? serverTodo.subtasks,
+            }))
+          );
+        } else {
+          needsReconcileRef.current = true;
+        }
+        showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+        return;
+      }
       const baseline = baselineByIdRef.current.get(vars.id);
       if (listId && baseline) {
         restoreTodoInCache(queryClient, listId, vars.id, baseline);
@@ -174,45 +214,73 @@ export function useStartTodo(listId: string | undefined) {
     },
   });
 
-  const getCachedStartedAt = useCallback(
-    (id: string): number | null | undefined => {
+  const getCachedTodo = useCallback(
+    (id: string): TodoItem | undefined => {
       if (!listId) return undefined;
       const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
-      const cached = findTodoInCache(listSnapshot, id);
-      return cached ? (cached.startedAt ?? null) : undefined;
+      return findTodoInCache(listSnapshot, id);
     },
     [listId, queryClient]
   );
 
   const startTodo = useCallback(
-    (id: string, startedAt: number, baseStartedAt?: number | null) => {
+    (
+      id: string,
+      startedAt: number,
+      baseStartedAt?: number | null,
+      expectedReminderAt?: number | null
+    ) => {
       if (isTempTodoId(id)) return;
-      const resolvedBase = baseStartedAt !== undefined ? baseStartedAt : getCachedStartedAt(id);
-      mutation.mutate({ id, action: "start", startedAt, baseStartedAt: resolvedBase });
+      const cached = getCachedTodo(id);
+      const resolvedBase =
+        baseStartedAt !== undefined ? baseStartedAt : cached ? (cached.startedAt ?? null) : undefined;
+      const resolvedExpectedReminderAt =
+        expectedReminderAt !== undefined
+          ? expectedReminderAt
+          : cached && isRecurring(cached.recurrence)
+            ? (cached.reminderAt ?? null)
+            : undefined;
+      mutation.mutate({
+        id,
+        action: "start",
+        startedAt,
+        baseStartedAt: resolvedBase,
+        ...(resolvedExpectedReminderAt !== undefined
+          ? { expectedReminderAt: resolvedExpectedReminderAt }
+          : {}),
+      });
     },
-    [getCachedStartedAt, mutation]
+    [getCachedTodo, mutation]
   );
 
   const cancelStartTodo = useCallback(
     (id: string, baseStartedAt?: number | null) => {
       if (isTempTodoId(id)) return;
-      const resolvedBase = baseStartedAt !== undefined ? baseStartedAt : getCachedStartedAt(id);
+      const cached = getCachedTodo(id);
+      const resolvedBase =
+        baseStartedAt !== undefined ? baseStartedAt : cached ? (cached.startedAt ?? null) : undefined;
       mutation.mutate({ id, action: "cancel", baseStartedAt: resolvedBase });
     },
-    [getCachedStartedAt, mutation]
+    [getCachedTodo, mutation]
   );
 
   const toggleStartTodo = useCallback(
-    (todo: Pick<TodoItem, "id" | "startedAt">, startedAt: number) => {
+    (
+      todo: Pick<TodoItem, "id" | "startedAt"> &
+        Partial<Pick<TodoItem, "recurrence" | "reminderAt">>,
+      startedAt: number
+    ) => {
       if (isTempTodoId(todo.id)) return;
       if (todo.startedAt != null) {
         mutation.mutate({ id: todo.id, action: "cancel", baseStartedAt: todo.startedAt });
       } else {
+        const expectedReminderAt = isRecurring(todo.recurrence) ? (todo.reminderAt ?? null) : undefined;
         mutation.mutate({
           id: todo.id,
           action: "start",
           startedAt,
           baseStartedAt: todo.startedAt ?? null,
+          ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         });
       }
     },

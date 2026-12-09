@@ -97,6 +97,33 @@ appId: io.christran.synx
     timeout: 15000
 - assertVisible: "Account One Task"
 
+# Switch to Account 2 and back to Account 1, verifying each account's tasks load
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "mobile-e2e-2@e2e.local"
+    direction: DOWN
+    speed: 50
+    timeout: 45000
+    centerElement: true
+- tapOn: "mobile-e2e-2@e2e.local"
+- extendedWaitUntil:
+    visible: "Account Two Task"
+    timeout: 15000
+- assertVisible: "Account Two Task"
+
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "user_mobile_e2e@e2e.local"
+    direction: DOWN
+    speed: 50
+    timeout: 45000
+    centerElement: true
+- tapOn: "user_mobile_e2e@e2e.local"
+- extendedWaitUntil:
+    visible: "Account One Task"
+    timeout: 15000
+- assertVisible: "Account One Task"
+
 # Sign out Account 1 (2 remaining: Account 2 & Account 3) -> Choose an account screen
 - tapOn: "Settings"
 - scrollUntilVisible:

@@ -653,7 +653,8 @@ describe("widget check-off on a task with open subtasks opens the app to ask (#2
     expect(byId.get("p-daily")?.hasOpenSubtasks).toBe(true);
     expect(byId.get("p-plain")?.hasOpenSubtasks).toBeUndefined();
     expect(byId.get("p-finished-parent")?.hasOpenSubtasks).toBeUndefined();
-    expect(byId.get("p-deleting-parent")?.hasOpenSubtasks).toBeUndefined();
+    // Pending-delete subtasks still count as open until the owner approves deletion (#300 item 9).
+    expect(byId.get("p-deleting-parent")?.hasOpenSubtasks).toBe(true);
     // Survives the native bridge (no undefined fields) and the Up Next view.
     expect(toNativeWidgetProps(snap).tasks.find((t) => t.id === "p-parent")?.hasOpenSubtasks).toBe(true);
     const upNext = buildUpNextWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });

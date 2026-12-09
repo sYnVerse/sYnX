@@ -1,8 +1,23 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.1.0";
+export const WEB_VERSION = "v7.0.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.0.0",
+    date: "2026-12-08",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
+      },
+      {
+        type: "FIX",
+        text: "Fixed rare multi-device and shared-list issues where undoing a repeating task, reordering a list, or completing subtasks could conflict with changes made on another device.",
+      },
+    ],
+  },
   {
     version: "v6.1.0",
     date: "2026-12-04",
