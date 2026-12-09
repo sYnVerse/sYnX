@@ -5,34 +5,49 @@ name: Mobile E2E (Maestro)
 # credits consumed, never touches production or remote D1).
 #
 # Architecture:
-# - Triggers on every pull_request (no trigger-level paths filter), push to main,
-#   and manual workflow_dispatch so the required "Mobile E2E (Maestro)" check
-#   always reports on every PR.
+# - Triggers on every pull_request (no trigger-level paths filter), push to main
+#   and release/**, and manual workflow_dispatch so the required
+#   "Mobile E2E (Maestro)" check always reports on every PR.
 # - `changes` detects mobile/shared/Maestro/test-login/package changes via
 #   dorny/paths-filter@v4 (excluding **/*.md).
-# - `build-apk` builds the debug APK (x86_64) + web bundle once per PR run. On
-#   push to main, only `build-apk` runs to save Gradle caches for PRs.
+# - `build-apk` computes a native cache key using @expo/fingerprint plus
+#   build-time inputs (EXPO_PUBLIC_*, dummy google-services.json, x86_64 ABI,
+#   workflow build steps/flags, react-native/hermes-compiler/expo/expo-widgets
+#   versions, native icon/splash assets from app.json, local plugins, app.config.js).
+#   - On cache hit (JS-only PRs): skips Gradle, rebuilds JS/Hermes/assets,
+#     app.manifest, and expo-widgets bundles, repacks/zipaligns/signs the cached
+#     APK, and falls back to the full Gradle build on any repack error or
+#     added/removed Metro asset.
+#   - On cache miss (native/dep changes): runs full prebuild + assembleDebug.
+#   - On trusted push to main or release/**: warms Gradle + native APK caches
+#     (no shards) and runs parity verification comparing Gradle vs repacked APK bytes.
 # - `maestro-shard` runs 4 parallel shards with fixed flow membership, isolated
 #   runners, fresh local D1 state, and 1 automatic retry for emulator boot errors.
 # - `Mobile E2E (Maestro)` gate job reports the required status check on every
 #   PR (passes immediately when mobile == 'false'; fails if any build or shard
 #   fails, cancels, or is skipped when mobile changes were detected).
 # - Fork-PR safe: permissions stay contents: read (plus pull-requests: read on
-#   changes), no secrets, and no self-hosted runners.
+#   changes), no secrets, no self-hosted runners, and caches are saved on push only.
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_repack:
+        description: "Build both ways (full Gradle + cached APK repack) and verify byte parity"
+        type: boolean
+        default: false
   pull_request:
   push:
     branches:
       - main
+      - 'release/**'
 
 permissions:
   contents: read
 
 concurrency:
   group: mobile-e2e-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 env:
   MAESTRO_VERSION: "2.12.1"
@@ -77,6 +92,7 @@ jobs:
               - 'backend/server.ts'
               - 'backend/services/auth.server.ts'
               - 'backend/services/auth-context.server.ts'
+              - '.github/scripts/**'
               - '.github/workflows/mobile-e2e.yml'
               - '!**/*.md'
 
@@ -86,6 +102,9 @@ jobs:
     if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH: "true"
+      EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
     steps:
       - uses: actions/checkout@v7
 
@@ -100,8 +119,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
-
       - name: Install dependencies
         run: npm ci
 
@@ -110,10 +127,6 @@ jobs:
         run: |
           node scripts/sync-shared.js
           node scripts/sync-version.js
-
-      - name: Build web bundle for local Wrangler
-        if: github.event_name != 'push'
-        run: npm run build
 
       - name: Ensure dummy google-services.json for prebuild
         run: |
@@ -142,14 +155,61 @@ jobs:
             }
           '
 
+      - name: Compute native APK cache key
+        id: native_key
+        run: node .github/scripts/mobile-native-key.mjs
+
+      - name: Restore cached native APK
+        id: apk_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/native-apk
+          key: ${{ steps.native_key.outputs.key }}
+
+      - name: Repack cached debug APK (JS/assets/widgets)
+        id: repack
+        if: steps.apk_cache.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: |
+          WEB_PID=""
+          if [ "${{ github.event_name }}" != "push" ]; then
+            npm run build > /tmp/web-build.log 2>&1 &
+            WEB_PID=$!
+          fi
+          REPACK_RC=0
+          node .github/scripts/repack-debug-apk.mjs || REPACK_RC=$?
+          if [ -n "${WEB_PID}" ]; then
+            WEB_RC=0
+            wait "${WEB_PID}" || WEB_RC=$?
+            cat /tmp/web-build.log
+            if [ "${WEB_RC}" -ne 0 ]; then
+              echo "::warning::Parallel web build failed during repack (rc=${WEB_RC}); falling back."
+              exit "${WEB_RC}"
+            fi
+          fi
+          exit "${REPACK_RC}"
+
+      - name: Preserve repacked APK for verification mode
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)) && steps.repack.outcome == 'success'
+        run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk /tmp/repacked-app-debug.apk
+
+      - name: Build web bundle for local Wrangler (full build / fallback)
+        if: github.event_name != 'push' && steps.repack.outcome != 'success'
+        run: npm run build
+
+      - name: Setup Gradle (full build / fallback / verification)
+        if: steps.repack.outcome != 'success' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/')) }}
+
       - name: Prebuild Android project
+        if: steps.repack.outcome != 'success' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
         working-directory: mobile
-        env:
-          EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH: "true"
-          EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
         run: npx expo prebuild --platform android --non-interactive
 
       - name: Embed JS bundle and enable Gradle build cache
+        if: steps.repack.outcome != 'success' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
         run: |
           node -e '
             const fs = require("node:fs");
@@ -172,15 +232,17 @@ jobs:
               fs.writeFileSync(gradleProps, props, "utf8");
             }
 
-            // Only push to Gradle local build cache on `push` (main); PR runs read without writing.
+            // Push to Gradle local build cache only from main or release/** (non-PR).
             const initDir = path.join(os.homedir(), ".gradle", "init.d");
             fs.mkdirSync(initDir, { recursive: true });
             fs.writeFileSync(
               path.join(initDir, "build-cache.init.gradle"),
               "gradle.settingsEvaluated { settings ->\n" +
+              "  def ref = System.getenv(\"GITHUB_REF\") ?: \"\"\n" +
+              "  def event = System.getenv(\"GITHUB_EVENT_NAME\") ?: \"\"\n" +
               "  settings.buildCache {\n" +
               "    local {\n" +
-              "      push = (System.getenv(\"GITHUB_EVENT_NAME\") == \"push\")\n" +
+              "      push = (event != \"pull_request\" && (ref == \"refs/heads/main\" || ref.startsWith(\"refs/heads/release/\")))\n" +
               "    }\n" +
               "  }\n" +
               "}\n"
@@ -188,11 +250,66 @@ jobs:
           '
 
       - name: Build Android debug APK (x86_64)
+        if: steps.repack.outcome != 'success' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
         working-directory: mobile/android
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 -PreactNativeDevServerIp=127.0.0.1
+
+      - name: Stage native APK cache payload
+        if: (github.event_name == 'push' && steps.apk_cache.outputs.cache-hit != 'true') || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true && steps.repack.outcome != 'success')
+        run: |
+          mkdir -p .cache/native-apk
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk .cache/native-apk/app-debug.apk
+          cp mobile/android/app/debug.keystore .cache/native-apk/debug.keystore
+          cp mobile/android/app/src/main/expo-widgets-layout-registry.config.json .cache/native-apk/expo-widgets-layout-registry.config.json
+
+      - name: Save native APK cache (trusted push only)
+        if: github.event_name == 'push' && steps.apk_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/native-apk
+          key: ${{ steps.native_key.outputs.key }}
+
+      - name: Repack against Gradle base APK for parity check
+        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)) && steps.repack.outcome != 'success'
+        run: node .github/scripts/repack-debug-apk.mjs --out /tmp/repacked-app-debug.apk
+
+      - name: Verify Gradle vs repacked APK byte parity
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
+        run: |
+          node .github/scripts/verify-apk-parity.mjs \
+            --gradle-apk mobile/android/app/build/outputs/apk/debug/app-debug.apk \
+            --repacked-apk /tmp/repacked-app-debug.apk
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -n 1)
+          "${BUILD_TOOLS_DIR}/zipalign" -c -p 4 /tmp/repacked-app-debug.apk
+          "${BUILD_TOOLS_DIR}/apksigner" verify --verbose /tmp/repacked-app-debug.apk
+
+      - name: Record APK build path in job summary
         env:
-          EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH: "true"
-          EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
-        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64
+          CACHE_HIT: ${{ steps.apk_cache.outputs.cache-hit }}
+          REPACK_OUTCOME: ${{ steps.repack.outcome }}
+          NATIVE_KEY: ${{ steps.native_key.outputs.key }}
+          VERIFY_MODE: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true) }}
+        run: |
+          if [ "${VERIFY_MODE}" = "true" ] && [ "${CACHE_HIT}" = "true" ] && [ "${REPACK_OUTCOME}" = "success" ]; then
+            PATH_TAKEN="Verification mode (Warm cache hit: older cached base repacked vs fresh Gradle APK)"
+          elif [ "${VERIFY_MODE}" = "true" ]; then
+            PATH_TAKEN="Verification mode (Cache miss: fresh Gradle APK repacked against itself)"
+          elif [ "${CACHE_HIT}" = "true" ] && [ "${REPACK_OUTCOME}" = "success" ]; then
+            PATH_TAKEN="Cache hit + APK repack (Gradle skipped)"
+          elif [ "${CACHE_HIT}" = "true" ]; then
+            PATH_TAKEN="Cache hit -> Repack failed (${REPACK_OUTCOME}) -> Full Gradle fallback"
+          else
+            PATH_TAKEN="Cache miss -> Full Gradle build"
+          fi
+          echo "Build path: ${PATH_TAKEN}"
+          echo "Native cache key: ${NATIVE_KEY}"
+          {
+            echo "### Android Debug APK Build"
+            echo ""
+            echo "- **Path:** ${PATH_TAKEN}"
+            echo "- **Cache hit:** \`${CACHE_HIT:-false}\`"
+            echo "- **Native cache key:** \`${NATIVE_KEY}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK and web build
         if: github.event_name != 'push'

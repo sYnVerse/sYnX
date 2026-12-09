@@ -212,7 +212,7 @@ async function main() {
     const unalignedApk = path.join(tmpDir, "repacked-unaligned.apk");
     const alignedApk = path.join(tmpDir, "repacked-aligned.apk");
     const pyScript = `
-import os, re, sys, zipfile
+import json, os, re, sys, zipfile
 
 base_apk, out_apk, hbc_path, app_manifest_path, widgets_bundle, widgets_reg, assets_dir = sys.argv[1:8]
 
@@ -220,6 +220,25 @@ SIG_RE = re.compile(r"^META-INF/(MANIFEST\\.MF|.*\\.(SF|RSA|DSA|EC|SIG))$", re.I
 
 with zipfile.ZipFile(base_apk, "r") as zin:
     entries = {info.filename: info for info in zin.infolist()}
+
+    if "assets/app.manifest" not in entries:
+        raise RuntimeError("Expected entry missing from cached APK: assets/app.manifest")
+    base_manifest = json.loads(zin.read("assets/app.manifest").decode("utf-8"))
+    with open(app_manifest_path, "rb") as f:
+        new_manifest_bytes = f.read()
+    new_manifest = json.loads(new_manifest_bytes.decode("utf-8"))
+
+    def asset_keys(manifest):
+        return {
+            (a.get("resourcesFolder"), a.get("resourcesFilename"))
+            for a in manifest.get("assets", [])
+        }
+
+    removed_assets = sorted(asset_keys(base_manifest) - asset_keys(new_manifest))
+    if removed_assets:
+        raise RuntimeError(
+            f"Removed Metro assets detected ({removed_assets[:10]}); native rebuild required to prune res/ and resources.arsc."
+        )
 
     replacements = {}
     for req_entry, file_path, force_stored in [

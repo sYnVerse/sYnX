@@ -2,9 +2,13 @@
 /**
  * Verifies content parity between a Gradle-built debug APK and a repacked debug
  * APK for the same commit. Compares entry paths, uncompressed byte SHA-256 digests
- * (including JS bundle, all assets, widget bundles, and AndroidManifest.xml), and
- * compression modes for memory-mapped entries, ignoring only APK signature files
- * and zip metadata. Exits non-zero loudly on any mismatch.
+ * (including JS bundle, resources.arsc, all assets, widget bundles, and
+ * AndroidManifest.xml), structural parity for embedded assets/app.manifest
+ * (random UUID id, plausible commitTime, identical assets list), and ZIP_STORED
+ * compression on memory-mapped entries, ignoring only APK signature files and
+ * zip metadata. ZIP alignment (zipalign -c -p 4) and APK signatures (apksigner
+ * verify) are checked separately by the workflow/repack steps. Exits non-zero
+ * loudly on any mismatch.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -29,7 +33,7 @@ for (const p of [gradleApk, repackedApk]) {
 }
 
 const pyCheck = `
-import hashlib, json, re, sys, zipfile
+import hashlib, json, re, sys, time, zipfile
 
 gradle_apk, repacked_apk = sys.argv[1:3]
 IGNORE_RE = re.compile(r"^(META-INF/(MANIFEST\\.MF|.*\\.(SF|RSA|DSA|EC|SIG))|.*\\.idsig)$", re.IGNORECASE)
@@ -68,6 +72,8 @@ for req in required_keys:
         sys.exit(1)
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+NOW_MS = int(time.time() * 1000)
+MAX_COMMIT_TIME_DRIFT_MS = 86_400_000
 
 def read_raw_entry(path, name):
     with zipfile.ZipFile(path, "r") as zf:
@@ -80,7 +86,7 @@ for name in sorted(g_keys):
     rh, rc, rl = r[name]
     if name == "assets/app.manifest":
         # createManifestForBuildAsync generates fresh random UUID id & commitTime per build;
-        # assert exact schema shape and identical assets payload.
+        # assert exact schema shape, recent commitTime, and identical assets payload.
         gm = json.loads(read_raw_entry(gradle_apk, name).decode("utf-8"))
         rm = json.loads(read_raw_entry(repacked_apk, name).decode("utf-8"))
         if (
@@ -88,8 +94,10 @@ for name in sorted(g_keys):
             or set(rm.keys()) != {"id", "commitTime", "assets"}
             or not isinstance(gm["id"], str) or not UUID_RE.match(gm["id"])
             or not isinstance(rm["id"], str) or not UUID_RE.match(rm["id"])
-            or not isinstance(gm["commitTime"], int)
-            or not isinstance(rm["commitTime"], int)
+            or not isinstance(gm["commitTime"], int) or gm["commitTime"] <= 0
+            or abs(NOW_MS - gm["commitTime"]) > MAX_COMMIT_TIME_DRIFT_MS
+            or not isinstance(rm["commitTime"], int) or rm["commitTime"] <= 0
+            or abs(NOW_MS - rm["commitTime"]) > MAX_COMMIT_TIME_DRIFT_MS
             or gm["assets"] != rm["assets"]
         ):
             mismatches.append((name, gh, gl, rh, rl))

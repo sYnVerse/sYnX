@@ -4,10 +4,21 @@
  *
  * Uses Expo's @expo/fingerprint (matching mobile/app.json's fingerprint policy)
  * and folds in build-time inputs baked into the native APK that @expo/fingerprint
- * may omit (EXPO_PUBLIC_* env vars, dummy google-services.json, ABI, prebuild/Gradle
- * flags, installed react-native / hermes-compiler versions, mobile/assets/*, and
- * native-affecting build scripts). JS application source is intentionally excluded
- * so JS-only PRs hit the cached APK.
+ * may omit:
+ *   - EXPO_PUBLIC_* env vars
+ *   - dummy google-services.json
+ *   - target ABI (x86_64)
+ *   - workflow build-apk env/step spec from .github/workflows/mobile-e2e.yml
+ *   - installed react-native / hermes-compiler / expo / expo-widgets versions
+ *   - native icon/splash/notification asset paths referenced by mobile/app.json
+ *     (notification-icon.png is omitted by @expo/fingerprint)
+ *   - mobile/plugins/** and mobile/app.config.js (also tracked by @expo/fingerprint)
+ *   - mobile/scripts/patch-expo-widgets.js and mobile/scripts/sync-version.js
+ *
+ * JS application source (including widget UI layouts under mobile/src/widgets/,
+ * whose bundles in res/raw/expo_widgets_* are rebuilt on repack while native
+ * AppWidgetProvider XML only depends on app.json) is intentionally excluded.
+ * Bump cacheSchemaVersion whenever the .cache/native-apk payload layout changes.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -58,6 +69,66 @@ function readMobileAppVersion() {
   return match ? match[1] : null;
 }
 
+function readNativeAssetsFromAppJson() {
+  const appJsonPath = path.join(mobileDir, "app.json");
+  const appJson = JSON.parse(fs.readFileSync(appJsonPath, "utf8"));
+  const expo = appJson.expo || {};
+  const assetRefs = new Set();
+  const addRef = (v) => {
+    if (typeof v === "string" && (v.startsWith("./assets/") || v.startsWith("assets/"))) {
+      assetRefs.add(v.replace(/^\.\//, ""));
+    }
+  };
+
+  addRef(expo.icon);
+  addRef(expo.android?.adaptiveIcon?.foregroundImage);
+  addRef(expo.android?.adaptiveIcon?.backgroundImage);
+  addRef(expo.android?.adaptiveIcon?.monochromeImage);
+  for (const pluginEntry of expo.plugins || []) {
+    if (Array.isArray(pluginEntry) && pluginEntry[1] && typeof pluginEntry[1] === "object") {
+      addRef(pluginEntry[1].image);
+      addRef(pluginEntry[1].icon);
+    }
+  }
+
+  return Array.from(assetRefs)
+    .sort()
+    .map((relPath) => ({
+      path: relPath,
+      sha256: sha256File(path.join(mobileDir, relPath)),
+    }));
+}
+
+function readWorkflowBuildSpec() {
+  const yamlPkg = require.resolve("js-yaml", { paths: [repoRoot, mobileDir] });
+  const yaml = require(yamlPkg);
+  const workflowPath = path.join(repoRoot, ".github/workflows/mobile-e2e.yml");
+  const doc = yaml.load(fs.readFileSync(workflowPath, "utf8"));
+  const buildJob = doc?.jobs?.["build-apk"];
+  if (!buildJob) {
+    throw new Error("build-apk job not found in .github/workflows/mobile-e2e.yml");
+  }
+  const nativeStepNames = new Set([
+    "Sync shared modules and version",
+    "Ensure dummy google-services.json for prebuild",
+    "Prebuild Android project",
+    "Embed JS bundle and enable Gradle build cache",
+    "Build Android debug APK (x86_64)",
+  ]);
+  const nativeSteps = (buildJob.steps || [])
+    .filter((s) => nativeStepNames.has(s.name))
+    .map((s) => ({
+      name: s.name,
+      workingDirectory: s["working-directory"] || null,
+      env: s.env || null,
+      run: s.run || null,
+    }));
+  return {
+    jobEnv: buildJob.env || null,
+    nativeSteps,
+  };
+}
+
 async function main() {
   const fpPkgPath = require.resolve("@expo/fingerprint", { paths: [mobileDir, repoRoot] });
   const { createFingerprintAsync } = require(fpPkgPath);
@@ -76,16 +147,11 @@ async function main() {
   const reactNativeDir = path.dirname(reactNativePkgPath);
 
   const extraInputs = {
-    cacheSchemaVersion: 2,
+    cacheSchemaVersion: 3,
     abi: "x86_64",
     expoPublic: expoPublicEnv,
     googleServicesSha256: sha256File(path.join(mobileDir, "google-services.json")),
-    buildFlags: {
-      prebuild: "npx expo prebuild --platform android --non-interactive",
-      gradle: "./gradlew assembleDebug -PreactNativeArchitectures=x86_64 -PreactNativeDevServerIp=127.0.0.1",
-      debuggableVariants: "[]",
-      gradleCaching: "org.gradle.caching=true",
-    },
+    workflowBuildSpecSha256: sha256Buffer(Buffer.from(JSON.stringify(readWorkflowBuildSpec()), "utf8")),
     versions: {
       reactNative: JSON.parse(fs.readFileSync(reactNativePkgPath, "utf8")).version,
       hermesCompiler: readPackageVersion("hermes-compiler", [reactNativeDir, mobileDir, repoRoot]),
@@ -93,7 +159,9 @@ async function main() {
       expoWidgets: readPackageVersion("expo-widgets", [mobileDir, repoRoot]),
     },
     mobileVersion: readMobileAppVersion(),
-    mobileAssets: hashDirectoryFiles(path.join(mobileDir, "assets")),
+    nativeAssets: readNativeAssetsFromAppJson(),
+    appConfigSha256: sha256File(path.join(mobileDir, "app.config.js")),
+    mobilePlugins: hashDirectoryFiles(path.join(mobileDir, "plugins")),
     nativeScripts: {
       patchExpoWidgets: sha256File(path.join(mobileDir, "scripts/patch-expo-widgets.js")),
       syncVersion: sha256File(path.join(mobileDir, "scripts/sync-version.js")),
