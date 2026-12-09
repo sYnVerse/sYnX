@@ -1,0 +1,8 @@
+appId: io.christran.synx
+---
+# List rename, share-mode toggle, Calendar task creation, and archive/unarchive smoke flow.
+- launchApp:
+    clearState: true
+- runFlow: common/sign-in.yaml
+- runFlow: common/create-smoke-list.yaml
+- runFlow: common/smoke-lists-calendar-steps.yaml

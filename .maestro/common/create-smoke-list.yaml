@@ -1,0 +1,22 @@
+appId: io.christran.synx
+---
+# Navigate to Lists tab, create "Maestro Smoke List", and open it.
+- extendedWaitUntil:
+    visible: "Lists"
+    timeout: 20000
+- tapOn: "Lists"
+
+- extendedWaitUntil:
+    visible: "Create list"
+    timeout: 15000
+- tapOn: "Create list"
+
+- tapOn: "e.g. Supermarket, French HW, Big Movies..."
+- inputText: "Maestro Smoke List"
+- hideKeyboard
+- tapOn: "Create List"
+
+- extendedWaitUntil:
+    visible: "Maestro Smoke List"
+    timeout: 15000
+- tapOn: "Maestro Smoke List"

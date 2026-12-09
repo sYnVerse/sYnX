@@ -1,51 +1,91 @@
 name: Mobile E2E (Maestro)
 
-# Informational (non-required) Android E2E smoke test running on standard hosted
-# ubuntu-latest runners with KVM enabled, against a local Wrangler + local D1
-# backend (zero EAS build credits consumed, never touches production or remote D1).
+# Required Android E2E suite running on standard hosted ubuntu-latest runners
+# with KVM enabled, against a local Wrangler + local D1 backend (zero EAS build
+# credits consumed, never touches production or remote D1).
 #
-# Settled implementation notes (#200):
-# - Triggered via path-filtered PRs touching mobile/shared/Maestro/test-login
-#   files and manual workflow_dispatch.
-# - Uses an env-gated "Test Sign In" button compiled only when BOTH
-#   EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH=true and a loopback http:// API URL are set.
-# - Android first; iOS E2E is deferred to a later slice (either hosted macOS or
-#   a self-hosted Mac runner).
-# - Future pivot: self-hosted runners on Chris's server remain an option if
-#   builds/emulators need more speed, the repo goes private, or iOS hardware is
-#   added. Never attach self-hosted runners to untrusted fork PR workflows.
+# Architecture:
+# - Triggers on every pull_request (no trigger-level paths filter), push to main,
+#   and manual workflow_dispatch so the required "Mobile E2E (Maestro)" check
+#   always reports on every PR.
+# - `changes` detects mobile/shared/Maestro/test-login/package changes via
+#   dorny/paths-filter@v4 (excluding **/*.md).
+# - `build-apk` builds the debug APK (x86_64) + web bundle once per PR run. On
+#   push to main, only `build-apk` runs to save Gradle caches for PRs.
+# - `maestro-shard` runs 4 parallel shards with fixed flow membership, isolated
+#   runners, fresh local D1 state, and 1 automatic retry for emulator boot errors.
+# - `Mobile E2E (Maestro)` gate job reports the required status check on every
+#   PR (passes immediately when mobile == 'false'; fails if any build or shard
+#   fails, cancels, or is skipped when mobile changes were detected).
+# - Fork-PR safe: permissions stay contents: read (plus pull-requests: read on
+#   changes), no secrets, and no self-hosted runners.
 
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "mobile/**"
-      - "shared/**"
-      - ".maestro/**"
-      - "backend/api/v1/dev.test-login.ts"
-      - "backend/api/router.ts"
-      - "backend/server.ts"
-      - "backend/services/auth.server.ts"
-      - "backend/services/auth-context.server.ts"
-      - ".github/workflows/mobile-e2e.yml"
-      - "!**/*.md"
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 concurrency:
   group: mobile-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  MAESTRO_VERSION: "2.12.1"
+  # Published in checksums_sha256.txt for mobile-dev-inc/Maestro release cli-2.12.1
+  MAESTRO_ZIP_SHA256: "54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7"
+  ANDROID_API_LEVEL: 34
+  ANDROID_TARGET: default
+  ANDROID_ARCH: x86_64
+  EMULATOR_CORES: 4
+  EMULATOR_RAM_SIZE: 4096M
+  EMULATOR_OPTIONS: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
 
 jobs:
-  maestro-android:
-    name: Mobile E2E (Maestro)
+  changes:
+    name: Detect changes
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      MAESTRO_VERSION: "2.12.1"
-      # Published in checksums_sha256.txt for mobile-dev-inc/Maestro release cli-2.12.1
-      MAESTRO_ZIP_SHA256: "54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7"
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # dorny/paths-filter lists PR files through the API
+    outputs:
+      mobile: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+
+      # On pull requests this compares against the base branch.
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          predicate-quantifier: 'some-with-excludes'
+          filters: |
+            mobile:
+              - 'mobile/**'
+              - 'shared/**'
+              - '.maestro/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'backend/api/v1/dev.test-login.ts'
+              - 'backend/api/router.ts'
+              - 'backend/server.ts'
+              - 'backend/services/auth.server.ts'
+              - 'backend/services/auth-context.server.ts'
+              - '.github/workflows/mobile-e2e.yml'
+              - '!**/*.md'
+
+  build-apk:
+    name: Build debug APK
+    needs: changes
+    if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -71,10 +111,9 @@ jobs:
           node scripts/sync-shared.js
           node scripts/sync-version.js
 
-      - name: Prepare local backend (D1 migrations + web build)
-        run: |
-          npx wrangler d1 migrations apply synx-db --local --config backend/wrangler.jsonc --persist-to backend/.wrangler/state
-          npm run build
+      - name: Build web bundle for local Wrangler
+        if: github.event_name != 'push'
+        run: npm run build
 
       - name: Ensure dummy google-services.json for prebuild
         run: |
@@ -110,18 +149,42 @@ jobs:
           EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
         run: npx expo prebuild --platform android --non-interactive
 
-      - name: Embed JS bundle in debug APK
+      - name: Embed JS bundle and enable Gradle build cache
         run: |
           node -e '
             const fs = require("node:fs");
-            const p = "mobile/android/app/build.gradle";
-            let src = fs.readFileSync(p, "utf8");
+            const os = require("node:os");
+            const path = require("node:path");
+
+            const buildGradle = "mobile/android/app/build.gradle";
+            let src = fs.readFileSync(buildGradle, "utf8");
             const target = "// debuggableVariants = [\"liteDebug\", \"prodDebug\"]";
             if (!src.includes(target)) {
-              throw new Error("Could not find debuggableVariants placeholder in " + p);
+              throw new Error("Could not find debuggableVariants placeholder in " + buildGradle);
             }
             src = src.replace(target, "debuggableVariants = []");
-            fs.writeFileSync(p, src, "utf8");
+            fs.writeFileSync(buildGradle, src, "utf8");
+
+            const gradleProps = "mobile/android/gradle.properties";
+            let props = fs.readFileSync(gradleProps, "utf8");
+            if (!/^org\.gradle\.caching=/m.test(props)) {
+              props += "\norg.gradle.caching=true\n";
+              fs.writeFileSync(gradleProps, props, "utf8");
+            }
+
+            // Only push to Gradle local build cache on `push` (main); PR runs read without writing.
+            const initDir = path.join(os.homedir(), ".gradle", "init.d");
+            fs.mkdirSync(initDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(initDir, "build-cache.init.gradle"),
+              "gradle.settingsEvaluated { settings ->\n" +
+              "  settings.buildCache {\n" +
+              "    local {\n" +
+              "      push = (System.getenv(\"GITHUB_EVENT_NAME\") == \"push\")\n" +
+              "    }\n" +
+              "  }\n" +
+              "}\n"
+            );
           '
 
       - name: Build Android debug APK (x86_64)
@@ -129,7 +192,57 @@ jobs:
         env:
           EXPO_PUBLIC_ALLOW_DEV_TEST_AUTH: "true"
           EXPO_PUBLIC_API_URL: "http://127.0.0.1:8787"
-        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64
+
+      - name: Upload debug APK and web build
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-e2e-build
+          path: |
+            mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            web/build
+          if-no-files-found: error
+          retention-days: 1
+
+  maestro-shard:
+    name: Maestro (${{ matrix.shard }})
+    needs: [changes, build-apk]
+    if: success() && github.event_name != 'push' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - smoke-tasks
+          - smoke-lists-calendar
+          - tour-and-widget
+          - account-switcher
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply local D1 migrations
+        run: npx wrangler d1 migrations apply synx-db --local --config backend/wrangler.jsonc --persist-to backend/.wrangler/state
+
+      - name: Download built debug APK and web bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: mobile-e2e-build
 
       - name: Start local Wrangler backend
         run: |
@@ -202,26 +315,101 @@ jobs:
           "$MAESTRO_DIR/bin/maestro" --version
           echo "$MAESTRO_DIR/bin" >> "$GITHUB_PATH"
 
-      - name: Run Maestro smoke flow on Android emulator
+      - name: Run Maestro shard on Android emulator
+        id: emulator_run_1
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: default
-          arch: x86_64
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          target: ${{ env.ANDROID_TARGET }}
+          arch: ${{ env.ANDROID_ARCH }}
+          cores: ${{ env.EMULATOR_CORES }}
+          ram-size: ${{ env.EMULATOR_RAM_SIZE }}
           force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           disable-animations: true
           script: |
-            bash .maestro/run-android-e2e.sh
+            rm -f /tmp/emulator-booted
+            E2E_BOOT_MARKER=/tmp/emulator-booted bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
+
+      - name: Verify failure was an emulator boot error before retrying
+        id: check_boot_failure
+        if: steps.emulator_run_1.outcome == 'failure'
+        run: |
+          if [ -f /tmp/emulator-booted ]; then
+            echo "::error::Maestro shard tests failed after emulator booted; test assertion failures are never retried."
+            exit 1
+          fi
+          echo "::warning::Emulator failed before tests started; retrying shard once."
+          pkill -9 -f qemu-system || true
+          adb kill-server || true
+
+      - name: Retry Maestro shard once after emulator boot failure
+        if: steps.emulator_run_1.outcome == 'failure' && steps.check_boot_failure.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          target: ${{ env.ANDROID_TARGET }}
+          arch: ${{ env.ANDROID_ARCH }}
+          cores: ${{ env.EMULATOR_CORES }}
+          ram-size: ${{ env.EMULATOR_RAM_SIZE }}
+          force-avd-creation: true
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          disable-animations: true
+          script: |
+            bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
       - name: Upload Maestro & Wrangler debug logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: maestro-e2e-logs
+          name: maestro-e2e-logs-${{ matrix.shard }}
           include-hidden-files: true
           path: |
-            /tmp/maestro-debug
+            /tmp/maestro-debug/${{ matrix.shard }}
             /tmp/wrangler.log
           if-no-files-found: ignore
           retention-days: 7
+
+  gate:
+    name: Mobile E2E (Maestro)
+    needs: [changes, build-apk, maestro-shard]
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate Mobile E2E gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          MOBILE_CHANGED: ${{ needs.changes.outputs.mobile }}
+          BUILD_RESULT: ${{ needs.build-apk.result }}
+          SHARDS_RESULT: ${{ needs.maestro-shard.result }}
+        run: |
+          echo "event=${EVENT_NAME} changes=${CHANGES_RESULT} mobile=${MOBILE_CHANGED} build-apk=${BUILD_RESULT} maestro-shard=${SHARDS_RESULT}"
+
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "::error::changes job did not succeed (${CHANGES_RESULT})."
+            exit 1
+          fi
+
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ] && [ "${MOBILE_CHANGED}" = "false" ]; then
+            if [ "${BUILD_RESULT}" = "failure" ] || [ "${BUILD_RESULT}" = "cancelled" ] || [ "${SHARDS_RESULT}" = "failure" ] || [ "${SHARDS_RESULT}" = "cancelled" ]; then
+              echo "::error::Downstream job failed or was cancelled despite mobile=false."
+              exit 1
+            fi
+            echo "No mobile changes detected; Mobile E2E (Maestro) gate passed."
+            exit 0
+          fi
+
+          if [ "${BUILD_RESULT}" != "success" ]; then
+            echo "::error::build-apk job did not succeed (${BUILD_RESULT})."
+            exit 1
+          fi
+
+          if [ "${SHARDS_RESULT}" != "success" ]; then
+            echo "::error::maestro-shard job did not succeed (${SHARDS_RESULT})."
+            exit 1
+          fi
+
+          echo "All Maestro E2E shards succeeded."

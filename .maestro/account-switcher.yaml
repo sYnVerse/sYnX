@@ -3,27 +3,7 @@ appId: io.christran.synx
 # Mobile E2E multi-account switcher & sign-out chooser test (#270)
 - launchApp:
     clearState: true
-
-# Fresh installs show the welcome tour on the signed-out screen first.
-- extendedWaitUntil:
-    visible: "Welcome to sYnX"
-    timeout: 30000
-- tapOn: "Skip"
-
-# Sign in Account 1
-- extendedWaitUntil:
-    visible: "Test Sign In"
-    timeout: 30000
-- tapOn: "Test Sign In"
-
-- waitForAnimationToEnd:
-    timeout: 2000
-- tapOn:
-    text: "Not now"
-    optional: true
-- tapOn:
-    text: "Not now"
-    optional: true
+- runFlow: common/sign-in.yaml
 
 # Create a task on Account 1
 - extendedWaitUntil:

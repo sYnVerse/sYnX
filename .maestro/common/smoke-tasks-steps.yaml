@@ -1,0 +1,119 @@
+appId: io.christran.synx
+---
+# Create a task inside the new list and verify it appears.
+- extendedWaitUntil:
+    visible: "Add task"
+    timeout: 15000
+- tapOn: "Add task"
+
+- tapOn: "What needs to be done.*"
+- inputText: "Maestro Smoke Task"
+- hideKeyboard
+- tapOn: "Create task"
+
+- extendedWaitUntil:
+    visible: "Maestro Smoke Task"
+    timeout: 15000
+- assertVisible: "Maestro Smoke Task"
+
+# Verify fire-and-close task edit, subtask add/edit/remove, and optimistic delete (#303)
+# while the task sits clearly at the top of the list (away from the floating tab bar).
+- tapOn: "Maestro Smoke Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
+- eraseText: 25
+- inputText: "Maestro Edited Task"
+- hideKeyboard
+- tapOn: "Save task"
+- extendedWaitUntil:
+    visible: "Maestro Edited Task"
+    timeout: 15000
+
+- tapOn: "Add or manage subtasks for Maestro Edited Task"
+- extendedWaitUntil:
+    visible: "New subtask text"
+    timeout: 10000
+- tapOn: "New subtask text"
+- inputText: "Maestro Subtask"
+- hideKeyboard
+- tapOn: "Add subtask"
+- extendedWaitUntil:
+    visible: "Maestro Subtask"
+    timeout: 15000
+- tapOn: "Edit subtask Maestro Subtask"
+- extendedWaitUntil:
+    visible: "Edit Subtask"
+    timeout: 10000
+- tapOn:
+    text: "Subtask title"
+    point: "95%,50%"
+- eraseText: 20
+- inputText: "Maestro Edited Sub"
+- hideKeyboard
+- tapOn: "Save subtask"
+- extendedWaitUntil:
+    visible: "Maestro Edited Sub"
+    timeout: 15000
+- tapOn: "Remove subtask Maestro Edited Sub"
+- extendedWaitUntil:
+    notVisible: "Maestro Edited Sub"
+    timeout: 15000
+- tapOn: "Done"
+
+- tapOn: "Maestro Edited Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Delete task"
+    timeout: 10000
+- tapOn: "Delete task"
+- extendedWaitUntil:
+    visible: "Are you sure you want to delete.*"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "Maestro Edited Task"
+    timeout: 15000
+
+# Verify Bi-weekly recurrence option in TaskModal (#301).
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Maestro Repeat Task"
+- hideKeyboard
+- tapOn: "Recurrence Bi-weekly"
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Maestro Repeat Task"
+    timeout: 15000
+- assertVisible: "Bi-weekly"
+
+# Verify Smart Quick Add custom recurrence (#301).
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Water plants every 3 days"
+- hideKeyboard
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Water plants"
+    timeout: 15000
+- assertVisible: "Every 3 days"
+
+# Verify Smart Quick Add natural priority phrase (#267).
+- tapOn: "Add task"
+- tapOn: "What needs to be done.*"
+- inputText: "Submit report high priority"
+- hideKeyboard
+- assertVisible: "🔴 High"
+- tapOn: "Create task"
+- extendedWaitUntil:
+    visible: "Submit report"
+    timeout: 15000
