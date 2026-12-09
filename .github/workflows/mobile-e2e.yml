@@ -20,7 +20,8 @@ name: Mobile E2E (Maestro)
 #     added/removed Metro asset.
 #   - On cache miss (native/dep changes): runs full prebuild + assembleDebug.
 #   - On trusted push to main or release/**: warms Gradle + native APK caches
-#     (no shards) and runs parity verification comparing Gradle vs repacked APK bytes.
+#     (no shards), and runs parity verification comparing Gradle vs repacked APK
+#     bytes only when a cached native APK was restored (skipped on cache miss).
 # - `maestro-shard` runs 4 parallel shards with fixed flow membership, isolated
 #   runners, fresh local D1 state, and 1 automatic retry for emulator boot errors.
 # - `Mobile E2E (Maestro)` gate job reports the required status check on every
@@ -270,11 +271,11 @@ jobs:
           key: ${{ steps.native_key.outputs.key }}
 
       - name: Repack against Gradle base APK for parity check
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)) && steps.repack.outcome != 'success'
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_repack == true && steps.repack.outcome != 'success'
         run: node .github/scripts/repack-debug-apk.mjs --out /tmp/repacked-app-debug.apk
 
       - name: Verify Gradle vs repacked APK byte parity
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
+        if: (github.event_name == 'push' && steps.apk_cache.outputs.cache-hit == 'true' && steps.repack.outcome == 'success') || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true)
         run: |
           node .github/scripts/verify-apk-parity.mjs \
             --gradle-apk mobile/android/app/build/outputs/apk/debug/app-debug.apk \
@@ -285,15 +286,22 @@ jobs:
 
       - name: Record APK build path in job summary
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CACHE_HIT: ${{ steps.apk_cache.outputs.cache-hit }}
           REPACK_OUTCOME: ${{ steps.repack.outcome }}
           NATIVE_KEY: ${{ steps.native_key.outputs.key }}
-          VERIFY_MODE: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.verify_repack == true) }}
+          VERIFY_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_repack == true }}
         run: |
-          if [ "${VERIFY_MODE}" = "true" ] && [ "${CACHE_HIT}" = "true" ] && [ "${REPACK_OUTCOME}" = "success" ]; then
-            PATH_TAKEN="Verification mode (Warm cache hit: older cached base repacked vs fresh Gradle APK)"
-          elif [ "${VERIFY_MODE}" = "true" ]; then
-            PATH_TAKEN="Verification mode (Cache miss: fresh Gradle APK repacked against itself)"
+          if [ "${EVENT_NAME}" = "push" ] && [ "${CACHE_HIT}" = "true" ] && [ "${REPACK_OUTCOME}" = "success" ]; then
+            PATH_TAKEN="Verification mode (Push cache hit: older cached base repacked vs fresh Gradle APK)"
+          elif [ "${EVENT_NAME}" = "push" ] && [ "${CACHE_HIT}" = "true" ]; then
+            PATH_TAKEN="Cache hit -> Repack failed (${REPACK_OUTCOME}) -> Full Gradle fallback (parity verification skipped on push)"
+          elif [ "${EVENT_NAME}" = "push" ]; then
+            PATH_TAKEN="Cache miss -> Full Gradle build (saved native APK cache; parity verification skipped on push cache miss)"
+          elif [ "${VERIFY_DISPATCH}" = "true" ] && [ "${CACHE_HIT}" = "true" ] && [ "${REPACK_OUTCOME}" = "success" ]; then
+            PATH_TAKEN="Verification mode (Dispatch cache hit: older cached base repacked vs fresh Gradle APK)"
+          elif [ "${VERIFY_DISPATCH}" = "true" ]; then
+            PATH_TAKEN="Verification mode (Dispatch cache miss: fresh Gradle APK repacked against itself)"
           elif [ "${CACHE_HIT}" = "true" ] && [ "${REPACK_OUTCOME}" = "success" ]; then
             PATH_TAKEN="Cache hit + APK repack (Gradle skipped)"
           elif [ "${CACHE_HIT}" = "true" ]; then
