@@ -20,12 +20,13 @@ mkdir -p "$DEBUG_DIR"
 API_BASE="http://127.0.0.1:8787"
 
 adb wait-for-device
-adb reverse tcp:8787 tcp:8787
-adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 if [ -n "${E2E_BOOT_MARKER:-}" ]; then
   touch "$E2E_BOOT_MARKER"
 fi
+
+adb reverse tcp:8787 tcp:8787
+adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 restore_adb_reverse() {
   adb reverse tcp:8787 tcp:8787 >/dev/null 2>&1 || true
