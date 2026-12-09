@@ -3,6 +3,7 @@ import { env } from "cloudflare:test";
 import {
   approvePendingDelete,
   declinePendingDelete,
+  deleteTasksById,
   listPendingDeletesForList,
   requestOrPerformDelete,
 } from "../backend/services/pending-deletes.server";
@@ -504,6 +505,44 @@ describe("pending delete requests (collaborative lists)", () => {
       expect(await todoExists("parent-1")).toBe(false);
       expect(await todoExists("sub-1")).toBe(false);
       expect(await listPendingDeletesForList(db, listId)).toHaveLength(0);
+    });
+  });
+
+  describe("deleteTasksById batch revision handling", () => {
+    it("does not bump lists.revision when > 80 IDs delete 0 rows, and bumps once when rows are deleted", async () => {
+      const listId = "list-large-batch-delete";
+      await seedCollaborativeList(listId);
+
+      const getRevision = async () =>
+        (
+          await db
+            .prepare("SELECT revision FROM lists WHERE id = ?")
+            .bind(listId)
+            .first<{ revision: number }>()
+        )?.revision;
+
+      const initialRevision = await getRevision();
+      const missingIds = Array.from({ length: 95 }, (_, i) => `missing-todo-${i}`);
+
+      const changedOnMissing = await deleteTasksById(db, listId, missingIds);
+      expect(changedOnMissing).toBe(false);
+      expect(await getRevision()).toBe(initialRevision);
+
+      const seededIds = Array.from({ length: 95 }, (_, i) => `batch-todo-${i}`);
+      const now = Date.now();
+      await db.batch(
+        seededIds.map((id, i) =>
+          db
+            .prepare(
+              "INSERT INTO todos (id, list_id, text, completed, created_at, created_by) VALUES (?, ?, ?, 0, ?, ?)"
+            )
+            .bind(id, listId, `Batch task ${i}`, now + i, ownerId)
+        )
+      );
+
+      const changedOnDelete = await deleteTasksById(db, listId, seededIds);
+      expect(changedOnDelete).toBe(true);
+      expect(await getRevision()).toBe((initialRevision ?? 0) + 1);
     });
   });
 });

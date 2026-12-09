@@ -1,8 +1,8 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { CompletionAttributionError, TodoManager } from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
 import { getUserTimeZone } from "../../services/user-profile.server";
 
@@ -54,9 +54,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       source: "api",
     });
   } catch (err) {
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
+    const mapped = mapTodoConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
 

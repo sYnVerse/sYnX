@@ -58,6 +58,7 @@ export async function loader({  request, context  }: ApiRouteArgs) {
     success: true,
     todos: todosWithPending,
     pendingDeleteRequests,
+    listRevision: Number(access.list?.revision ?? 0),
   });
 }
 
@@ -95,7 +96,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
     }
 
     const manager = new TodoManager(db, parsed.listId);
-    const todo = await manager.create(
+    const { todo, listRevision } = await manager.createWithRevision(
       parsed.text,
       parsed.priority,
       parsed.reminderAt,
@@ -128,7 +129,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
       waitUntil,
     });
 
-    return Response.json({ success: true, todo, unarchivedList }, { status: 201 });
+    return Response.json({ success: true, todo, unarchivedList, listRevision }, { status: 201 });
   } catch (err: unknown) {
     if (err instanceof InvalidSubtaskParentError) {
       return Response.json(

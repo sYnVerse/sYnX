@@ -42,6 +42,7 @@
     "test/mobile-welcome-tutorial.test.ts",
     "test/mobile-changelog-seen.test.ts",
     "test/mobile-ota-toast-and-badge.test.ts",
+    "test/mobile-device-id.test.ts",
     "test/widget-pinned-toggle.test.ts"
   ],
   "compilerOptions": {

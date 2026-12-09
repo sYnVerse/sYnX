@@ -1,8 +1,8 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager, type TodoRow } from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import {
   deleteRequestActivitySummary,
   logListActivity,
@@ -28,9 +28,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   }
 
   const todoRow = await db
-    .prepare("SELECT list_id, text, reminder_at, reminder_user_id FROM todos WHERE id = ?")
+    .prepare("SELECT list_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?")
     .bind(todoId)
-    .first<{ list_id: string; text: string; reminder_at: number | null; reminder_user_id: string | null }>();
+    .first<{
+      list_id: string;
+      text: string;
+      reminder_at: number | null;
+      reminder_user_id: string | null;
+      version: number | null;
+    }>();
   if (!todoRow) {
     return Response.json({ error: "Todo not found" }, { status: 404 });
   }
@@ -46,15 +52,22 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     try {
       const body = await request.json();
       const parsed = v.parse(UpdateTodoSchema, body);
-      const textError = parsed.text !== undefined ? taskTextError(parsed.text) : null;
+      const trimmedText = parsed.text !== undefined ? parsed.text.trim() : undefined;
+      if (trimmedText !== undefined && trimmedText.length === 0) {
+        return Response.json({ error: "Text cannot be empty" }, { status: 400 });
+      }
+      const textError = trimmedText !== undefined ? taskTextError(trimmedText) : null;
       if (textError) {
         return Response.json({ error: textError }, { status: 400 });
       }
-      let updatedTodo;
+      // Check reminder ownership against the pre-read row before attempting an atomic update.
       const textChanged =
-        parsed.text !== undefined && parsed.text !== todoRow.text;
+        trimmedText !== undefined && trimmedText !== todoRow.text.trim();
+      const reminderChanged =
+        parsed.reminderAt !== undefined &&
+        (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
 
-      if (textChanged && todoRow.reminder_at != null && parsed.reminderAt === undefined) {
+      if (textChanged && todoRow.reminder_at != null) {
         if (!canEditReminderText(todoRow.reminder_user_id, access.list?.owner_id, user.userId)) {
           return Response.json(
             { error: "Only the user who set the reminder can edit this task's text." },
@@ -63,40 +76,43 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         }
       }
 
-      if (parsed.text !== undefined) {
-        updatedTodo = await manager.updateText(todoId, parsed.text);
-      }
-      if (parsed.priority !== undefined) {
-        updatedTodo = await manager.updatePriority(todoId, parsed.priority);
-      }
-      if (parsed.reminderAt !== undefined) {
-        updatedTodo = await manager.updateReminder(todoId, parsed.reminderAt ?? undefined, user.userId);
-      }
-      if (parsed.recurrence !== undefined) {
-        updatedTodo = await manager.updateRecurrence(todoId, parsed.recurrence);
-      }
-      if (parsed.durationMinutes !== undefined) {
-        updatedTodo = await manager.updateDuration(todoId, parsed.durationMinutes);
-      }
+      const updatedTodo = await manager.updateFields(
+        todoId,
+        {
+          // Only write trimmed text when it actually changed so whitespace-only submissions
+          // never mutate a reminder-owned task or store untrimmed text.
+          text: textChanged ? trimmedText : undefined,
+          priority: parsed.priority,
+          // Preserve reminder_user_id and reminder_sent when Mobile re-submits an unchanged reminderAt.
+          reminderAt: reminderChanged ? parsed.reminderAt : undefined,
+          recurrence: parsed.recurrence,
+          durationMinutes: parsed.durationMinutes,
+        },
+        {
+          reminderUserId: user.userId,
+          baseFields: parsed.baseFields,
+        }
+      );
 
-      const current = await db.prepare("SELECT * FROM todos WHERE id = ?").bind(todoId).first<TodoRow>();
-      updatedTodo = current;
-
-      const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
-      const logPromise = logListActivity(db, {
-        listId: todoRow.list_id,
-        taskId: todoId,
-        action: "task_edited",
-        actorId: user.userId,
-        isOwner: access.isOwner,
-        shareMode: access.list?.share_mode,
-        request,
-        summary: textChanged ? parsed.text : undefined,
-      });
-      if (waitUntil) waitUntil(logPromise); else await logPromise;
+      if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
+        const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+        const logPromise = logListActivity(db, {
+          listId: todoRow.list_id,
+          taskId: todoId,
+          action: "task_edited",
+          actorId: user.userId,
+          isOwner: access.isOwner,
+          shareMode: access.list?.share_mode,
+          request,
+          summary: textChanged ? trimmedText : undefined,
+        });
+        if (waitUntil) waitUntil(logPromise); else await logPromise;
+      }
 
       return Response.json({ success: true, todo: updatedTodo });
     } catch (err: unknown) {
+      const mapped = mapTodoConcurrencyError(err);
+      if (mapped) return mapped;
       const message = err instanceof Error ? err.message : "";
       return Response.json({ error: message || "Invalid update payload" }, { status: 400 });
     }

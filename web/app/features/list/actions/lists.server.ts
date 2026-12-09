@@ -28,7 +28,12 @@ export async function handleUpdateShareMode(ctx: ListActionContext) {
     return Response.json({ error: "Unauthorized access to list" }, { status: 403 });
   }
   const previousMode = ownRow.share_mode || "private";
-  await db.prepare("UPDATE lists SET share_mode = ? WHERE id = ?").bind(shareMode, listId).run();
+  if (shareMode !== previousMode) {
+    await db
+      .prepare("UPDATE lists SET share_mode = ?, revision = revision + 1 WHERE id = ?")
+      .bind(shareMode, listId)
+      .run();
+  }
   scheduleActivityLog({
     listId,
     action: "list_settings_changed",
@@ -80,7 +85,12 @@ export async function handleRenameList(ctx: ListActionContext) {
     return Response.json({ error: "Unauthorized access to list" }, { status: 403 });
   }
   try {
-    await db.prepare("UPDATE lists SET name = ? WHERE id = ?").bind(newName.trim(), listId).run();
+    if (newName.trim() !== ownRow.name) {
+      await db
+        .prepare("UPDATE lists SET name = ?, revision = revision + 1 WHERE id = ?")
+        .bind(newName.trim(), listId)
+        .run();
+    }
     scheduleActivityLog({
       listId,
       action: "list_renamed",
@@ -110,7 +120,12 @@ export async function handleUpdateListCategory(ctx: ListActionContext) {
     return Response.json({ error: "Unauthorized access to list" }, { status: 403 });
   }
   try {
-    await db.prepare("UPDATE lists SET category = ? WHERE id = ?").bind(category, listId).run();
+    if (category !== (ownRow.category ?? null)) {
+      await db
+        .prepare("UPDATE lists SET category = ?, revision = revision + 1 WHERE id = ?")
+        .bind(category, listId)
+        .run();
+    }
     const oldCatDisplay = ownRow.category || "None";
     const newCatDisplay = category || "None";
     scheduleActivityLog({

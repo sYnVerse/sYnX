@@ -12,6 +12,7 @@ export interface GuestList {
   category?: string | null;
   owner_display_name?: string;
   archived_at?: number | null;
+  revision?: number;
   todos: Todo[];
 }
 

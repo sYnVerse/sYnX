@@ -1,5 +1,9 @@
-import type { ListActionContext } from "./context";
-import { formatRecurrenceLabel, normalizeRecurrence } from "@synx/shared";
+import {
+  mapConcurrencyError,
+  parseConcurrencyOptions,
+  type ListActionContext,
+} from "./context";
+import { formatRecurrenceLabel, normalizeRecurrence, TodoBaseFieldsSchema } from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 
@@ -24,7 +28,20 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     return Response.json({ error: "Invalid priority" }, { status: 400 });
   }
   const priority = priorityRaw as "low" | "medium" | "high" | "none";
-  const todo = await todoManager.updatePriority(id, priority);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  let todo;
+  try {
+    todo = await todoManager.updateFields(
+      id,
+      { priority },
+      { baseFields: concurrency.baseFields }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -74,7 +91,20 @@ export async function handleUpdateText(ctx: ListActionContext) {
       return Response.json({ error: "Only the user who set the reminder can edit this task's text." }, { status: 403 });
     }
   }
-  const todo = await todoManager.updateText(id, text.trim());
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  let todo;
+  try {
+    todo = await todoManager.updateFields(
+      id,
+      { text: text.trim() },
+      { baseFields: concurrency.baseFields }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -104,7 +134,22 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
-  await todoManager.updateReminder(id, reminderAt, isLoggedIn ? userId : null);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  try {
+    await todoManager.updateFields(
+      id,
+      { reminderAt: reminderAt ?? null },
+      {
+        reminderUserId: isLoggedIn ? userId : null,
+        baseFields: concurrency.baseFields,
+      }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -142,7 +187,19 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
   if (!recurrence) {
     return Response.json({ error: "Invalid recurrence" }, { status: 400 });
   }
-  await todoManager.updateRecurrence(id, recurrence);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  try {
+    await todoManager.updateFields(
+      id,
+      { recurrence },
+      { baseFields: concurrency.baseFields }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,
@@ -168,7 +225,19 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
-  await todoManager.updateDuration(id, durationMinutes);
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  try {
+    await todoManager.updateFields(
+      id,
+      { durationMinutes },
+      { baseFields: concurrency.baseFields }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
   scheduleActivityLog({
     listId: activeListId,
     taskId: id,

@@ -300,6 +300,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
         sortOrder: t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
         pendingDelete: pendingTaskIds.has(t.id),
         createdBy: t.created_by || undefined,
+        version: Number(t.version ?? 1),
         canDeleteDirectly: canDeleteTaskDirectly({
           tasks: listCreators,
           taskId: t.id,
@@ -318,6 +319,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
       });
     return {
       ...list,
+      revision: Number(list.revision ?? 0),
       archived_at: archivedByListId.get(list.id) ?? null,
       todos: listTodos,
     };

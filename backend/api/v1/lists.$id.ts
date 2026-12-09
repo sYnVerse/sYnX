@@ -101,10 +101,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         categoryExplicitlyProvided &&
         (access.list.category ?? null) !== normalizedCategory;
 
-      await db
-        .prepare("UPDATE lists SET name = ?, category = ? WHERE id = ?")
-        .bind(newName, normalizedCategory, listId)
-        .run();
+      if (nameChanged || categoryChanged) {
+        await db
+          .prepare("UPDATE lists SET name = ?, category = ?, revision = revision + 1 WHERE id = ?")
+          .bind(newName, normalizedCategory, listId)
+          .run();
+      }
 
       const updated = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
       if (!updated) {

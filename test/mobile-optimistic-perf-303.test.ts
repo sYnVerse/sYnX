@@ -769,6 +769,39 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       await flushAsync();
       expect(mocks.haptics.notificationAsync).toHaveBeenCalledTimes(1);
     });
+
+    it("sends baseFields on POST /start and query-param baseStartedAt on DELETE /start", async () => {
+      const soloTask: TodoItem = {
+        ...baseTask,
+        id: "todo-start-params",
+        text: "Timer param task",
+      };
+      queryClient.setQueryData(["todos", "list-1"], [soloTask]);
+
+      mocks.apiClient.post.mockResolvedValueOnce({
+        data: { success: true, todo: { ...soloTask, startedAt: 5000 } },
+      });
+      mocks.apiClient.delete.mockResolvedValueOnce({
+        data: { success: true, todo: { ...soloTask, startedAt: null } },
+      });
+
+      const getHooks = mountAllHooks();
+      getHooks().startApi.toggleStartTodo(soloTask, 5000);
+      await flushAsync();
+
+      expect(mocks.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/todo-start-params/start", {
+        startedAt: 5000,
+        baseFields: { startedAt: null },
+      });
+
+      getHooks().startApi.toggleStartTodo({ ...soloTask, startedAt: 5000 }, 6000);
+      await flushAsync();
+
+      expect(mocks.apiClient.delete).toHaveBeenCalledWith(
+        "/api/v1/todos/todo-start-params/start",
+        { params: { baseStartedAt: "5000" } }
+      );
+    });
   });
 
   describe("optimistic subtask add, remove, update, and reorder", () => {

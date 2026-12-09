@@ -1,11 +1,11 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { CompletionAttributionError, TodoManager } from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
 import * as v from "valibot";
-import { UndoRepeatSchema } from "@synx/shared";
+import { UndoRepeatSchema, type UndoRepeatBaseFields } from "@synx/shared";
 
 /**
  * POST /api/v1/todos/:id/undo-repeat
@@ -44,12 +44,14 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   let completionId: string | undefined;
+  let baseFields: UndoRepeatBaseFields | undefined;
   try {
     const raw = await request.text();
     if (raw.trim().length > 0) {
       const body = JSON.parse(raw);
       const parsed = v.parse(UndoRepeatSchema, body);
       completionId = parsed.completionId;
+      baseFields = parsed.baseFields;
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "";
@@ -64,11 +66,11 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       completionId,
       userId: user.userId,
       isOwner: access.isOwner,
+      baseFields,
     }));
   } catch (err) {
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
+    const mapped = mapTodoConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
 

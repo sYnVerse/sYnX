@@ -2,9 +2,9 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { TodoManager } from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import * as v from "valibot";
-import { StartTodoSchema } from "@synx/shared";
+import { CancelStartTodoSchema, StartTodoSchema } from "@synx/shared";
 
 /**
  * POST /api/v1/todos/:id/start — starts a running timer on a task.
@@ -44,17 +44,53 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const manager = new TodoManager(db, todoRow.list_id);
 
   if (request.method === "DELETE") {
-    const todo = await manager.cancelStartTodo(todoId);
-    return Response.json({ success: true, todo });
+    let baseStartedAt: number | null | undefined;
+    let expectedReminderAt: number | null | undefined;
+    try {
+      const url = new URL(request.url);
+      const rawStartedAt = url.searchParams.get("baseStartedAt");
+      const rawReminderAt = url.searchParams.get("expectedReminderAt");
+      const queryPayload: Record<string, unknown> = {};
+      if (rawStartedAt !== null) {
+        queryPayload.baseStartedAt =
+          rawStartedAt === "null" || rawStartedAt === "" ? null : Number(rawStartedAt);
+      }
+      if (rawReminderAt !== null) {
+        queryPayload.expectedReminderAt =
+          rawReminderAt === "null" || rawReminderAt === "" ? null : Number(rawReminderAt);
+      }
+      const parsed = v.parse(CancelStartTodoSchema, queryPayload);
+      baseStartedAt = parsed.baseStartedAt;
+      expectedReminderAt = parsed.expectedReminderAt;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "";
+      return Response.json({ error: message || "Invalid cancel-start payload" }, { status: 400 });
+    }
+
+    try {
+      const todo = await manager.cancelStartTodo(todoId, {
+        baseStartedAt,
+        expectedReminderAt,
+      });
+      return Response.json({ success: true, todo });
+    } catch (err) {
+      const mapped = mapTodoConcurrencyError(err);
+      if (mapped) return mapped;
+      throw err;
+    }
   }
 
   let startedAt: number | undefined;
+  let baseFields: { startedAt?: number | null; reminderAt?: number | null } | undefined;
+  let expectedReminderAt: number | null | undefined;
   try {
     const raw = await request.text();
     if (raw.trim().length > 0) {
       const body = JSON.parse(raw);
       const parsed = v.parse(StartTodoSchema, body);
       startedAt = parsed.startedAt;
+      baseFields = parsed.baseFields;
+      expectedReminderAt = parsed.expectedReminderAt;
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "";
@@ -64,6 +100,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     );
   }
 
-  const todo = await manager.startTodo(todoId, user.userId, startedAt);
-  return Response.json({ success: true, todo });
+  try {
+    const todo = await manager.startTodo(todoId, user.userId, startedAt, {
+      baseFields,
+      expectedReminderAt,
+    });
+    return Response.json({ success: true, todo });
+  } catch (err) {
+    const mapped = mapTodoConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 }

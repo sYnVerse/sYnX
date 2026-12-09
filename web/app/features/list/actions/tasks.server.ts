@@ -1,5 +1,16 @@
-import type { ListActionContext } from "./context";
-import { normalizeRecurrence } from "@synx/shared";
+import {
+  mapConcurrencyError,
+  parseConcurrencyOptions,
+  parseOptionalBaseStartedAt,
+  parseOptionalExpectedReminderAt,
+  type ListActionContext,
+} from "./context";
+import {
+  normalizeRecurrence,
+  SetTodoCompletedBaseFieldsSchema,
+  StartTodoBaseFieldsSchema,
+  UndoRepeatBaseFieldsSchema,
+} from "@synx/shared";
 import { taskTextError, TASK_LIMIT_ERROR } from "@synx/shared/write-limits";
 import { GUEST_REMINDER_DENIAL, isListFull } from "@synx/backend/services/guest-access.server";
 import { getUserTimeZone } from "@synx/backend/services/user-profile.server";
@@ -7,10 +18,8 @@ import { unarchiveListIfArchivedOnTaskAdd } from "@synx/backend/services/list-ar
 import { requestOrPerformDelete } from "@synx/backend/services/pending-deletes.server";
 import { deleteRequestActivitySummary } from "@synx/backend/services/list-activity.server";
 import {
-  CompletionAttributionError,
   InvalidSubtaskParentError,
   MAX_STAT_DURATION_SECONDS,
-  OpenSubtasksError,
   setCompletionDuration,
   validateSubtaskParent,
 } from "@synx/backend/services/to-do-manager";
@@ -136,18 +145,8 @@ export async function handleToggleTask(ctx: ListActionContext) {
       source: "web",
     });
   } catch (err) {
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
-    if (err instanceof OpenSubtasksError) {
-      return Response.json(
-        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
-        { status: 409 }
-      );
-    }
-    if (err instanceof InvalidSubtaskParentError) {
-      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
-    }
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
   scheduleActivityLog({
@@ -196,19 +195,10 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     subtaskAction = subtaskActionRaw;
   }
   const completed = completedRaw === "true" || completedRaw === "1";
-  const expectedReminderRaw = formData.get("expectedReminderAt");
-  let expectedReminderAt: number | null | undefined;
-  if (expectedReminderRaw !== null) {
-    if (expectedReminderRaw === "") {
-      expectedReminderAt = null;
-    } else {
-      const parsedExpected = Number(expectedReminderRaw);
-      if (!Number.isFinite(parsedExpected)) {
-        return Response.json({ error: "Invalid expectedReminderAt" }, { status: 400 });
-      }
-      expectedReminderAt = parsedExpected;
-    }
-  }
+  const expectedReminderParsed = parseOptionalExpectedReminderAt(formData, { emptyAsNull: true });
+  if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
+  const concurrency = parseConcurrencyOptions(formData, SetTodoCompletedBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
   const reminderRow = await db
     .prepare("SELECT reminder_user_id FROM todos WHERE id = ? AND list_id = ?")
     .bind(id, activeListId)
@@ -226,22 +216,13 @@ export async function handleSetCompleted(ctx: ListActionContext) {
       subtaskAction,
       userId: isLoggedIn ? userId : undefined,
       isOwner: hasOwnership,
-      expectedReminderAt,
+      expectedReminderAt: expectedReminderParsed.value,
+      baseFields: concurrency.baseFields,
       source: "web",
     });
   } catch (err) {
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
-    if (err instanceof OpenSubtasksError) {
-      return Response.json(
-        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
-        { status: 409 }
-      );
-    }
-    if (err instanceof InvalidSubtaskParentError) {
-      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
-    }
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
   const { todo, rescheduled, alreadyCompleted, updatedSubtasks, completion } = result;
@@ -280,8 +261,21 @@ export async function handleStartTask(ctx: ListActionContext) {
   if (startedAt !== undefined && !Number.isFinite(startedAt)) {
     return Response.json({ error: "Invalid startedAt timestamp" }, { status: 400 });
   }
-  const todo = await todoManager.startTodo(id, userId, startedAt);
-  return { success: true, todo };
+  const concurrency = parseConcurrencyOptions(formData, StartTodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  const expectedReminderParsed = parseOptionalExpectedReminderAt(formData);
+  if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
+  try {
+    const todo = await todoManager.startTodo(id, userId, startedAt, {
+      baseFields: concurrency.baseFields,
+      expectedReminderAt: expectedReminderParsed.value,
+    });
+    return { success: true, todo };
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 }
 
 export async function handleCancelStartTask(ctx: ListActionContext) {
@@ -290,8 +284,21 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
   if (typeof id !== "string" || !id) {
     return Response.json({ error: "Invalid task id" }, { status: 400 });
   }
-  const todo = await todoManager.cancelStartTodo(id);
-  return { success: true, todo };
+  const baseStartedAtParsed = parseOptionalBaseStartedAt(formData);
+  if (!baseStartedAtParsed.ok) return baseStartedAtParsed.response;
+  const expectedReminderParsed = parseOptionalExpectedReminderAt(formData);
+  if (!expectedReminderParsed.ok) return expectedReminderParsed.response;
+  try {
+    const todo = await todoManager.cancelStartTodo(id, {
+      baseStartedAt: baseStartedAtParsed.baseStartedAt,
+      expectedReminderAt: expectedReminderParsed.value,
+    });
+    return { success: true, todo };
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 }
 
 export async function handleUndoRepeatTask(ctx: ListActionContext) {
@@ -315,11 +322,22 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       ? rawCompletionId.trim()
       : undefined;
 
-  const { todo, undone } = await todoManager.undoRepeatCompletion(id, {
-    completionId,
-    userId: isLoggedIn ? userId : undefined,
-    isOwner: hasOwnership,
-  });
+  const concurrency = parseConcurrencyOptions(formData, UndoRepeatBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+  let todo: Awaited<ReturnType<typeof todoManager.undoRepeatCompletion>>["todo"];
+  let undone = false;
+  try {
+    ({ todo, undone } = await todoManager.undoRepeatCompletion(id, {
+      completionId,
+      userId: isLoggedIn ? userId : undefined,
+      isOwner: hasOwnership,
+      baseFields: concurrency.baseFields,
+    }));
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
 
   if (undone) {
     scheduleActivityLog({

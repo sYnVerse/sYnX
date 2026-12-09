@@ -29,7 +29,10 @@ import {
   normalizeOptionalCategory,
   phoneSettingsError,
 } from "@synx/shared/write-limits";
-import type { Todo } from "@synx/backend/services/to-do-manager";
+import {
+  prepareBumpListRevision,
+  type Todo,
+} from "@synx/backend/services/to-do-manager";
 
 export async function handleListActivity(ctx: ListActionContext) {
   const { isLoggedIn, formData, activeListId, db, userId } = ctx;
@@ -136,7 +139,11 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
           );
           const BATCH_SIZE = 50;
           for (let i = 0; i < statements.length; i += BATCH_SIZE) {
-            await db.batch(statements.slice(i, i + BATCH_SIZE));
+            const chunk = statements.slice(i, i + BATCH_SIZE);
+            if (i + BATCH_SIZE >= statements.length) {
+              chunk.push(prepareBumpListRevision(db, newListId, { onlyIfPreviousChanged: true }));
+            }
+            await db.batch(chunk);
           }
           if (guestListId) {
             importedIds.push(guestListId);

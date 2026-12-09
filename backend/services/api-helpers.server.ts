@@ -1,5 +1,42 @@
 import { getDisplayNamesForUsers, ownerPayload } from "./user-profile.server";
 import { getArchivedListMap, isListArchivedForUser } from "./list-archives.server";
+import {
+  CompletionAttributionError,
+  InvalidSubtaskParentError,
+  OpenSubtasksError,
+  TodoNotFoundError,
+  VersionConflictError,
+} from "./to-do-manager";
+
+export function mapTodoConcurrencyError(err: unknown): Response | null {
+  if (err instanceof VersionConflictError) {
+    return Response.json(
+      {
+        error: err.message,
+        code: err.code,
+        todo: err.currentTodo,
+        conflictingFields: err.conflictingFields,
+      },
+      { status: 409 }
+    );
+  }
+  if (err instanceof TodoNotFoundError) {
+    return Response.json({ error: err.message }, { status: 404 });
+  }
+  if (err instanceof CompletionAttributionError) {
+    return Response.json({ error: err.message }, { status: 403 });
+  }
+  if (err instanceof OpenSubtasksError) {
+    return Response.json(
+      { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
+      { status: 409 }
+    );
+  }
+  if (err instanceof InvalidSubtaskParentError) {
+    return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
+  }
+  return null;
+}
 
 export type ListAccessDenial = "not_found" | "private";
 
@@ -13,6 +50,7 @@ export interface ListRow {
   expiration_ttl: number | null;
   share_mode: string | null;
   category: string | null;
+  revision?: number | null;
 }
 
 export function parseListScope(raw: string | null): ListScope {
@@ -222,6 +260,7 @@ export async function serializeListRow(
     allTasksCompleted: totalTaskCount > 0 && openTotalCount === 0,
     archivedAt,
     isArchived: archivedAt !== null,
+    revision: Number(row.revision ?? 0),
   };
 }
 

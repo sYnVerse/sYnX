@@ -1,17 +1,16 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import {
-  CompletionAttributionError,
-  InvalidSubtaskParentError,
-  OpenSubtasksError,
-  TodoManager,
-} from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { TodoManager } from "../../services/to-do-manager";
+import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
 import { getUserTimeZone } from "../../services/user-profile.server";
 import * as v from "valibot";
-import { SetTodoCompletedSchema, type CompletionSource } from "@synx/shared";
+import {
+  SetTodoCompletedSchema,
+  type CompletionSource,
+  type SetTodoCompletedBaseFields,
+} from "@synx/shared";
 
 /**
  * POST /api/v1/todos/:id/completed
@@ -55,6 +54,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   let expectedReminderAt: number | null | undefined;
   let source: CompletionSource | undefined;
   let opId: string | undefined;
+  let baseFields: SetTodoCompletedBaseFields | undefined;
   try {
     const body = await request.json();
     const parsed = v.parse(SetTodoCompletedSchema, body);
@@ -64,6 +64,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     expectedReminderAt = parsed.expectedReminderAt;
     source = parsed.source;
     opId = parsed.opId;
+    baseFields = parsed.baseFields;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "";
     return Response.json(
@@ -96,6 +97,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       expectedReminderAt,
       source: source ?? "app",
       opId,
+      baseFields,
     });
     todo = result.todo;
     rescheduled = result.rescheduled;
@@ -103,18 +105,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     updatedSubtasks = result.updatedSubtasks;
     completion = result.completion;
   } catch (err) {
-    if (err instanceof CompletionAttributionError) {
-      return Response.json({ error: err.message }, { status: 403 });
-    }
-    if (err instanceof OpenSubtasksError) {
-      return Response.json(
-        { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
-        { status: 409 }
-      );
-    }
-    if (err instanceof InvalidSubtaskParentError) {
-      return Response.json({ error: err.message, code: err.reason }, { status: err.statusCode });
-    }
+    const mapped = mapTodoConcurrencyError(err);
+    if (mapped) return mapped;
     throw err;
   }
 

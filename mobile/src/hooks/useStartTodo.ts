@@ -20,8 +20,8 @@ import {
 } from "./useSetTodoCompleted";
 
 type StartTodoVars =
-  | { id: string; action: "start"; startedAt: number }
-  | { id: string; action: "cancel" };
+  | { id: string; action: "start"; startedAt: number; baseStartedAt?: number | null }
+  | { id: string; action: "cancel"; baseStartedAt?: number | null };
 
 type StartTodoResult = {
   success: boolean;
@@ -56,10 +56,22 @@ export function useStartTodo(listId: string | undefined) {
       if (vars.action === "start") {
         const res = await apiClient.post(`/api/v1/todos/${vars.id}/start`, {
           startedAt: vars.startedAt,
+          ...(vars.baseStartedAt !== undefined
+            ? { baseFields: { startedAt: vars.baseStartedAt } }
+            : {}),
         });
         return res.data as StartTodoResult;
       }
-      const res = await apiClient.delete(`/api/v1/todos/${vars.id}/start`);
+      const res = await apiClient.delete(
+        `/api/v1/todos/${vars.id}/start`,
+        vars.baseStartedAt !== undefined
+          ? {
+              params: {
+                baseStartedAt: vars.baseStartedAt === null ? "null" : String(vars.baseStartedAt),
+              },
+            }
+          : undefined
+      );
       return res.data as StartTodoResult;
     },
     onMutate: async (vars) => {
@@ -162,29 +174,46 @@ export function useStartTodo(listId: string | undefined) {
     },
   });
 
-  const startTodo = useCallback(
-    (id: string, startedAt: number) => {
-      if (isTempTodoId(id)) return;
-      mutation.mutate({ id, action: "start", startedAt });
+  const getCachedStartedAt = useCallback(
+    (id: string): number | null | undefined => {
+      if (!listId) return undefined;
+      const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+      const cached = findTodoInCache(listSnapshot, id);
+      return cached ? (cached.startedAt ?? null) : undefined;
     },
-    [mutation]
+    [listId, queryClient]
+  );
+
+  const startTodo = useCallback(
+    (id: string, startedAt: number, baseStartedAt?: number | null) => {
+      if (isTempTodoId(id)) return;
+      const resolvedBase = baseStartedAt !== undefined ? baseStartedAt : getCachedStartedAt(id);
+      mutation.mutate({ id, action: "start", startedAt, baseStartedAt: resolvedBase });
+    },
+    [getCachedStartedAt, mutation]
   );
 
   const cancelStartTodo = useCallback(
-    (id: string) => {
+    (id: string, baseStartedAt?: number | null) => {
       if (isTempTodoId(id)) return;
-      mutation.mutate({ id, action: "cancel" });
+      const resolvedBase = baseStartedAt !== undefined ? baseStartedAt : getCachedStartedAt(id);
+      mutation.mutate({ id, action: "cancel", baseStartedAt: resolvedBase });
     },
-    [mutation]
+    [getCachedStartedAt, mutation]
   );
 
   const toggleStartTodo = useCallback(
     (todo: Pick<TodoItem, "id" | "startedAt">, startedAt: number) => {
       if (isTempTodoId(todo.id)) return;
       if (todo.startedAt != null) {
-        mutation.mutate({ id: todo.id, action: "cancel" });
+        mutation.mutate({ id: todo.id, action: "cancel", baseStartedAt: todo.startedAt });
       } else {
-        mutation.mutate({ id: todo.id, action: "start", startedAt });
+        mutation.mutate({
+          id: todo.id,
+          action: "start",
+          startedAt,
+          baseStartedAt: todo.startedAt ?? null,
+        });
       }
     },
     [mutation]

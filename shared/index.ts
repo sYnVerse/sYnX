@@ -51,6 +51,8 @@ export interface TodoItem {
    * a delete becomes a request the list owner must approve.
    */
   canDeleteDirectly?: boolean;
+  /** Monotonic per-task version for ordering and catch-up (starts at 1). */
+  version?: number;
 }
 
 export type DeleteTargetType = "task" | "list" | "clear_completed";
@@ -182,7 +184,13 @@ export interface TodoList {
   totalTaskCount?: number;
   /** Additive: true when totalTaskCount > 0 and every task and subtask is completed */
   allTasksCompleted?: boolean;
+  /** Monotonic per-list revision for ordering and catch-up (starts at 0). */
+  revision?: number;
 }
+
+export type SyncConflictCode = "version_conflict";
+
+export const X_SYNX_DEVICE_ID_HEADER = "X-sYnX-Device-Id";
 
 // User settings data structure
 export interface UserSettings {
@@ -213,12 +221,48 @@ export const CreateTodoSchema = v.object({
 
 export type CreateTodoInput = v.InferOutput<typeof CreateTodoSchema>;
 
+export const TodoBaseFieldsSchema = v.object({
+  text: v.optional(v.string()),
+  priority: v.optional(PriorityLevelSchema),
+  reminderAt: v.optional(v.nullable(v.number())),
+  recurrence: v.optional(v.nullable(RecurrencePatternSchema)),
+  durationMinutes: v.optional(v.nullable(v.number())),
+});
+
+export type TodoBaseFields = v.InferOutput<typeof TodoBaseFieldsSchema>;
+
+export const StartTodoBaseFieldsSchema = v.object({
+  startedAt: v.optional(v.nullable(v.number())),
+  reminderAt: v.optional(v.nullable(v.number())),
+});
+
+export type StartTodoBaseFields = v.InferOutput<typeof StartTodoBaseFieldsSchema>;
+
+export const SetTodoCompletedBaseFieldsSchema = v.object({
+  completed: v.optional(v.boolean()),
+  reminderAt: v.optional(v.nullable(v.number())),
+  recurrence: v.optional(v.nullable(RecurrencePatternSchema)),
+  startedAt: v.optional(v.nullable(v.number())),
+});
+
+export type SetTodoCompletedBaseFields = v.InferOutput<typeof SetTodoCompletedBaseFieldsSchema>;
+
+export const UndoRepeatBaseFieldsSchema = v.object({
+  completed: v.optional(v.boolean()),
+  reminderAt: v.optional(v.nullable(v.number())),
+  reminderSent: v.optional(v.nullable(v.boolean())),
+  startedAt: v.optional(v.nullable(v.number())),
+});
+
+export type UndoRepeatBaseFields = v.InferOutput<typeof UndoRepeatBaseFieldsSchema>;
+
 export const UpdateTodoSchema = v.object({
   text: v.optional(v.pipe(v.string(), v.minLength(1))),
   priority: v.optional(PriorityLevelSchema),
   reminderAt: v.optional(v.nullable(v.number())),
   recurrence: v.optional(RecurrencePatternSchema),
   durationMinutes: v.optional(v.nullable(v.number())),
+  baseFields: v.optional(TodoBaseFieldsSchema),
 });
 
 export type UpdateTodoInput = v.InferOutput<typeof UpdateTodoSchema>;
@@ -233,9 +277,18 @@ export type CompletionSource = v.InferOutput<typeof CompletionSourceSchema>;
 
 export const StartTodoSchema = v.object({
   startedAt: v.optional(v.number()),
+  baseFields: v.optional(StartTodoBaseFieldsSchema),
+  expectedReminderAt: v.optional(v.nullable(v.number())),
 });
 
 export type StartTodoInput = v.InferOutput<typeof StartTodoSchema>;
+
+export const CancelStartTodoSchema = v.object({
+  baseStartedAt: v.optional(v.nullable(v.number())),
+  expectedReminderAt: v.optional(v.nullable(v.number())),
+});
+
+export type CancelStartTodoInput = v.InferOutput<typeof CancelStartTodoSchema>;
 
 export interface TaskCompletionEntry {
   id: string;
@@ -268,6 +321,7 @@ export const SetTodoCompletedSchema = v.object({
   subtaskAction: v.optional(SubtaskCompletionActionSchema),
   completedAt: v.optional(v.number()),
   expectedReminderAt: v.optional(v.nullable(v.number())),
+  baseFields: v.optional(SetTodoCompletedBaseFieldsSchema),
   source: v.optional(CompletionSourceSchema),
   opId: v.optional(v.string()),
 });
@@ -303,6 +357,7 @@ export const RegisterDeviceTokenSchema = v.object({
   ),
   appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
   buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+  deviceId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))),
 });
 
 export type RegisterDeviceTokenInput = v.InferOutput<typeof RegisterDeviceTokenSchema>;
@@ -360,6 +415,7 @@ export type SetCompletionDurationInput = v.InferOutput<typeof SetCompletionDurat
 
 export const UndoRepeatSchema = v.object({
   completionId: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
+  baseFields: v.optional(UndoRepeatBaseFieldsSchema),
 });
 
 export type UndoRepeatInput = v.InferOutput<typeof UndoRepeatSchema>;

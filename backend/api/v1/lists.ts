@@ -129,6 +129,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
       allTasksCompleted: false,
       archivedAt: null,
       isArchived: false,
+      revision: 0,
     };
 
     return Response.json({ success: true, list: newList }, { status: 201 });
