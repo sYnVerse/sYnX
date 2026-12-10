@@ -916,7 +916,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           typeof data.refresh_token === "string" && data.refresh_token ? data.refresh_token : null;
         await persistTokenPair(data.access_token, refreshTok, null);
         const decoded = tryDecodeJwtUser(data.access_token);
-        const sessionId = await registerMobileSession(data.access_token);
         if (decoded) {
           await clearWidgetPreferences().catch(() => {});
           resetWidgetsLoggedOut();
@@ -927,12 +926,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             email: decoded.email,
             accessToken: data.access_token,
             refreshToken: refreshTok,
-            sessionId,
+            sessionId: null,
             updatedAt: Date.now(),
           });
           activeAccountIdRef.current = decoded.userId;
           triggerPushRegistrationForStore(nextStore);
         }
+        await registerMobileSession(data.access_token, decoded?.userId);
         applyAccessToken(data.access_token, decoded?.userId);
       }
     } catch (e) {
