@@ -46,6 +46,7 @@
     "test/mobile-ota-toast-and-badge.test.ts",
     "test/mobile-device-id.test.ts",
     "test/mobile-realtime-sync.test.ts",
+    "test/mobile-silent-sync-phase3.test.ts",
     "test/offline-outbox-stage1b.test.ts",
     "test/widget-pinned-toggle.test.ts"
   ],

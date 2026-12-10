@@ -1,0 +1,570 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import {
+  REMINDER_ACTION_SNOOZE,
+  type TodoItem,
+} from "../mobile/src/shared";
+import {
+  MOBILE_ACCESS_TOKEN_KEY,
+  MOBILE_ACCOUNTS_STORE_KEY,
+  MOBILE_REFRESH_TOKEN_KEY,
+  serializeMobileAccountStore,
+} from "../mobile/src/shared/mobile-session";
+
+const mocks = vi.hoisted(() => {
+  const asyncMap = new Map<string, string>();
+  const secureMap = new Map<string, string>();
+  const definedTasks = new Map<string, (...args: any[]) => any>();
+  const presentedNotifications: any[] = [];
+  const scheduledNotifications: any[] = [];
+  const calendarEvents = new Map<string, { id: string; delete: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; title?: string }>();
+  let notificationHandler: ((n: any) => Promise<any>) | null = null;
+  const appStateListeners: ((s: string) => void)[] = [];
+
+  const asyncStorage = {
+    default: {
+      getItem: vi.fn(async (k: string) => asyncMap.get(k) ?? null),
+      setItem: vi.fn(async (k: string, v: string) => {
+        asyncMap.set(k, v);
+      }),
+      removeItem: vi.fn(async (k: string) => {
+        asyncMap.delete(k);
+      }),
+    },
+  };
+
+  const secureStore = {
+    getItemAsync: vi.fn(async (k: string) => secureMap.get(k) ?? null),
+    setItemAsync: vi.fn(async (k: string, v: string) => {
+      secureMap.set(k, v);
+    }),
+    deleteItemAsync: vi.fn(async (k: string) => {
+      secureMap.delete(k);
+    }),
+  };
+
+  const notifications = {
+    AndroidImportance: { DEFAULT: 3, HIGH: 4, NONE: 0 },
+    SchedulableTriggerInputTypes: { DATE: "date" },
+    BackgroundNotificationTaskResult: { NewData: 0, NoData: 1, Failed: 2 },
+    DEFAULT_ACTION_IDENTIFIER: "expo.modules.notifications.actions.DEFAULT",
+    setNotificationHandler: vi.fn((cfg: { handleNotification: (n: any) => Promise<any> }) => {
+      notificationHandler = cfg.handleNotification;
+    }),
+    setNotificationChannelAsync: vi.fn(async () => ({})),
+    setNotificationCategoryAsync: vi.fn(async () => ({})),
+    getPermissionsAsync: vi.fn(async () => ({ status: "granted", canAskAgain: true })),
+    getNotificationChannelAsync: vi.fn(async () => ({ importance: 4 })),
+    scheduleNotificationAsync: vi.fn(async (req: any) => {
+      scheduledNotifications.push(req);
+      return req.identifier ?? "sched-1";
+    }),
+    cancelScheduledNotificationAsync: vi.fn(async (id: string) => {
+      const idx = scheduledNotifications.findIndex((s) => s.identifier === id);
+      if (idx >= 0) scheduledNotifications.splice(idx, 1);
+    }),
+    getAllScheduledNotificationsAsync: vi.fn(async () => [...scheduledNotifications]),
+    getPresentedNotificationsAsync: vi.fn(async () => [...presentedNotifications]),
+    dismissNotificationAsync: vi.fn(async (id: string) => {
+      const idx = presentedNotifications.findIndex((p) => p.request?.identifier === id);
+      if (idx >= 0) presentedNotifications.splice(idx, 1);
+    }),
+    getLastNotificationResponse: vi.fn(() => null),
+    clearLastNotificationResponse: vi.fn(),
+    registerTaskAsync: vi.fn(async () => null),
+    addNotificationReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
+    addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
+  };
+
+  const taskManager = {
+    defineTask: vi.fn((name: string, fn: (...args: any[]) => any) => {
+      definedTasks.set(name, fn);
+    }),
+  };
+
+  const reactNative = {
+    Platform: { OS: "android" },
+    Linking: { openSettings: vi.fn(async () => {}) },
+    AppState: {
+      currentState: "active",
+      addEventListener: vi.fn((_: string, cb: (s: string) => void) => {
+        appStateListeners.push(cb);
+        return { remove: vi.fn() };
+      }),
+    },
+  };
+
+  const calendarExpo = {
+    EntityTypes: { EVENT: "event" },
+    CalendarAccessLevel: { OWNER: "owner", EDITOR: "editor", CONTRIBUTOR: "contributor", ROOT: "root" },
+    SourceType: { LOCAL: "local" },
+    getCalendarPermissions: vi.fn(async () => ({ granted: true, status: "granted", canAskAgain: true })),
+    requestCalendarPermissions: vi.fn(async () => ({ granted: true, status: "granted", canAskAgain: true })),
+    getCalendars: vi.fn(async () => [{ id: "cal-1", title: "sYnX Tasks", isPrimary: true, allowsModifications: true }]),
+    ExpoCalendar: {
+      get: vi.fn(async (id: string) => ({
+        id,
+        createEvent: vi.fn(async (details: any) => ({ id: "evt-new", ...details })),
+      })),
+    },
+    ExpoCalendarEvent: {
+      get: vi.fn(async (id: string) => {
+        const evt = calendarEvents.get(id);
+        if (!evt) throw new Error("Not found");
+        return evt;
+      }),
+    },
+  };
+
+  const widgetSync = {
+    syncAllWidgets: vi.fn(async () => {}),
+  };
+
+  return {
+    asyncMap,
+    secureMap,
+    definedTasks,
+    presentedNotifications,
+    scheduledNotifications,
+    calendarEvents,
+    getNotificationHandler: () => notificationHandler,
+    asyncStorage,
+    secureStore,
+    notifications,
+    taskManager,
+    reactNative,
+    calendarExpo,
+    widgetSync,
+  };
+});
+
+vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
+vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
+vi.mock("expo-secure-store", () => mocks.secureStore);
+vi.mock("../node_modules/expo-secure-store", () => mocks.secureStore);
+vi.mock("expo-notifications", () => mocks.notifications);
+vi.mock("../node_modules/expo-notifications", () => mocks.notifications);
+vi.mock("expo-task-manager", () => mocks.taskManager);
+vi.mock("../node_modules/expo-task-manager", () => mocks.taskManager);
+vi.mock("react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native", () => mocks.reactNative);
+vi.mock("expo-calendar", () => mocks.calendarExpo);
+vi.mock("../node_modules/expo-calendar", () => mocks.calendarExpo);
+vi.mock("expo-updates", () => ({
+  runtimeVersion: "1.0.0",
+  channel: "production",
+  updateId: null,
+  isEmergencyLaunch: false,
+}));
+vi.mock("../node_modules/expo-updates", () => ({
+  runtimeVersion: "1.0.0",
+  channel: "production",
+  updateId: null,
+  isEmergencyLaunch: false,
+}));
+vi.mock("expo-application", () => ({
+  nativeApplicationVersion: "5.0.0",
+  nativeBuildVersion: "35",
+}));
+vi.mock("../node_modules/expo-application", () => ({
+  nativeApplicationVersion: "5.0.0",
+  nativeBuildVersion: "35",
+}));
+vi.mock("expo-constants", () => ({
+  default: { expoConfig: { version: "5.0.0" } },
+}));
+vi.mock("../node_modules/expo-constants", () => ({
+  default: { expoConfig: { version: "5.0.0" } },
+}));
+vi.mock("../mobile/src/services/widgetSync", () => mocks.widgetSync);
+vi.mock("../mobile/src/services/storage", () => ({
+  QUERY_CACHE_STORAGE_KEY: "REACT_QUERY_OFFLINE_CACHE",
+}));
+
+import * as clientModule from "../mobile/src/api/client";
+import * as calendarModule from "../mobile/src/services/calendar";
+import * as notificationsModule from "../mobile/src/services/notifications";
+import { handleSilentSyncPing } from "../mobile/src/services/silentSync";
+
+describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival, 404/403 purge, and active-account guard", () => {
+  beforeEach(() => {
+    mocks.asyncMap.clear();
+    mocks.secureMap.clear();
+    mocks.presentedNotifications.length = 0;
+    mocks.scheduledNotifications.length = 0;
+    mocks.calendarEvents.clear();
+    notificationsModule.resetNotificationActionDedupForTests();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("suppresses foreground banner and sound for sync_list in setNotificationHandler and routes REMINDER_NOTIFICATION_TASK", async () => {
+    const handler = mocks.getNotificationHandler();
+    expect(handler).toBeTypeOf("function");
+
+    const silentResult = await handler!({
+      request: {
+        identifier: "fcm-silent",
+        content: {
+          data: { type: "sync_list", listId: "list-1", revision: "4", accountUserId: "user-1" },
+        },
+      },
+    });
+    expect(silentResult).toEqual({
+      shouldShowAlert: false,
+      shouldShowBanner: false,
+      shouldShowList: false,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    });
+
+    const reminderResult = await handler!({
+      request: {
+        identifier: "reminder_t1",
+        content: {
+          title: "Inbox",
+          body: "Water plants",
+          data: { todoId: "t1", listId: "list-1" },
+        },
+      },
+    });
+    expect(reminderResult.shouldShowBanner).toBe(true);
+    expect(reminderResult.shouldPlaySound).toBe(true);
+
+    // Verify REMINDER_NOTIFICATION_TASK routes sync_list to handleSilentSyncPing
+    const taskFn = mocks.definedTasks.get(notificationsModule.REMINDER_NOTIFICATION_TASK);
+    expect(taskFn).toBeTypeOf("function");
+
+    const getSpy = vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-1", name: "Inbox" } } } as any;
+      }
+      return { data: { todos: [] } } as any;
+    });
+
+    const taskOutcome = await taskFn!({
+      data: {
+        data: { type: "sync_list", listId: "list-1", revision: "5", accountUserId: "user-1" },
+      },
+      error: null,
+    });
+    expect(taskOutcome).toBe(mocks.notifications.BackgroundNotificationTaskResult.NewData);
+    expect(getSpy).toHaveBeenCalledWith("/api/v1/lists/list-1", expect.anything());
+    expect(getSpy).toHaveBeenCalledWith("/api/v1/todos?listId=list-1", expect.anything());
+  });
+
+  it("includes expectedReminderAt on repeating snoozes, keeps matching snoozes, and cancels stale ones when completed elsewhere", async () => {
+    const dueAt = Date.now() - 60_000;
+    const repeatTodo: TodoItem = {
+      id: "todo-repeat-1",
+      listId: "list-1",
+      text: "Take vitamins",
+      completed: false,
+      priority: "none",
+      createdAt: dueAt - 10_000,
+      reminderAt: dueAt,
+      recurrence: "daily",
+      reminderSent: true,
+    };
+
+    const qc = new QueryClient();
+    qc.setQueryData(["todos", "list-1"], [repeatTodo]);
+
+    // Trigger Snooze action on the repeating task
+    await notificationsModule.handleReminderNotificationAction(
+      {
+        actionIdentifier: REMINDER_ACTION_SNOOZE,
+        notification: {
+          request: {
+            identifier: "fcm-repeat-1",
+            content: {
+              title: "Daily",
+              body: "Take vitamins",
+              data: {
+                todoId: "todo-repeat-1",
+                listId: "list-1",
+                accountUserId: "user-active",
+                recurrence: "daily",
+                reminderAt: String(dueAt),
+              },
+            },
+          },
+        },
+      },
+      qc
+    );
+
+    expect(mocks.scheduledNotifications).toHaveLength(1);
+    expect(mocks.scheduledNotifications[0].content.data.expectedReminderAt).toBe(dueAt);
+    expect(mocks.scheduledNotifications[0].content.data.accountUserId).toBe("user-active");
+
+    // 1. Silent sync arrives while repeating task still has the same server reminderAt -> snooze SURVIVES
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-1", name: "Daily" } } } as any;
+      }
+      return { data: { todos: [repeatTodo] } } as any;
+    });
+
+    await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-1", revision: "2", accountUserId: "user-active" },
+      qc
+    );
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(mocks.scheduledNotifications).toHaveLength(1);
+
+    // 2. Another device completes the repeating task (server reminderAt advances to tomorrow) + stale tray banner present -> BOTH cancelled & dismissed!
+    const nextDueAt = dueAt + 24 * 60 * 60_000;
+    mocks.presentedNotifications.push({
+      request: {
+        identifier: "tray-repeat-1",
+        content: {
+          data: {
+            todoId: "todo-repeat-1",
+            listId: "list-1",
+            accountUserId: "user-active",
+            reminderAt: String(dueAt),
+          },
+        },
+      },
+    });
+
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-1", name: "Daily" } } } as any;
+      }
+      return {
+        data: {
+          todos: [{ ...repeatTodo, reminderAt: nextDueAt, reminderSent: false }],
+        },
+      } as any;
+    });
+
+    await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-1", revision: "3", accountUserId: "user-active" },
+      qc
+    );
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      "reminder_todo-repeat-1"
+    );
+    expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("tray-repeat-1");
+    expect(mocks.scheduledNotifications).toHaveLength(0);
+    expect(mocks.presentedNotifications).toHaveLength(0);
+  });
+
+  it("treats 404/403 as listRemoved and purges notifications, calendar mappings/events, query caches, and widgets", async () => {
+    mocks.asyncMap.set("@synx_calendar_sync_enabled", "true");
+    mocks.asyncMap.set(
+      "@synx_calendar_event_mappings",
+      JSON.stringify({ "t-del-1": "evt-del-1", "t-other": "evt-other" })
+    );
+    mocks.asyncMap.set(
+      "@synx_calendar_event_state",
+      JSON.stringify({
+        "t-del-1": { listId: "list-gone", reminderAt: 1000 },
+        "t-other": { listId: "list-keep", reminderAt: 2000 },
+      })
+    );
+    const deleteEvtSpy = vi.fn(async () => {});
+    mocks.calendarEvents.set("evt-del-1", {
+      id: "evt-del-1",
+      delete: deleteEvtSpy,
+      update: vi.fn(),
+    });
+    mocks.calendarEvents.set("evt-other", {
+      id: "evt-other",
+      delete: vi.fn(async () => {}),
+      update: vi.fn(),
+    });
+
+    mocks.presentedNotifications.push({
+      request: {
+        identifier: "tray-gone",
+        content: { data: { todoId: "t-del-1", listId: "list-gone", accountUserId: "user-active" } },
+      },
+    });
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-del-1",
+      content: { data: { todoId: "t-del-1", listId: "list-gone", accountUserId: "user-active" } },
+    });
+
+    const qc = new QueryClient();
+    qc.setQueryData(["todos", "list-gone"], [{ id: "t-del-1", listId: "list-gone", text: "Gone" }]);
+    qc.setQueryData(["list_meta", "list-gone"], { id: "list-gone", name: "Gone" });
+
+    // 403 access revoked
+    vi.spyOn(clientModule.apiClient, "get").mockRejectedValue({
+      response: { status: 403 },
+    });
+
+    const ok = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-gone", revision: "9", accountUserId: "user-active" },
+      qc
+    );
+    expect(ok).toBe(true);
+    expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("tray-gone");
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      "reminder_t-del-1"
+    );
+    expect(deleteEvtSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mocks.asyncMap.get("@synx_calendar_event_mappings") ?? "{}")).toEqual({
+      "t-other": "evt-other",
+    });
+    expect(JSON.parse(mocks.asyncMap.get("@synx_calendar_event_state") ?? "{}")).toEqual({
+      "t-other": { listId: "list-keep", reminderAt: 2000 },
+    });
+    expect(qc.getQueryData(["todos", "list-gone"])).toBeUndefined();
+    expect(qc.getQueryData(["list_meta", "list-gone"])).toBeUndefined();
+    expect(mocks.widgetSync.syncAllWidgets).toHaveBeenCalledWith(qc);
+
+    // 404 on todos endpoint also purges
+    vi.clearAllMocks();
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-404",
+      content: { data: { todoId: "t-404", listId: "list-404", accountUserId: "user-active" } },
+    });
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-404", name: "Deleted" } } } as any;
+      }
+      throw { response: { status: 404 } };
+    });
+    const ok404 = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-404", revision: "10", accountUserId: "user-active" },
+      qc
+    );
+    expect(ok404).toBe(true);
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      "reminder_t-404"
+    );
+
+    // Transient offline/500 error skips without purging
+    vi.clearAllMocks();
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-keep",
+      content: { data: { todoId: "t-keep", listId: "list-offline", accountUserId: "user-active" } },
+    });
+    vi.spyOn(clientModule.apiClient, "get").mockRejectedValue(new Error("Network Error"));
+    const okOffline = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-offline", revision: "11", accountUserId: "user-active" },
+      qc
+    );
+    expect(okOffline).toBe(false);
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
+  });
+
+  it("uses non-active account's own refresh token on 401 and skips calendar/widget/query updates for non-active accounts", async () => {
+    mocks.secureMap.set(MOBILE_ACCESS_TOKEN_KEY, "tok-active");
+    mocks.secureMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-active");
+    mocks.secureMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-active",
+        accounts: [
+          {
+            userId: "user-active",
+            accessToken: "tok-active",
+            refreshToken: "rt-active",
+            email: "a@example.com",
+            displayName: "Active",
+            addedAt: 1,
+          },
+          {
+            userId: "user-bg",
+            accessToken: "tok-bg-expired",
+            refreshToken: "rt-bg-valid",
+            email: "b@example.com",
+            displayName: "Background",
+            addedAt: 2,
+          },
+        ],
+      })
+    );
+
+    mocks.presentedNotifications.push({
+      request: {
+        identifier: "tray-bg-1",
+        content: {
+          data: { todoId: "t-bg-1", listId: "list-bg", accountUserId: "user-bg" },
+        },
+      },
+    });
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-bg-1",
+      content: {
+        data: {
+          todoId: "t-bg-1",
+          listId: "list-bg",
+          accountUserId: "user-bg",
+          expectedReminderAt: 5000,
+        },
+      },
+    });
+
+    const qc = new QueryClient();
+    qc.setQueryData(["todos", "list-active"], [{ id: "keep", listId: "list-active", text: "Keep" }]);
+    const purgeSpy = vi.spyOn(calendarModule, "purgeDeletedListTasksFromNativeCalendar");
+    const reconcileSpy = vi.spyOn(calendarModule, "reconcileTasksWithNativeCalendar");
+
+    // Non-active account token returns 401 first, then succeeds after refresh via its own refresh token
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ access_token: "tok-bg-fresh", refresh_token: "rt-bg-rotated" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string, config?: any) => {
+      const authHeader = config?.headers?.Authorization;
+      if (authHeader === "Bearer tok-bg-expired") {
+        throw { response: { status: 401 } };
+      }
+      expect(authHeader).toBe("Bearer tok-bg-fresh");
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-bg", name: "BG List" } } } as any;
+      }
+      return {
+        data: {
+          todos: [
+            {
+              id: "t-bg-1",
+              listId: "list-bg",
+              text: "Done in BG",
+              completed: true,
+              priority: "none",
+              createdAt: 100,
+              reminderAt: 5000,
+            },
+          ],
+        },
+      } as any;
+    });
+
+    const ok = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-bg", revision: "12", accountUserId: "user-bg" },
+      qc
+    );
+    expect(ok).toBe(true);
+
+    // Refreshed with non-active account's own refresh token, active tokens untouched
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0]?.[1]?.body)).toContain("refresh_token=rt-bg-valid");
+    expect(mocks.secureMap.get(MOBILE_ACCESS_TOKEN_KEY)).toBe("tok-active");
+
+    // Stale notifications for non-active account were dismissed/cancelled
+    expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("tray-bg-1");
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      "reminder_t-bg-1"
+    );
+
+    // Active-account guard: NO calendar, widget, or queryClient updates for non-active account!
+    expect(purgeSpy).not.toHaveBeenCalled();
+    expect(reconcileSpy).not.toHaveBeenCalled();
+    expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
+    expect(qc.getQueryData(["todos", "list-bg"])).toBeUndefined();
+  });
+});
