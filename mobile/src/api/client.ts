@@ -703,6 +703,11 @@ export async function registerMobileSession(
     const token = accessToken ?? (await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY));
     if (!token || token.startsWith("e2e_test_session:")) return null;
 
+    const targetAccountId =
+      expectedAccountId !== undefined
+        ? expectedAccountId
+        : tryDecodeMobileJwtUser(token)?.userId ?? (await getActiveAccountId());
+
     if (expectedAccountId) {
       const activeNow = await getActiveAccountId();
       if (activeNow && activeNow !== expectedAccountId) {
@@ -728,15 +733,31 @@ export async function registerMobileSession(
         ? res.data.sessionId
         : null;
     if (sessionId) {
-      if (expectedAccountId) {
-        const patched = await syncActiveAccountTokenPatch({ sessionId }, expectedAccountId);
-        if (patched) {
+      await mutateMobileAccountStore<void>(async (store) => {
+        if (store.accounts.length === 0) {
+          const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
+          const currentId = currentTok ? tryDecodeMobileJwtUser(currentTok)?.userId ?? null : null;
+          if (targetAccountId && currentId && currentId !== targetAccountId) {
+            console.warn(
+              `[auth:session] Skipping sessionId write for inactive account ${formatShortAccountId(targetAccountId)}`,
+            );
+            return { store, result: undefined };
+          }
           await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
+          return { store, result: undefined };
         }
-      } else {
+
+        if (!targetAccountId || store.activeUserId !== targetAccountId) {
+          console.warn(
+            `[auth:session] Skipping sessionId write for inactive account ${formatShortAccountId(targetAccountId)} (active=${formatShortAccountId(store.activeUserId)})`,
+          );
+          return { store, result: undefined };
+        }
+
         await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
-        await syncActiveAccountTokenPatch({ sessionId });
-      }
+        const nextStore = updateMobileAccountTokens(store, targetAccountId, { sessionId });
+        return { store: nextStore, result: undefined };
+      });
     }
     return sessionId;
   } catch (err) {

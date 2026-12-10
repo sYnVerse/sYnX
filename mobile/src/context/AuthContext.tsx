@@ -185,7 +185,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     accountId: string | null;
     promise: Promise<boolean>;
   } | null>(null);
-  const clearLocalSessionInflight = useRef<Promise<void> | null>(null);
+  const clearLocalSessionInflight = useRef<Promise<boolean> | null>(null);
 
   const discovery = {
     authorizationEndpoint: `${OPENAUTH_ISSUER}/authorize`,
@@ -246,17 +246,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const clearLocalSessionState = useCallback(async (expectedUserId?: string | null) => {
-    if (clearLocalSessionInflight.current) {
-      await clearLocalSessionInflight.current;
-      return;
+    while (clearLocalSessionInflight.current) {
+      const cleaned = await clearLocalSessionInflight.current;
+      if (cleaned) {
+        return;
+      }
     }
 
-    const run = (async () => {
+    const run = (async (): Promise<boolean> => {
       if (expectedUserId && activeAccountIdRef.current !== expectedUserId) {
         console.warn(
           `[auth:cleanup] Skipping stale cleanup for ${formatShortAccountId(expectedUserId)} (active=${formatShortAccountId(activeAccountIdRef.current)})`,
         );
-        return;
+        return false;
       }
 
       type ClearLocalOutcome =
@@ -301,7 +303,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (outcome.type === "skipped") {
-        return;
+        return false;
       }
 
       if (outcome.type === "removed" && outcome.outcome.outcome === "auto_switched") {
@@ -324,7 +326,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           userId: outcome.outcome.nextAccount.userId,
           email: outcome.outcome.nextAccount.email,
         });
-        return;
+        return true;
       }
       if (outcome.type === "removed" && outcome.outcome.outcome === "select_account") {
         await clearSignedOutDeviceData({
@@ -338,7 +340,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAccounts(outcome.outcome.remainingAccounts);
         setToken(null);
         setUser(null);
-        return;
+        return true;
       }
       await clearSignedOutDeviceData();
       resetTimeZoneSync();
@@ -347,6 +349,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       setUser(null);
       setAccounts([]);
+      return true;
     })().finally(() => {
       if (clearLocalSessionInflight.current === run) {
         clearLocalSessionInflight.current = null;
