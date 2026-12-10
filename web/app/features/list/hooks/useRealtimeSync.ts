@@ -172,6 +172,19 @@ async function handleNonTerminalChannelClose(params: {
   onReconnect();
 }
 
+function computeEarliestDownMs(
+  listEnabled: boolean,
+  userEnabled: boolean,
+  listCtrl: ChannelController,
+  userCtrl: ChannelController
+): number | null {
+  const candidates = [
+    listEnabled && !listCtrl.terminated ? listCtrl.downSinceMs : null,
+    userEnabled && !userCtrl.terminated ? userCtrl.downSinceMs : null,
+  ].filter((v): v is number => v !== null);
+  return candidates.length > 0 ? Math.min(...candidates) : null;
+}
+
 function buildWsBaseOrigin(): string {
   if (typeof window === "undefined") return "";
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -239,6 +252,8 @@ export function useRealtimeSync({
   const userSubscribeEnabledRef = useRef(userSubscribeEnabled);
   const statusDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revalidateRunnerRef = useRef<() => void>(() => {});
+  const syncIndicatorRunnerRef = useRef<() => void>(() => {});
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -289,14 +304,12 @@ export function useRealtimeSync({
       clearTimeout(statusDelayTimerRef.current);
       statusDelayTimerRef.current = null;
     }
-    const listCtrl = listCtrlRef.current;
-    const userCtrl = userCtrlRef.current;
-    const earliestDown = [
-      listSubscribeEnabledRef.current && !listCtrl.terminated ? listCtrl.downSinceMs : null,
-      userSubscribeEnabledRef.current && !userCtrl.terminated ? userCtrl.downSinceMs : null,
-    ]
-      .filter((v): v is number => v !== null)
-      .reduce<number | null>((min, v) => (min === null || v < min ? v : min), null);
+    const earliestDown = computeEarliestDownMs(
+      listSubscribeEnabledRef.current,
+      userSubscribeEnabledRef.current,
+      listCtrlRef.current,
+      userCtrlRef.current
+    );
 
     if (earliestDown === null) {
       setIsReconnectingSlow(false);
@@ -309,7 +322,7 @@ export function useRealtimeSync({
     }
     statusDelayTimerRef.current = setTimeout(() => {
       statusDelayTimerRef.current = null;
-      syncReconnectingIndicator();
+      syncIndicatorRunnerRef.current();
     }, SYNC_RECONNECTING_STATUS_DELAY_MS - elapsed);
   }, []);
 
@@ -319,7 +332,7 @@ export function useRealtimeSync({
       clearRevalidateTimer();
       revalidateTimerRef.current = setTimeout(() => {
         revalidateTimerRef.current = null;
-        void runRevalidate();
+        revalidateRunnerRef.current();
       }, SYNC_REVALIDATE_DEBOUNCE_MS);
       return;
     }
@@ -357,6 +370,13 @@ export function useRealtimeSync({
       void runRevalidate();
     }, SYNC_REVALIDATE_DEBOUNCE_MS);
   }, [clearRevalidateTimer, runRevalidate]);
+
+  useEffect(() => {
+    revalidateRunnerRef.current = () => {
+      void runRevalidate();
+    };
+    syncIndicatorRunnerRef.current = syncReconnectingIndicator;
+  }, [runRevalidate, syncReconnectingIndicator]);
 
   useEffect(() => {
     mountedRef.current = true;

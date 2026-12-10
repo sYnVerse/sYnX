@@ -18,6 +18,7 @@ import {
 } from "../shared";
 import { tryDecodeMobileJwtUser } from "../shared/mobile-session";
 import {
+  apiClient,
   buildSyncWsBaseUrl,
   getActiveAccountId,
   getActiveBearerToken,
