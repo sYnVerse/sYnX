@@ -1,10 +1,24 @@
 import {
   SILENT_SYNC_PUSH_TYPE,
   buildSilentSyncCollapseKey,
+  compareSemVer,
+  parseSemVer,
   type SilentSyncUrgency,
 } from "@synx/shared";
 import type { ListSyncDO } from "../durable-objects/list-sync-do";
 import { sendFCMSilentDataPush } from "./fcm.server";
+
+export const MIN_SILENT_SYNC_APP_VERSION = "5.0.0";
+
+/**
+ * Returns true only when `appVersion` parses cleanly as SemVer >= 5.0.0 so older
+ * Android builds (which display a blank foreground notification for data-only FCM)
+ * never receive `sync_list` pushes.
+ */
+export function supportsSilentSyncAppVersion(appVersion: string | null | undefined): boolean {
+  if (!parseSemVer(appVersion)) return false;
+  return compareSemVer(appVersion, MIN_SILENT_SYNC_APP_VERSION) >= 0;
+}
 
 export type SyncPushUrgencyOption = SilentSyncUrgency | "none";
 
@@ -74,18 +88,20 @@ export async function dispatchSilentSyncPush(
 
   const placeholders = uniqueUsers.map(() => "?").join(", ");
   const sql = actorDeviceId
-    ? `SELECT user_id, token FROM device_tokens
+    ? `SELECT user_id, token, app_version FROM device_tokens
        WHERE user_id IN (${placeholders})
          AND platform = 'android'
          AND (device_id IS NULL OR device_id != ?)`
-    : `SELECT user_id, token FROM device_tokens
+    : `SELECT user_id, token, app_version FROM device_tokens
        WHERE user_id IN (${placeholders})
          AND platform = 'android'`;
 
   const bindings = actorDeviceId ? [...uniqueUsers, actorDeviceId] : uniqueUsers;
-  let rows: { user_id: string; token: string }[] = [];
+  let rows: { user_id: string; token: string; app_version?: string | null }[] = [];
   try {
-    const res = await env.DB.prepare(sql).bind(...bindings).all<{ user_id: string; token: string }>();
+    const res = await env.DB.prepare(sql)
+      .bind(...bindings)
+      .all<{ user_id: string; token: string; app_version?: string | null }>();
     rows = res.results || [];
   } catch (err) {
     console.error("[SyncPush] Failed to query Android device tokens:", err);
@@ -99,6 +115,7 @@ export async function dispatchSilentSyncPush(
   const tokensByUser = new Map<string, string[]>();
   for (const row of rows) {
     if (!row.user_id || !row.token) continue;
+    if (!supportsSilentSyncAppVersion(row.app_version)) continue;
     const list = tokensByUser.get(row.user_id) ?? [];
     list.push(row.token);
     tokensByUser.set(row.user_id, list);
