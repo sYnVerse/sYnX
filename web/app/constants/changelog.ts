@@ -10,6 +10,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Tasks, lists, and shared lists now update live across your open devices and collaborators without refreshing.",
+      },
+      {
+        type: "NEW",
         text: "When a task edit fails or conflicts with a change from another device, tap \"Reopen\" on the notice to restore your draft and choose Keep mine or Use latest for any conflicting fields.",
       },
       {

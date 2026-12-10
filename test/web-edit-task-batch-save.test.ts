@@ -2262,4 +2262,146 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     expect(storageMocks.store.has(USER2_DRAFT_KEY)).toBe(false);
     expect(storageMocks.store.has(GUEST_DRAFT_KEY)).toBe(true);
   });
+
+  it("queues newly failed saves behind an active reopen hold and promotes queued toasts when a recovered-draft save or inline rename releases the hold", async () => {
+    const currentTodos = [
+      makeTodo({ id: "todo-1", text: "First" }),
+      makeTodo({ id: "todo-2", text: "Second" }),
+      makeTodo({ id: "todo-3", text: "Third" }),
+    ];
+    let hookApi!: ReturnType<typeof useEditTaskBatchSave>;
+    const toasts: Array<{
+      message: string;
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
+    }> = [];
+
+    function HoldShell() {
+      hookApi = useEditTaskBatchSave({
+        activeListId: "list-1",
+        userId: "user-1",
+        isLoggedIn: true,
+        isSharedServerList: false,
+        hydrated: true,
+        todos: currentTodos,
+        showToast: (message, options) => {
+          toasts.push({ message, options });
+        },
+        dismissToast: () => {},
+        onReopenModal: () => {},
+        onReopenInline: () => {},
+        onGuestAction: () => true,
+      });
+
+      return {
+        $$typeof: Symbol.for("react.transitional.element"),
+        type: GuestContext.Provider,
+        key: null,
+        props: {
+          value: {
+            isLoggedIn: true,
+            canSetReminders: true,
+            currentUserId: "user-1",
+            listOwnerId: "user-1",
+            onGuestAction: () => true,
+          },
+          children: [
+            {
+              $$typeof: Symbol.for("react.transitional.element"),
+              type: BatchSaveRunners,
+              key: null,
+              props: {
+                submissions: hookApi.pendingSubmissions,
+                onSettled: hookApi.handleSubmissionSettled,
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    const rerender = harness.mount(() => ({
+      $$typeof: Symbol.for("react.transitional.element"),
+      type: HoldShell,
+      key: null,
+      props: {},
+    }));
+    fetcherMocks.setRerender(rerender);
+
+    // Fail todo-1 and tap Reopen -> active reopen hold on todo-1
+    hookApi.submitBatchSave({
+      todo: currentTodos[0],
+      dirtyFields: ["text"],
+      changes: { text: "Draft 1" },
+      baseFields: { text: "First" },
+    });
+    rerender();
+    const k1 = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, "todo-1")[0];
+    fetcherMocks.rejectEntry(k1, new Error("Fail 1"));
+    await flushMicrotasks();
+    rerender();
+    expect(toasts).toHaveLength(1);
+    const savedAt1 = hookApi.recoveredDrafts["todo-1"]!.savedAt;
+    toasts[0].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
+    rerender();
+
+    // While todo-1's reopened editor is open, todo-2 fails -> must queue instead of showing over the reopened editor!
+    hookApi.submitBatchSave({
+      todo: currentTodos[1],
+      dirtyFields: ["text"],
+      changes: { text: "Draft 2" },
+      baseFields: { text: "Second" },
+    });
+    rerender();
+    const k2 = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, "todo-2")[0];
+    fetcherMocks.rejectEntry(k2, new Error("Fail 2"));
+    await flushMicrotasks();
+    rerender();
+    expect(toasts).toHaveLength(1);
+
+    // Recovered-draft save for todo-1 settles while editor is still open (partial success via newer failed seq) -> releases hold and promotes todo-2!
+    hookApi.submitBatchSave({
+      todo: currentTodos[0],
+      dirtyFields: ["text"],
+      changes: { text: "Draft 1 retry" },
+      baseFields: { text: "First" },
+      fromDraftSavedAt: savedAt1,
+    });
+    rerender();
+    const k1Retry = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, "todo-1")[1];
+    fetcherMocks.rejectEntry(k1Retry, new Error("Fail 1 retry"));
+    await flushMicrotasks();
+    rerender();
+
+    expect(toasts).toHaveLength(2);
+    expect(toasts[1].message).toBe(SAVE_FAILED_TOAST);
+
+    // Reopen todo-2, queue todo-3 failure while held, then fail inline rename on todo-2 -> releases hold and promotes todo-3!
+    toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
+    rerender();
+    hookApi.submitBatchSave({
+      todo: currentTodos[2],
+      dirtyFields: ["text"],
+      changes: { text: "Draft 3" },
+      baseFields: { text: "Third" },
+    });
+    rerender();
+    const k3 = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, "todo-3")[0];
+    fetcherMocks.rejectEntry(k3, new Error("Fail 3"));
+    await flushMicrotasks();
+    rerender();
+    expect(toasts).toHaveLength(2);
+
+    hookApi.reportInlineRenameFailure({
+      todo: currentTodos[1],
+      draftText: "Inline draft 2",
+      baseText: "Second",
+      data: { error: "Inline failed" },
+    });
+    rerender();
+    expect(toasts).toHaveLength(3);
+  });
 });

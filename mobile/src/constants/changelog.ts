@@ -11,6 +11,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Tasks, lists, and shared lists now update live while the app is open across your devices and collaborators.",
+      },
+      {
+        type: "NEW",
         text: "When saving task or subtask edits fails or hits a change from another device, tap \"Reopen\" on the notice to restore your draft and choose Keep mine or Use latest for any conflicting fields.",
       },
       {
