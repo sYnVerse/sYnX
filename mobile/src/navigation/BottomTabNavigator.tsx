@@ -29,6 +29,7 @@ import { useToast } from "../context/ToastContext";
 import { typography } from "../theme/theme";
 import {
   APP_UPDATE_NOTIFICATION_KIND_OTA,
+  SYNC_WS_CLOSE_NOT_FOUND,
   isAllowedUpdateDownloadUrl,
   parseDeepLinkUrl,
   shouldShowPendingOtaToast,
@@ -468,6 +469,51 @@ const MainAppContent: React.FC = () => {
     }
   };
 
+  const recoverFromRemovedList = useCallback(
+    async (
+      listIdToReplace: string,
+      opts?: { reasonCode?: number; notifyUser?: boolean; clearMatchingDeepLink?: boolean }
+    ) => {
+      if (opts?.clearMatchingDeepLink && pendingDeepLinkListIdRef.current === listIdToReplace) {
+        setPendingDeepLinkListId(null);
+      }
+      await setLastActiveListId(null);
+      queryClient.removeQueries({ queryKey: ["todos", listIdToReplace] });
+      queryClient.removeQueries({ queryKey: ["list_meta", listIdToReplace] });
+      queryClient.removeQueries({ queryKey: ["delete-requests", listIdToReplace] });
+      void queryClient.invalidateQueries({ queryKey: ["lists"] });
+
+      if (!pendingDeepLinkListIdRef.current && activeListIdRef.current === listIdToReplace) {
+        try {
+          const fallbackId = await fetchOrCreateActiveListId();
+          if (!pendingDeepLinkListIdRef.current && activeListIdRef.current === listIdToReplace) {
+            activeListIdRef.current = fallbackId;
+            setActiveListId(fallbackId);
+            if (opts?.notifyUser) {
+              showToast(
+                opts.reasonCode === SYNC_WS_CLOSE_NOT_FOUND || opts.reasonCode === 404
+                  ? "This list was deleted"
+                  : "You no longer have access to this list",
+                "info"
+              );
+            }
+          }
+        } catch (fallbackErr: any) {
+          if (activeListIdRef.current === listIdToReplace) {
+            activeListIdRef.current = null;
+            setActiveListId(null);
+            setListError(
+              fallbackErr?.response?.data?.error ||
+                fallbackErr?.message ||
+                "Failed to load your lists."
+            );
+          }
+        }
+      }
+    },
+    [queryClient, setPendingDeepLinkListId, showToast]
+  );
+
   const resolveActiveList = useCallback(async () => {
     // Prefer a pending deep-linked list over inventing/picking an owned list.
     if (pendingDeepLinkListIdRef.current) {
@@ -485,27 +531,6 @@ const MainAppContent: React.FC = () => {
     }
     setListError(null);
 
-    const recoverToFallbackActiveList = async (listIdToReplace: string) => {
-      await setLastActiveListId(null);
-      if (!pendingDeepLinkListIdRef.current && activeListIdRef.current === listIdToReplace) {
-        try {
-          const fallbackId = await fetchOrCreateActiveListId();
-          if (!pendingDeepLinkListIdRef.current) {
-            activeListIdRef.current = fallbackId;
-            setActiveListId(fallbackId);
-          }
-        } catch (fallbackErr: any) {
-          activeListIdRef.current = null;
-          setActiveListId(null);
-          setListError(
-            fallbackErr?.response?.data?.error ||
-              fallbackErr?.message ||
-              "Failed to load your lists."
-          );
-        }
-      }
-    };
-
     const refreshListMetaInBackground = (listIdToVerify: string) => {
       apiClient
         .get(`/api/v1/lists/${listIdToVerify}`)
@@ -514,13 +539,13 @@ const MainAppContent: React.FC = () => {
           if (refreshedList) {
             queryClient.setQueryData(["list_meta", listIdToVerify], refreshedList);
             if (refreshedList.isArchived && !pendingDeepLinkListIdRef.current) {
-              await recoverToFallbackActiveList(listIdToVerify);
+              await recoverFromRemovedList(listIdToVerify);
             }
           }
         })
         .catch(async (e: any) => {
           if (e?.response?.status === 403 || e?.response?.status === 404) {
-            await recoverToFallbackActiveList(listIdToVerify);
+            await recoverFromRemovedList(listIdToVerify);
           }
         });
     };
@@ -606,7 +631,7 @@ const MainAppContent: React.FC = () => {
     } finally {
       setListLoading(false);
     }
-  }, [queryClient]);
+  }, [queryClient, recoverFromRemovedList]);
 
   // On sign-out, clear the active list during render (React's "adjust state when a
   // prop changes" pattern). Keep the pending deep link so post-login we reopen the
@@ -627,6 +652,13 @@ const MainAppContent: React.FC = () => {
     userId: user?.userId ?? null,
     activeListId,
     queryClient,
+    onListRemoved: (removedListId, reasonCode) => {
+      void recoverFromRemovedList(removedListId, {
+        reasonCode,
+        notifyUser: true,
+        clearMatchingDeepLink: true,
+      });
+    },
     onSessionRevoked: () => {
       void verifyMobileSessionAfterRevoke();
     },

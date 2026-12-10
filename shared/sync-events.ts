@@ -5,6 +5,7 @@ export const SYNC_RECONNECT_BASE_MS = 1_000;
 export const SYNC_RECONNECT_MAX_MS = 30_000;
 export const SYNC_RECONNECTING_STATUS_DELAY_MS = 5_000;
 export const SYNC_REVALIDATE_DEBOUNCE_MS = 120;
+export const SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE = 3;
 
 export const SYNC_STATUS_OFFLINE_TEXT = "Offline, changes will sync";
 export const SYNC_STATUS_RECONNECTING_TEXT = "Reconnecting…";
@@ -74,6 +75,10 @@ export function isTerminalSyncCloseCode(code: number): boolean {
     code === SYNC_WS_CLOSE_FORBIDDEN ||
     code === SYNC_WS_CLOSE_NOT_FOUND
   );
+}
+
+export function isTerminalSyncProbeStatus(status: number | null | undefined): boolean {
+  return status === 401 || status === 403 || status === 404 || status === 429;
 }
 
 /**

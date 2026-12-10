@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   SYNC_HEARTBEAT_INTERVAL_MS,
+  SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE,
   SYNC_RECONNECTING_STATUS_DELAY_MS,
   SYNC_REVALIDATE_DEBOUNCE_MS,
   SYNC_STATUS_OFFLINE_TEXT,
@@ -11,6 +12,7 @@ import {
   X_SYNX_CLIENT_ID_HEADER,
   computeSyncReconnectDelayMs,
   isTerminalSyncCloseCode,
+  isTerminalSyncProbeStatus,
   parseSyncServerEvent,
   type TodoList,
 } from "../shared";
@@ -78,6 +80,11 @@ export interface MobileRealtimeSyncControllerOptions {
   getAccessToken: () => Promise<string | null>;
   getActiveAccountId?: () => Promise<string | null>;
   createWebSocket?: (url: string, headers: Record<string, string>) => WebSocket;
+  probeChannel?: (
+    channel: "list" | "user",
+    listId: string | null,
+    token: string
+  ) => Promise<number | null>;
   onDrainOutbox?: () => Promise<unknown>;
   onListRemoved?: (listId: string, reasonCode?: number) => void;
   onSessionRevoked?: () => void;
@@ -87,6 +94,8 @@ export interface MobileRealtimeSyncControllerOptions {
 interface MobileChannelState {
   ws: WebSocket | null;
   attempt: number;
+  consecutiveFailures: number;
+  hasProbed: boolean;
   terminated: boolean;
   hasConnectedOnce: boolean;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
@@ -99,6 +108,8 @@ function createChannelState(): MobileChannelState {
   return {
     ws: null,
     attempt: 0,
+    consecutiveFailures: 0,
+    hasProbed: false,
     terminated: false,
     hasConnectedOnce: false,
     reconnectTimer: null,
@@ -108,6 +119,16 @@ function createChannelState(): MobileChannelState {
   };
 }
 
+function buildHttpBaseUrl(wsBaseUrl: string): string {
+  if (wsBaseUrl.startsWith("wss://")) {
+    return `https://${wsBaseUrl.slice("wss://".length).replace(/\/+$/, "")}`;
+  }
+  if (wsBaseUrl.startsWith("ws://")) {
+    return `http://${wsBaseUrl.slice("ws://".length).replace(/\/+$/, "")}`;
+  }
+  return wsBaseUrl.replace(/\/+$/, "");
+}
+
 export function createMobileRealtimeSyncController(
   options: MobileRealtimeSyncControllerOptions
 ) {
@@ -115,6 +136,7 @@ export function createMobileRealtimeSyncController(
   const listCtrl = createChannelState();
   const userCtrl = createChannelState();
   const lastSeenRevisionByListId = new Map<string, number>();
+  const pendingRevisionByListId = new Map<string, number>();
 
   let isForeground = AppState.currentState === "active";
   let isOnline = true;
@@ -191,6 +213,8 @@ export function createMobileRealtimeSyncController(
     closeSocket(ctrl);
     ctrl.terminated = false;
     ctrl.attempt = 0;
+    ctrl.consecutiveFailures = 0;
+    ctrl.hasProbed = false;
     ctrl.hasConnectedOnce = false;
     ctrl.downSinceMs = null;
   };
@@ -227,6 +251,60 @@ export function createMobileRealtimeSyncController(
     void options.queryClient.invalidateQueries({ queryKey: ["active_list_todos_preview", listId] });
   };
 
+  const refetchListQueries = async (listId: string) => {
+    const todosBefore = options.queryClient.getQueryState(["todos", listId]);
+    const metaBefore = options.queryClient.getQueryState(["list_meta", listId]);
+    const prevTodosErrCount = todosBefore?.errorUpdateCount ?? 0;
+    const prevMetaErrCount = metaBefore?.errorUpdateCount ?? 0;
+    const prevTodosFailCount = todosBefore?.fetchFailureCount ?? 0;
+    const prevMetaFailCount = metaBefore?.fetchFailureCount ?? 0;
+
+    try {
+      await Promise.all([
+        options.queryClient.invalidateQueries({ queryKey: ["todos", listId] }),
+        options.queryClient.invalidateQueries({ queryKey: ["list_meta", listId] }),
+        options.queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] }),
+        options.queryClient.invalidateQueries({ queryKey: ["active_list_todos_preview", listId] }),
+      ]);
+    } catch {
+      return;
+    }
+
+    if (disposed || currentListId !== listId) return;
+    const todosAfter = options.queryClient.getQueryState(["todos", listId]);
+    const metaAfter = options.queryClient.getQueryState(["list_meta", listId]);
+    const todosFailed =
+      todosAfter?.status === "error" ||
+      (todosAfter?.error != null &&
+        ((todosAfter.errorUpdateCount ?? 0) > prevTodosErrCount ||
+          (todosAfter.fetchFailureCount ?? 0) > prevTodosFailCount));
+    const metaFailed =
+      metaAfter?.status === "error" ||
+      (metaAfter?.error != null &&
+        ((metaAfter.errorUpdateCount ?? 0) > prevMetaErrCount ||
+          (metaAfter.fetchFailureCount ?? 0) > prevMetaFailCount));
+    if (todosFailed || metaFailed) {
+      return;
+    }
+
+    const targetRevision = pendingRevisionByListId.get(listId);
+    const freshMetaRev = options.queryClient.getQueryData<TodoList>(["list_meta", listId])?.revision;
+    const nextRevision = Math.max(
+      lastSeenRevisionByListId.get(listId) ?? 0,
+      targetRevision ?? 0,
+      typeof freshMetaRev === "number" ? freshMetaRev : 0
+    );
+    if (targetRevision !== undefined || typeof freshMetaRev === "number") {
+      lastSeenRevisionByListId.set(listId, nextRevision);
+    }
+    if (
+      targetRevision !== undefined &&
+      pendingRevisionByListId.get(listId) === targetRevision
+    ) {
+      pendingRevisionByListId.delete(listId);
+    }
+  };
+
   const invalidateUserLists = (listId?: string) => {
     void options.queryClient.invalidateQueries({ queryKey: ["lists"] });
     if (listId) {
@@ -236,6 +314,66 @@ export function createMobileRealtimeSyncController(
   };
 
   const canConnect = () => !disposed && isForeground && isOnline;
+
+  const probeHttpStatus = async (
+    channel: "list" | "user",
+    targetListId: string | null,
+    token: string
+  ): Promise<number | null> => {
+    if (options.probeChannel) {
+      return await options.probeChannel(channel, targetListId, token);
+    }
+    if (typeof fetch !== "function") return null;
+    const base = buildHttpBaseUrl(options.wsBaseUrl);
+    const url =
+      channel === "list" && targetListId
+        ? `${base}/api/v1/lists/${encodeURIComponent(targetListId)}`
+        : `${base}/api/v1/lists`;
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        [X_SYNX_CLIENT_ID_HEADER]: options.getClientId(),
+      },
+    });
+    return res.status;
+  };
+
+  const terminateFromProbeStatus = (
+    channel: "list" | "user",
+    status: number,
+    targetListId: string | null
+  ) => {
+    if (status === 401) {
+      listCtrl.terminated = true;
+      userCtrl.terminated = true;
+      listCtrl.downSinceMs = null;
+      userCtrl.downSinceMs = null;
+      closeSocket(listCtrl);
+      closeSocket(userCtrl);
+      syncReconnectingIndicator();
+      options.onSessionRevoked?.();
+      return;
+    }
+
+    if (channel === "list") {
+      listCtrl.terminated = true;
+      listCtrl.downSinceMs = null;
+      closeSocket(listCtrl);
+      syncReconnectingIndicator();
+      if ((status === 403 || status === 404) && targetListId) {
+        invalidateListQueries(targetListId);
+        invalidateUserLists(targetListId);
+        options.onListRemoved?.(targetListId, status);
+      }
+      return;
+    }
+
+    userCtrl.terminated = true;
+    userCtrl.downSinceMs = null;
+    closeSocket(userCtrl);
+    syncReconnectingIndicator();
+  };
 
   const scheduleReconnect = (ctrl: MobileChannelState, connectFn: () => void) => {
     if (disposed || ctrl.terminated || !isForeground) return;
@@ -251,6 +389,43 @@ export function createMobileRealtimeSyncController(
       ctrl.reconnectTimer = null;
       connectFn();
     }, delayMs);
+  };
+
+  const handleNonTerminalClose = async (
+    ctrl: MobileChannelState,
+    channel: "list" | "user",
+    targetUserId: string,
+    targetListId: string | null,
+    connectFn: () => void
+  ) => {
+    ctrl.consecutiveFailures += 1;
+    if (
+      ctrl.consecutiveFailures >= SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE &&
+      !ctrl.hasProbed
+    ) {
+      ctrl.hasProbed = true;
+      if (ctrl.downSinceMs === null) {
+        ctrl.downSinceMs = Date.now();
+        syncReconnectingIndicator();
+      }
+      try {
+        const token = await resolveVerifiedAccessToken(targetUserId);
+        if (disposed || ctrl.terminated || currentUserId !== targetUserId) return;
+        if (channel === "list" && currentListId !== targetListId) return;
+        if (token) {
+          const status = await probeHttpStatus(channel, targetListId, token);
+          if (disposed || ctrl.terminated || currentUserId !== targetUserId) return;
+          if (channel === "list" && currentListId !== targetListId) return;
+          if (typeof status === "number" && isTerminalSyncProbeStatus(status)) {
+            terminateFromProbeStatus(channel, status, targetListId);
+            return;
+          }
+        }
+      } catch {
+        // Transient probe failure falls back to normal exponential backoff.
+      }
+    }
+    scheduleReconnect(ctrl, connectFn);
   };
 
   const connectListChannel = async () => {
@@ -306,6 +481,8 @@ export function createMobileRealtimeSyncController(
         if (disposed || listCtrl.ws !== ws) return;
         isOnline = true;
         listCtrl.attempt = 0;
+        listCtrl.consecutiveFailures = 0;
+        listCtrl.hasProbed = false;
         listCtrl.downSinceMs = null;
         syncReconnectingIndicator();
         stopTimers(listCtrl);
@@ -328,25 +505,34 @@ export function createMobileRealtimeSyncController(
         if (parsed.type === "connected" && "listId" in parsed) {
           const prevSeen = lastSeenRevisionByListId.get(parsed.listId);
           const moved = prevSeen !== undefined && parsed.revision !== prevSeen;
-          lastSeenRevisionByListId.set(parsed.listId, parsed.revision);
           if (parsed.catchUpNeeded || moved) {
-            invalidateListQueries(parsed.listId);
+            const existingPending = pendingRevisionByListId.get(parsed.listId);
+            if (existingPending === undefined || parsed.revision > existingPending) {
+              pendingRevisionByListId.set(parsed.listId, parsed.revision);
+            }
+            void refetchListQueries(parsed.listId);
+          } else if (prevSeen === undefined) {
+            lastSeenRevisionByListId.set(parsed.listId, parsed.revision);
           }
           listCtrl.hasConnectedOnce = true;
           return;
         }
 
         if (parsed.type === "list_updated") {
-          const prevSeen = lastSeenRevisionByListId.get(parsed.listId);
-          if (prevSeen === undefined || parsed.revision > prevSeen) {
-            lastSeenRevisionByListId.set(parsed.listId, parsed.revision);
-          }
           if (parsed.actorClientId && parsed.actorClientId === options.getClientId()) {
+            const prevSeen = lastSeenRevisionByListId.get(parsed.listId);
+            if (prevSeen === undefined || parsed.revision > prevSeen) {
+              lastSeenRevisionByListId.set(parsed.listId, parsed.revision);
+            }
             return;
           }
-          scheduleDebouncedInvalidate(`list:${parsed.listId}`, () =>
-            invalidateListQueries(parsed.listId)
-          );
+          const existingPending = pendingRevisionByListId.get(parsed.listId);
+          if (existingPending === undefined || parsed.revision > existingPending) {
+            pendingRevisionByListId.set(parsed.listId, parsed.revision);
+          }
+          scheduleDebouncedInvalidate(`list:${parsed.listId}`, () => {
+            void refetchListQueries(parsed.listId);
+          });
           return;
         }
 
@@ -388,7 +574,13 @@ export function createMobileRealtimeSyncController(
           return;
         }
 
-        scheduleReconnect(listCtrl, () => void connectListChannel());
+        void handleNonTerminalClose(
+          listCtrl,
+          "list",
+          targetUserId,
+          targetListId,
+          () => void connectListChannel()
+        );
       };
 
       const onError = () => {
@@ -443,6 +635,8 @@ export function createMobileRealtimeSyncController(
         if (disposed || userCtrl.ws !== ws) return;
         isOnline = true;
         userCtrl.attempt = 0;
+        userCtrl.consecutiveFailures = 0;
+        userCtrl.hasProbed = false;
         userCtrl.downSinceMs = null;
         syncReconnectingIndicator();
         stopTimers(userCtrl);
@@ -515,7 +709,13 @@ export function createMobileRealtimeSyncController(
           return;
         }
 
-        scheduleReconnect(userCtrl, () => void connectUserChannel());
+        void handleNonTerminalClose(
+          userCtrl,
+          "user",
+          targetUserId,
+          null,
+          () => void connectUserChannel()
+        );
       };
 
       const onError = () => {
@@ -548,6 +748,7 @@ export function createMobileRealtimeSyncController(
       if (userChanged) {
         resetChannel(userCtrl);
         lastSeenRevisionByListId.clear();
+        pendingRevisionByListId.clear();
         for (const timer of pendingInvalidationTimers.values()) {
           clearTimeout(timer);
         }
@@ -579,6 +780,10 @@ export function createMobileRealtimeSyncController(
 
       listCtrl.attempt = 0;
       userCtrl.attempt = 0;
+      listCtrl.consecutiveFailures = 0;
+      userCtrl.consecutiveFailures = 0;
+      listCtrl.hasProbed = false;
+      userCtrl.hasProbed = false;
       stopTimers(listCtrl);
       stopTimers(userCtrl);
       connectActiveChannels();
@@ -592,6 +797,10 @@ export function createMobileRealtimeSyncController(
       if (wasOffline) {
         listCtrl.attempt = 0;
         userCtrl.attempt = 0;
+        listCtrl.consecutiveFailures = 0;
+        userCtrl.consecutiveFailures = 0;
+        listCtrl.hasProbed = false;
+        userCtrl.hasProbed = false;
         stopTimers(listCtrl);
         stopTimers(userCtrl);
         connectActiveChannels();
