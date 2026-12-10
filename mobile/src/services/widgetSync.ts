@@ -8,6 +8,7 @@ import {
   getLastActiveListId,
   getPinnedWidgetConfig,
   getPinnedWidgetConfigState,
+  setLastActiveListId,
   setPinnedWidgetConfig,
 } from './widgetPreferences';
 import {
@@ -302,6 +303,57 @@ export async function drainAndReplayPendingWidgetOps(
   }
 }
 
+type ResolveListMetaResult =
+  | { status: 'found'; list: TodoList }
+  | { status: 'removed' }
+  | { status: 'error' };
+
+async function resolveListMetaWithStatus(
+  listId: string,
+  queryClient?: QueryClient
+): Promise<ResolveListMetaResult> {
+  if (queryClient) {
+    const cached = queryClient.getQueryData<TodoList>(['list_meta', listId]);
+    if (cached) return { status: 'found', list: cached };
+
+    // Check if it exists in the lists list queries
+    const listsAll = queryClient.getQueryData<TodoList[]>(['lists', 'all']);
+    const foundAll = listsAll?.find((l) => l.id === listId);
+    if (foundAll) {
+      queryClient.setQueryData(['list_meta', listId], foundAll);
+      return { status: 'found', list: foundAll };
+    }
+
+    const listsGeneric = queryClient.getQueryData<TodoList[]>(['lists']);
+    const foundGeneric = listsGeneric?.find((l) => l.id === listId);
+    if (foundGeneric) {
+      queryClient.setQueryData(['list_meta', listId], foundGeneric);
+      return { status: 'found', list: foundGeneric };
+    }
+  }
+
+  // If no auth token, avoid making unauthenticated API calls
+  const token = await secureSessionStore.getAccessToken();
+  if (!token) return { status: 'error' };
+
+  try {
+    const res = await apiClient.get(`/api/v1/lists/${listId}`);
+    const list = res.data?.list as TodoList | undefined;
+    if (list) {
+      queryClient?.setQueryData(['list_meta', listId], list);
+      return { status: 'found', list };
+    }
+  } catch (err: any) {
+    const httpStatus = err?.response?.status;
+    if (httpStatus === 404 || httpStatus === 403) {
+      return { status: 'removed' };
+    }
+    console.warn(`[widgetSync] Failed to resolve list meta for ${listId}:`, err?.message);
+  }
+
+  return { status: 'error' };
+}
+
 /**
  * Resolves list metadata from React Query cache if present; otherwise fetches from API.
  */
@@ -309,42 +361,8 @@ export async function resolveListMeta(
   listId: string,
   queryClient?: QueryClient
 ): Promise<TodoList | null> {
-  if (queryClient) {
-    const cached = queryClient.getQueryData<TodoList>(['list_meta', listId]);
-    if (cached) return cached;
-
-    // Check if it exists in the lists list queries
-    const listsAll = queryClient.getQueryData<TodoList[]>(['lists', 'all']);
-    const foundAll = listsAll?.find((l) => l.id === listId);
-    if (foundAll) {
-      queryClient.setQueryData(['list_meta', listId], foundAll);
-      return foundAll;
-    }
-
-    const listsGeneric = queryClient.getQueryData<TodoList[]>(['lists']);
-    const foundGeneric = listsGeneric?.find((l) => l.id === listId);
-    if (foundGeneric) {
-      queryClient.setQueryData(['list_meta', listId], foundGeneric);
-      return foundGeneric;
-    }
-  }
-
-  // If no auth token, avoid making unauthenticated API calls
-  const token = await secureSessionStore.getAccessToken();
-  if (!token) return null;
-
-  try {
-    const res = await apiClient.get(`/api/v1/lists/${listId}`);
-    const list = res.data?.list as TodoList | undefined;
-    if (list) {
-      queryClient?.setQueryData(['list_meta', listId], list);
-      return list;
-    }
-  } catch (err: any) {
-    console.warn(`[widgetSync] Failed to resolve list meta for ${listId}:`, err?.message);
-  }
-
-  return null;
+  const result = await resolveListMetaWithStatus(listId, queryClient);
+  return result.status === 'found' ? result.list : null;
 }
 
 /**
@@ -404,24 +422,30 @@ export async function syncActiveList(
     const targetId = listId || (await getLastActiveListId());
     if (!targetId) return;
 
-    const meta = providedMeta || (await resolveListMeta(targetId, queryClient));
-    if (!meta) return;
-
-    if (meta.isArchived) {
+    const metaResult = providedMeta
+      ? ({ status: 'found', list: providedMeta } as const)
+      : await resolveListMetaWithStatus(targetId, queryClient);
+    if (metaResult.status === 'error') return;
+    if (metaResult.status === 'removed' || metaResult.list.isArchived) {
+      const excludedId = targetId;
       let fallbackList: TodoList | undefined = queryClient
         ?.getQueryData<TodoList[]>(['lists', 'all'])
-        ?.find((l) => !l.isArchived && l.id !== meta.id);
+        ?.find((l) => !l.isArchived && l.id !== excludedId);
       if (!fallbackList) {
         const token = await secureSessionStore.getAccessToken();
         if (token) {
           try {
             const res = await apiClient.get('/api/v1/lists');
             const activeLists = (res.data?.lists || []) as TodoList[];
-            fallbackList = activeLists.find((l) => !l.isArchived && l.id !== meta.id);
+            fallbackList = activeLists.find((l) => !l.isArchived && l.id !== excludedId);
           } catch {
             // Fall through and clear active widgets if no active fallback can be fetched.
           }
         }
+      }
+
+      if (metaResult.status === 'removed') {
+        await setLastActiveListId(fallbackList?.id ?? null);
       }
 
       if (!fallbackList) {
@@ -447,6 +471,8 @@ export async function syncActiveList(
       listProgressWidget.updateSnapshot(toNativeWidgetProps(fallbackProgressSnap));
       return;
     }
+
+    const meta = metaResult.list;
 
     const todos =
       providedTodos !== undefined ? providedTodos : await resolveListTodos(targetId, queryClient);
@@ -498,14 +524,18 @@ export async function syncPinnedList(
       return;
     }
 
-    const meta = providedMeta || (await resolveListMeta(targetId, queryClient));
-    if (!meta) return;
+    const metaResult = providedMeta
+      ? ({ status: 'found', list: providedMeta } as const)
+      : await resolveListMetaWithStatus(targetId, queryClient);
+    if (metaResult.status === 'error') return;
 
-    if (meta.isArchived) {
+    if (metaResult.status === 'removed' || metaResult.list.isArchived) {
       await setPinnedWidgetConfig(null);
       pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
+
+    const meta = metaResult.list;
 
     const todos =
       providedTodos !== undefined ? providedTodos : await resolveListTodos(targetId, queryClient);

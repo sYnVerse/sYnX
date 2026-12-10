@@ -36,6 +36,8 @@ import {
   buildCompleteTaskDeepLink,
   extractSubtaskPromptNotificationTap,
   extractMobileUpdateNotificationTap,
+  extractSilentSyncPushData,
+  shouldSuppressNotificationForSilentSync,
   APP_UPDATE_NOTIFICATION_CHANNEL,
   type PushPermissionStatus,
   type TodoItem,
@@ -43,6 +45,7 @@ import {
 import { syncTaskToNativeCalendar } from "./calendar";
 import { getCachedListName } from "./listNames";
 import { drainOfflineOutbox, enqueueOfflineOutboxOp } from "./offlineOutbox";
+import { handleSilentSyncPing } from "./silentSync";
 import { readSnoozeMinutesForNotification } from "./snoozePreferences";
 import { notifyOpenSubtasksForTask } from "./subtaskPromptNotification";
 import { syncAllWidgets } from "./widgetSync";
@@ -58,13 +61,24 @@ export { SOFT_ASK_REASK_MS, SYNX_OFFLINE_OUTBOX_KEY, SYNX_PENDING_NOTIFICATION_O
 export type { PushPermissionStatus };
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (notification) => {
+    if (shouldSuppressNotificationForSilentSync(notification)) {
+      return {
+        shouldShowAlert: false,
+        shouldShowBanner: false,
+        shouldShowList: false,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      };
+    }
+    return {
+      shouldShowAlert: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    };
+  },
 });
 
 export const REMINDER_NOTIFICATION_TASK = "synx-reminder-notification-task";
@@ -414,7 +428,13 @@ export async function scheduleLocalNotification(
   title: string,
   body: string,
   triggerTimestamp: number,
-  options?: { todoId?: string; listId?: string; recurrence?: string; expectedReminderAt?: number | null }
+  options?: {
+    todoId?: string;
+    listId?: string;
+    accountUserId?: string;
+    recurrence?: string;
+    expectedReminderAt?: number | null;
+  }
 ) {
   if (triggerTimestamp <= Date.now()) return;
   await ensureReminderNotificationCategory().catch(() => {});
@@ -429,6 +449,7 @@ export async function scheduleLocalNotification(
       data: {
         todoId,
         ...(options?.listId ? { listId: options.listId } : {}),
+        ...(options?.accountUserId ? { accountUserId: options.accountUserId } : {}),
         ...(options?.recurrence ? { recurrence: options.recurrence } : {}),
         ...(options?.expectedReminderAt !== undefined
           ? { expectedReminderAt: options.expectedReminderAt }
@@ -973,6 +994,7 @@ export async function handleReminderNotificationAction(
       {
         todoId: payload.todoId,
         listId: payload.listId,
+        ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
         ...(effectiveRecurrence ? { recurrence: effectiveRecurrence } : {}),
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       }
@@ -1038,6 +1060,8 @@ export async function drainAndReplayPendingNotificationOps(
   });
 }
 
+let activeServiceQueryClient: QueryClient | undefined;
+
 try {
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(
     REMINDER_NOTIFICATION_TASK,
@@ -1045,7 +1069,14 @@ try {
       if (error || !data) {
         return Notifications.BackgroundNotificationTaskResult?.NoData;
       }
-      const handled = await handleReminderNotificationAction(data);
+      const silentPing = extractSilentSyncPushData(data);
+      if (silentPing) {
+        const synced = await handleSilentSyncPing(silentPing, activeServiceQueryClient);
+        return synced
+          ? Notifications.BackgroundNotificationTaskResult?.NewData
+          : Notifications.BackgroundNotificationTaskResult?.NoData;
+      }
+      const handled = await handleReminderNotificationAction(data, activeServiceQueryClient);
       return handled
         ? Notifications.BackgroundNotificationTaskResult?.NewData
         : Notifications.BackgroundNotificationTaskResult?.NoData;
@@ -1060,6 +1091,7 @@ try {
  * response listener, and foreground offline-queue replay.
  */
 export function startNotificationResponseService(queryClient: QueryClient): () => void {
+  activeServiceQueryClient = queryClient;
   ensureAndroidReminderChannel().catch(() => {});
   ensureReminderNotificationCategory().catch(() => {});
 
@@ -1068,6 +1100,16 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
   }
 
   drainAndReplayPendingNotificationOps(queryClient).catch(() => {});
+
+  const receivedSub =
+    typeof Notifications.addNotificationReceivedListener === "function"
+      ? Notifications.addNotificationReceivedListener((notification) => {
+          const silentPing = extractSilentSyncPushData(notification);
+          if (silentPing) {
+            void handleSilentSyncPing(silentPing, queryClient);
+          }
+        })
+      : null;
 
   const responseSub =
     typeof Notifications.addNotificationResponseReceivedListener === "function"
@@ -1100,6 +1142,10 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
   });
 
   return () => {
+    if (activeServiceQueryClient === queryClient) {
+      activeServiceQueryClient = undefined;
+    }
+    receivedSub?.remove?.();
     responseSub?.remove?.();
     appStateSub.remove();
   };
