@@ -126,7 +126,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const widgetSync = {
-    syncAllWidgets: vi.fn(async (_qc?: any) => {}),
+    syncAllWidgets: vi.fn<(_qc?: any) => Promise<void>>(async () => {}),
   };
 
   return {
