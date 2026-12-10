@@ -192,9 +192,9 @@ describe("Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     expect(mocks.asyncMap.get(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(
       PINNED_WIDGET_UNPINNED_SENTINEL
     );
-    expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBeNull();
-    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBeNull();
-    expect((listProgressWidgetHandle.getSnapshot() as any)?.listId).toBeNull();
+    expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBe("");
+    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe("");
+    expect((listProgressWidgetHandle.getSnapshot() as any)?.listId).toBe("");
   });
 
   it("falls back active list widgets to another active list on 404/403 when one exists", async () => {
