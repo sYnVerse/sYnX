@@ -61,11 +61,41 @@ export function getRequestClientId(request: Request, formData?: FormData | null)
   return null;
 }
 
-async function listCollaboratorUserIds(db: D1Database, listId: string): Promise<string[]> {
+export const MAX_USER_CHANNEL_FANOUT = 25;
+
+const COLLABORATOR_USER_CHANNEL_REASONS = new Set([
+  "list_created",
+  "list_renamed",
+  "list_category_changed",
+  "list_archived",
+  "list_unarchived",
+  "list_deleted",
+  "share_mode_changed",
+]);
+
+function buildCappedUserRecipients(ownerId: string, extraUserIds: readonly string[] = []): Set<string> {
+  const recipients = new Set<string>();
+  if (ownerId) {
+    recipients.add(ownerId);
+  }
+  for (const userId of extraUserIds) {
+    if (!userId) continue;
+    if (recipients.size >= MAX_USER_CHANNEL_FANOUT) break;
+    recipients.add(userId);
+  }
+  return recipients;
+}
+
+async function listCollaboratorUserIds(
+  db: D1Database,
+  listId: string,
+  limit: number = MAX_USER_CHANNEL_FANOUT
+): Promise<string[]> {
   try {
+    const safeLimit = Math.max(1, Math.min(MAX_USER_CHANNEL_FANOUT, Math.floor(limit)));
     const { results } = await db
-      .prepare("SELECT user_id FROM shared_list_access WHERE list_id = ?")
-      .bind(listId)
+      .prepare("SELECT user_id FROM shared_list_access WHERE list_id = ? ORDER BY opened_at DESC LIMIT ?")
+      .bind(listId, safeLimit)
       .all<{ user_id: string }>();
     return (results || []).map((r) => r.user_id).filter(Boolean);
   } catch (err) {
@@ -81,7 +111,7 @@ export async function getListCollaboratorUserIds(
 ): Promise<string[]> {
   if (!db || !listId) return [];
   if (shareMode === "private") return [];
-  return listCollaboratorUserIds(db, listId);
+  return listCollaboratorUserIds(db, listId, MAX_USER_CHANNEL_FANOUT);
 }
 
 async function resolveListMetadata(
@@ -114,6 +144,8 @@ export interface BroadcastListUpdateOptions {
   userEventType?: "lists_changed" | "delete_requests_changed";
   /** Skip broadcasting to `user:{userId}` channels (when only task order/content changed? No, counts can change). */
   skipUserBroadcast?: boolean;
+  /** Override whether `shared_list_access` visitors receive a user-channel ping (defaults to list-level changes only). */
+  includeCollaborators?: boolean;
 }
 
 /**
@@ -163,11 +195,14 @@ export function broadcastListUpdate(
       }
 
       if (!options.skipUserBroadcast && ownerId) {
-        const recipients = new Set<string>([ownerId]);
-        if (shareMode && shareMode !== "private" && env.DB) {
-          const collaborators = await listCollaboratorUserIds(env.DB, options.listId);
-          for (const id of collaborators) recipients.add(id);
-        }
+        const includeCollaborators =
+          options.includeCollaborators ??
+          COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? "");
+        const collaborators =
+          includeCollaborators && shareMode && shareMode !== "private" && env.DB
+            ? await listCollaboratorUserIds(env.DB, options.listId, MAX_USER_CHANNEL_FANOUT)
+            : [];
+        const recipients = buildCappedUserRecipients(ownerId, collaborators);
 
         const eventType = options.userEventType ?? "lists_changed";
         for (const userId of recipients) {
@@ -236,11 +271,10 @@ export function broadcastListShareModeChange(
         );
       }
 
-      const recipients = new Set<string>([options.ownerId]);
-      if (env.DB) {
-        const collaborators = await listCollaboratorUserIds(env.DB, options.listId);
-        for (const id of collaborators) recipients.add(id);
-      }
+      const collaborators = env.DB
+        ? await listCollaboratorUserIds(env.DB, options.listId, MAX_USER_CHANNEL_FANOUT)
+        : [];
+      const recipients = buildCappedUserRecipients(options.ownerId, collaborators);
 
       for (const userId of recipients) {
         const userStub = getListSyncStub(env, `user:${userId}`);
@@ -281,7 +315,10 @@ export function broadcastListDeleted(
         tasks.push(listStub.closeListDeleted(options.listId));
       }
 
-      const recipients = new Set<string>([options.ownerId, ...(options.collaboratorUserIds ?? [])]);
+      const recipients = buildCappedUserRecipients(
+        options.ownerId,
+        options.collaboratorUserIds ?? []
+      );
       for (const userId of recipients) {
         if (!userId) continue;
         const userStub = getListSyncStub(env, `user:${userId}`);
