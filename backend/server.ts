@@ -12,6 +12,7 @@ import {
   unexpectedErrorResponse,
 } from "./services/worker-response.server";
 import {
+  buildDueReminderFcmPayload,
   getDueReminderRecipients,
   suppressDueRemindersForArchivedRecipients,
   type DueReminderRow,
@@ -21,10 +22,6 @@ import { pruneOldListActivity } from "./services/list-activity.server";
 import { pruneVoidedTaskCompletions } from "./services/to-do-manager";
 import { pruneExpiredAuthSessions } from "./services/auth-sessions.server";
 import { phoneCarrierGatewayDomain } from "@synx/shared/phone-carriers";
-import {
-  REMINDER_NOTIFICATION_CATEGORY,
-  reminderNotificationIdentifier,
-} from "@synx/shared";
 import { handleApiRequest } from "./api/router";
 
 export { ListSyncDO } from "./durable-objects/list-sync-do";
@@ -270,21 +267,7 @@ export default {
             promises.push(
               sendFCMPushNotification(
                 device.token,
-                {
-                  title: listTitle,
-                  body: reminder.text,
-                  categoryId: REMINDER_NOTIFICATION_CATEGORY,
-                  data: {
-                    todoId: reminder.id,
-                    listId: reminder.listId,
-                    accountUserId: reminder.userId,
-                    reminderAt: String(reminder.reminderAt),
-                    tag: reminderNotificationIdentifier(reminder.id),
-                    ...(reminder.recurrence && reminder.recurrence !== "none"
-                      ? { recurrence: reminder.recurrence }
-                      : {}),
-                  },
-                },
+                buildDueReminderFcmPayload(reminder, listTitle),
                 env
               )
             );

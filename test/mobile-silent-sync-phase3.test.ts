@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
   const scheduledNotifications: any[] = [];
   const calendarEvents = new Map<string, { id: string; delete: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; title?: string }>();
   let notificationHandler: ((n: any) => Promise<any>) | null = null;
+  const receivedListeners: ((n: any) => void)[] = [];
   const appStateListeners: ((s: string) => void)[] = [];
 
   const asyncStorage = {
@@ -72,7 +73,15 @@ const mocks = vi.hoisted(() => {
     getLastNotificationResponse: vi.fn(() => null),
     clearLastNotificationResponse: vi.fn(),
     registerTaskAsync: vi.fn(async () => null),
-    addNotificationReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
+    addNotificationReceivedListener: vi.fn((cb: (n: any) => void) => {
+      receivedListeners.push(cb);
+      return {
+        remove: vi.fn(() => {
+          const idx = receivedListeners.indexOf(cb);
+          if (idx >= 0) receivedListeners.splice(idx, 1);
+        }),
+      };
+    }),
     addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   };
 
@@ -128,6 +137,7 @@ const mocks = vi.hoisted(() => {
     scheduledNotifications,
     calendarEvents,
     getNotificationHandler: () => notificationHandler,
+    receivedListeners,
     asyncStorage,
     secureStore,
     notifications,
@@ -566,5 +576,162 @@ describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     expect(reconcileSpy).not.toHaveBeenCalled();
     expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
     expect(qc.getQueryData(["todos", "list-bg"])).toBeUndefined();
+  });
+
+  it("handles foreground addNotificationReceivedListener, non-repeating snoozes, unknown accounts, and 500 errors", async () => {
+    // 1. Unknown / signed-out non-active account never falls back to active token
+    mocks.secureMap.set(MOBILE_ACCESS_TOKEN_KEY, "tok-active");
+    mocks.secureMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-active",
+        accounts: [
+          {
+            userId: "user-active",
+            accessToken: "tok-active",
+            refreshToken: "rt-active",
+            email: "a@example.com",
+            displayName: "Active",
+            updatedAt: 1,
+          },
+        ],
+      })
+    );
+    const getSpy = vi.spyOn(clientModule.apiClient, "get");
+    const unknownOk = await handleSilentSyncPing({
+      type: "sync_list",
+      listId: "list-1",
+      revision: "1",
+      accountUserId: "user-signed-out",
+    });
+    expect(unknownOk).toBe(false);
+    expect(getSpy).not.toHaveBeenCalled();
+
+    // 2. Non-repeating snooze retention via triggerTimestampMs, and cancellation when moved elsewhere
+    const origReminderAt = Date.now() - 60_000;
+    const snoozedTriggerAt = Date.now() + 10 * 60_000;
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-nonrepeat",
+      content: {
+        data: {
+          todoId: "t-nonrepeat",
+          listId: "list-nr",
+          accountUserId: "user-active",
+          expectedReminderAt: origReminderAt,
+        },
+      },
+      trigger: { type: "date", date: new Date(snoozedTriggerAt) },
+    });
+
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-nr", name: "NR" } } } as any;
+      }
+      return {
+        data: {
+          todos: [
+            {
+              id: "t-nonrepeat",
+              listId: "list-nr",
+              text: "Call bank",
+              completed: false,
+              priority: "none",
+              createdAt: 100,
+              reminderAt: snoozedTriggerAt,
+              recurrence: "none",
+            },
+          ],
+        },
+      } as any;
+    });
+
+    const qc = new QueryClient();
+    const keepOk = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-nr", revision: "2", accountUserId: "user-active" },
+      qc
+    );
+    expect(keepOk).toBe(true);
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(mocks.scheduledNotifications).toHaveLength(1);
+
+    // Another device reschedules the non-repeating reminder -> cancel local snooze
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-nr", name: "NR" } } } as any;
+      }
+      return {
+        data: {
+          todos: [
+            {
+              id: "t-nonrepeat",
+              listId: "list-nr",
+              text: "Call bank",
+              completed: false,
+              priority: "none",
+              createdAt: 100,
+              reminderAt: snoozedTriggerAt + 3_600_000,
+              recurrence: "none",
+            },
+          ],
+        },
+      } as any;
+    });
+    await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-nr", revision: "3", accountUserId: "user-active" },
+      qc
+    );
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      "reminder_t-nonrepeat"
+    );
+
+    // 3. HTTP 500 error skips without purging notifications, caches, or widgets
+    vi.clearAllMocks();
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-500",
+      content: { data: { todoId: "t-500", listId: "list-500", accountUserId: "user-active" } },
+    });
+    getSpy.mockRejectedValue({ response: { status: 500 } });
+    const err500Ok = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-500", revision: "1", accountUserId: "user-active" },
+      qc
+    );
+    expect(err500Ok).toBe(false);
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
+
+    // 4. Foreground addNotificationReceivedListener routes sync_list with mounted QueryClient
+    vi.clearAllMocks();
+    mocks.receivedListeners.length = 0;
+    const stopService = notificationsModule.startNotificationResponseService(qc);
+    expect(mocks.receivedListeners).toHaveLength(1);
+    const updatedTodos: TodoItem[] = [
+      {
+        id: "t-fg-1",
+        listId: "list-fg",
+        text: "Foreground synced",
+        completed: false,
+        priority: "high",
+        createdAt: 100,
+      },
+    ];
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/")) {
+        return { data: { list: { id: "list-fg", name: "FG" } } } as any;
+      }
+      return { data: { todos: updatedTodos } } as any;
+    });
+
+    mocks.receivedListeners[0]({
+      request: {
+        identifier: "fcm-fg",
+        content: {
+          data: { type: "sync_list", listId: "list-fg", revision: "7", accountUserId: "user-active" },
+        },
+      },
+    });
+    await vi.waitFor(() => {
+      expect(qc.getQueryData(["todos", "list-fg"])).toEqual(updatedTodos);
+    });
+    stopService();
   });
 });

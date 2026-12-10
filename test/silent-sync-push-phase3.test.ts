@@ -16,8 +16,14 @@ import {
 import { handleApiRequest } from "../backend/api/router";
 import { cloudflareContext } from "../backend/services/context.server";
 import * as authContextServer from "../backend/services/auth-context.server";
+import {
+  buildDueReminderFcmPayload,
+  getDueReminderRecipients,
+} from "../backend/services/due-reminders.server";
+import { sendFCMPushNotification } from "../backend/services/fcm.server";
 import { dispatchSilentSyncPush } from "../backend/services/sync-push.server";
 import { TodoManager } from "../backend/services/to-do-manager";
+import { action as webListAction } from "../web/app/features/list/action.server";
 
 async function makeTempServiceAccountJson(): Promise<string> {
   const keyPair = (await crypto.subtle.generateKey(
@@ -408,6 +414,486 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       expect(sent[1].data?.type).toBe("sync_list");
       expect(sent[1].data?.listId).toBe(listB);
       expect(sent[1].data?.accountUserId).toBe(ownerId);
+    });
+
+    it("removes UNREGISTERED Android device tokens during silent FCM dispatch while keeping valid ones", async () => {
+      const saJson = await makeTempServiceAccountJson();
+      const now = Date.now();
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-dead", ownerId, "tok-dead", now, "dev-dead"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-alive", ownerId, "tok-alive", now, "dev-alive"),
+      ]);
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const target = new URL(typeof url === "string" ? url : url.toString());
+        if (target.hostname === "oauth2.googleapis.com") {
+          return new Response(JSON.stringify({ access_token: "ya29.stage3-test" }), { status: 200 });
+        }
+        if (target.hostname === "fcm.googleapis.com") {
+          const parsed = JSON.parse(String(init?.body)) as { message: SentFcmMessage };
+          if (parsed.message.token === "tok-dead") {
+            return new Response(
+              JSON.stringify({
+                error: {
+                  code: 404,
+                  status: "NOT_FOUND",
+                  details: [{ errorCode: "UNREGISTERED" }],
+                },
+              }),
+              { status: 404 }
+            );
+          }
+          return new Response(JSON.stringify({ name: "projects/synx-test/messages/ok" }), {
+            status: 200,
+          });
+        }
+        throw new Error(`Unexpected fetch URL: ${target.toString()}`);
+      });
+
+      const res = await dispatchSilentSyncPush(
+        { DB: db, LIST_SYNC_DO: baseEnv.LIST_SYNC_DO, FIREBASE_SERVICE_ACCOUNT_JSON: saJson },
+        {
+          listId: listB,
+          revision: 9,
+          recipientUserIds: [ownerId],
+          urgency: "high",
+          now: 9_000_000,
+        }
+      );
+
+      expect(res.dispatchedCount).toBe(1);
+      const remaining = await db
+        .prepare("SELECT token FROM device_tokens WHERE user_id = ?")
+        .bind(ownerId)
+        .all<{ token: string }>();
+      expect(remaining.results?.map((r) => r.token)).toEqual(["tok-alive"]);
+    });
+
+    it("includes reminderAt in due-reminder cron FCM payload for headless snooze expectedReminderAt", async () => {
+      const saJson = await makeTempServiceAccountJson();
+      const now = Date.now();
+      const dueAt = now - 5_000;
+      await db
+        .prepare(
+          "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+        )
+        .bind("dt-cron", ownerId, "tok-cron", now, "dev-cron");
+
+      const manager = new TodoManager(db, listB);
+      const task = await manager.create(
+        "Repeat cron check",
+        "medium",
+        dueAt,
+        undefined,
+        "daily",
+        null,
+        ownerId,
+        ownerId
+      );
+
+      const dueRows = await getDueReminderRecipients(db, now);
+      const match = dueRows.find((r) => r.id === task.id);
+      expect(match).toBeDefined();
+      expect(match?.reminderAt).toBe(dueAt);
+
+      const sentPayloads: any[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const target = new URL(typeof url === "string" ? url : url.toString());
+        if (target.hostname === "oauth2.googleapis.com") {
+          return new Response(JSON.stringify({ access_token: "ya29.cron" }), { status: 200 });
+        }
+        if (target.hostname === "fcm.googleapis.com") {
+          sentPayloads.push(JSON.parse(String(init?.body)));
+          return new Response(JSON.stringify({ name: "msg/cron" }), { status: 200 });
+        }
+        throw new Error(`Unexpected fetch URL: ${target.toString()}`);
+      });
+
+      const ok = await sendFCMPushNotification(
+        "tok-cron",
+        buildDueReminderFcmPayload(match!, match!.listName || "Reminder"),
+        { FIREBASE_SERVICE_ACCOUNT_JSON: saJson, DB: db }
+      );
+      expect(ok).toBe(true);
+      expect(sentPayloads).toHaveLength(1);
+      expect(sentPayloads[0].message.data).toMatchObject({
+        todoId: task.id,
+        listId: listB,
+        accountUserId: ownerId,
+        reminderAt: String(dueAt),
+        recurrence: "daily",
+      });
+    });
+
+    it("covers all remaining wired /api/v1/* routes and web actions for push priority and acting-device exclusion", async () => {
+      const saJson = await makeTempServiceAccountJson();
+      const now = Date.now();
+      const createdLists: string[] = [];
+
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-routes-act", ownerId, "tok-routes-act", now, "dev-routes-act"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-routes-other", ownerId, "tok-routes-other", now, "dev-routes-other"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-routes-collab", collabId, "tok-routes-collab", now, "dev-routes-collab"),
+      ]);
+
+      const sent: SentFcmMessage[] = [];
+      mockFcmFetch(sent);
+
+      const waitUntilCalls: Promise<unknown>[] = [];
+      const makeCtx = () => {
+        const provider = new RouterContextProvider();
+        provider.set(cloudflareContext, {
+          env: {
+            DB: db,
+            LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
+            FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+          } as unknown as Env,
+          ctx: {
+            waitUntil: (p: Promise<unknown>) => {
+              waitUntilCalls.push(p);
+            },
+            passThroughOnException: vi.fn(),
+          } as unknown as ExecutionContext,
+        });
+        return provider;
+      };
+
+      const createIsolatedList = async (id: string, shareMode: "private" | "public_edit" = "private") => {
+        createdLists.push(id);
+        await db
+          .prepare(
+            "INSERT OR REPLACE INTO lists (id, name, owner_id, share_mode, created_at, revision) VALUES (?, ?, ?, ?, ?, 1)"
+          )
+          .bind(id, `List ${id}`, ownerId, shareMode, now)
+          .run();
+        if (shareMode !== "private") {
+          await db
+            .prepare(
+              "INSERT OR REPLACE INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)"
+            )
+            .bind(collabId, id, now)
+            .run();
+        }
+        return id;
+      };
+
+      try {
+        vi.spyOn(authContextServer, "getRequestApiAuth").mockResolvedValue({
+          userId: ownerId,
+          email: "owner@example.com",
+          token: "tok-owner",
+        });
+
+        // 1. POST /api/v1/todos: with reminder -> high; without reminder -> normal
+        const lCreateHigh = await createIsolatedList("l-s3-create-high");
+        const resCreateHigh = await handleApiRequest(
+          new Request("https://synx.test/api/v1/todos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ listId: lCreateHigh, text: "Remind me", reminderAt: now + 60_000 }),
+          }),
+          makeCtx()
+        );
+        expect(resCreateHigh?.status).toBe(201);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("high");
+        expect(sent.at(-1)?.token).toBe("tok-routes-other");
+
+        const lCreateNorm = await createIsolatedList("l-s3-create-norm");
+        const resCreateNorm = await handleApiRequest(
+          new Request("https://synx.test/api/v1/todos", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ listId: lCreateNorm, text: "Plain note" }),
+          }),
+          makeCtx()
+        );
+        expect(resCreateNorm?.status).toBe(201);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("normal");
+
+        // 2. PUT /api/v1/todos/:id (reminder change -> high; text-only -> normal) & POST /start (none)
+        const lEdit = await createIsolatedList("l-s3-edit");
+        const mEdit = new TodoManager(db, lEdit);
+        const editTodo = await mEdit.create("Editable", "none", undefined, undefined, "none", null, ownerId, ownerId);
+        const resEditText = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${editTodo.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ text: "Editable renamed" }),
+          }),
+          makeCtx()
+        );
+        expect(resEditText?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("normal");
+
+        const countBeforeStart = sent.length;
+        const resStart = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${editTodo.id}/start`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({}),
+          }),
+          makeCtx()
+        );
+        expect(resStart?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent).toHaveLength(countBeforeStart); // task_started skips silent FCM push
+
+        const resEditRem = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${editTodo.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ reminderAt: now + 120_000 }),
+          }),
+          makeCtx()
+        );
+        expect(resEditRem?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("high");
+
+        // 3. POST /api/v1/todos/:id/toggle & DELETE /api/v1/todos/:id on reminder-bearing task -> high
+        const lToggle = await createIsolatedList("l-s3-toggle");
+        const mToggle = new TodoManager(db, lToggle);
+        const remToggleTodo = await mToggle.create("Toggle rem", "none", now + 60_000, undefined, "none", null, ownerId, ownerId);
+        const resToggle = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${remToggleTodo.id}/toggle`, {
+            method: "POST",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+          }),
+          makeCtx()
+        );
+        expect(resToggle?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("high");
+
+        const lDel = await createIsolatedList("l-s3-del-todo");
+        const mDel = new TodoManager(db, lDel);
+        const remDelTodo = await mDel.create("Delete rem", "none", now + 60_000, undefined, "none", null, ownerId, ownerId);
+        const resDelTodo = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${remDelTodo.id}`, {
+            method: "DELETE",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+          }),
+          makeCtx()
+        );
+        expect(resDelTodo?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("high");
+
+        // 4. POST /api/v1/todos/:id/undo-repeat -> high
+        const lUndo = await createIsolatedList("l-s3-undo");
+        const mUndo = new TodoManager(db, lUndo);
+        const repeatTodo = await mUndo.create("Repeat", "none", now + 60_000, undefined, "daily", null, ownerId, ownerId);
+        await mUndo.setCompleted(repeatTodo.id, true, { userId: ownerId, isOwner: true, source: "app" });
+        const sentBeforeUndo = sent.length;
+        const resUndo = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${repeatTodo.id}/undo-repeat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({}),
+          }),
+          makeCtx()
+        );
+        expect(resUndo?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.length).toBe(sentBeforeUndo + 1);
+        expect(sent.at(-1)?.android?.priority).toBe("high");
+
+        // 5. POST /api/v1/todos/clear-completed -> normal
+        const lClear = await createIsolatedList("l-s3-clear");
+        const mClear = new TodoManager(db, lClear);
+        const doneTodo = await mClear.create("Done", "none", undefined, undefined, "none", null, ownerId, ownerId);
+        await mClear.setCompleted(doneTodo.id, true, { userId: ownerId, isOwner: true, source: "app" });
+        const resClear = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/clear-completed?listId=${lClear}`, {
+            method: "POST",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+          }),
+          makeCtx()
+        );
+        expect(resClear?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.at(-1)?.android?.priority).toBe("normal");
+
+        // 6. PUT /api/v1/lists/:id (normal) & PUT /api/v1/lists/:id/share-mode -> private (high to collaborators) & DELETE /api/v1/lists/:id (high)
+        const lMeta = await createIsolatedList("l-s3-meta", "public_edit");
+        const sentBeforeRename = sent.length;
+        const resRename = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lMeta}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ name: "Renamed List" }),
+          }),
+          makeCtx()
+        );
+        expect(resRename?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        const renameBatch = sent.slice(sentBeforeRename);
+        expect(renameBatch.map((m) => m.token).sort()).toEqual(["tok-routes-collab", "tok-routes-other"]);
+        expect(renameBatch.every((m) => m.android?.priority === "normal")).toBe(true);
+
+        const lPrivate = await createIsolatedList("l-s3-private", "public_edit");
+        const sentBeforePriv = sent.length;
+        const resPriv = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lPrivate}/share-mode`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ shareMode: "private" }),
+          }),
+          makeCtx()
+        );
+        expect(resPriv?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        const privBatch = sent.slice(sentBeforePriv);
+        expect(privBatch.map((m) => m.token).sort()).toEqual(["tok-routes-collab", "tok-routes-other"]);
+        expect(privBatch.every((m) => m.android?.priority === "high")).toBe(true);
+
+        const lDelList = await createIsolatedList("l-s3-del-list", "public_edit");
+        const sentBeforeDelList = sent.length;
+        const resDelList = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lDelList}`, {
+            method: "DELETE",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+          }),
+          makeCtx()
+        );
+        expect(resDelList?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        const delListBatch = sent.slice(sentBeforeDelList);
+        expect(delListBatch.map((m) => m.token).sort()).toEqual(["tok-routes-collab", "tok-routes-other"]);
+        expect(delListBatch.every((m) => m.android?.priority === "high" && m.data?.revision === "0")).toBe(true);
+
+        // 7. POST /api/v1/delete-requests/:id (decline -> normal; approve list -> high)
+        const lDelReq = await createIsolatedList("l-s3-del-req", "public_edit");
+        const mDelReq = new TodoManager(db, lDelReq);
+        const reqTask = await mDelReq.create("Collab delete", "none", undefined, undefined, "none", null, ownerId, ownerId);
+        vi.spyOn(authContextServer, "getRequestApiAuth").mockResolvedValueOnce({
+          userId: collabId,
+          email: "collab@example.com",
+          token: "tok-collab",
+        });
+        const resRequestTaskDel = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${reqTask.id}`, {
+            method: "DELETE",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-collab" },
+          }),
+          makeCtx()
+        );
+        const reqTaskBody = (await resRequestTaskDel?.json()) as { requestId: string };
+        await Promise.all(waitUntilCalls.splice(0));
+
+        const sentBeforeDecline = sent.length;
+        const resDecline = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/delete-requests/${reqTaskBody.requestId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ decision: "decline" }),
+          }),
+          makeCtx()
+        );
+        expect(resDecline?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.slice(sentBeforeDecline).every((m) => m.android?.priority === "normal")).toBe(true);
+
+        // Approve list deletion request -> high
+        const lDelReqList = await createIsolatedList("l-s3-del-req-list", "public_edit");
+        vi.spyOn(authContextServer, "getRequestApiAuth").mockResolvedValueOnce({
+          userId: collabId,
+          email: "collab@example.com",
+          token: "tok-collab",
+        });
+        const resReqList = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lDelReqList}`, {
+            method: "DELETE",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-collab" },
+          }),
+          makeCtx()
+        );
+        const reqListBody = (await resReqList?.json()) as { requestId: string };
+        await Promise.all(waitUntilCalls.splice(0));
+
+        const sentBeforeApprove = sent.length;
+        const resApproveList = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/delete-requests/${reqListBody.requestId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ decision: "approve" }),
+          }),
+          makeCtx()
+        );
+        expect(resApproveList?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.slice(sentBeforeApprove).some((m) => m.android?.priority === "high")).toBe(true);
+
+        // 8. Web action dispatcher: updateReminder -> high; updateTodo (priority only) -> normal
+        const lWeb = await createIsolatedList("l-s3-web");
+        const mWeb = new TodoManager(db, lWeb);
+        const webTodo = await mWeb.create("Web task", "none", undefined, undefined, "none", null, ownerId, ownerId);
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue({
+          userId: ownerId,
+          email: "owner@example.com",
+          isLoggedIn: true,
+        });
+
+        const prioForm = new FormData();
+        prioForm.set("intent", "updateTodo");
+        prioForm.set("id", webTodo.id);
+        prioForm.set("priority", "high");
+        const sentBeforeWebPrio = sent.length;
+        await webListAction({
+          request: new Request(`https://synx.test/${lWeb}`, { method: "POST", body: prioForm }),
+          params: { id: lWeb },
+          context: makeCtx() as any,
+        });
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.slice(sentBeforeWebPrio).every((m) => m.android?.priority === "normal")).toBe(true);
+
+        const remForm = new FormData();
+        remForm.set("intent", "updateReminder");
+        remForm.set("id", webTodo.id);
+        remForm.set("reminderAt", String(now + 180_000));
+        const sentBeforeWebRem = sent.length;
+        await webListAction({
+          request: new Request(`https://synx.test/${lWeb}`, { method: "POST", body: remForm }),
+          params: { id: lWeb },
+          context: makeCtx() as any,
+        });
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.slice(sentBeforeWebRem).some((m) => m.android?.priority === "high")).toBe(true);
+      } finally {
+        for (const id of createdLists) {
+          await db.batch([
+            db.prepare("DELETE FROM pending_delete_requests WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM list_activity WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM shared_list_access WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM task_completions WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM todos WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM lists WHERE id = ?").bind(id),
+          ]);
+        }
+      }
     });
   });
 

@@ -34,6 +34,7 @@
     "mobile-device-id.test.ts",
     "mobile-realtime-sync.test.ts",
     "mobile-silent-sync-phase3.test.ts",
+    "mobile-widget-purge-phase3.test.ts",
     "offline-outbox-stage1b.test.ts",
     "mobile-issue-104.test.ts",
     "android-app-links.test.ts",
