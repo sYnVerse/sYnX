@@ -14,9 +14,10 @@ import {
   parseSyncServerEvent,
   type TodoList,
 } from "../shared";
+import { tryDecodeMobileJwtUser } from "../shared/mobile-session";
 import {
-  apiClient,
   buildSyncWsBaseUrl,
+  getActiveAccountId,
   getActiveBearerToken,
   getMobileSyncClientId,
   subscribeMobileNetworkStatus,
@@ -42,6 +43,21 @@ export function openMobileWebSocket(
   return new WsCtor(url, undefined, { headers });
 }
 
+export function extractRealtimeTokenUserId(token: string): string | null {
+  if (token.startsWith("e2e_test_session:")) {
+    const payload = token.slice("e2e_test_session:".length);
+    const colon = payload.indexOf(":");
+    if (colon <= 0) return null;
+    try {
+      const uid = decodeURIComponent(payload.slice(0, colon)).trim();
+      return uid || null;
+    } catch {
+      return null;
+    }
+  }
+  return tryDecodeMobileJwtUser(token)?.userId ?? null;
+}
+
 export function resolveMobileSyncStatusText(input: {
   hasQueuedSaves: boolean;
   isReconnectingSlow: boolean;
@@ -60,6 +76,7 @@ export interface MobileRealtimeSyncControllerOptions {
   wsBaseUrl: string;
   getClientId: () => string;
   getAccessToken: () => Promise<string | null>;
+  getActiveAccountId?: () => Promise<string | null>;
   createWebSocket?: (url: string, headers: Record<string, string>) => WebSocket;
   onDrainOutbox?: () => Promise<unknown>;
   onListRemoved?: (listId: string, reasonCode?: number) => void;
@@ -170,6 +187,29 @@ export function createMobileRealtimeSyncController(
     }
   };
 
+  const resetChannel = (ctrl: MobileChannelState) => {
+    closeSocket(ctrl);
+    ctrl.terminated = false;
+    ctrl.attempt = 0;
+    ctrl.hasConnectedOnce = false;
+    ctrl.downSinceMs = null;
+  };
+
+  const resolveVerifiedAccessToken = async (
+    targetUserId: string | null
+  ): Promise<string | null> => {
+    if (!targetUserId) return null;
+    const [token, activeAccountId] = await Promise.all([
+      options.getAccessToken(),
+      options.getActiveAccountId ? options.getActiveAccountId() : Promise.resolve(null),
+    ]);
+    if (!token) return null;
+    if (activeAccountId && activeAccountId !== targetUserId) return null;
+    const tokenUserId = extractRealtimeTokenUserId(token);
+    if (tokenUserId && tokenUserId !== targetUserId) return null;
+    return token;
+  };
+
   const scheduleDebouncedInvalidate = (key: string, fn: () => void) => {
     const existing = pendingInvalidationTimers.get(key);
     if (existing) clearTimeout(existing);
@@ -214,14 +254,21 @@ export function createMobileRealtimeSyncController(
   };
 
   const connectListChannel = async () => {
+    const targetUserId = currentUserId;
     const targetListId = currentListId;
-    if (!targetListId || !canConnect() || listCtrl.terminated) return;
+    if (!targetUserId || !targetListId || !canConnect() || listCtrl.terminated) return;
     if (listCtrl.connecting || (listCtrl.ws && listCtrl.ws.readyState <= 1)) return;
 
     listCtrl.connecting = true;
     try {
-      const token = await options.getAccessToken();
-      if (disposed || currentListId !== targetListId || !canConnect() || listCtrl.terminated) {
+      const token = await resolveVerifiedAccessToken(targetUserId);
+      if (
+        disposed ||
+        currentUserId !== targetUserId ||
+        currentListId !== targetListId ||
+        !canConnect() ||
+        listCtrl.terminated
+      ) {
         return;
       }
       if (!token) {
@@ -321,7 +368,7 @@ export function createMobileRealtimeSyncController(
           listCtrl.ws = null;
         }
         stopTimers(listCtrl);
-        if (disposed || currentListId !== targetListId) return;
+        if (disposed || currentUserId !== targetUserId || currentListId !== targetListId) return;
 
         const code = typeof event?.code === "number" ? event.code : 1006;
         if (isTerminalSyncCloseCode(code)) {
@@ -367,7 +414,7 @@ export function createMobileRealtimeSyncController(
 
     userCtrl.connecting = true;
     try {
-      const token = await options.getAccessToken();
+      const token = await resolveVerifiedAccessToken(targetUserId);
       if (disposed || currentUserId !== targetUserId || !canConnect() || userCtrl.terminated) {
         return;
       }
@@ -499,20 +546,17 @@ export function createMobileRealtimeSyncController(
       const listChanged = next.listId !== currentListId;
 
       if (userChanged) {
-        closeSocket(userCtrl);
-        userCtrl.terminated = false;
-        userCtrl.attempt = 0;
-        userCtrl.hasConnectedOnce = false;
-        userCtrl.downSinceMs = null;
+        resetChannel(userCtrl);
+        lastSeenRevisionByListId.clear();
+        for (const timer of pendingInvalidationTimers.values()) {
+          clearTimeout(timer);
+        }
+        pendingInvalidationTimers.clear();
         currentUserId = next.userId;
       }
 
-      if (listChanged) {
-        closeSocket(listCtrl);
-        listCtrl.terminated = false;
-        listCtrl.attempt = 0;
-        listCtrl.hasConnectedOnce = false;
-        listCtrl.downSinceMs = null;
+      if (userChanged || listChanged) {
+        resetChannel(listCtrl);
         currentListId = next.listId;
       }
 
@@ -609,6 +653,7 @@ export function useMobileRealtimeSync({
       wsBaseUrl: buildSyncWsBaseUrl(),
       getClientId: getMobileSyncClientId,
       getAccessToken: getActiveBearerToken,
+      getActiveAccountId,
       onDrainOutbox: () =>
         drainOfflineOutbox(queryClient, {
           syncWidgets: () => syncAllWidgets(queryClient, { flushPendingUndo: true }),
