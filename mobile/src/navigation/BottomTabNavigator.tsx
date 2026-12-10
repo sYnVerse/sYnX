@@ -54,6 +54,10 @@ import {
   type UpdateState,
 } from "../services/updates";
 import { confirmSignOutWithDraftWarning } from "../services/signOutConfirmation";
+import {
+  useMobileRealtimeSync,
+  verifyMobileSessionAfterRevoke,
+} from "../services/realtimeSync";
 import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
@@ -618,6 +622,16 @@ const MainAppContent: React.FC = () => {
     }
   }
 
+  const { syncStatusText } = useMobileRealtimeSync({
+    enabled: Boolean(token) && !isLoading,
+    userId: user?.userId ?? null,
+    activeListId,
+    queryClient,
+    onSessionRevoked: () => {
+      void verifyMobileSessionAfterRevoke();
+    },
+  });
+
   const isSignedIn = Boolean(token);
   const wasSignedInRef = useRef(false);
   const prevActiveUserIdRef = useRef<string | null>(null);
@@ -969,6 +983,26 @@ const MainAppContent: React.FC = () => {
             isNativeUpdateRequired: updateState.nativeUpdate.isUpdateRequired,
           })}
         />
+
+        {syncStatusText ? (
+          <View
+            pointerEvents="none"
+            testID="mobile-sync-status-pill"
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.syncStatusPill,
+              {
+                bottom: insets.bottom + 84,
+                backgroundColor: theme.cardBg,
+                borderColor: theme.cardBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.syncStatusText, { color: theme.textMuted }]}>
+              {syncStatusText}
+            </Text>
+          </View>
+        ) : null}
       </View>
     </PushPromptProvider>
   );
@@ -1069,5 +1103,18 @@ const styles = StyleSheet.create({
   accountSelectAction: {
     fontSize: 13,
     fontWeight: "700",
+  },
+  syncStatusPill: {
+    position: "absolute",
+    alignSelf: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    zIndex: 20,
+  },
+  syncStatusText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
 });
