@@ -1467,7 +1467,7 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           intent: "approveDeleteRequest",
           requestId: pendingTaskReq!.id,
         });
-        expect(rApproveTask.batch.some((m) => m.token === "tok-w-collab" && m.android?.priority === "normal")).toBe(true);
+        expect(rApproveTask.batch.some((m) => m.token === "tok-w-collab" && m.android?.priority === "high")).toBe(true);
 
         const rDecline = await postWebIntent(lWebCollabClear, {
           intent: "declineDeleteRequest",
