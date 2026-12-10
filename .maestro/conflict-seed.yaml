@@ -1,7 +1,7 @@
 appId: io.christran.synx
 ---
-# Creates a repeating task so CI can update its reminder via the local API as a
-# stand-in for a second device before quick-tap completion.
+# Creates a task, opens Edit Task with a local title draft, and leaves the
+# modal open so CI can edit the title from another device before tapping Save.
 - launchApp:
     clearState: false
     stopApp: false
@@ -42,3 +42,14 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Conflict Sync Task"
     timeout: 15000
+
+- tapOn: "Conflict Sync Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
+- eraseText: 25
+- inputText: "Conflict Sync Local Edit"
+- hideKeyboard

@@ -191,7 +191,9 @@ run_offline_widget() {
 }
 
 run_conflict() {
-  # Stage 1b (9b): Conflict toast ("Updated on another device")
+  # Stage 1b/1c conflict toast ("Changed on another device"): open Edit Task with
+  # a local draft, edit the same field from a second device (live sync updates
+  # the background cache without clobbering the open modal), then tap Save.
   maestro test .maestro/conflict-seed.yaml --debug-output "$DEBUG_DIR/conflict-seed"
 
   run_api_node '
@@ -202,12 +204,11 @@ run_conflict() {
     const { todos } = await apiJson("/api/v1/todos?listId=" + encodeURIComponent(list.id), token);
     const task = (todos || []).find((t) => t.text === "Conflict Sync Task");
     if (!task) throw new Error("Conflict Sync Task not found");
-    const nextReminder = (task.reminderAt || Date.now()) + 3600 * 1000;
     await apiJson("/api/v1/todos/" + encodeURIComponent(task.id), token, {
       method: "PUT",
-      body: JSON.stringify({ reminderAt: nextReminder }),
+      body: JSON.stringify({ text: "Conflict Sync Remote Edit" }),
     });
-    console.log("Simulated second-device reminder edit for " + task.id);
+    console.log("Simulated second-device title edit for " + task.id);
   '
 
   maestro test .maestro/conflict-verify.yaml --debug-output "$DEBUG_DIR/conflict-verify"
