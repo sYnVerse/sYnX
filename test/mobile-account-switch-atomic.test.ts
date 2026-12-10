@@ -436,7 +436,6 @@ async function flushAsync(turns = 10) {
 
 describe("mobile atomic account switch & stale refresh protection (#341)", () => {
   const originalAdapter = apiClient.defaults.adapter;
-  let fetchSpy: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
 
   beforeEach(() => {
     harness.resetTree();
@@ -473,13 +472,11 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
       }
       return { status: 200, statusText: "OK", headers: {}, config, data: {} };
     };
-
-    fetchSpy = vi.spyOn(globalThis, "fetch");
   });
 
   afterEach(() => {
     apiClient.defaults.adapter = originalAdapter;
-    fetchSpy.mockRestore();
+    vi.restoreAllMocks();
   });
 
   function mountAuth(): () => ReturnType<typeof useAuth> {
@@ -536,16 +533,18 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const { tokA, tokB } = seedTwoAccounts("user-a");
     const tokAFresh = `${makeJwt("user-a", "a@example.com")}-fresh`;
 
-    fetchSpy.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = String(init?.body ?? "");
-      if (body.includes("refresh_token=rt-a")) {
-        return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a-2" });
-      }
-      if (body.includes("refresh_token=rt-b")) {
-        return jsonResponse({ error: "invalid_grant" }, 400);
-      }
-      return jsonResponse({ error: "unexpected" }, 500);
-    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = String(init?.body ?? "");
+        if (body.includes("refresh_token=rt-a")) {
+          return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a-2" });
+        }
+        if (body.includes("refresh_token=rt-b")) {
+          return jsonResponse({ error: "invalid_grant" }, 400);
+        }
+        return jsonResponse({ error: "unexpected" }, 500);
+      },
+    );
 
     const getAuth = mountAuth();
     await flushAsync();
@@ -594,23 +593,25 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     });
     let rtACalls = 0;
 
-    fetchSpy.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = String(init?.body ?? "");
-      if (body.includes("refresh_token=rt-a")) {
-        rtACalls += 1;
-        if (rtACalls === 1) {
-          return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = String(init?.body ?? "");
+        if (body.includes("refresh_token=rt-a")) {
+          rtACalls += 1;
+          if (rtACalls === 1) {
+            return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a" });
+          }
+          return new Promise<Response>((resolve) => {
+            resolveLateRefreshA = resolve;
+            markLateRefreshAStarted();
+          });
         }
-        return new Promise<Response>((resolve) => {
-          resolveLateRefreshA = resolve;
-          markLateRefreshAStarted();
-        });
-      }
-      if (body.includes("refresh_token=rt-b")) {
-        return jsonResponse({ access_token: tokBFresh, refresh_token: "rt-b-fresh" });
-      }
-      return jsonResponse({ error: "unexpected" }, 500);
-    });
+        if (body.includes("refresh_token=rt-b")) {
+          return jsonResponse({ access_token: tokBFresh, refresh_token: "rt-b-fresh" });
+        }
+        return jsonResponse({ error: "unexpected" }, 500);
+      },
+    );
 
     const getAuth = mountAuth();
     await flushAsync();
@@ -647,6 +648,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
 
   it("drops a 401 retry when the active account changed while the request was in flight", async () => {
     seedTwoAccounts("user-a");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
     let retried = false;
     let release401!: () => void;
 
@@ -660,10 +662,12 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
           await new Promise<void>((resolve) => {
             release401 = resolve;
           });
-          throw {
-            isAxiosError: true,
+          return {
+            status: 401,
+            statusText: "Unauthorized",
+            headers: {},
             config,
-            response: { status: 401, data: { error: "Unauthorized" }, headers: {} },
+            data: { error: "Unauthorized" },
           };
         }
         retried = true;
@@ -671,10 +675,25 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
       return { status: 200, statusText: "OK", headers: {}, config, data: {} };
     };
 
-    const reqRejected = apiClient.get("/api/v1/todos").then(
-      () => false,
-      () => true,
-    );
+    const reqRejected = apiClient
+      .get("/api/v1/todos", {
+        transformResponse: [
+          function (this: any, data: unknown, _headers: unknown, status?: number) {
+            if (status === 401) {
+              throw {
+                isAxiosError: true,
+                config: this,
+                response: { status: 401, data, headers: {} },
+              };
+            }
+            return data;
+          },
+        ],
+      })
+      .then(
+        () => false,
+        () => true,
+      );
     await flushAsync(3);
 
     // Switch active account to user-b before the 401 arrives.
@@ -715,17 +734,19 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const tokAFresh = `${makeJwt("user-a", "a@example.com")}-initial`;
     let rtACalls = 0;
 
-    fetchSpy.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = String(init?.body ?? "");
-      if (body.includes("refresh_token=rt-a")) {
-        rtACalls += 1;
-        if (rtACalls === 1) {
-          return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = String(init?.body ?? "");
+        if (body.includes("refresh_token=rt-a")) {
+          rtACalls += 1;
+          if (rtACalls === 1) {
+            return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a" });
+          }
+          return jsonResponse({ error: "invalid_grant" }, 400);
         }
-        return jsonResponse({ error: "invalid_grant" }, 400);
-      }
-      return jsonResponse({ access_token: makeJwt("user-b", "b@example.com"), refresh_token: "rt-b" });
-    });
+        return jsonResponse({ access_token: makeJwt("user-b", "b@example.com"), refresh_token: "rt-b" });
+      },
+    );
 
     const getAuth = mountAuth();
     await flushAsync();
@@ -733,20 +754,35 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
 
     apiClient.defaults.adapter = async (config) => {
       if (config.url === "/api/v1/todos") {
-        throw {
-          isAxiosError: true,
+        return {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: {},
           config,
-          response: { status: 401, data: { error: "Unauthorized" }, headers: {} },
+          data: { error: "Unauthorized" },
         };
       }
       return { status: 200, statusText: "OK", headers: {}, config, data: {} };
     };
 
+    const rejectOn401 = [
+      function (this: any, data: unknown, _headers: unknown, status?: number) {
+        if (status === 401) {
+          throw {
+            isAxiosError: true,
+            config: this,
+            response: { status: 401, data, headers: {} },
+          };
+        }
+        return data;
+      },
+    ];
+
     // Simulate two concurrent paths hitting permanent refresh failure for Account A
     // (foreground silentRefresh + Axios 401 interceptor).
     const refreshSpy = vi.spyOn(sessionRefresh, "refresh");
-    const req1 = apiClient.get("/api/v1/todos").catch(() => {});
-    const req2 = apiClient.get("/api/v1/todos").catch(() => {});
+    const req1 = apiClient.get("/api/v1/todos", { transformResponse: rejectOn401 }).catch(() => {});
+    const req2 = apiClient.get("/api/v1/todos", { transformResponse: rejectOn401 }).catch(() => {});
     mocks.triggerAppState("background");
     mocks.triggerAppState("active");
     await Promise.all([req1, req2]);
@@ -775,7 +811,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const controller = createSessionRefreshController({
       store: {
         getAccessToken: async () => `tok-${activeId}`,
-        getRefreshToken: async () => `rt-${activeId}`,
+        getRefreshToken: async () => (activeId === "user-a" ? "rt-a" : "rt-b"),
         setAccessToken: async () => {},
         setRefreshToken: async () => {},
         clearSessionTokens: async () => {},
