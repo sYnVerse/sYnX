@@ -1,0 +1,312 @@
+import {
+  X_SYNX_CLIENT_ID_HEADER,
+  type ShareMode,
+  type UserChannelServerEvent,
+} from "@synx/shared";
+import type { ListSyncDO } from "../durable-objects/list-sync-do";
+
+type WaitUntilContext = {
+  waitUntil?: (promise: Promise<unknown>) => void;
+} | null | undefined;
+
+type SyncEnv = {
+  DB?: D1Database;
+  LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
+} | null | undefined;
+
+function runInWaitUntil(ctx: WaitUntilContext, task: Promise<unknown>): void {
+  const guarded = task.catch((err) => {
+    console.error("[ListSync] Best-effort broadcast failed:", err);
+  });
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(guarded);
+  }
+}
+
+export function getListSyncStub(
+  env: SyncEnv,
+  channelName: string
+): DurableObjectStub<ListSyncDO> | null {
+  const ns = env?.LIST_SYNC_DO;
+  if (!ns) return null;
+  const id = ns.idFromName(channelName);
+  return ns.get(id);
+}
+
+/**
+ * Extracts `X-sYnX-Client-Id` header or optional `clientId` form field from an incoming mutation request
+ * so the acting client tab/app can skip redundant self-echoes.
+ */
+export function getRequestClientId(request: Request, formData?: FormData | null): string | null {
+  const headerVal = request.headers.get(X_SYNX_CLIENT_ID_HEADER)?.trim();
+  if (headerVal) return headerVal.slice(0, 128);
+  const formVal = formData?.get("clientId") ?? formData?.get("_clientId");
+  if (typeof formVal === "string" && formVal.trim()) {
+    return formVal.trim().slice(0, 128);
+  }
+  return null;
+}
+
+async function listCollaboratorUserIds(db: D1Database, listId: string): Promise<string[]> {
+  try {
+    const { results } = await db
+      .prepare("SELECT user_id FROM shared_list_access WHERE list_id = ?")
+      .bind(listId)
+      .all<{ user_id: string }>();
+    return (results || []).map((r) => r.user_id).filter(Boolean);
+  } catch (err) {
+    console.error("[ListSync] Failed to query shared_list_access:", err);
+    return [];
+  }
+}
+
+export async function getListCollaboratorUserIds(
+  db: D1Database | undefined,
+  listId: string,
+  shareMode?: string | null
+): Promise<string[]> {
+  if (!db || !listId) return [];
+  if (shareMode === "private") return [];
+  return listCollaboratorUserIds(db, listId);
+}
+
+async function resolveListMetadata(
+  db: D1Database,
+  listId: string
+): Promise<{ ownerId: string; shareMode: ShareMode; revision: number } | null> {
+  const row = await db
+    .prepare("SELECT owner_id, share_mode, revision FROM lists WHERE id = ?")
+    .bind(listId)
+    .first<{ owner_id: string; share_mode: string | null; revision: number | null }>();
+  if (!row) return null;
+  const rawMode = row.share_mode || "private";
+  const shareMode: ShareMode =
+    rawMode === "public_edit" || rawMode === "public_read" ? rawMode : "private";
+  return {
+    ownerId: row.owner_id,
+    shareMode,
+    revision: Number(row.revision ?? 0),
+  };
+}
+
+export interface BroadcastListUpdateOptions {
+  listId: string;
+  revision?: number;
+  ownerId?: string;
+  shareMode?: ShareMode | string | null;
+  actorClientId?: string | null;
+  reason?: string;
+  /** Optional extra user-channel event (e.g. `delete_requests_changed`) sent alongside `lists_changed`. */
+  userEventType?: "lists_changed" | "delete_requests_changed";
+  /** Skip broadcasting to `user:{userId}` channels (when only task order/content changed? No, counts can change). */
+  skipUserBroadcast?: boolean;
+}
+
+/**
+ * Best-effort `ctx.waitUntil` broadcast to `list:<listId>` and impacted `user:<userId>` channels.
+ * Performs zero extra D1 reads on private lists when `ownerId`, `shareMode`, and `revision` are passed.
+ */
+export function broadcastListUpdate(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  options: BroadcastListUpdateOptions
+): void {
+  if (!env?.LIST_SYNC_DO || !options.listId) return;
+
+  runInWaitUntil(
+    ctx,
+    (async () => {
+      let ownerId = options.ownerId;
+      let shareMode: ShareMode | undefined =
+        options.shareMode === "private" ||
+        options.shareMode === "public_read" ||
+        options.shareMode === "public_edit"
+          ? options.shareMode
+          : undefined;
+      let revision = options.revision;
+
+      if ((ownerId === undefined || shareMode === undefined || revision === undefined) && env.DB) {
+        const meta = await resolveListMetadata(env.DB, options.listId);
+        if (!meta) return;
+        ownerId ??= meta.ownerId;
+        shareMode ??= meta.shareMode;
+        revision ??= meta.revision;
+      }
+
+      const resolvedRevision = revision ?? 0;
+      const listStub = getListSyncStub(env, `list:${options.listId}`);
+      const tasks: Promise<unknown>[] = [];
+
+      if (listStub) {
+        tasks.push(
+          listStub.broadcastList({
+            listId: options.listId,
+            revision: resolvedRevision,
+            actorClientId: options.actorClientId ?? null,
+            reason: options.reason,
+          })
+        );
+      }
+
+      if (!options.skipUserBroadcast && ownerId) {
+        const recipients = new Set<string>([ownerId]);
+        if (shareMode && shareMode !== "private" && env.DB) {
+          const collaborators = await listCollaboratorUserIds(env.DB, options.listId);
+          for (const id of collaborators) recipients.add(id);
+        }
+
+        const eventType = options.userEventType ?? "lists_changed";
+        for (const userId of recipients) {
+          const userStub = getListSyncStub(env, `user:${userId}`);
+          if (!userStub) continue;
+          if (eventType === "delete_requests_changed") {
+            tasks.push(
+              userStub.broadcastUser({
+                type: "delete_requests_changed",
+                listId: options.listId,
+                actorClientId: options.actorClientId ?? null,
+              })
+            );
+          } else {
+            tasks.push(
+              userStub.broadcastUser({
+                type: "lists_changed",
+                listId: options.listId,
+                reason: options.reason,
+                actorClientId: options.actorClientId ?? null,
+              })
+            );
+          }
+        }
+      }
+
+      await Promise.allSettled(tasks);
+    })()
+  );
+}
+
+export function broadcastListShareModeChange(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  options: {
+    listId: string;
+    ownerId: string;
+    shareMode: ShareMode;
+    revision: number;
+    actorClientId?: string | null;
+  }
+): void {
+  if (!env?.LIST_SYNC_DO || !options.listId) return;
+
+  runInWaitUntil(
+    ctx,
+    (async () => {
+      const tasks: Promise<unknown>[] = [];
+      const listStub = getListSyncStub(env, `list:${options.listId}`);
+      if (listStub) {
+        tasks.push(
+          listStub
+            .enforceListAccess({
+              listId: options.listId,
+              ownerId: options.ownerId,
+              shareMode: options.shareMode,
+            })
+            .then(() =>
+              listStub.broadcastList({
+                listId: options.listId,
+                revision: options.revision,
+                actorClientId: options.actorClientId ?? null,
+                reason: "share_mode_changed",
+              })
+            )
+        );
+      }
+
+      const recipients = new Set<string>([options.ownerId]);
+      if (env.DB) {
+        const collaborators = await listCollaboratorUserIds(env.DB, options.listId);
+        for (const id of collaborators) recipients.add(id);
+      }
+
+      for (const userId of recipients) {
+        const userStub = getListSyncStub(env, `user:${userId}`);
+        if (!userStub) continue;
+        tasks.push(
+          userStub.broadcastUser({
+            type: "lists_changed",
+            listId: options.listId,
+            reason: "share_mode_changed",
+            actorClientId: options.actorClientId ?? null,
+          })
+        );
+      }
+
+      await Promise.allSettled(tasks);
+    })()
+  );
+}
+
+export function broadcastListDeleted(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  options: {
+    listId: string;
+    ownerId: string;
+    collaboratorUserIds?: string[];
+    actorClientId?: string | null;
+  }
+): void {
+  if (!env?.LIST_SYNC_DO || !options.listId) return;
+
+  runInWaitUntil(
+    ctx,
+    (async () => {
+      const tasks: Promise<unknown>[] = [];
+      const listStub = getListSyncStub(env, `list:${options.listId}`);
+      if (listStub) {
+        tasks.push(listStub.closeListDeleted(options.listId));
+      }
+
+      const recipients = new Set<string>([options.ownerId, ...(options.collaboratorUserIds ?? [])]);
+      for (const userId of recipients) {
+        if (!userId) continue;
+        const userStub = getListSyncStub(env, `user:${userId}`);
+        if (!userStub) continue;
+        tasks.push(
+          userStub.broadcastUser({
+            type: "lists_changed",
+            listId: options.listId,
+            reason: "list_deleted",
+            actorClientId: options.actorClientId ?? null,
+          })
+        );
+      }
+
+      await Promise.allSettled(tasks);
+    })()
+  );
+}
+
+export function broadcastUserEvent(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  userId: string,
+  event: Exclude<UserChannelServerEvent, { type: "connected" } | { type: "session_revoked" }>
+): void {
+  if (!env?.LIST_SYNC_DO || !userId) return;
+  const userStub = getListSyncStub(env, `user:${userId}`);
+  if (!userStub) return;
+  runInWaitUntil(ctx, userStub.broadcastUser(event));
+}
+
+export function broadcastSessionRevoked(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  userId: string,
+  options?: { sessionId?: string | null; reason?: string }
+): void {
+  if (!env?.LIST_SYNC_DO || !userId) return;
+  const userStub = getListSyncStub(env, `user:${userId}`);
+  if (!userStub) return;
+  runInWaitUntil(ctx, userStub.revokeSession(options));
+}

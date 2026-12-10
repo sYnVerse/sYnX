@@ -1,11 +1,258 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  SYNC_WS_CLOSE_FORBIDDEN,
+  SYNC_WS_CLOSE_NOT_FOUND,
+  SYNC_WS_CLOSE_UNAUTHORIZED,
+  parseLastSeenRevisionParam,
+  type ListChannelServerEvent,
+  type ShareMode,
+  type SyncChannel,
+  type UserChannelServerEvent,
+} from "@synx/shared";
+
+export interface ListSyncSocketAttachment {
+  channel: SyncChannel;
+  listId?: string;
+  userId?: string;
+  sessionId?: string | null;
+  isGuest?: boolean;
+  clientId?: string | null;
+}
+
+export const SYNC_INTERNAL_HEADERS = {
+  channel: "X-Sync-Channel",
+  listId: "X-Sync-List-Id",
+  userId: "X-Sync-User-Id",
+  sessionId: "X-Sync-Session-Id",
+  isGuest: "X-Sync-Is-Guest",
+  clientId: "X-Sync-Client-Id",
+  listRevision: "X-Sync-List-Revision",
+  lastSeenRevision: "X-Sync-Last-Seen-Revision",
+} as const;
+
+function safeSend(ws: WebSocket, payload: string): boolean {
+  try {
+    ws.send(payload);
+    return true;
+  } catch {
+    try {
+      ws.close(1011, "Send failed");
+    } catch {
+      // Ignore already-closed sockets
+    }
+    return false;
+  }
+}
+
+function safeClose(ws: WebSocket, code: number, reason: string): void {
+  try {
+    ws.close(code, reason);
+  } catch {
+    // Ignore already-closed sockets
+  }
+}
+
+function readAttachment(ws: WebSocket): ListSyncSocketAttachment | null {
+  try {
+    const raw = ws.deserializeAttachment() as ListSyncSocketAttachment | null;
+    return raw && typeof raw === "object" ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Durable Object hub for real-time list and user WebSocket fan-out.
+ * Durable Object hub for real-time list and user WebSocket fan-out using the
+ * Cloudflare WebSockets Hibernation API.
  * Channels use deterministic names: `list:<listId>` and `user:<userId>`.
  */
 export class ListSyncDO extends DurableObject<Env> {
-  async fetch(_request: Request): Promise<Response> {
-    return new Response("Not Implemented", { status: 501 });
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Keep sockets hibernated across 30s client heartbeats with zero DO wakeups.
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected WebSocket upgrade", {
+        status: 426,
+        headers: { Upgrade: "websocket" },
+      });
+    }
+
+    const channelHeader = request.headers.get(SYNC_INTERNAL_HEADERS.channel);
+    const channel: SyncChannel = channelHeader === "user" ? "user" : "list";
+    const listId = request.headers.get(SYNC_INTERNAL_HEADERS.listId) || undefined;
+    const userId = request.headers.get(SYNC_INTERNAL_HEADERS.userId) || undefined;
+    const sessionId = request.headers.get(SYNC_INTERNAL_HEADERS.sessionId) || null;
+    const isGuest = request.headers.get(SYNC_INTERNAL_HEADERS.isGuest) === "1";
+    const clientId = request.headers.get(SYNC_INTERNAL_HEADERS.clientId) || null;
+
+    if (channel === "list" && !listId) {
+      return new Response("Missing listId", { status: 400 });
+    }
+    if (channel === "user" && !userId) {
+      return new Response("Missing userId", { status: 400 });
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+
+    const attachment: ListSyncSocketAttachment = {
+      channel,
+      ...(listId ? { listId } : {}),
+      ...(userId ? { userId } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      isGuest,
+      ...(clientId ? { clientId } : {}),
+    };
+
+    const tags =
+      channel === "list" && listId
+        ? ["channel:list", `list:${listId.slice(0, 200)}`]
+        : ["channel:user", `user:${(userId || "").slice(0, 200)}`];
+
+    this.ctx.acceptWebSocket(server, tags);
+    server.serializeAttachment(attachment);
+
+    if (channel === "list" && listId) {
+      const parsedRevision = Number(request.headers.get(SYNC_INTERNAL_HEADERS.listRevision) ?? 0);
+      const revision = Number.isFinite(parsedRevision) && parsedRevision >= 0 ? parsedRevision : 0;
+      const lastSeenRevision = parseLastSeenRevisionParam(
+        request.headers.get(SYNC_INTERNAL_HEADERS.lastSeenRevision)
+      );
+      const catchUpNeeded = lastSeenRevision !== null && lastSeenRevision !== revision;
+      const welcome: ListChannelServerEvent = {
+        type: "connected",
+        listId,
+        revision,
+        ...(catchUpNeeded ? { catchUpNeeded: true } : {}),
+      };
+      safeSend(server, JSON.stringify(welcome));
+    } else {
+      const welcome: UserChannelServerEvent = {
+        type: "connected",
+        channel: "user",
+      };
+      safeSend(server, JSON.stringify(welcome));
+    }
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (message === "ping") {
+      safeSend(ws, "pong");
+    }
+  }
+
+  async webSocketClose(
+    ws: WebSocket,
+    code: number,
+    reason: string,
+    _wasClean: boolean
+  ): Promise<void> {
+    safeClose(ws, code, reason);
+  }
+
+  async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+    safeClose(ws, 1011, "WebSocket error");
+  }
+
+  async broadcastList(event: {
+    listId: string;
+    revision: number;
+    actorClientId?: string | null;
+    reason?: string;
+  }): Promise<void> {
+    const frame: ListChannelServerEvent = {
+      type: "list_updated",
+      listId: event.listId,
+      revision: event.revision,
+      ...(event.actorClientId ? { actorClientId: event.actorClientId } : {}),
+      ...(event.reason ? { reason: event.reason } : {}),
+    };
+    const payload = JSON.stringify(frame);
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      if (event.actorClientId && attachment?.clientId === event.actorClientId) {
+        continue;
+      }
+      safeSend(ws, payload);
+    }
+  }
+
+  async enforceListAccess(input: {
+    listId: string;
+    ownerId: string;
+    shareMode: ShareMode;
+  }): Promise<void> {
+    if (input.shareMode !== "private") {
+      return;
+    }
+
+    const revokedFrame: ListChannelServerEvent = {
+      type: "access_revoked",
+      listId: input.listId,
+    };
+    const payload = JSON.stringify(revokedFrame);
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      const isOwnerSocket =
+        !attachment?.isGuest &&
+        Boolean(attachment?.userId) &&
+        attachment?.userId === input.ownerId;
+      if (isOwnerSocket) {
+        continue;
+      }
+      safeSend(ws, payload);
+      safeClose(ws, SYNC_WS_CLOSE_FORBIDDEN, "Access revoked");
+    }
+  }
+
+  async closeListDeleted(listId: string): Promise<void> {
+    const deletedFrame: ListChannelServerEvent = {
+      type: "list_deleted",
+      listId,
+    };
+    const payload = JSON.stringify(deletedFrame);
+
+    for (const ws of this.ctx.getWebSockets()) {
+      safeSend(ws, payload);
+      safeClose(ws, SYNC_WS_CLOSE_NOT_FOUND, "List deleted");
+    }
+  }
+
+  async broadcastUser(
+    event: Exclude<UserChannelServerEvent, { type: "connected" } | { type: "session_revoked" }>
+  ): Promise<void> {
+    const payload = JSON.stringify(event);
+    const actorClientId = "actorClientId" in event ? event.actorClientId : undefined;
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      if (actorClientId && attachment?.clientId === actorClientId) {
+        continue;
+      }
+      safeSend(ws, payload);
+    }
+  }
+
+  async revokeSession(input?: { sessionId?: string | null; reason?: string }): Promise<void> {
+    const payload = JSON.stringify({ type: "session_revoked" } satisfies UserChannelServerEvent);
+    const reason = input?.reason || "Session revoked";
+    const targetSessionId = input?.sessionId || null;
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = readAttachment(ws);
+      if (targetSessionId && attachment?.sessionId && attachment.sessionId !== targetSessionId) {
+        continue;
+      }
+      safeSend(ws, payload);
+      safeClose(ws, SYNC_WS_CLOSE_UNAUTHORIZED, reason);
+    }
   }
 }
