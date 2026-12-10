@@ -592,18 +592,24 @@ function notifyNativeUpdateRequired(info: {
   }
 }
 
+function readResponseHeader(headers: any, name: string): string | undefined {
+  if (!headers) return undefined;
+  if (typeof headers.get === "function") {
+    const value = headers.get(name);
+    if (typeof value === "string") return value;
+  }
+  const lower = name.toLowerCase();
+  const direct = headers[lower] ?? headers[name];
+  return typeof direct === "string" ? direct : undefined;
+}
+
 function checkNativeUpdateHeader(headers?: any) {
   if (!headers) return;
-  const isRequired =
-    headers["x-synx-native-update-required"] === "1" ||
-    headers["X-sYnX-Native-Update-Required"] === "1";
+  const isRequired = readResponseHeader(headers, "X-sYnX-Native-Update-Required") === "1";
   if (isRequired) {
-    const downloadUrl =
-      headers["x-synx-native-update-url"] ||
-      headers["X-sYnX-Native-Update-Url"] ||
-      undefined;
+    const downloadUrl = readResponseHeader(headers, "X-sYnX-Native-Update-Url");
     notifyNativeUpdateRequired({
-      downloadUrl: typeof downloadUrl === "string" ? downloadUrl : undefined,
+      downloadUrl,
     });
   }
 }
@@ -615,14 +621,18 @@ function checkUpgradeRequiredResponse(error: AxiosError) {
   const data = error.response?.data as
     | { code?: string; message?: string; downloadUrl?: string; isBlocking?: boolean }
     | undefined;
+  const hasRequiredHeader =
+    readResponseHeader(error.response?.headers, "X-sYnX-Native-Update-Required") === "1";
+  if (!hasRequiredHeader && data?.code !== "UPGRADE_REQUIRED") {
+    return;
+  }
+
   const downloadUrl =
     (typeof data?.downloadUrl === "string" && data.downloadUrl) ||
-    error.response?.headers?.["x-synx-native-update-url"] ||
-    error.response?.headers?.["X-sYnX-Native-Update-Url"] ||
-    undefined;
+    readResponseHeader(error.response?.headers, "X-sYnX-Native-Update-Url");
 
   notifyNativeUpdateRequired({
-    downloadUrl: typeof downloadUrl === "string" ? downloadUrl : undefined,
+    downloadUrl,
     isBlocking: data?.isBlocking !== false,
     message: typeof data?.message === "string" ? data.message : undefined,
   });
