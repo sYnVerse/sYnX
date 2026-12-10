@@ -346,6 +346,7 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       vi.spyOn(authContextServer, "getRequestApiAuth").mockResolvedValue({
         userId: ownerId,
         email: "owner@example.com",
+        token: "tok-test-owner",
       });
 
       const sent: SentFcmMessage[] = [];
