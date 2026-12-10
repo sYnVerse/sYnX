@@ -12,6 +12,7 @@ import {
 } from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
+import { broadcastListUpdate } from "@synx/backend/services/list-sync-broadcast.server";
 
 const VALID_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 
@@ -24,6 +25,10 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     userId,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id");
   const priorityRaw = formData.get("priority");
@@ -57,6 +62,13 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     shareMode: activeShareMode,
     summary: `Priority → ${priority}`,
   });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: "task_edited",
+  });
   return { success: true, todo };
 }
 
@@ -72,6 +84,9 @@ export async function handleUpdateText(ctx: ListActionContext) {
     scheduleActivityLog,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    actorClientId,
   } = ctx;
   const id = formData.get("id");
   const text = formData.get("text");
@@ -123,6 +138,13 @@ export async function handleUpdateText(ctx: ListActionContext) {
         ? `${previous.text} → ${text.trim()}`
         : text.trim(),
   });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: "task_edited",
+  });
   return { success: true, todo };
 }
 
@@ -136,6 +158,10 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
     activeListId,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
@@ -165,6 +191,13 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
     shareMode: activeShareMode,
     summary: reminderAt ? "Reminder set" : "Reminder cleared",
   });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: "task_edited",
+  });
   return { success: true };
 }
 
@@ -184,6 +217,10 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
     userId,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id");
   const recurrence = normalizeRecurrence(formData.get("recurrence"));
@@ -215,6 +252,13 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
     shareMode: activeShareMode,
     summary: `Repeat → ${formatRecurrenceLabel(recurrence)}`,
   });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: "task_edited",
+  });
   return { success: true };
 }
 
@@ -227,6 +271,10 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
     userId,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
@@ -254,6 +302,13 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
     summary:
       durationMinutes != null ? `Duration → ${durationMinutes}m` : "Duration cleared",
   });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: "task_edited",
+  });
   return { success: true };
 }
 
@@ -269,6 +324,9 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     scheduleActivityLog,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    actorClientId,
   } = ctx;
 
   const id = formData.get("id");
@@ -441,6 +499,14 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
         summary: summaryParts.join(", "),
       });
     }
+
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: activeListId,
+      ownerId: listOwnerId ?? undefined,
+      shareMode: activeShareMode,
+      actorClientId,
+      reason: "task_edited",
+    });
   }
 
   return { success: true, todo };

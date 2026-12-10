@@ -23,6 +23,10 @@ import {
   setCompletionDuration,
   validateSubtaskParent,
 } from "@synx/backend/services/to-do-manager";
+import {
+  broadcastListUpdate,
+  broadcastUserEvent,
+} from "@synx/backend/services/list-sync-broadcast.server";
 
 export async function handleCreateTask(ctx: ListActionContext) {
   const {
@@ -36,6 +40,9 @@ export async function handleCreateTask(ctx: ListActionContext) {
     activeShareMode,
     scheduleActivityLog,
     waitUntil,
+    env,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const text = formData.get("text");
   const priority =
@@ -110,6 +117,21 @@ export async function handleCreateTask(ctx: ListActionContext) {
       waitUntil,
     });
   }
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: "task_created",
+  });
+  if (unarchivedList && isLoggedIn) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: "list_archived",
+      listId: activeListId,
+      archived: false,
+      actorClientId,
+    });
+  }
   return { success: true, unarchivedList };
 }
 
@@ -124,6 +146,10 @@ export async function handleToggleTask(ctx: ListActionContext) {
     scheduleActivityLog,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id") as string;
   const reminderRow = await db
@@ -158,6 +184,13 @@ export async function handleToggleTask(ctx: ListActionContext) {
     shareMode: activeShareMode,
     summary: todo.text,
   });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: activeListId,
+    ownerId: listOwnerId ?? undefined,
+    shareMode: activeShareMode,
+    actorClientId,
+    reason: todo.completed || todo.rescheduled ? "task_completed" : "task_uncompleted",
+  });
   return { success: true, todo };
 }
 
@@ -172,6 +205,10 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     scheduleActivityLog,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id");
   const completedRaw = formData.get("completed");
@@ -236,6 +273,13 @@ export async function handleSetCompleted(ctx: ListActionContext) {
       shareMode: activeShareMode,
       summary: todo.text,
     });
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: activeListId,
+      ownerId: listOwnerId ?? undefined,
+      shareMode: activeShareMode,
+      actorClientId,
+      reason: completed ? "task_completed" : "task_uncompleted",
+    });
   }
   return {
     success: true,
@@ -248,7 +292,17 @@ export async function handleSetCompleted(ctx: ListActionContext) {
 }
 
 export async function handleStartTask(ctx: ListActionContext) {
-  const { formData, userId, todoManager } = ctx;
+  const {
+    formData,
+    userId,
+    todoManager,
+    env,
+    waitUntil,
+    activeListId,
+    listOwnerId,
+    activeShareMode,
+    actorClientId,
+  } = ctx;
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
     return Response.json({ error: "Invalid task id" }, { status: 400 });
@@ -270,6 +324,14 @@ export async function handleStartTask(ctx: ListActionContext) {
       baseFields: concurrency.baseFields,
       expectedReminderAt: expectedReminderParsed.value,
     });
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: activeListId,
+      ownerId: listOwnerId ?? undefined,
+      shareMode: activeShareMode,
+      actorClientId,
+      reason: "task_started",
+      skipUserBroadcast: true,
+    });
     return { success: true, todo };
   } catch (err) {
     const mapped = mapConcurrencyError(err);
@@ -279,7 +341,16 @@ export async function handleStartTask(ctx: ListActionContext) {
 }
 
 export async function handleCancelStartTask(ctx: ListActionContext) {
-  const { formData, todoManager } = ctx;
+  const {
+    formData,
+    todoManager,
+    env,
+    waitUntil,
+    activeListId,
+    listOwnerId,
+    activeShareMode,
+    actorClientId,
+  } = ctx;
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
     return Response.json({ error: "Invalid task id" }, { status: 400 });
@@ -292,6 +363,14 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
     const todo = await todoManager.cancelStartTodo(id, {
       baseStartedAt: baseStartedAtParsed.baseStartedAt,
       expectedReminderAt: expectedReminderParsed.value,
+    });
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: activeListId,
+      ownerId: listOwnerId ?? undefined,
+      shareMode: activeShareMode,
+      actorClientId,
+      reason: "task_start_canceled",
+      skipUserBroadcast: true,
     });
     return { success: true, todo };
   } catch (err) {
@@ -311,6 +390,10 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
     scheduleActivityLog,
     hasOwnership,
     activeShareMode,
+    env,
+    waitUntil,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
@@ -349,13 +432,20 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       shareMode: activeShareMode,
       summary: todo.text,
     });
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: activeListId,
+      ownerId: listOwnerId ?? undefined,
+      shareMode: activeShareMode,
+      actorClientId,
+      reason: "task_uncompleted",
+    });
   }
 
   return { success: true, todo, undone };
 }
 
 export async function handleSetCompletionDuration(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId } = ctx;
+  const { isLoggedIn, formData, db, userId, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -381,6 +471,12 @@ export async function handleSetCompletionDuration(ctx: ListActionContext) {
   if (!completion) {
     return Response.json({ error: "Completion entry not found or already timed" }, { status: 404 });
   }
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: completion.listId,
+    actorClientId,
+    reason: "completion_duration_updated",
+    skipUserBroadcast: true,
+  });
   return { success: true, completion };
 }
 
@@ -396,6 +492,8 @@ export async function handleDeleteTask(ctx: ListActionContext) {
     waitUntil,
     scheduleActivityLog,
     activeShareMode,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const id = formData.get("id") as string;
   const existing = await db
@@ -425,6 +523,16 @@ export async function handleDeleteTask(ctx: ListActionContext) {
           ? deleteRequestActivitySummary("task", existing?.text)
           : existing?.text,
     });
+    if (result.kind === "deleted" || !result.alreadyExisted) {
+      broadcastListUpdate({ waitUntil }, env, {
+        listId: activeListId,
+        ownerId: listOwnerId ?? undefined,
+        shareMode: activeShareMode,
+        actorClientId,
+        reason: result.kind === "requested" ? "delete_requested" : "task_deleted",
+        ...(result.kind === "requested" ? { userEventType: "delete_requests_changed" } : {}),
+      });
+    }
   }
   if (result.kind === "deleted") return { success: true };
   if (result.kind === "requested") {
@@ -442,7 +550,17 @@ export async function handleDeleteTask(ctx: ListActionContext) {
 }
 
 export async function handleReorderTasks(ctx: ListActionContext) {
-  const { formData, db, activeListId, todoManager } = ctx;
+  const {
+    formData,
+    db,
+    activeListId,
+    todoManager,
+    env,
+    waitUntil,
+    listOwnerId,
+    activeShareMode,
+    actorClientId,
+  } = ctx;
   const rawOrderedIds = formData.get("orderedIds");
   if (typeof rawOrderedIds !== "string" || !rawOrderedIds.trim()) {
     return Response.json({ error: "orderedIds is required" }, { status: 400 });
@@ -478,6 +596,14 @@ export async function handleReorderTasks(ctx: ListActionContext) {
 
   try {
     const todos = await todoManager.reorder(parsedIds, parentId);
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: activeListId,
+      ownerId: listOwnerId ?? undefined,
+      shareMode: activeShareMode,
+      actorClientId,
+      reason: "tasks_reordered",
+      skipUserBroadcast: true,
+    });
     return { success: true, todos };
   } catch (e) {
     return Response.json(
@@ -498,6 +624,8 @@ export async function handleClearCompleted(ctx: ListActionContext) {
     waitUntil,
     scheduleActivityLog,
     activeShareMode,
+    listOwnerId,
+    actorClientId,
   } = ctx;
   const result = await requestOrPerformDelete(db, {
     listId: activeListId,
@@ -530,6 +658,18 @@ export async function handleClearCompleted(ctx: ListActionContext) {
           ? deleteRequestActivitySummary("clear_completed")
           : undefined,
     });
+    if (result.kind === "deleted" || result.deletedOwnCount || !result.alreadyExisted) {
+      broadcastListUpdate({ waitUntil }, env, {
+        listId: activeListId,
+        ownerId: listOwnerId ?? undefined,
+        shareMode: activeShareMode,
+        actorClientId,
+        reason: result.kind === "requested" ? "delete_requested" : "clear_completed",
+        ...(result.kind === "requested" && !result.alreadyExisted
+          ? { userEventType: "delete_requests_changed" }
+          : {}),
+      });
+    }
   }
   if (result.kind === "deleted") return { success: true };
   if (result.kind === "requested") {

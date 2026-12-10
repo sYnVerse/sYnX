@@ -11,6 +11,12 @@ import {
 import { recordSharedListAccess } from "../../services/shared-lists.server";
 import { requestOrPerformDelete } from "../../services/pending-deletes.server";
 import { categoryError, listNameError, normalizeOptionalCategory } from "@synx/shared/write-limits";
+import {
+  broadcastListDeleted,
+  broadcastListUpdate,
+  getListCollaboratorUserIds,
+  getRequestClientId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function loader({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   const env = getCloudflareContext(context).env;
@@ -114,7 +120,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       }
       const list = await serializeListRow(db, updated, { viewerUserId: user.userId });
 
-      const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+      const cfCtx = getCloudflareContext(context).ctx;
+      const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
       const shareMode = access.list.share_mode;
       const logJobs: Promise<void>[] = [];
       if (nameChanged) {
@@ -150,6 +157,17 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         if (waitUntil) waitUntil(logPromise); else await logPromise;
       }
 
+      if (nameChanged || categoryChanged) {
+        broadcastListUpdate(cfCtx, env, {
+          listId,
+          revision: Number(updated.revision ?? 0),
+          ownerId: updated.owner_id,
+          shareMode: updated.share_mode,
+          actorClientId: getRequestClientId(request),
+          reason: nameChanged ? "list_renamed" : "list_category_changed",
+        });
+      }
+
       return Response.json({
         success: true,
         list,
@@ -167,8 +185,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       return Response.json({ error: "Only the list owner can perform this action" }, { status: 403 });
     }
 
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
     const shareMode = access.list.share_mode;
+    const collaboratorUserIds = access.isOwner
+      ? await getListCollaboratorUserIds(db, listId, shareMode)
+      : [];
     const result = await requestOrPerformDelete(db, {
       listId,
       userId: user.userId,
@@ -193,6 +215,25 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
             : access.list.name,
       });
       if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+      const actorClientId = getRequestClientId(request);
+      if (result.kind === "deleted") {
+        broadcastListDeleted(cfCtx, env, {
+          listId,
+          ownerId: access.list.owner_id,
+          collaboratorUserIds,
+          actorClientId,
+        });
+      } else if (!result.alreadyExisted) {
+        broadcastListUpdate(cfCtx, env, {
+          listId,
+          ownerId: access.list.owner_id,
+          shareMode,
+          actorClientId,
+          reason: "delete_requested",
+          userEventType: "delete_requests_changed",
+        });
+      }
     }
 
     if (result.kind === "deleted") {

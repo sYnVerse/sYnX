@@ -9,6 +9,13 @@ import {
   approvePendingDelete,
   declinePendingDelete,
 } from "../../services/pending-deletes.server";
+import {
+  broadcastListDeleted,
+  broadcastListUpdate,
+  broadcastUserEvent,
+  getListCollaboratorUserIds,
+  getRequestClientId,
+} from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/delete-requests/:id
@@ -48,24 +55,32 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     );
   }
 
-  const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+  const cfCtx = getCloudflareContext(context).ctx;
+  const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
+  const actorClientId = getRequestClientId(request);
 
   // Capture share_mode + target_type before approve can delete the list (or
   // decline removes the pending row), so activity logging still has context.
   const pendingMeta = await db
     .prepare(
-      `SELECT p.target_type, l.share_mode
+      `SELECT p.list_id, p.target_type, l.share_mode, l.owner_id
        FROM pending_delete_requests p
        JOIN lists l ON l.id = p.list_id
        WHERE p.id = ?`
     )
     .bind(requestId)
     .first<{
+      list_id: string;
       target_type: "task" | "list" | "clear_completed";
       share_mode: string | null;
+      owner_id: string;
     }>();
 
   if (decision === "approve") {
+    const collaboratorUserIds =
+      pendingMeta?.target_type === "list" && pendingMeta.owner_id === user.userId
+        ? await getListCollaboratorUserIds(db, pendingMeta.list_id, pendingMeta.share_mode)
+        : [];
     const result = await approvePendingDelete(db, requestId, user.userId);
     if (result.kind === "not_found") {
       return Response.json({ error: result.error }, { status: 404 });
@@ -83,6 +98,29 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       summary: deleteRequestActivitySummary(result.targetType),
     });
     if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+    if (result.targetType === "list") {
+      broadcastListDeleted(cfCtx, env, {
+        listId: result.listId,
+        ownerId: user.userId,
+        collaboratorUserIds,
+        actorClientId,
+      });
+    } else {
+      broadcastListUpdate(cfCtx, env, {
+        listId: result.listId,
+        ownerId: user.userId,
+        shareMode: pendingMeta?.share_mode,
+        actorClientId,
+        reason: "delete_approved",
+      });
+    }
+    broadcastUserEvent(cfCtx, env, user.userId, {
+      type: "delete_requests_changed",
+      listId: result.listId,
+      actorClientId,
+    });
+
     return Response.json({
       success: true,
       decision: "approve",
@@ -110,6 +148,19 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       : undefined,
   });
   if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+  broadcastListUpdate(cfCtx, env, {
+    listId: result.listId,
+    ownerId: user.userId,
+    shareMode: pendingMeta?.share_mode,
+    actorClientId,
+    reason: "delete_declined",
+  });
+  broadcastUserEvent(cfCtx, env, user.userId, {
+    type: "delete_requests_changed",
+    listId: result.listId,
+    actorClientId,
+  });
   return Response.json({
     success: true,
     decision: "decline",
