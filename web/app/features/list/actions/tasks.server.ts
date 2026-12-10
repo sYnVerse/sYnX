@@ -338,6 +338,7 @@ export async function handleStartTask(ctx: ListActionContext) {
       ownerId: listOwnerId ?? undefined,
       shareMode: activeShareMode,
       actorClientId,
+      actorDeviceId,
       reason: "task_started",
       skipUserBroadcast: true,
     });
@@ -379,6 +380,7 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
       ownerId: listOwnerId ?? undefined,
       shareMode: activeShareMode,
       actorClientId,
+      actorDeviceId,
       reason: "task_start_canceled",
       skipUserBroadcast: true,
     });

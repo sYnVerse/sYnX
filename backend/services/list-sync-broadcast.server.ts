@@ -257,7 +257,7 @@ export function broadcastListUpdate(
         }
       }
 
-      if (shouldPush && ownerId && pushUrgency !== "none") {
+      if (pushUrgency !== "none" && ownerId && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
         const pushRecipients = buildCappedUserRecipients(ownerId, collaborators);
         tasks.push(
           dispatchSilentSyncPush(env, {
