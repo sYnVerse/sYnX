@@ -472,6 +472,13 @@ const mocks = vi.hoisted(() => {
     OPENAUTH_CLIENT_ID: "synx",
     OPENAUTH_TOKEN_ENDPOINT: "https://auth.christran.io/token",
     sessionRefresh,
+    getActiveAccountId: vi.fn(async () => (await readMobileAccountStore()).activeUserId ?? null),
+    refreshTargetAccountTokens: vi.fn(async (targetUserId: string) => ({
+      ok: true,
+      tokens: { accessToken: "refreshed", refreshToken: "refreshed-rt" },
+      rotatedRefreshToken: false,
+      accountId: targetUserId,
+    })),
     readMobileAccountStore: vi.fn(readMobileAccountStore),
     mutateMobileAccountStore: vi.fn(async (mutator: (s: any) => Promise<{ store: any; result: any }> | { store: any; result: any }) => {
       const current = await readMobileAccountStore();

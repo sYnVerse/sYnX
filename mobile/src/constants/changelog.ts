@@ -29,6 +29,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Fixed rare multi-device issues where undoing a repeating task, reordering a list, or starting a timer could conflict with changes made on another device.",
       },
+      {
+        type: "FIX",
+        text: "Switching accounts no longer jumps back to the previous account, and a message appears if the switch fails.",
+      },
     ],
   },
   {
