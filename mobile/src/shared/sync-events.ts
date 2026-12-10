@@ -341,12 +341,37 @@ export interface SilentSyncReminderSnapshot {
   isSystemUpdate?: boolean;
 }
 
+function passesSyncReminderScopeGuard(
+  item: SilentSyncReminderSnapshot,
+  context: {
+    listId: string;
+    accountUserId?: string;
+    skipUnattributed?: boolean;
+    todoById: ReadonlyMap<string, unknown>;
+  }
+): boolean {
+  if (item.isSilentSync || item.isSystemUpdate) return false;
+  if (item.listId && item.listId !== context.listId) return false;
+  if (context.accountUserId) {
+    if (item.accountUserId && item.accountUserId !== context.accountUserId) {
+      return false;
+    }
+    if (context.skipUnattributed && !item.accountUserId) {
+      return false;
+    }
+  }
+  if (!item.listId && !context.todoById.has(item.todoId)) return false;
+  return true;
+}
+
 export function shouldDismissPresentedReminderOnSync(
   item: SilentSyncReminderSnapshot,
   context: {
     listId: string;
     accountUserId?: string;
+    skipUnattributed?: boolean;
     listRemoved: boolean;
+    listArchived?: boolean;
     todoById: ReadonlyMap<
       string,
       { completed?: boolean; reminderAt?: number | null; reminderSent?: boolean }
@@ -354,13 +379,8 @@ export function shouldDismissPresentedReminderOnSync(
     nowMs?: number;
   }
 ): boolean {
-  if (item.isSilentSync || item.isSystemUpdate) return false;
-  if (item.listId && item.listId !== context.listId) return false;
-  if (context.accountUserId && item.accountUserId && item.accountUserId !== context.accountUserId) {
-    return false;
-  }
-  if (!item.listId && !context.todoById.has(item.todoId)) return false;
-  if (context.listRemoved) return true;
+  if (!passesSyncReminderScopeGuard(item, context)) return false;
+  if (context.listRemoved || context.listArchived) return true;
 
   const todo = context.todoById.get(item.todoId);
   if (!todo) return true;
@@ -391,7 +411,9 @@ export function shouldCancelScheduledReminderOnSync(
   context: {
     listId: string;
     accountUserId?: string;
+    skipUnattributed?: boolean;
     listRemoved: boolean;
+    listArchived?: boolean;
     todoById: ReadonlyMap<
       string,
       { completed?: boolean; reminderAt?: number | null; recurrence?: string | null }
@@ -399,13 +421,8 @@ export function shouldCancelScheduledReminderOnSync(
     nowMs?: number;
   }
 ): boolean {
-  if (item.isSilentSync || item.isSystemUpdate) return false;
-  if (item.listId && item.listId !== context.listId) return false;
-  if (context.accountUserId && item.accountUserId && item.accountUserId !== context.accountUserId) {
-    return false;
-  }
-  if (!item.listId && !context.todoById.has(item.todoId)) return false;
-  if (context.listRemoved) return true;
+  if (!passesSyncReminderScopeGuard(item, context)) return false;
+  if (context.listRemoved || context.listArchived) return true;
 
   const todo = context.todoById.get(item.todoId);
   if (!todo) return true;

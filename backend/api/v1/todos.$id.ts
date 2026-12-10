@@ -116,7 +116,10 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
 
         const reminderAffected =
           reminderChanged ||
-          Boolean(todoRow.reminder_at != null && parsed.recurrence !== undefined);
+          Boolean(
+            todoRow.reminder_at != null &&
+              (parsed.recurrence !== undefined || textChanged)
+          );
         broadcastListUpdate(cfCtx, env, {
           listId: todoRow.list_id,
           ownerId: access.list?.owner_id,

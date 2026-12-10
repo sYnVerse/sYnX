@@ -479,6 +479,9 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     throw err;
   }
 
+  const existingRecurrence = normalizeRecurrence(existing.recurrence || "none") ?? "none";
+  const recurrenceChanged = recurrence !== undefined && recurrence !== existingRecurrence;
+
   if (Number(todo.version ?? 1) !== Number(existing.version ?? 1)) {
     const summaryParts: string[] = [];
     if (textChanged && text !== undefined) {
@@ -490,8 +493,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     if (reminderChanged) {
       summaryParts.push(reminderAt ? "Reminder set" : "Reminder cleared");
     }
-    const existingRecurrence = normalizeRecurrence(existing.recurrence || "none") ?? "none";
-    if (recurrence !== undefined && recurrence !== existingRecurrence) {
+    if (recurrenceChanged && recurrence !== undefined) {
       summaryParts.push(`Repeat → ${formatRecurrenceLabel(recurrence)}`);
     }
     const existingDuration = existing.duration_minutes ?? null;
@@ -515,7 +517,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
 
     const reminderAffected =
       reminderChanged ||
-      Boolean(existing.reminder_at != null && recurrence !== undefined);
+      Boolean(existing.reminder_at != null && (recurrenceChanged || textChanged));
     broadcastListUpdate({ waitUntil }, env, {
       listId: activeListId,
       ownerId: listOwnerId ?? undefined,

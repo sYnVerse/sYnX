@@ -11,6 +11,7 @@ import {
   extractSilentSyncPushData,
   shouldCancelScheduledReminderOnSync,
   shouldDismissPresentedReminderOnSync,
+  type SilentSyncPushData,
   type SilentSyncReminderSnapshot,
   type TodoItem,
   type TodoList,
@@ -190,18 +191,58 @@ async function fetchListAndTodosForSync(
   }
 }
 
-/**
- * Reconciles tray banners, scheduled local snoozes, native calendar events,
- * React Query caches, and Android home-screen widgets after a silent `sync_list` push.
- * Non-active multi-account slots use their own refresh token and only reconcile notifications.
- */
-export async function handleSilentSyncPing(
-  rawEventOrData: unknown,
+function syncListsQueryCaches(
+  queryClient: QueryClient,
+  listId: string,
+  opts: { removed: boolean; listMeta: TodoList | null }
+): void {
+  const entries = queryClient.getQueriesData<TodoList[]>({ queryKey: ["lists"] });
+  for (const [queryKey, rows] of entries) {
+    if (!Array.isArray(rows)) continue;
+    if (opts.removed) {
+      queryClient.setQueryData<TodoList[]>(
+        queryKey,
+        rows.filter((l) => l.id !== listId)
+      );
+      continue;
+    }
+    const meta = opts.listMeta;
+    if (!meta) continue;
+    const isArchivedBucket = queryKey[1] === "archived";
+    const isArchived = Boolean(meta.isArchived);
+    if ((isArchived && !isArchivedBucket) || (!isArchived && isArchivedBucket)) {
+      queryClient.setQueryData<TodoList[]>(
+        queryKey,
+        rows.filter((l) => l.id !== listId)
+      );
+    } else if (rows.some((l) => l.id === listId)) {
+      queryClient.setQueryData<TodoList[]>(
+        queryKey,
+        rows.map((l) => (l.id === listId ? { ...l, ...meta } : l))
+      );
+    }
+  }
+}
+
+type PendingSyncEntry = {
+  ping: SilentSyncPushData;
+  queryClient?: QueryClient;
+  promise: Promise<boolean>;
+  resolve: (ok: boolean) => void;
+};
+
+type ActiveSyncEntry = {
+  revision: number;
+  currentPromise: Promise<boolean>;
+  pending?: PendingSyncEntry;
+};
+
+const activeSyncByScope = new Map<string, ActiveSyncEntry>();
+
+async function executeSilentSyncPing(
+  ping: SilentSyncPushData,
   queryClient?: QueryClient
 ): Promise<boolean> {
-  const ping = extractSilentSyncPushData(rawEventOrData);
-  if (!ping) return false;
-
   const accountAuth = await resolveAccountRequestAuth(ping.accountUserId);
   if (accountAuth.isNonActiveAccount && !accountAuth.headers?.Authorization) {
     return false;
@@ -212,6 +253,8 @@ export async function handleSilentSyncPing(
     return false;
   }
 
+  const listArchived = !fetched.listRemoved && Boolean(fetched.listMeta?.isArchived);
+  const skipUnattributed = accountAuth.isNonActiveAccount;
   const flattenedTodos = flattenTodos(fetched.todos);
   const todoById = new Map<string, TodoItem>();
   for (const todo of flattenedTodos) {
@@ -237,7 +280,9 @@ export async function handleSilentSyncPing(
           shouldDismissPresentedReminderOnSync(snapshot, {
             listId: ping.listId,
             accountUserId: ping.accountUserId,
+            skipUnattributed,
             listRemoved: fetched.listRemoved,
+            listArchived,
             todoById,
             nowMs,
           })
@@ -263,7 +308,9 @@ export async function handleSilentSyncPing(
           shouldCancelScheduledReminderOnSync(snapshot, {
             listId: ping.listId,
             accountUserId: ping.accountUserId,
+            skipUnattributed,
             listRemoved: fetched.listRemoved,
+            listArchived,
             todoById,
             nowMs,
           })
@@ -299,6 +346,7 @@ export async function handleSilentSyncPing(
         queryClient.removeQueries({ queryKey: ["todos", ping.listId] });
         queryClient.removeQueries({ queryKey: ["active_list_todos_preview", ping.listId] });
         queryClient.removeQueries({ queryKey: ["list_meta", ping.listId] });
+        queryClient.removeQueries({ queryKey: ["delete-requests", ping.listId] });
       } else {
         queryClient.setQueryData(["todos", ping.listId], fetched.todos);
         if (fetched.listMeta) {
@@ -310,6 +358,10 @@ export async function handleSilentSyncPing(
           queryClient.setQueryData(["active_list_todos_preview", ping.listId], fetched.todos);
         }
       }
+      syncListsQueryCaches(queryClient, ping.listId, {
+        removed: fetched.listRemoved,
+        listMeta: fetched.listMeta,
+      });
       void queryClient.invalidateQueries({ queryKey: ["lists"] });
     }
 
@@ -317,4 +369,90 @@ export async function handleSilentSyncPing(
   }
 
   return true;
+}
+
+/**
+ * Reconciles tray banners, scheduled local snoozes, native calendar events,
+ * React Query caches, and Android home-screen widgets after a silent `sync_list` push.
+ * Non-active multi-account slots use their own refresh token and only reconcile notifications.
+ * Serializes concurrent pushes per (accountUserId, listId) so stale fetches cannot overwrite newer ones.
+ */
+export async function handleSilentSyncPing(
+  rawEventOrData: unknown,
+  queryClient?: QueryClient
+): Promise<boolean> {
+  const ping = extractSilentSyncPushData(rawEventOrData);
+  if (!ping) return false;
+
+  const scopeKey = `${ping.accountUserId ?? ""}::${ping.listId}`;
+  const active = activeSyncByScope.get(scopeKey);
+  if (active) {
+    // Coalesce duplicate foreground deliveries (e.g. NotificationReceivedListener + TaskManager
+    // firing for the exact same revision) while preserving one follow-up run for newer revisions.
+    if (ping.revision > 0 && active.revision >= ping.revision && !active.pending) {
+      return active.currentPromise;
+    }
+    if (active.pending) {
+      if (ping.revision === 0 || ping.revision >= active.pending.ping.revision) {
+        active.pending.ping = ping;
+      }
+      if (queryClient) {
+        active.pending.queryClient = queryClient;
+      }
+      return active.pending.promise;
+    }
+    let resolvePending!: (ok: boolean) => void;
+    const pendingPromise = new Promise<boolean>((resolve) => {
+      resolvePending = resolve;
+    });
+    active.pending = {
+      ping,
+      queryClient,
+      promise: pendingPromise,
+      resolve: resolvePending,
+    };
+    return pendingPromise;
+  }
+
+  let initialResolve!: (ok: boolean) => void;
+  const initialPromise = new Promise<boolean>((resolve) => {
+    initialResolve = resolve;
+  });
+  const entry: ActiveSyncEntry = {
+    revision: ping.revision,
+    currentPromise: initialPromise,
+  };
+  activeSyncByScope.set(scopeKey, entry);
+
+  let currentPing = ping;
+  let currentQueryClient = queryClient;
+  let resolveCurrent = initialResolve;
+
+  try {
+    while (true) {
+      entry.revision = currentPing.revision;
+      let ok = false;
+      try {
+        ok = await executeSilentSyncPing(currentPing, currentQueryClient);
+      } catch {
+        ok = false;
+      }
+      resolveCurrent(ok);
+
+      const nextPending = entry.pending;
+      if (!nextPending) break;
+      entry.pending = undefined;
+      currentPing = nextPending.ping;
+      currentQueryClient = nextPending.queryClient;
+      resolveCurrent = nextPending.resolve;
+      entry.revision = nextPending.ping.revision;
+      entry.currentPromise = nextPending.promise;
+    }
+  } finally {
+    if (activeSyncByScope.get(scopeKey) === entry) {
+      activeSyncByScope.delete(scopeKey);
+    }
+  }
+
+  return initialPromise;
 }

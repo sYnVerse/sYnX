@@ -17,6 +17,7 @@ import {
   broadcastListShareModeChange,
   broadcastListUpdate,
   broadcastUserEvent,
+  broadcastUserListArchiveChange,
   getListCollaboratorUserIds,
 } from "@synx/backend/services/list-sync-broadcast.server";
 
@@ -286,7 +287,7 @@ export async function handleDeleteList(ctx: ListActionContext) {
 }
 
 export async function handleArchiveList(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -314,11 +315,13 @@ export async function handleArchiveList(ctx: ListActionContext) {
       shareMode: access.list.share_mode,
       summary: access.list.name,
     });
-    broadcastUserEvent({ waitUntil }, env, userId, {
-      type: "list_archived",
+    broadcastUserListArchiveChange({ waitUntil }, env, {
+      userId,
       listId,
       archived: true,
+      revision: Number(access.list.revision ?? 0),
       actorClientId,
+      actorDeviceId,
     });
   }
 
@@ -344,7 +347,7 @@ export async function handleArchiveList(ctx: ListActionContext) {
 }
 
 export async function handleUnarchiveList(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -369,11 +372,13 @@ export async function handleUnarchiveList(ctx: ListActionContext) {
       shareMode: access.list.share_mode,
       summary: access.list.name,
     });
-    broadcastUserEvent({ waitUntil }, env, userId, {
-      type: "list_archived",
+    broadcastUserListArchiveChange({ waitUntil }, env, {
+      userId,
       listId,
       archived: false,
+      revision: Number(access.list.revision ?? 0),
       actorClientId,
+      actorDeviceId,
     });
   }
   return Response.json({ success: true, archived: false, archivedAt: null });

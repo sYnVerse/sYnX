@@ -463,7 +463,15 @@ export async function resolveAccountRequestAuth(
     return { isNonActiveAccount: false };
   }
   const store = await readMobileAccountStore();
-  if (!store.activeUserId || store.activeUserId === accountUserId) {
+  if (store.activeUserId === accountUserId) {
+    return { isNonActiveAccount: false, accountUserId };
+  }
+  if (store.accounts.length === 0) {
+    const activeToken = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
+    const decodedUserId = activeToken ? (tryDecodeMobileJwtUser(activeToken)?.userId ?? null) : null;
+    if (decodedUserId && decodedUserId !== accountUserId) {
+      return { isNonActiveAccount: true, accountUserId };
+    }
     return { isNonActiveAccount: false, accountUserId };
   }
   const match = store.accounts.find((a) => a.userId === accountUserId);

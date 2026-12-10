@@ -417,6 +417,51 @@ export function broadcastUserEvent(
   runInWaitUntil(ctx, userStub.broadcastUser(event));
 }
 
+/**
+ * Broadcasts a per-user archive/unarchive event over WebSocket AND dispatches a
+ * `normal`-priority Stage 3 silent FCM `sync_list` push to that user's non-acting
+ * Android devices so backgrounded widgets and tray reminders update.
+ */
+export function broadcastUserListArchiveChange(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  options: {
+    userId: string;
+    listId: string;
+    archived: boolean;
+    revision?: number;
+    actorClientId?: string | null;
+    actorDeviceId?: string | null;
+  }
+): void {
+  if (!env || !options.userId || !options.listId) return;
+  const tasks: Promise<unknown>[] = [];
+  const userStub = getListSyncStub(env, `user:${options.userId}`);
+  if (userStub) {
+    tasks.push(
+      userStub.broadcastUser({
+        type: "list_archived",
+        listId: options.listId,
+        archived: options.archived,
+        actorClientId: options.actorClientId ?? null,
+      })
+    );
+  }
+  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    tasks.push(
+      dispatchSilentSyncPush(env, {
+        listId: options.listId,
+        revision: options.revision ?? 0,
+        recipientUserIds: [options.userId],
+        actorDeviceId: options.actorDeviceId ?? null,
+        urgency: "normal",
+      })
+    );
+  }
+  if (tasks.length === 0) return;
+  runInWaitUntil(ctx, Promise.allSettled(tasks));
+}
+
 async function listUserSyncListIds(db: D1Database, userId: string): Promise<string[]> {
   const ids = new Set<string>();
   try {
