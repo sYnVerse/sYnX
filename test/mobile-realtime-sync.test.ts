@@ -479,4 +479,120 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     ctrl.dispose();
     unsubTodos();
   });
+
+  it("uses globalThis.fetch HTTP probe when probeChannel is omitted for 403/404 list and 401/429 user termination", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const makeJwt = (uid: string) => {
+      const encode = (obj: Record<string, unknown>) =>
+        btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      return `${encode({ alg: "HS256" })}.${encode({ sub: uid, email: `${uid}@test.local` })}.sig`;
+    };
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const createdSockets: MockWebSocket[] = [];
+    const onListRemoved = vi.fn();
+    const onSessionRevoked = vi.fn();
+    const fetchResponses: Array<{ status: number }> = [
+      { status: 403 },
+      { status: 429 },
+      { status: 401 },
+    ];
+    const fetchCalls: Array<{ url: string; method: string | undefined; auth: string | null; clientId: string | null }> = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const headers = new Headers(init?.headers);
+      fetchCalls.push({
+        url: typeof input === "string" ? input : input.toString(),
+        method: init?.method,
+        auth: headers.get("Authorization"),
+        clientId: headers.get("X-sYnX-Client-Id"),
+      });
+      const next = fetchResponses.shift() ?? { status: 200 };
+      return new Response(null, { status: next.status });
+    });
+
+    const token = makeJwt("user-probe");
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-probe",
+      getAccessToken: async () => token,
+      getActiveAccountId: async () => "user-probe",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onListRemoved,
+      onSessionRevoked,
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-probe", listId: "shared-1" });
+      await vi.advanceTimersByTimeAsync(0);
+      const latestList = () => [...createdSockets].reverse().find((s) => s.url.includes("/lists/shared-1/ws"))!;
+      const latestUser = () => [...createdSockets].reverse().find((s) => s.url.includes("/sync/ws"))!;
+
+      // 3 consecutive list failures -> default fetch probe GET /api/v1/lists/shared-1 returns 403
+      latestList().triggerClose(1006, "l1");
+      await vi.advanceTimersByTimeAsync(2000);
+      latestList().triggerClose(1006, "l2");
+      await vi.advanceTimersByTimeAsync(5000);
+      latestList().triggerClose(1006, "l3");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchCalls[0]).toEqual({
+        url: "https://synx.christran.io/api/v1/lists/shared-1",
+        method: "GET",
+        auth: `Bearer ${token}`,
+        clientId: "mob-probe",
+      });
+      expect(onListRemoved).toHaveBeenCalledWith("shared-1", 403);
+      const listSocketsBefore = createdSockets.filter((s) => s.url.includes("/lists/shared-1/ws")).length;
+      await vi.advanceTimersByTimeAsync(35_000);
+      expect(createdSockets.filter((s) => s.url.includes("/lists/shared-1/ws")).length).toBe(listSocketsBefore);
+
+      // 3 consecutive user failures -> default fetch probe GET /api/v1/lists returns 429 (rate-limited, stops without revoke)
+      latestUser().triggerClose(1006, "u1");
+      await vi.advanceTimersByTimeAsync(2000);
+      latestUser().triggerClose(1006, "u2");
+      await vi.advanceTimersByTimeAsync(5000);
+      latestUser().triggerClose(1006, "u3");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchCalls[1]).toEqual({
+        url: "https://synx.christran.io/api/v1/lists",
+        method: "GET",
+        auth: `Bearer ${token}`,
+        clientId: "mob-probe",
+      });
+      expect(onSessionRevoked).not.toHaveBeenCalled();
+      const userSocketsBefore = createdSockets.filter((s) => s.url.includes("/sync/ws")).length;
+      await vi.advanceTimersByTimeAsync(35_000);
+      expect(createdSockets.filter((s) => s.url.includes("/sync/ws")).length).toBe(userSocketsBefore);
+
+      // New list + 3 failures when user channel returns 401 -> stops all and triggers onSessionRevoked
+      ctrl.setSession({ userId: "user-probe", listId: "shared-2" });
+      await vi.advanceTimersByTimeAsync(0);
+      const latestUser2 = () => [...createdSockets].reverse().find((s) => s.url.includes("/sync/ws"))!;
+      latestUser2().triggerClose(1006, "u4");
+      await vi.advanceTimersByTimeAsync(2000);
+      latestUser2().triggerClose(1006, "u5");
+      await vi.advanceTimersByTimeAsync(5000);
+      latestUser2().triggerClose(1006, "u6");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchCalls[2].url).toBe("https://synx.christran.io/api/v1/lists");
+      expect(onSessionRevoked).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+      ctrl.dispose();
+    }
+  });
 });

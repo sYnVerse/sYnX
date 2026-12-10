@@ -304,6 +304,22 @@ const mocks = vi.hoisted(() => {
       setDirty: null as ((dirty: boolean) => void) | null,
       registerActions: null as ((actions: { save: () => Promise<boolean>; reset: () => void } | null) => void) | null,
     },
+    realtimeSyncOpts: null as {
+      enabled: boolean;
+      userId: string | null;
+      activeListId: string | null;
+      onListRemoved?: (removedListId: string, reasonCode?: number) => void;
+      onSessionRevoked?: () => void;
+    } | null,
+    tasksScreenProps: null as { listId: string | null } | null,
+    queryClient: {
+      getQueryData: vi.fn(() => undefined),
+      setQueryData: vi.fn(),
+      removeQueries: vi.fn(),
+      invalidateQueries: vi.fn(),
+      clear: vi.fn(),
+    },
+    setLastActiveListId: vi.fn(async (_id: string | null) => {}),
     reactNative: {
       Platform: { OS: "android" },
       AppState: {
@@ -404,12 +420,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("lucide-react-native", () => mocks.icons);
 vi.mock("../node_modules/lucide-react-native", () => mocks.icons);
 vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({
-    getQueryData: vi.fn(() => undefined),
-    setQueryData: vi.fn(),
-    invalidateQueries: vi.fn(),
-    clear: vi.fn(),
-  }),
+  useQueryClient: () => mocks.queryClient,
 }));
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
@@ -465,7 +476,12 @@ vi.mock("../mobile/src/components/NativeUpdateBanner", () => ({
 vi.mock("../mobile/src/components/WelcomeTutorialModal", () => ({
   WelcomeTutorialModal: () => null,
 }));
-vi.mock("../mobile/src/screens/TasksScreen", () => ({ TasksScreen: () => null }));
+vi.mock("../mobile/src/screens/TasksScreen", () => ({
+  TasksScreen: (props: { listId: string | null }) => {
+    mocks.tasksScreenProps = props;
+    return null;
+  },
+}));
 vi.mock("../mobile/src/screens/CalendarScreen", () => ({ CalendarScreen: () => null }));
 vi.mock("../mobile/src/screens/ListsScreen", () => ({ ListsScreen: () => null }));
 vi.mock("../mobile/src/screens/SettingsScreen", () => ({
@@ -477,14 +493,17 @@ vi.mock("../mobile/src/screens/SettingsScreen", () => ({
 }));
 vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getLastActiveListId: vi.fn(async () => "list-1"),
-  setLastActiveListId: vi.fn(async () => {}),
+  setLastActiveListId: mocks.setLastActiveListId,
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncActiveList: vi.fn(async () => {}),
   syncAllWidgets: vi.fn(async () => {}),
 }));
 vi.mock("../mobile/src/services/realtimeSync", () => ({
-  useMobileRealtimeSync: () => ({ syncStatusText: null }),
+  useMobileRealtimeSync: (opts: NonNullable<typeof mocks.realtimeSyncOpts>) => {
+    mocks.realtimeSyncOpts = opts;
+    return { syncStatusText: null };
+  },
 }));
 vi.mock("../mobile/src/services/welcomeTutorial", () => ({
   completeWelcomeForNewInstall: vi.fn(async () => {}),
@@ -528,6 +547,9 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     mocks.authState.token = "tok-1";
     mocks.settingsBridge.setDirty = null;
     mocks.settingsBridge.registerActions = null;
+    mocks.realtimeSyncOpts = null;
+    mocks.tasksScreenProps = null;
+    mocks.apiClient.get.mockResolvedValue({ data: { lists: [{ id: "list-1", name: "Tasks" }] } });
     resetUpdateNotificationRequestsForTests();
     vi.clearAllMocks();
     resetUpdateStateForTesting();
@@ -742,5 +764,44 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     }
     // Registration goes through the shared apiClient, so those headers are attached to it.
     expect(notificationsSource).toContain('"/api/v1/devices"');
+  });
+
+  it("wires onListRemoved in BottomTabNavigator to purge list queries, switch active list, and show 4404 vs 4403 toast", async () => {
+    harness.mount(() =>
+      harness.reactMock.createElement(
+        ToastProvider,
+        null,
+        harness.reactMock.createElement(BottomTabNavigator, null)
+      )
+    );
+    await flushAsync();
+    expect(mocks.tasksScreenProps?.listId).toBe("list-1");
+    expect(mocks.realtimeSyncOpts?.activeListId).toBe("list-1");
+    expect(typeof mocks.realtimeSyncOpts?.onListRemoved).toBe("function");
+
+    // 4404 / deleted list -> removes cached queries, falls back to surviving list, shows deleted toast
+    mocks.apiClient.get.mockResolvedValueOnce({
+      data: { lists: [{ id: "fallback-list", name: "Inbox" }] },
+    });
+    mocks.realtimeSyncOpts!.onListRemoved!("list-1", 4404);
+    await flushAsync();
+
+    expect(mocks.setLastActiveListId).toHaveBeenCalledWith(null);
+    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ["list_meta", "list-1"] });
+    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ["delete-requests", "list-1"] });
+    expect(mocks.queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["lists"] });
+    expect(mocks.tasksScreenProps?.listId).toBe("fallback-list");
+    expect(harness.findAll((n) => n.children === "This list was deleted")).toHaveLength(1);
+
+    // 4403 / access revoked -> switches away and shows access-revoked toast
+    mocks.apiClient.get.mockResolvedValueOnce({
+      data: { lists: [{ id: "owned-2", name: "Personal" }] },
+    });
+    mocks.realtimeSyncOpts!.onListRemoved!("fallback-list", 4403);
+    await flushAsync();
+
+    expect(mocks.tasksScreenProps?.listId).toBe("owned-2");
+    expect(harness.findAll((n) => n.children === "You no longer have access to this list")).toHaveLength(1);
   });
 });
