@@ -855,6 +855,9 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           userId: ownerId,
           email: "owner@example.com",
           isLoggedIn: true,
+          guestId: null,
+          isNewGuest: false,
+          accessToken: "tok-web-owner",
         });
 
         const prioForm = new FormData();
@@ -866,7 +869,7 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           request: new Request(`https://synx.test/${lWeb}`, { method: "POST", body: prioForm }),
           params: { id: lWeb },
           context: makeCtx() as any,
-        });
+        } as unknown as Parameters<typeof webListAction>[0]);
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebPrio).every((m) => m.android?.priority === "normal")).toBe(true);
 
@@ -879,7 +882,7 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           request: new Request(`https://synx.test/${lWeb}`, { method: "POST", body: remForm }),
           params: { id: lWeb },
           context: makeCtx() as any,
-        });
+        } as unknown as Parameters<typeof webListAction>[0]);
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebRem).some((m) => m.android?.priority === "high")).toBe(true);
       } finally {
