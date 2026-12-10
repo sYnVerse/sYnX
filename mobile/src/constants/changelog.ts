@@ -31,7 +31,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "FIX",
-        text: "Switching accounts now refreshes the target account's session before switching and ignores stale token updates from the previous account, so switching no longer reverts to the old account and shows a notice if it fails.",
+        text: "Switching accounts no longer jumps back to the previous account, and a message appears if the switch fails.",
       },
     ],
   },
