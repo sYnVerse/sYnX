@@ -88,6 +88,7 @@ const MainAppContent: React.FC = () => {
   const { theme } = useTheme();
   const { showToast, showError, dismissToast } = useToast();
   const [testLoginError, setTestLoginError] = useState<string | null>(null);
+  const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
@@ -742,38 +743,59 @@ const MainAppContent: React.FC = () => {
             Select which signed-in account to continue with.
           </Text>
           <View style={styles.accountSelectList}>
-            {accounts.map((acc) => (
-              <TouchableOpacity
-                key={acc.userId}
-                testID={`select-account-btn-${acc.userId}`}
-                style={[
-                  styles.accountSelectCard,
-                  { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-                ]}
-                onPress={() => {
-                  void switchAccount(acc.userId);
-                }}
-                accessibilityRole="button"
-              >
-                <View style={styles.accountSelectInfo}>
-                  <Text
-                    style={[styles.accountSelectName, { color: theme.textPrimary }]}
-                    numberOfLines={1}
-                  >
-                    {acc.displayName?.trim() || acc.email}
-                  </Text>
-                  <Text
-                    style={[styles.accountSelectEmail, { color: theme.textMuted }]}
-                    numberOfLines={1}
-                  >
-                    {acc.email}
-                  </Text>
-                </View>
-                <Text style={[styles.accountSelectAction, { color: theme.accent }]}>
-                  Continue
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {accounts.map((acc) => {
+              const isSwitching = switchingAccountId === acc.userId;
+              return (
+                <TouchableOpacity
+                  key={acc.userId}
+                  testID={`select-account-btn-${acc.userId}`}
+                  disabled={switchingAccountId !== null}
+                  style={[
+                    styles.accountSelectCard,
+                    { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+                  ]}
+                  onPress={async () => {
+                    if (switchingAccountId !== null) return;
+                    setSwitchingAccountId(acc.userId);
+                    try {
+                      const result = await switchAccount(acc.userId);
+                      if (!result.ok) {
+                        showError(result.message);
+                      }
+                    } catch (e: unknown) {
+                      const msg =
+                        e instanceof Error && e.message ? e.message : "Failed to switch accounts.";
+                      showError(msg);
+                    } finally {
+                      setSwitchingAccountId(null);
+                    }
+                  }}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.accountSelectInfo}>
+                    <Text
+                      style={[styles.accountSelectName, { color: theme.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {acc.displayName?.trim() || acc.email}
+                    </Text>
+                    <Text
+                      style={[styles.accountSelectEmail, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {acc.email}
+                    </Text>
+                  </View>
+                  {isSwitching ? (
+                    <ActivityIndicator size="small" color={theme.accent} />
+                  ) : (
+                    <Text style={[styles.accountSelectAction, { color: theme.accent }]}>
+                      Continue
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </View>
           {accounts.length < MAX_MOBILE_ACCOUNTS ? (
             <>
