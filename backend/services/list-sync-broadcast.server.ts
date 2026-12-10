@@ -176,7 +176,8 @@ export function broadcastListUpdate(
   env: SyncEnv,
   options: BroadcastListUpdateOptions
 ): void {
-  if (!env?.LIST_SYNC_DO || !options.listId) return;
+  if (!env || !options.listId) return;
+  if (!env.LIST_SYNC_DO && !env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
 
   runInWaitUntil(
     ctx,
@@ -287,7 +288,8 @@ export function broadcastListShareModeChange(
     actorDeviceId?: string | null;
   }
 ): void {
-  if (!env?.LIST_SYNC_DO || !options.listId) return;
+  if (!env || !options.listId) return;
+  if (!env.LIST_SYNC_DO && !env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
 
   runInWaitUntil(
     ctx,
@@ -359,7 +361,8 @@ export function broadcastListDeleted(
     actorDeviceId?: string | null;
   }
 ): void {
-  if (!env?.LIST_SYNC_DO || !options.listId) return;
+  if (!env || !options.listId) return;
+  if (!env.LIST_SYNC_DO && !env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
 
   runInWaitUntil(
     ctx,
