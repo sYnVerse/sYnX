@@ -150,13 +150,12 @@ export class ListSyncDO extends DurableObject<Env> {
   async webSocketClose(
     ws: WebSocket,
     code: number,
-    reason: string,
-    _wasClean: boolean
+    reason: string
   ): Promise<void> {
     safeClose(ws, code, reason);
   }
 
-  async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+  async webSocketError(ws: WebSocket): Promise<void> {
     safeClose(ws, 1011, "WebSocket error");
   }
 

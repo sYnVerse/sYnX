@@ -601,7 +601,6 @@ export function useMobileRealtimeSync({
 
   useEffect(() => {
     if (!enabled) {
-      setIsReconnectingSlow(false);
       return;
     }
 
@@ -647,7 +646,6 @@ export function useMobileRealtimeSync({
 
   useEffect(() => {
     if (!enabled) {
-      setHasQueuedSaves(false);
       return;
     }
     let cancelled = false;
@@ -671,10 +669,12 @@ export function useMobileRealtimeSync({
   }, [enabled]);
 
   return {
-    syncStatusText: resolveMobileSyncStatusText({
-      hasQueuedSaves,
-      isReconnectingSlow,
-    }),
+    syncStatusText: enabled
+      ? resolveMobileSyncStatusText({
+          hasQueuedSaves,
+          isReconnectingSlow,
+        })
+      : null,
   };
 }
 

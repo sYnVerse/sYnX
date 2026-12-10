@@ -112,7 +112,6 @@ export function useRealtimeSync({
       return;
     }
     if (!listSubscribeEnabled && !userSubscribeEnabled) {
-      setIsReconnectingSlow(false);
       return;
     }
 
@@ -515,7 +514,8 @@ export function useRealtimeSync({
   const syncStatusText = resolveWebSyncStatusText({
     isOnline,
     hasQueuedSaves,
-    isReconnectingSlow,
+    isReconnectingSlow:
+      (listSubscribeEnabled || userSubscribeEnabled) && isReconnectingSlow,
   });
 
   return { syncStatusText, isOnline };
