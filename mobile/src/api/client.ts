@@ -566,7 +566,9 @@ apiClient.interceptors.request.use(
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    throw error;
+  }
 );
 
 type NativeUpdateHandler = (info: {
@@ -641,7 +643,7 @@ apiClient.interceptors.response.use(
     const original = error.config as RetriableConfig | undefined;
 
     if (status !== 401 || !original || original._retry || original.skipAuthRefresh) {
-      return Promise.reject(error);
+      throw error;
     }
 
     original._retry = true;
@@ -653,7 +655,7 @@ apiClient.interceptors.response.use(
       console.warn(
         `[auth:retry] Dropping 401 retry for inactive account ${formatShortAccountId(requestAccountId)} (active=${formatShortAccountId(activeBeforeRefresh)})`,
       );
-      return Promise.reject(error);
+      throw error;
     }
 
     const refreshed = await sessionRefresh.refresh(expectedAccountId ?? undefined);
@@ -662,7 +664,7 @@ apiClient.interceptors.response.use(
       console.warn(
         `[auth:retry] Dropping 401 refresh result for ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(activeAfterRefresh)})`,
       );
-      return Promise.reject(error);
+      throw error;
     }
 
     if (refreshed.ok) {
@@ -670,7 +672,7 @@ apiClient.interceptors.response.use(
         console.warn(
           `[auth:retry] Dropping mismatched refresh token for ${formatShortAccountId(refreshed.accountId)} (active=${formatShortAccountId(activeAfterRefresh)})`,
         );
-        return Promise.reject(error);
+        throw error;
       }
       void registerMobileSession(refreshed.tokens.accessToken, activeAfterRefresh);
       original.headers = original.headers ?? {};
@@ -683,7 +685,7 @@ apiClient.interceptors.response.use(
       await notifyAuthFailure(expectedAccountId);
     }
 
-    return Promise.reject(error);
+    throw error;
   }
 );
 
