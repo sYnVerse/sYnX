@@ -1746,4 +1746,194 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     expect(storageMocks.store.has(USER2_DRAFT_KEY)).toBe(false);
     expect(storageMocks.store.has(GUEST_DRAFT_KEY)).toBe(true);
   });
+
+  it("preserves partial-field drafts on out-of-order same-task settlements, avoids resetting an open modal when a draft appears, and queues overlapping recovery toasts", async () => {
+    const todos = [
+      makeTodo({ id: "todo-1", text: "Original", priority: "none" }),
+      makeTodo({ id: "todo-2", text: "Second", priority: "none" }),
+    ];
+    let hookApi!: ReturnType<typeof useEditTaskBatchSave>;
+    const toasts: Array<{
+      id: number;
+      message: string;
+      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+    }> = [];
+    const reopenHistory: string[] = [];
+    let toastSeq = 0;
+    let activeToastId: number | null = null;
+    let modalOpen = true;
+    let externalDraftOverride: any = null;
+
+    function PolishShell() {
+      hookApi = useEditTaskBatchSave({
+        activeListId: "list-1",
+        userId: "user-1",
+        isLoggedIn: true,
+        isSharedServerList: false,
+        hydrated: true,
+        todos,
+        showToast: (message, options) => {
+          const id = ++toastSeq;
+          activeToastId = id;
+          toasts.push({ id, message, options });
+        },
+        dismissToast: () => {
+          activeToastId = null;
+        },
+        onReopenModal: (id) => {
+          reopenHistory.push(id);
+        },
+        onReopenInline: () => {},
+        onGuestAction: () => true,
+      });
+
+      return {
+        $$typeof: Symbol.for("react.transitional.element"),
+        type: GuestContext.Provider,
+        key: null,
+        props: {
+          value: {
+            isLoggedIn: true,
+            canSetReminders: true,
+            currentUserId: "user-1",
+            listOwnerId: "user-1",
+            onGuestAction: () => true,
+          },
+          children: [
+            modalOpen
+              ? {
+                  $$typeof: Symbol.for("react.transitional.element"),
+                  type: EditTaskModal,
+                  key: null,
+                  props: {
+                    todo: todos[0],
+                    canEdit: true,
+                    onBatchSave: hookApi.submitBatchSave,
+                    recoveredDraft:
+                      externalDraftOverride ?? hookApi.recoveredDrafts["todo-1"] ?? null,
+                    onClose: () => {
+                      modalOpen = false;
+                    },
+                  },
+                }
+              : null,
+            {
+              $$typeof: Symbol.for("react.transitional.element"),
+              type: BatchSaveRunners,
+              key: null,
+              props: {
+                submissions: hookApi.pendingSubmissions,
+                onSettled: hookApi.handleSubmissionSettled,
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    const rerender = harness.mount(() => ({
+      $$typeof: Symbol.for("react.transitional.element"),
+      type: PolishShell,
+      key: null,
+      props: {},
+    }));
+    fetcherMocks.setRerender(rerender);
+
+    // 1. EditTaskModal does not wipe user input if a draft appears / updates while the modal is open.
+    const textInputBefore = harness.findAll(
+      (n) => n.kind === "host" && n.props?.id === "edit-task-text"
+    )[0];
+    textInputBefore.props.onChange({ target: { value: "Typing live edit" } });
+    rerender();
+    externalDraftOverride = {
+      version: 1,
+      kind: "modal",
+      todoId: "todo-1",
+      listId: "list-1",
+      userId: "user-1",
+      dirtyFields: ["priority"],
+      draftValues: { priority: "high" },
+      baseFields: { priority: "none" },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: 1700000005000,
+    };
+    rerender();
+    const textInputAfter = harness.findAll(
+      (n) => n.kind === "host" && n.props?.id === "edit-task-text"
+    )[0];
+    expect(textInputAfter.props.value).toBe("Typing live edit");
+    externalDraftOverride = null;
+    modalOpen = false;
+    rerender();
+
+    // 2. Overlapping same-task saves:
+    //    Save #1 edits text ("Draft text"), Save #2 edits priority ("high").
+    //    Save #2 succeeds FIRST; Save #1 fails LATER -> text draft is NOT dropped!
+    hookApi.submitBatchSave({
+      todo: todos[0],
+      dirtyFields: ["text"],
+      changes: { text: "Draft text" },
+      baseFields: { text: "Original" },
+    });
+    rerender();
+    hookApi.submitBatchSave({
+      todo: todos[0],
+      dirtyFields: ["priority"],
+      changes: { priority: "high" },
+      baseFields: { priority: "none" },
+    });
+    rerender();
+
+    const todo1Keys = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, "todo-1");
+    expect(todo1Keys).toHaveLength(2);
+
+    // Save #2 (newer seq) succeeds first on priority only
+    fetcherMocks.resolveEntry(todo1Keys[1], {
+      success: true,
+      todo: makeTodo({ id: "todo-1", text: "Original", priority: "high", version: 2 }),
+    });
+    await flushMicrotasks();
+    rerender();
+
+    // Save #1 (older seq) fails later on text
+    fetcherMocks.rejectEntry(todo1Keys[0], new Error("Save 1 failed"));
+    await flushMicrotasks();
+    rerender();
+
+    expect(hookApi.recoveredDrafts["todo-1"]?.dirtyFields).toEqual(["text"]);
+    expect(hookApi.recoveredDrafts["todo-1"]?.draftValues.text).toBe("Draft text");
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].message).toBe(SAVE_FAILED_TOAST);
+    expect(activeToastId).toBe(toasts[0].id);
+
+    // 3. While todo-1's Reopen toast is active, todo-2 fails -> todo-1's toast stays visible (not hidden),
+    //    and dismissing todo-1 promotes todo-2's queued Reopen toast!
+    hookApi.submitBatchSave({
+      todo: todos[1],
+      dirtyFields: ["text"],
+      changes: { text: "Draft two" },
+      baseFields: { text: "Second" },
+    });
+    rerender();
+    const todo2Keys = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, "todo-2");
+    fetcherMocks.rejectEntry(todo2Keys[0], new Error("Save 2 failed"));
+    await flushMicrotasks();
+    rerender();
+
+    // Still only 1 toast shown (todo-1 is not replaced by todo-2!)
+    expect(toasts).toHaveLength(1);
+    expect(hookApi.recoveredDrafts["todo-1"]).toBeDefined();
+    expect(hookApi.recoveredDrafts["todo-2"]?.draftValues.text).toBe("Draft two");
+
+    // Dismissing todo-1's toast promotes todo-2's toast
+    toasts[0].options!.actions!.find((a) => a.label === "Dismiss")!.onClick();
+    await flushMicrotasks();
+    rerender();
+
+    expect(toasts).toHaveLength(2);
+    expect(toasts[1].message).toBe(SAVE_FAILED_TOAST);
+    toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
+    expect(reopenHistory).toEqual(["todo-2"]);
+  });
 });

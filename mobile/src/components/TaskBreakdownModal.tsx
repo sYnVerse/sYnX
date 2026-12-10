@@ -630,6 +630,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
                 dirtyFields: editMeta.dirtyFields,
                 draftValues: editMeta.draftValues,
                 baseFields: editMeta.baseFields,
+                fromDraftSavedAt: editMeta.fromDraftSavedAt,
               },
             });
             return;

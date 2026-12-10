@@ -4,11 +4,13 @@ import {
   RECOVERED_DRAFT_TTL_MS,
   REOPEN_ACTION_LABEL,
   TASK_DELETED_TOAST,
+  filterRecoveredDraftFields,
   getRecoveryToastMessage,
   isEditableTodoField,
   isNotFoundErrorPayload,
   isRecoveredDraftExpired,
   isVersionConflictPayload,
+  mergeRecoveredTaskDrafts,
   type EditableTodoField,
   type RecoveredTaskDraft,
   type TaskDraftValues,
@@ -30,6 +32,8 @@ export interface ModalDraftSaveMeta {
   dirtyFields: EditableTodoField[];
   draftValues: TaskDraftValues;
   baseFields: TodoBaseFields;
+  seq?: number;
+  fromDraftSavedAt?: number;
 }
 
 export interface UseModalDraftRecoveryOptions {
@@ -41,6 +45,12 @@ export interface UseModalDraftRecoveryOptions {
 }
 
 const RECOVERY_TOAST_ID = "modal-draft-recovery";
+
+type SettledRecord = {
+  seq: number;
+  outcome: "success" | "error" | "not_found";
+  dirtyFields: EditableTodoField[];
+};
 
 export function useModalDraftRecovery({
   listId,
@@ -56,6 +66,8 @@ export function useModalDraftRecovery({
   const [referenceNow] = useState(() => Date.now());
   const promptedDraftKeysRef = useRef<Set<string>>(new Set());
   const lastPromptedTodoIdRef = useRef<string | null>(null);
+  const settledHistoryByTodoRef = useRef<Map<string, SettledRecord[]>>(new Map());
+  const draftSeqByTodoRef = useRef<Map<string, number>>(new Map());
 
   const showToastRef = useRef(showToast);
   const showErrorRef = useRef(showError);
@@ -105,6 +117,7 @@ export function useModalDraftRecovery({
       if (!targetId) return;
 
       const existing = currentDrafts[targetId];
+      draftSeqByTodoRef.current.delete(targetId);
       if (!existing) {
         if (lastPromptedTodoIdRef.current === targetId) {
           lastPromptedTodoIdRef.current = null;
@@ -237,9 +250,62 @@ export function useModalDraftRecovery({
     presentRecoveryToastRef.current(activeDraft);
   }, [activeDraft, rawTodos, listId]);
 
-  const handleModalSaveSuccess = useCallback((updatedTodo: TodoItem) => {
-    clearDraftRef.current(updatedTodo.id);
-  }, []);
+  const handleModalSaveSuccess = useCallback(
+    (updatedTodo: TodoItem, meta?: ModalDraftSaveMeta) => {
+      const todoId = updatedTodo.id;
+      const seq = meta?.seq;
+      const dirtyFields = meta?.dirtyFields ?? [];
+      if (seq !== undefined) {
+        const history = settledHistoryByTodoRef.current.get(todoId) ?? [];
+        history.push({ seq, outcome: "success", dirtyFields });
+        settledHistoryByTodoRef.current.set(todoId, history);
+      }
+
+      const existing = draftsRef.current[todoId];
+      if (!existing) {
+        clearDraftRef.current(todoId);
+        return;
+      }
+
+      const existingSeq = draftSeqByTodoRef.current.get(todoId) ?? 0;
+      const resolvedReopenedDraft =
+        meta?.fromDraftSavedAt != null && existing.savedAt <= meta.fromDraftSavedAt;
+      if (
+        seq === undefined ||
+        dirtyFields.length === 0 ||
+        resolvedReopenedDraft
+      ) {
+        clearDraftRef.current(todoId);
+        return;
+      }
+
+      // If a newer submission already failed, don't let an older success wipe its draft.
+      if (seq < existingSeq) {
+        return;
+      }
+
+      // Remove only fields committed by this save so any older failed fields remain.
+      const committedSet = new Set<EditableTodoField>(dirtyFields);
+      const remainingFields = existing.dirtyFields.filter(
+        (f) => !committedSet.has(f)
+      );
+      const remainingDraft = filterRecoveredDraftFields(
+        existing,
+        remainingFields
+      );
+      if (!remainingDraft) {
+        clearDraftRef.current(todoId);
+        return;
+      }
+
+      setDraftsByTodoId((prev) => ({
+        ...prev,
+        [todoId]: remainingDraft,
+      }));
+      void saveRecoveredDraft(remainingDraft);
+    },
+    []
+  );
 
   const handleModalSaveError = useCallback(
     (error: unknown, meta: ModalDraftSaveMeta) => {
@@ -250,8 +316,45 @@ export function useModalDraftRecovery({
       const data = response?.data;
 
       if (isNotFoundErrorPayload(status, data)) {
+        if (meta.seq !== undefined) {
+          const history = settledHistoryByTodoRef.current.get(meta.todoId) ?? [];
+          history.push({
+            seq: meta.seq,
+            outcome: "not_found",
+            dirtyFields: meta.dirtyFields,
+          });
+          settledHistoryByTodoRef.current.set(meta.todoId, history);
+        }
         clearDraftRef.current(meta.todoId);
         showErrorRef.current(TASK_DELETED_TOAST);
+        return;
+      }
+
+      const history = settledHistoryByTodoRef.current.get(meta.todoId) ?? [];
+      if (meta.seq !== undefined) {
+        history.push({
+          seq: meta.seq,
+          outcome: "error",
+          dirtyFields: meta.dirtyFields,
+        });
+        settledHistoryByTodoRef.current.set(meta.todoId, history);
+      }
+
+      // Drop any field already superseded by a newer settled submission of the same task.
+      const newerSettledFields = new Set<EditableTodoField>();
+      if (meta.seq !== undefined) {
+        for (const rec of history) {
+          if (rec.seq > meta.seq) {
+            for (const f of rec.dirtyFields) {
+              newerSettledFields.add(f);
+            }
+          }
+        }
+      }
+      const allowedFields = meta.dirtyFields.filter(
+        (f) => !newerSettledFields.has(f)
+      );
+      if (allowedFields.length === 0) {
         return;
       }
 
@@ -261,7 +364,7 @@ export function useModalDraftRecovery({
       const conflictingFields =
         isConflict && filtered.length === 0 ? meta.dirtyFields : filtered;
 
-      const draft: RecoveredTaskDraft = {
+      const rawDraft: RecoveredTaskDraft = {
         version: 1,
         kind: meta.kind === "subtask" ? "subtaskModal" : "modal",
         todoId: meta.todoId,
@@ -277,13 +380,36 @@ export function useModalDraftRecovery({
         savedAt: Date.now(),
       };
 
-      promptedDraftKeysRef.current.add(`${draft.todoId}:${draft.savedAt}`);
+      const filteredDraft = filterRecoveredDraftFields(rawDraft, allowedFields);
+      if (!filteredDraft) return;
+
+      const existing = draftsRef.current[meta.todoId];
+      const existingSeq = draftSeqByTodoRef.current.get(meta.todoId) ?? 0;
+      const existingSupersededByReopen =
+        meta.fromDraftSavedAt != null &&
+        existing != null &&
+        existing.savedAt <= meta.fromDraftSavedAt;
+      const finalDraft =
+        existing && !existingSupersededByReopen
+          ? meta.seq !== undefined && meta.seq < existingSeq
+            ? mergeRecoveredTaskDrafts(filteredDraft, existing)
+            : mergeRecoveredTaskDrafts(existing, filteredDraft)
+          : filteredDraft;
+
+      if (meta.seq !== undefined) {
+        draftSeqByTodoRef.current.set(
+          meta.todoId,
+          Math.max(existingSeq, meta.seq)
+        );
+      }
+
+      promptedDraftKeysRef.current.add(`${finalDraft.todoId}:${finalDraft.savedAt}`);
       setDraftsByTodoId((prev) => ({
         ...prev,
-        [draft.todoId]: draft,
+        [meta.todoId]: finalDraft,
       }));
-      void saveRecoveredDraft(draft);
-      presentRecoveryToastRef.current(draft);
+      void saveRecoveredDraft(finalDraft);
+      presentRecoveryToastRef.current(finalDraft);
     },
     []
   );

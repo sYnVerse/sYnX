@@ -481,7 +481,11 @@ import { SubtaskEditModal } from "../mobile/src/components/SubtaskEditModal";
 import { useTaskMutations } from "../mobile/src/hooks/useTaskMutations";
 import { useSubtaskMutations } from "../mobile/src/hooks/useSubtaskMutations";
 import { useModalDraftRecovery } from "../mobile/src/hooks/useModalDraftRecovery";
-import { clearRecoveredDraftsForUser } from "../mobile/src/services/recoveredDraftStorage";
+import {
+  clearRecoveredDraftsForUser,
+  loadRecoveredDrafts,
+  saveRecoveredDraft,
+} from "../mobile/src/services/recoveredDraftStorage";
 
 async function flushAsync(turns = 10) {
   for (let i = 0; i < turns; i++) {
@@ -685,6 +689,7 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
               dirtyFields: editMeta.dirtyFields,
               draftValues: editMeta.draftValues,
               baseFields: editMeta.baseFields,
+              fromDraftSavedAt: editMeta.fromDraftSavedAt,
             },
           });
         },
@@ -992,6 +997,7 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
               dirtyFields: editMeta.dirtyFields,
               draftValues: editMeta.draftValues,
               baseFields: editMeta.baseFields,
+              fromDraftSavedAt: editMeta.fromDraftSavedAt,
             },
           });
         },
@@ -1253,5 +1259,153 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     // Logout all clears remaining user-1 drafts
     await clearRecoveredDraftsForUser();
     expect(mocks.asyncStore.has(USER1_DRAFT_KEY)).toBe(false);
+  });
+
+  it("serializes concurrent recoveredDraftStorage writes per scope and keeps older failing field drafts on out-of-order same-task saves", async () => {
+    // 1. Concurrent saveRecoveredDraft calls in the same scope must not overwrite each other
+    const originalGetItemImpl = mocks.asyncStorage.default.getItem.getMockImplementation();
+    mocks.asyncStorage.default.getItem.mockImplementation(async (key: string) => {
+      await new Promise((r) => setTimeout(r, 5));
+      return mocks.asyncStore.get(key) ?? null;
+    });
+
+    const now = Date.now();
+    await Promise.all([
+      saveRecoveredDraft({
+        version: 1,
+        kind: "modal",
+        todoId: "todo-a",
+        listId: "list-1",
+        userId: "user-1",
+        dirtyFields: ["text"],
+        draftValues: { text: "Draft A" },
+        baseFields: { text: "Base A" },
+        isConflict: false,
+        conflictingFields: [],
+        savedAt: now,
+      }),
+      saveRecoveredDraft({
+        version: 1,
+        kind: "modal",
+        todoId: "todo-b",
+        listId: "list-1",
+        userId: "user-1",
+        dirtyFields: ["priority"],
+        draftValues: { priority: "high" },
+        baseFields: { priority: "none" },
+        isConflict: false,
+        conflictingFields: [],
+        savedAt: now + 1,
+      }),
+    ]);
+
+    mocks.asyncStorage.default.getItem.mockImplementation(
+      originalGetItemImpl ?? (async (key: string) => mocks.asyncStore.get(key) ?? null)
+    );
+    const loadedConcurrent = await loadRecoveredDrafts("user-1", now + 2);
+    expect(Object.keys(loadedConcurrent).sort()).toEqual(["todo-a", "todo-b"]);
+    await clearRecoveredDraftsForUser("user-1");
+
+    // 2. Overlapping same-task saves in useTaskMutations + useModalDraftRecovery:
+    //    Save #1 edits text ("Draft text"), Save #2 edits priority ("high").
+    //    Save #2 resolves first; Save #1 fails afterward -> text draft is kept without rolling back priority!
+    const task: TodoItem = {
+      ...baseTask,
+      id: "todo-overlap",
+      text: "Original",
+      priority: "none",
+      version: 1,
+    };
+    queryClient.setQueryData<TodoItem[]>(["todos", "list-1"], [task]);
+
+    let recoveryApi!: ReturnType<typeof useModalDraftRecovery>;
+    let mutationsApi!: ReturnType<typeof useTaskMutations>;
+
+    function OverlapShell() {
+      const rawTodos = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"]);
+      recoveryApi = useModalDraftRecovery({
+        listId: "list-1",
+        userId: "user-1",
+        rawTodos,
+        onReopenTask: () => {},
+        onReopenSubtask: () => {},
+      });
+      mutationsApi = useTaskMutations("list-1", {
+        onModalSaveSuccess: recoveryApi.handleModalSaveSuccess,
+        onModalSaveError: recoveryApi.handleModalSaveError,
+      });
+      return null;
+    }
+
+    const rerender = harness.mount(() =>
+      harness.reactMock.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        harness.reactMock.createElement(OverlapShell, null)
+      )
+    );
+    await flushAsync();
+
+    let rejectFirst!: (err: unknown) => void;
+    let resolveSecond!: (res: any) => void;
+    mocks.apiClient.put
+      .mockImplementationOnce(
+        () =>
+          new Promise((_res, rej) => {
+            rejectFirst = rej;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((res) => {
+            resolveSecond = res;
+          })
+      );
+
+    mutationsApi.updateMutation.mutate({
+      id: "todo-overlap",
+      payload: { text: "Draft text", baseFields: { text: "Original" } },
+      modalDraft: {
+        kind: "task",
+        todoId: "todo-overlap",
+        listId: "list-1",
+        dirtyFields: ["text"],
+        draftValues: { text: "Draft text" },
+        baseFields: { text: "Original" },
+      },
+    });
+    mutationsApi.updateMutation.mutate({
+      id: "todo-overlap",
+      payload: { priority: "high", baseFields: { priority: "none" } },
+      modalDraft: {
+        kind: "task",
+        todoId: "todo-overlap",
+        listId: "list-1",
+        dirtyFields: ["priority"],
+        draftValues: { priority: "high" },
+        baseFields: { priority: "none" },
+      },
+    });
+    await flushAsync();
+
+    // Resolve #2 (newer seq) first
+    resolveSecond({
+      data: {
+        todo: { ...task, text: "Original", priority: "high", version: 2 },
+      },
+    });
+    await flushAsync();
+
+    // Reject #1 (older seq) afterward
+    rejectFirst(makeAxiosError(500, { error: "Save 1 failed" }));
+    await flushAsync();
+    rerender();
+
+    expect(recoveryApi.recoveredDrafts["todo-overlap"]?.dirtyFields).toEqual(["text"]);
+    expect(recoveryApi.recoveredDrafts["todo-overlap"]?.draftValues.text).toBe("Draft text");
+    // Newer save's priority cache update must NOT be rolled back by the older save failing
+    const cachedTodos = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"]) ?? [];
+    expect(cachedTodos.find((t) => t.id === "todo-overlap")?.priority).toBe("high");
+    expect(mocks.toasts.some((t) => t.message === SAVE_FAILED_TOAST)).toBe(true);
   });
 });

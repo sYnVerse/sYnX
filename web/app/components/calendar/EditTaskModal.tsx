@@ -253,7 +253,7 @@ export function EditTaskModal({
         )
       : [];
   const hasConflictUI = conflictFields.length > 0;
-  const openKey = `${todo.id}:${activeDraft ? activeDraft.savedAt : "fresh"}`;
+  const openKey = todo.id;
 
   const computeOpenSnapshot = () => {
     const serverBase = {
@@ -289,6 +289,7 @@ export function EditTaskModal({
     return {
       serverBase,
       saveBase,
+      fromDraftSavedAt: activeDraft?.savedAt,
       draftReminderSnapshot,
       text: initialValues.text ?? serverBase.text,
       priority: (initialValues.priority || "none") as PriorityLevel,
@@ -304,6 +305,9 @@ export function EditTaskModal({
   const [initialSnapshot] = useState(computeOpenSnapshot);
   const [openBaseValues, setOpenBaseValues] = useState(initialSnapshot.serverBase);
   const [openSaveBaseValues, setOpenSaveBaseValues] = useState(initialSnapshot.saveBase);
+  const [openDraftSavedAt, setOpenDraftSavedAt] = useState<number | undefined>(
+    initialSnapshot.fromDraftSavedAt
+  );
   const [openDraftReminder, setOpenDraftReminder] = useState(
     initialSnapshot.draftReminderSnapshot
   );
@@ -331,13 +335,15 @@ export function EditTaskModal({
   // opens that task instead of closing the modal.
   const [pendingTodoId, setPendingTodoId] = useState<string | null>(null);
 
-  // Reset local form state only when switching task or reopening a different draft.
+  // Reset local form state only when switching task, so background draft arrivals
+  // while the user is actively editing never wipe their inputs.
   const [prevOpenKey, setPrevOpenKey] = useState(openKey);
   if (openKey !== prevOpenKey) {
     setPrevOpenKey(openKey);
     const nextSnap = computeOpenSnapshot();
     setOpenBaseValues(nextSnap.serverBase);
     setOpenSaveBaseValues(nextSnap.saveBase);
+    setOpenDraftSavedAt(nextSnap.fromDraftSavedAt);
     setOpenDraftReminder(nextSnap.draftReminderSnapshot);
     setText(nextSnap.text);
     setPriority(nextSnap.priority);
@@ -572,6 +578,7 @@ export function EditTaskModal({
         dirtyFields,
         changes,
         baseFields,
+        fromDraftSavedAt: openDraftSavedAt,
       });
     } else if (dirtyFields.length > 0 && !isLoggedIn) {
       onGuestAction("updateTodo", {

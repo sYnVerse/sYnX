@@ -32,7 +32,7 @@ import {
 } from "./useSetTodoCompleted";
 
 export interface UseTaskMutationsOptions {
-  onModalSaveSuccess?: (todo: TodoItem) => void;
+  onModalSaveSuccess?: (todo: TodoItem, meta?: ModalDraftSaveMeta) => void;
   onModalSaveError?: (error: unknown, meta: ModalDraftSaveMeta) => void;
 }
 
@@ -462,6 +462,12 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       if (updatedTodo) {
         advanceTaskBaseline(baselineByIdRef.current, vars.id, updatedTodo);
       }
+      if (vars.modalDraft && updatedTodo) {
+        options?.onModalSaveSuccess?.(updatedTodo, {
+          ...vars.modalDraft,
+          seq: context?.seq,
+        });
+      }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
       if (updatedTodo && listId) {
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
@@ -478,72 +484,80 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       if (listId && totalUpdateInFlightRef.current <= 1) {
         queryClient.invalidateQueries({ queryKey: ["todos", listId] });
       }
-      if (vars.modalDraft && updatedTodo) {
-        options?.onModalSaveSuccess?.(updatedTodo);
-      }
     },
     onError: (error, vars, context) => {
       if (context?.skipped) return;
-      if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
+      const isLatestSeq = context?.seq === seqByIdRef.current.get(vars.id);
       if (vars.modalDraft) {
+        const metaWithSeq: ModalDraftSaveMeta = {
+          ...vars.modalDraft,
+          seq: context?.seq,
+        };
         const response = (
           error as { response?: { status?: number; data?: unknown } } | undefined
         )?.response;
         if (response?.status === 409 && isVersionConflictPayload(response.data)) {
           const serverTodo = response.data.todo;
-          advanceTaskBaseline(baselineByIdRef.current, vars.id, serverTodo);
-          if (listId) {
-            queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-              patchTodosCache(old, serverTodo.id, (item) => ({
-                ...item,
-                ...serverTodo,
-                subtasks: item.subtasks ?? serverTodo.subtasks,
-              }))
-            );
-            syncTaskToNativeCalendar(serverTodo, {
-              listName: getCachedListName(queryClient, serverTodo.listId),
-            }).catch(() => {});
+          if (isLatestSeq) {
+            advanceTaskBaseline(baselineByIdRef.current, vars.id, serverTodo);
+            if (listId) {
+              queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+                patchTodosCache(old, serverTodo.id, (item) => ({
+                  ...item,
+                  ...serverTodo,
+                  subtasks: item.subtasks ?? serverTodo.subtasks,
+                }))
+              );
+              syncTaskToNativeCalendar(serverTodo, {
+                listName: getCachedListName(queryClient, serverTodo.listId),
+              }).catch(() => {});
+            }
           }
           triggerErrorHaptic(hapticsEnabled);
-          options?.onModalSaveError?.(error, vars.modalDraft);
+          options?.onModalSaveError?.(error, metaWithSeq);
           return;
         }
         if (isNotFoundErrorPayload(response?.status, response?.data)) {
-          if (listId) {
-            queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-              removeTaskFromTodosCache(old, vars.id)
-            );
-            queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+          if (isLatestSeq) {
+            if (listId) {
+              queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+                removeTaskFromTodosCache(old, vars.id)
+              );
+              queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+            }
+            removeTaskFromNativeCalendar(vars.id).catch(() => {});
           }
-          removeTaskFromNativeCalendar(vars.id).catch(() => {});
           triggerErrorHaptic(hapticsEnabled);
-          options?.onModalSaveError?.(error, vars.modalDraft);
+          options?.onModalSaveError?.(error, metaWithSeq);
           return;
         }
-        const baseline = baselineByIdRef.current.get(vars.id);
-        if (listId && baseline) {
-          restoreTodoInCache(queryClient, listId, vars.id, baseline);
-          if (baseline.itemSnapshot) {
-            if (baseline.itemSnapshot.reminderAt) {
-              syncTaskToNativeCalendar(baseline.itemSnapshot, {
-                listName: getCachedListName(queryClient, baseline.itemSnapshot.listId),
-              }).catch(() => {});
-            } else {
-              removeTaskFromNativeCalendar(vars.id).catch(() => {});
+        if (isLatestSeq) {
+          const baseline = baselineByIdRef.current.get(vars.id);
+          if (listId && baseline) {
+            restoreTodoInCache(queryClient, listId, vars.id, baseline);
+            if (baseline.itemSnapshot) {
+              if (baseline.itemSnapshot.reminderAt) {
+                syncTaskToNativeCalendar(baseline.itemSnapshot, {
+                  listName: getCachedListName(queryClient, baseline.itemSnapshot.listId),
+                }).catch(() => {});
+              } else {
+                removeTaskFromNativeCalendar(vars.id).catch(() => {});
+              }
             }
           }
-        }
-        if (listId) {
-          queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+          if (listId) {
+            queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+          }
         }
         triggerErrorHaptic(hapticsEnabled);
         if (options?.onModalSaveError) {
-          options.onModalSaveError(error, vars.modalDraft);
+          options.onModalSaveError(error, metaWithSeq);
         } else {
           showError(SAVE_FAILED_TOAST);
         }
         return;
       }
+      if (!isLatestSeq) return;
       const baseline = baselineByIdRef.current.get(vars.id);
       if (listId && baseline) {
         restoreTodoInCache(queryClient, listId, vars.id, baseline);

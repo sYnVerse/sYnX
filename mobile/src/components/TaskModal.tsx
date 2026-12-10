@@ -68,6 +68,7 @@ export interface TaskEditMeta {
   payload: UpdateTodoInput;
   draftValues: TaskDraftValues;
   baseFields: TodoBaseFields;
+  fromDraftSavedAt?: number;
 }
 
 interface TaskModalProps {
@@ -184,6 +185,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     return {
       serverBase,
       saveBase,
+      fromDraftSavedAt: activeDraft?.savedAt,
       nextText,
       nextManualPriority,
       nextManualRecurrence,
@@ -198,6 +200,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [initialSetup] = useState(buildInitialFormState);
   const [openBaseValues, setOpenBaseValues] = useState(initialSetup.serverBase);
   const [openSaveBaseValues, setOpenSaveBaseValues] = useState(initialSetup.saveBase);
+  const [openDraftSavedAt, setOpenDraftSavedAt] = useState<number | undefined>(
+    initialSetup.fromDraftSavedAt
+  );
   const [text, setText] = useState(initialSetup.nextText);
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(
@@ -227,14 +232,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   /** Clock for smart quick-add & reminder preview; ticks on each minute boundary while open. */
   const [now, setNow] = useState(() => Date.now());
 
-  // Reset the form only when the sheet opens, switches task, or reopens a
-  // different draft. Background cache updates while open never wipe inputs.
+  // Reset the form only when the sheet opens or switches task. Background cache
+  // or draft updates while already open never wipe the user's live edits.
   const openState = {
     visible,
     taskId: taskId ?? null,
     isEditing,
     baseDay,
-    draftKey: activeDraft ? activeDraft.savedAt : null,
   };
   const [prevOpenState, setPrevOpenState] = useState(openState);
   if (
@@ -247,6 +251,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       const next = buildInitialFormState();
       setOpenBaseValues(next.serverBase);
       setOpenSaveBaseValues(next.saveBase);
+      setOpenDraftSavedAt(next.fromDraftSavedAt);
       setText(next.nextText);
       setDismissedTokens([]);
       setManualPriority(next.nextManualPriority);
@@ -559,6 +564,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         },
         draftValues: changes,
         baseFields,
+        fromDraftSavedAt: openDraftSavedAt,
       };
     }
 

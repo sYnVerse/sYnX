@@ -42,6 +42,7 @@ export interface SubtaskEditMeta {
   };
   draftValues: TaskDraftValues;
   baseFields: TodoBaseFields;
+  fromDraftSavedAt?: number;
 }
 
 export interface SubtaskEditModalProps {
@@ -113,12 +114,21 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
         : serverBase.durationMinutes != null
           ? String(serverBase.durationMinutes)
           : "";
-    return { serverBase, saveBase, nextText, nextDurationText };
+    return {
+      serverBase,
+      saveBase,
+      fromDraftSavedAt: activeDraft?.savedAt,
+      nextText,
+      nextDurationText,
+    };
   };
 
   const [initialSetup] = useState(buildOpenValues);
   const [openBaseValues, setOpenBaseValues] = useState(initialSetup.serverBase);
   const [openSaveBaseValues, setOpenSaveBaseValues] = useState(initialSetup.saveBase);
+  const [openDraftSavedAt, setOpenDraftSavedAt] = useState<number | undefined>(
+    initialSetup.fromDraftSavedAt
+  );
   const [text, setText] = useState(initialSetup.nextText);
   const [durationText, setDurationText] = useState(initialSetup.nextDurationText);
   const [conflictChoices, setConflictChoices] = useState<
@@ -126,10 +136,7 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
   >({});
   const [saving, setSaving] = useState(false);
 
-  const openKey =
-    visible && subtask
-      ? `${subtask.id}:${activeDraft ? activeDraft.savedAt : "fresh"}`
-      : null;
+  const openKey = visible && subtask ? subtask.id : null;
   const [prevOpenKey, setPrevOpenKey] = useState<string | null>(openKey);
   if (openKey !== prevOpenKey) {
     setPrevOpenKey(openKey);
@@ -137,6 +144,7 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
       const next = buildOpenValues();
       setOpenBaseValues(next.serverBase);
       setOpenSaveBaseValues(next.saveBase);
+      setOpenDraftSavedAt(next.fromDraftSavedAt);
       setText(next.nextText);
       setDurationText(next.nextDurationText);
       setConflictChoices({});
@@ -297,6 +305,7 @@ export const SubtaskEditModal: React.FC<SubtaskEditModalProps> = ({
       },
       draftValues: changes,
       baseFields,
+      fromDraftSavedAt: openDraftSavedAt,
     };
 
     try {

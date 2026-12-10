@@ -26,7 +26,7 @@ import {
 
 export interface UseSubtaskMutationsOptions {
   onAddErrorRollback?: (previousText: string) => void;
-  onModalSaveSuccess?: (todo: TodoItem) => void;
+  onModalSaveSuccess?: (todo: TodoItem, meta?: ModalDraftSaveMeta) => void;
   onModalSaveError?: (error: unknown, meta: ModalDraftSaveMeta) => void;
 }
 
@@ -476,6 +476,12 @@ export function useSubtaskMutations(
       if (updatedTodo) {
         advanceTaskBaseline(subtaskBaselineByIdRef.current, vars.id, updatedTodo);
       }
+      if (vars.modalDraft && updatedTodo) {
+        options?.onModalSaveSuccess?.(updatedTodo, {
+          ...vars.modalDraft,
+          seq: context?.seq,
+        });
+      }
       if (context?.seq !== subtaskSeqByIdRef.current.get(vars.id)) return;
       const listId = context?.listId;
       if (listId && updatedTodo) {
@@ -489,59 +495,65 @@ export function useSubtaskMutations(
       if (listId && totalSubtaskInFlightRef.current <= 1) {
         queryClient.invalidateQueries({ queryKey: ["todos", listId] });
       }
-      if (vars.modalDraft && updatedTodo) {
-        options?.onModalSaveSuccess?.(updatedTodo);
-      }
     },
     onError: (e, vars, context) => {
       if (context?.skipped) return;
-      if (context?.seq !== subtaskSeqByIdRef.current.get(vars.id)) return;
+      const isLatestSeq = context?.seq === subtaskSeqByIdRef.current.get(vars.id);
       const listId = context?.listId;
       if (vars.modalDraft) {
+        const metaWithSeq: ModalDraftSaveMeta = {
+          ...vars.modalDraft,
+          seq: context?.seq,
+        };
         const response = (
           e as { response?: { status?: number; data?: unknown } } | undefined
         )?.response;
         if (response?.status === 409 && isVersionConflictPayload(response.data)) {
           const serverTodo = response.data.todo;
-          advanceTaskBaseline(subtaskBaselineByIdRef.current, vars.id, serverTodo);
-          if (listId) {
-            queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-              patchTodosCache(old, serverTodo.id, (item) => ({
-                ...item,
-                ...serverTodo,
-              }))
-            );
+          if (isLatestSeq) {
+            advanceTaskBaseline(subtaskBaselineByIdRef.current, vars.id, serverTodo);
+            if (listId) {
+              queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+                patchTodosCache(old, serverTodo.id, (item) => ({
+                  ...item,
+                  ...serverTodo,
+                }))
+              );
+            }
           }
           triggerErrorHaptic(hapticsEnabled);
-          options?.onModalSaveError?.(e, vars.modalDraft);
+          options?.onModalSaveError?.(e, metaWithSeq);
           return;
         }
         if (isNotFoundErrorPayload(response?.status, response?.data)) {
-          if (listId) {
+          if (isLatestSeq && listId) {
             queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
               removeSubtaskFromCache(old, vars.id)
             );
             queryClient.invalidateQueries({ queryKey: ["todos", listId] });
           }
           triggerErrorHaptic(hapticsEnabled);
-          options?.onModalSaveError?.(e, vars.modalDraft);
+          options?.onModalSaveError?.(e, metaWithSeq);
           return;
         }
-        const baseline = subtaskBaselineByIdRef.current.get(vars.id);
-        if (listId && baseline) {
-          restoreTodoInCache(queryClient, listId, vars.id, baseline);
-        }
-        if (listId) {
-          queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+        if (isLatestSeq) {
+          const baseline = subtaskBaselineByIdRef.current.get(vars.id);
+          if (listId && baseline) {
+            restoreTodoInCache(queryClient, listId, vars.id, baseline);
+          }
+          if (listId) {
+            queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+          }
         }
         triggerErrorHaptic(hapticsEnabled);
         if (options?.onModalSaveError) {
-          options.onModalSaveError(e, vars.modalDraft);
+          options.onModalSaveError(e, metaWithSeq);
         } else {
           showError(SAVE_FAILED_TOAST);
         }
         return;
       }
+      if (!isLatestSeq) return;
       const baseline = subtaskBaselineByIdRef.current.get(vars.id);
       if (listId && baseline) {
         restoreTodoInCache(queryClient, listId, vars.id, baseline);

@@ -1376,6 +1376,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   dirtyFields: editMeta.dirtyFields,
                   draftValues: editMeta.draftValues,
                   baseFields: editMeta.baseFields,
+                  fromDraftSavedAt: editMeta.fromDraftSavedAt,
                 },
               });
               return;
