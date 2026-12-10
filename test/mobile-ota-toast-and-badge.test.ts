@@ -319,7 +319,7 @@ const mocks = vi.hoisted(() => {
       invalidateQueries: vi.fn(),
       clear: vi.fn(),
     },
-    setLastActiveListId: vi.fn(async (_id: string | null) => {}),
+    setLastActiveListId: vi.fn(async () => {}),
     reactNative: {
       Platform: { OS: "android" },
       AppState: {

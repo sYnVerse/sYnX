@@ -577,7 +577,8 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       await vi.advanceTimersByTimeAsync(35_000);
       expect(createdSockets.filter((s) => s.url.includes("/sync/ws")).length).toBe(userSocketsBefore);
 
-      // New list + 3 failures when user channel returns 401 -> stops all and triggers onSessionRevoked
+      // Sign out and back in so the user socket reconnects fresh, then 3 failures probe 401 -> stops all and triggers onSessionRevoked
+      ctrl.setSession({ userId: null, listId: null });
       ctrl.setSession({ userId: "user-probe", listId: "shared-2" });
       await vi.advanceTimersByTimeAsync(0);
       const latestUser2 = () => [...createdSockets].reverse().find((s) => s.url.includes("/sync/ws"))!;
