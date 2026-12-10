@@ -255,6 +255,7 @@ export function useRealtimeSync({
   const revalidateRunnerRef = useRef<() => void>(() => {});
   const syncIndicatorRunnerRef = useRef<() => void>(() => {});
   const mountedRef = useRef(true);
+  const isUnmountedRef = useRef(false);
 
   useEffect(() => {
     revalidatorRef.current = revalidator;
@@ -378,13 +379,22 @@ export function useRealtimeSync({
     syncIndicatorRunnerRef.current = syncReconnectingIndicator;
   }, [runRevalidate, syncReconnectingIndicator]);
 
+  const scheduleSyncIndicator = useCallback(() => {
+    queueMicrotask(() => {
+      if (isUnmountedRef.current) return;
+      syncReconnectingIndicator();
+    });
+  }, [syncReconnectingIndicator]);
+
   useEffect(() => {
     mountedRef.current = true;
-    const listCtrl = listCtrlRef.current;
-    const userCtrl = userCtrlRef.current;
+    isUnmountedRef.current = false;
     if (typeof window === "undefined") {
       return () => {
         mountedRef.current = false;
+        isUnmountedRef.current = true;
+        closeChannel(listCtrlRef.current);
+        closeChannel(userCtrlRef.current);
       };
     }
     const handleOnline = () => setIsOnline(true);
@@ -393,6 +403,7 @@ export function useRealtimeSync({
     window.addEventListener("offline", handleOffline);
     return () => {
       mountedRef.current = false;
+      isUnmountedRef.current = true;
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       clearRevalidateTimer();
@@ -400,8 +411,8 @@ export function useRealtimeSync({
         clearTimeout(statusDelayTimerRef.current);
         statusDelayTimerRef.current = null;
       }
-      closeChannel(listCtrl);
-      closeChannel(userCtrl);
+      closeChannel(listCtrlRef.current);
+      closeChannel(userCtrlRef.current);
     };
   }, [clearRevalidateTimer]);
 
@@ -415,7 +426,7 @@ export function useRealtimeSync({
       closeChannel(staleUserCtrl);
       staleUserCtrl.downSinceMs = null;
       staleUserCtrl.terminated = false;
-      queueMicrotask(syncReconnectingIndicator);
+      scheduleSyncIndicator();
       return;
     }
 
@@ -493,9 +504,8 @@ export function useRealtimeSync({
       });
 
       ws.addEventListener("close", (event) => {
-        if (userCtrl.ws === ws) {
-          userCtrl.ws = null;
-        }
+        if (userCtrl.ws !== ws) return;
+        userCtrl.ws = null;
         stopChannelTimers(userCtrl);
         if (!effectActive) return;
 
@@ -528,7 +538,7 @@ export function useRealtimeSync({
       });
 
       ws.addEventListener("error", () => {
-        if (!effectActive) return;
+        if (!effectActive || userCtrl.ws !== ws) return;
         if (userCtrl.downSinceMs === null && !userCtrl.terminated) {
           userCtrl.downSinceMs = Date.now();
           syncReconnectingIndicator();
@@ -544,6 +554,9 @@ export function useRealtimeSync({
       } else if (document.visibilityState === "visible" && isVisibleAndOnline()) {
         resetChannelForResume(userCtrl);
         connectUserChannel();
+        if (!listSubscribeEnabledRef.current || !userCtrl.hasConnectedOnce) {
+          scheduleRevalidate();
+        }
       }
     };
 
@@ -569,7 +582,7 @@ export function useRealtimeSync({
       window.removeEventListener("online", handleOnline);
       closeChannel(userCtrl);
       userCtrl.downSinceMs = null;
-      queueMicrotask(syncReconnectingIndicator);
+      scheduleSyncIndicator();
     };
   }, [
     userSubscribeEnabled,
@@ -577,6 +590,7 @@ export function useRealtimeSync({
     clearRevalidateTimer,
     runRevalidate,
     scheduleRevalidate,
+    scheduleSyncIndicator,
     syncReconnectingIndicator,
   ]);
 
@@ -590,7 +604,7 @@ export function useRealtimeSync({
       closeChannel(staleListCtrl);
       staleListCtrl.downSinceMs = null;
       staleListCtrl.terminated = false;
-      queueMicrotask(syncReconnectingIndicator);
+      scheduleSyncIndicator();
       return;
     }
 
@@ -709,9 +723,8 @@ export function useRealtimeSync({
       });
 
       ws.addEventListener("close", (event) => {
-        if (listCtrl.ws === ws) {
-          listCtrl.ws = null;
-        }
+        if (listCtrl.ws !== ws) return;
+        listCtrl.ws = null;
         stopChannelTimers(listCtrl);
         if (!effectActive) return;
 
@@ -744,7 +757,7 @@ export function useRealtimeSync({
       });
 
       ws.addEventListener("error", () => {
-        if (!effectActive) return;
+        if (!effectActive || listCtrl.ws !== ws) return;
         if (listCtrl.downSinceMs === null && !listCtrl.terminated) {
           listCtrl.downSinceMs = Date.now();
           syncReconnectingIndicator();
@@ -783,7 +796,7 @@ export function useRealtimeSync({
       window.removeEventListener("online", handleOnline);
       closeChannel(listCtrl);
       listCtrl.downSinceMs = null;
-      queueMicrotask(syncReconnectingIndicator);
+      scheduleSyncIndicator();
     };
   }, [
     listSubscribeEnabled,
@@ -792,6 +805,7 @@ export function useRealtimeSync({
     clearRevalidateTimer,
     runRevalidate,
     scheduleRevalidate,
+    scheduleSyncIndicator,
     syncReconnectingIndicator,
   ]);
 
