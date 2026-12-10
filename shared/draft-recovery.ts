@@ -207,18 +207,15 @@ export function applyRecoveredDraftToValues(
       next.text = draft.draftValues.text;
     } else if (field === "priority" && draft.draftValues.priority !== undefined) {
       next.priority = draft.draftValues.priority;
-    } else if (
-      field === "reminderAt" &&
-      Object.prototype.hasOwnProperty.call(draft.draftValues, "reminderAt")
-    ) {
-      next.reminderAt = draft.draftValues.reminderAt ?? null;
+    } else if (field === "reminderAt" && draft.draftValues.reminderAt !== undefined) {
+      next.reminderAt = draft.draftValues.reminderAt;
     } else if (field === "recurrence" && draft.draftValues.recurrence !== undefined) {
-      next.recurrence = draft.draftValues.recurrence;
+      next.recurrence = normalizeRecurrence(draft.draftValues.recurrence || "none") ?? "none";
     } else if (
       field === "durationMinutes" &&
-      Object.prototype.hasOwnProperty.call(draft.draftValues, "durationMinutes")
+      draft.draftValues.durationMinutes !== undefined
     ) {
-      next.durationMinutes = draft.draftValues.durationMinutes ?? null;
+      next.durationMinutes = draft.draftValues.durationMinutes;
     }
   }
   return next;
@@ -253,14 +250,14 @@ export function resolveModalSaveBaseValues<T extends TaskDraftValues>(
       next.recurrence = draft.baseFields.recurrence;
     } else if (
       field === "reminderAt" &&
-      Object.prototype.hasOwnProperty.call(draft.baseFields, "reminderAt")
+      draft.baseFields.reminderAt !== undefined
     ) {
-      next.reminderAt = draft.baseFields.reminderAt ?? null;
+      next.reminderAt = draft.baseFields.reminderAt;
     } else if (
       field === "durationMinutes" &&
-      Object.prototype.hasOwnProperty.call(draft.baseFields, "durationMinutes")
+      draft.baseFields.durationMinutes !== undefined
     ) {
-      next.durationMinutes = draft.baseFields.durationMinutes ?? null;
+      next.durationMinutes = draft.baseFields.durationMinutes;
     }
   }
   return next;
@@ -282,12 +279,18 @@ export function getRecoveryToastMessage(
   return draft.isConflict ? CHANGED_ON_ANOTHER_DEVICE_TOAST : SAVE_FAILED_TOAST;
 }
 
+const DISALLOWED_MAP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function normalizeParsedDraftObject(
   parsed: Partial<RecoveredTaskDraft> | null | undefined,
   now: number,
   ttlMs: number
 ): { draft: RecoveredTaskDraft | null; expired: boolean } {
-  if (!parsed || typeof parsed !== "object") return { draft: null, expired: false };
+  if (!isPlainRecord(parsed)) return { draft: null, expired: false };
   if (parsed.version !== 1) return { draft: null, expired: false };
   if (
     parsed.kind !== "modal" &&
@@ -301,11 +304,19 @@ function normalizeParsedDraftObject(
   if (!Array.isArray(parsed.dirtyFields)) return { draft: null, expired: false };
   const dirtyFields = parsed.dirtyFields.filter(isEditableTodoField);
   if (dirtyFields.length === 0) return { draft: null, expired: false };
-  if (!parsed.draftValues || typeof parsed.draftValues !== "object") {
+  if (!isPlainRecord(parsed.draftValues)) {
+    return { draft: null, expired: false };
+  }
+  if (parsed.baseFields !== undefined && !isPlainRecord(parsed.baseFields)) {
     return { draft: null, expired: false };
   }
   if (typeof parsed.savedAt !== "number" || !Number.isFinite(parsed.savedAt)) {
     return { draft: null, expired: true };
+  }
+  const rawDraftValues = parsed.draftValues as TaskDraftValues;
+  const draftValues: TaskDraftValues = { ...rawDraftValues };
+  if (rawDraftValues.recurrence !== undefined) {
+    draftValues.recurrence = normalizeRecurrence(rawDraftValues.recurrence || "none") ?? "none";
   }
   const candidate: RecoveredTaskDraft = {
     version: 1,
@@ -316,19 +327,15 @@ function normalizeParsedDraftObject(
     isGuest: Boolean(parsed.isGuest),
     isSubtask: Boolean(parsed.isSubtask),
     dirtyFields,
-    draftValues: parsed.draftValues,
-    baseFields:
-      parsed.baseFields && typeof parsed.baseFields === "object"
-        ? parsed.baseFields
-        : {},
+    draftValues,
+    baseFields: isPlainRecord(parsed.baseFields) ? (parsed.baseFields as TodoBaseFields) : {},
     isConflict: Boolean(parsed.isConflict),
     conflictingFields: Array.isArray(parsed.conflictingFields)
       ? parsed.conflictingFields.filter(isEditableTodoField)
       : [],
-    serverTodo:
-      parsed.serverTodo && typeof parsed.serverTodo === "object"
-        ? parsed.serverTodo
-        : undefined,
+    serverTodo: isPlainRecord(parsed.serverTodo)
+      ? (parsed.serverTodo as unknown as TodoItem)
+      : undefined,
     savedAt: parsed.savedAt,
   };
   if (isRecoveredDraftExpired(candidate, now, ttlMs)) {
@@ -359,27 +366,36 @@ export function parseRecoveredTaskDraftMap(
   if (!raw || typeof raw !== "string") return { drafts: {}, pruned: false };
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!isPlainRecord(parsed)) {
       return { drafts: {}, pruned: true };
     }
-    const obj = parsed as Record<string, unknown>;
+    const obj = parsed;
     const rawMap =
-      obj.version === 1 && obj.drafts && typeof obj.drafts === "object" && !Array.isArray(obj.drafts)
-        ? (obj.drafts as Record<string, unknown>)
+      obj.version === 1 && isPlainRecord(obj.drafts)
+        ? obj.drafts
         : obj;
     const drafts: Record<string, RecoveredTaskDraft> = {};
     let pruned = false;
     for (const [key, entry] of Object.entries(rawMap)) {
+      if (DISALLOWED_MAP_KEYS.has(key)) {
+        pruned = true;
+        continue;
+      }
       const { draft } = normalizeParsedDraftObject(
         entry as Partial<RecoveredTaskDraft> | null | undefined,
         now,
         ttlMs
       );
-      if (!draft || draft.todoId !== key) {
+      if (!draft || draft.todoId !== key || DISALLOWED_MAP_KEYS.has(draft.todoId)) {
         pruned = true;
         continue;
       }
-      drafts[key] = draft;
+      Object.defineProperty(drafts, key, {
+        value: draft,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
     return { drafts, pruned };
   } catch {
@@ -410,16 +426,10 @@ function assignDraftFieldValue(
     target.priority = source.priority;
   } else if (field === "recurrence" && source.recurrence !== undefined) {
     target.recurrence = source.recurrence;
-  } else if (
-    field === "reminderAt" &&
-    Object.prototype.hasOwnProperty.call(source, "reminderAt")
-  ) {
-    target.reminderAt = source.reminderAt ?? null;
-  } else if (
-    field === "durationMinutes" &&
-    Object.prototype.hasOwnProperty.call(source, "durationMinutes")
-  ) {
-    target.durationMinutes = source.durationMinutes ?? null;
+  } else if (field === "reminderAt" && source.reminderAt !== undefined) {
+    target.reminderAt = source.reminderAt;
+  } else if (field === "durationMinutes" && source.durationMinutes !== undefined) {
+    target.durationMinutes = source.durationMinutes;
   }
 }
 
@@ -434,16 +444,10 @@ function assignBaseFieldValue(
     target.priority = source.priority;
   } else if (field === "recurrence" && source.recurrence !== undefined) {
     target.recurrence = source.recurrence;
-  } else if (
-    field === "reminderAt" &&
-    Object.prototype.hasOwnProperty.call(source, "reminderAt")
-  ) {
-    target.reminderAt = source.reminderAt ?? null;
-  } else if (
-    field === "durationMinutes" &&
-    Object.prototype.hasOwnProperty.call(source, "durationMinutes")
-  ) {
-    target.durationMinutes = source.durationMinutes ?? null;
+  } else if (field === "reminderAt" && source.reminderAt !== undefined) {
+    target.reminderAt = source.reminderAt;
+  } else if (field === "durationMinutes" && source.durationMinutes !== undefined) {
+    target.durationMinutes = source.durationMinutes;
   }
 }
 
@@ -489,6 +493,9 @@ export function mergeRecoveredTaskDrafts(
   newerDraft: RecoveredTaskDraft
 ): RecoveredTaskDraft {
   const newerSet = new Set<EditableTodoField>(newerDraft.dirtyFields);
+  const olderConflictSet = new Set<EditableTodoField>(
+    olderDraft.isConflict ? olderDraft.conflictingFields : []
+  );
   const mergedDirty: EditableTodoField[] = [...newerDraft.dirtyFields];
   for (const field of olderDraft.dirtyFields) {
     if (!newerSet.has(field)) {
@@ -499,20 +506,23 @@ export function mergeRecoveredTaskDrafts(
   const draftValues: TaskDraftValues = {};
   const baseFields: TodoBaseFields = {};
   for (const field of mergedDirty) {
-    const source = newerSet.has(field) ? newerDraft : olderDraft;
-    assignDraftFieldValue(draftValues, source.draftValues, field);
-    assignBaseFieldValue(baseFields, source.baseFields, field);
+    const valueSource = newerSet.has(field) ? newerDraft : olderDraft;
+    assignDraftFieldValue(draftValues, valueSource.draftValues, field);
+    // If an unresolved conflict already tracked this field and the newer save is a
+    // non-conflict (e.g. offline failure), keep the older baseline so conflict state stays intact.
+    const baseSource =
+      olderDraft.isConflict && !newerDraft.isConflict && olderConflictSet.has(field)
+        ? olderDraft
+        : valueSource;
+    assignBaseFieldValue(baseFields, baseSource.baseFields, field);
   }
 
-  const olderConflicts = olderDraft.isConflict
-    ? olderDraft.conflictingFields.filter((f) => !newerSet.has(f))
-    : [];
+  const olderConflicts = olderDraft.isConflict ? olderDraft.conflictingFields : [];
   const newerConflicts = newerDraft.isConflict ? newerDraft.conflictingFields : [];
-  const conflictingSet = new Set<EditableTodoField>([
-    ...newerConflicts,
-    ...olderConflicts,
-  ]);
-  const conflictingFields = Array.from(conflictingSet);
+  const conflictingFields = Array.from(
+    new Set<EditableTodoField>([...newerConflicts, ...olderConflicts])
+  );
+  const isConflict = olderDraft.isConflict || newerDraft.isConflict || conflictingFields.length > 0;
 
   let serverTodo = newerDraft.serverTodo ?? olderDraft.serverTodo;
   if (newerDraft.serverTodo && olderDraft.serverTodo) {
@@ -527,9 +537,9 @@ export function mergeRecoveredTaskDrafts(
     dirtyFields: mergedDirty,
     draftValues,
     baseFields,
-    isConflict: conflictingFields.length > 0,
+    isConflict,
     conflictingFields,
-    serverTodo: conflictingFields.length > 0 ? serverTodo : undefined,
+    serverTodo: isConflict ? serverTodo : undefined,
     savedAt: Math.max(olderDraft.savedAt, newerDraft.savedAt),
   };
 }

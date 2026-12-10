@@ -9,9 +9,14 @@ import {
   SIGN_OUT_UNSAVED_TITLE,
   TASK_DELETED_TOAST,
   USE_LATEST_LABEL,
+  applyRecoveredDraftToValues,
   formatSignOutDraftWarning,
   getRecoveredDraftScope,
   getRecoveredDraftStorageKey,
+  mergeRecoveredTaskDrafts,
+  parseRecoveredTaskDraft,
+  parseRecoveredTaskDraftMap,
+  type RecoveredTaskDraft,
   type TodoItem,
 } from "../shared";
 
@@ -1685,5 +1690,142 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
 
     expect(mocks.toasts).toHaveLength(initialToastCount + 1);
     expect(mocks.toasts[initialToastCount].message).toBe(SAVE_FAILED_TOAST);
+  });
+
+  it("preserves unresolved conflict state across non-conflict merges, normalizes recurrence, skips undefined fields, and rejects arrays/proto keys", () => {
+    const serverV5: TodoItem = {
+      ...baseTask,
+      id: "todo-conf",
+      listId: "list-1",
+      text: "Server v5 text",
+      priority: "high",
+      version: 5,
+    };
+    const olderConflict: RecoveredTaskDraft = {
+      version: 1,
+      kind: "modal",
+      todoId: "todo-conf",
+      listId: "list-1",
+      dirtyFields: ["text", "priority"],
+      draftValues: { text: "My v1 text", priority: "low" },
+      baseFields: { text: "Base v1", priority: "none" },
+      isConflict: true,
+      conflictingFields: ["text", "priority"],
+      serverTodo: serverV5,
+      savedAt: 1000,
+    };
+    const newerOfflineEdit: RecoveredTaskDraft = {
+      version: 1,
+      kind: "modal",
+      todoId: "todo-conf",
+      listId: "list-1",
+      dirtyFields: ["text"],
+      draftValues: { text: "My newer offline text" },
+      baseFields: { text: "Stale v2" },
+      isConflict: false,
+      conflictingFields: [],
+      serverTodo: { ...serverV5, version: 2, text: "Stale v2" },
+      savedAt: 2000,
+    };
+
+    const merged = mergeRecoveredTaskDrafts(olderConflict, newerOfflineEdit);
+    expect(merged.isConflict).toBe(true);
+    expect(merged.conflictingFields).toEqual(["text", "priority"]);
+    expect(merged.serverTodo?.version).toBe(5);
+    expect(merged.draftValues).toEqual({
+      text: "My newer offline text",
+      priority: "low",
+    });
+    expect(merged.baseFields).toEqual({
+      text: "Base v1",
+      priority: "none",
+    });
+
+    // applyRecoveredDraftToValues normalizes recurrence and ignores undefined reminderAt/durationMinutes
+    const serverValues = {
+      text: "Original",
+      priority: "medium" as const,
+      reminderAt: 1_800_000_000_000,
+      recurrence: "weekly" as const,
+      durationMinutes: 45,
+    };
+    const appliedUndefined = applyRecoveredDraftToValues(serverValues, {
+      dirtyFields: ["reminderAt", "durationMinutes", "recurrence"],
+      draftValues: {
+        reminderAt: undefined,
+        durationMinutes: undefined,
+        recurrence: "DAILY" as any,
+      },
+    });
+    expect(appliedUndefined.reminderAt).toBe(1_800_000_000_000);
+    expect(appliedUndefined.durationMinutes).toBe(45);
+    expect(appliedUndefined.recurrence).toBe("daily");
+
+    // Explicit null still clears reminderAt / durationMinutes, and empty recurrence canonicalizes to "none"
+    const appliedCleared = applyRecoveredDraftToValues(serverValues, {
+      dirtyFields: ["reminderAt", "durationMinutes", "recurrence"],
+      draftValues: {
+        reminderAt: null,
+        durationMinutes: null,
+        recurrence: "" as any,
+      },
+    });
+    expect(appliedCleared.reminderAt).toBeNull();
+    expect(appliedCleared.durationMinutes).toBeNull();
+    expect(appliedCleared.recurrence).toBe("none");
+
+    // parseRecoveredTaskDraft normalizes recurrence and rejects array draftValues / baseFields
+    const now = Date.now();
+    const validRaw = JSON.stringify({
+      version: 1,
+      kind: "modal",
+      todoId: "todo-rec",
+      listId: "list-1",
+      dirtyFields: ["recurrence"],
+      draftValues: { recurrence: "WEEKLY" },
+      baseFields: { recurrence: "none" },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: now,
+    });
+    const parsedValid = parseRecoveredTaskDraft(validRaw, now);
+    expect(parsedValid?.draftValues.recurrence).toBe("weekly");
+
+    expect(
+      parseRecoveredTaskDraft(
+        JSON.stringify({
+          version: 1,
+          kind: "modal",
+          todoId: "todo-bad",
+          listId: "list-1",
+          dirtyFields: ["text"],
+          draftValues: [],
+          savedAt: now,
+        }),
+        now
+      )
+    ).toBeNull();
+    expect(
+      parseRecoveredTaskDraft(
+        JSON.stringify({
+          version: 1,
+          kind: "modal",
+          todoId: "todo-bad2",
+          listId: "list-1",
+          dirtyFields: ["text"],
+          draftValues: { text: "ok" },
+          baseFields: [],
+          savedAt: now,
+        }),
+        now
+      )
+    ).toBeNull();
+
+    // parseRecoveredTaskDraftMap guards against __proto__ / constructor / prototype keys
+    const mapPayload = `{"version":1,"drafts":{"__proto__":{"version":1,"kind":"modal","todoId":"__proto__","listId":"list-1","dirtyFields":["text"],"draftValues":{"text":"evil"},"savedAt":${now}},"constructor":{"version":1,"kind":"modal","todoId":"constructor","listId":"list-1","dirtyFields":["text"],"draftValues":{"text":"evil"},"savedAt":${now}},"prototype":{"version":1,"kind":"modal","todoId":"prototype","listId":"list-1","dirtyFields":["text"],"draftValues":{"text":"evil"},"savedAt":${now}},"todo-rec":${validRaw}}}`;
+    const parsedMap = parseRecoveredTaskDraftMap(mapPayload, now);
+    expect(parsedMap.pruned).toBe(true);
+    expect(Object.keys(parsedMap.drafts)).toEqual(["todo-rec"]);
+    expect(({} as Record<string, unknown>).draftValues).toBeUndefined();
   });
 });
