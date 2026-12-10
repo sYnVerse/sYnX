@@ -29,6 +29,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Fixed rare multi-device issues where undoing a repeating task, reordering a list, or starting a timer could conflict with changes made on another device.",
       },
+      {
+        type: "FIX",
+        text: "Switching accounts now refreshes the target account's session before switching and ignores stale token updates from the previous account, so switching no longer reverts to the old account and shows a notice if it fails.",
+      },
     ],
   },
   {
