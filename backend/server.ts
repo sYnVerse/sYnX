@@ -22,6 +22,7 @@ import { pruneOldListActivity } from "./services/list-activity.server";
 import { pruneVoidedTaskCompletions } from "./services/to-do-manager";
 import { pruneExpiredAuthSessions } from "./services/auth-sessions.server";
 import { phoneCarrierGatewayDomain } from "@synx/shared/phone-carriers";
+import { REMINDER_NOTIFICATION_CATEGORY } from "@synx/shared";
 import { handleApiRequest } from "./api/router";
 
 export { ListSyncDO } from "./durable-objects/list-sync-do";
@@ -267,7 +268,7 @@ export default {
             promises.push(
               sendFCMPushNotification(
                 device.token,
-                buildDueReminderFcmPayload(reminder, listTitle),
+                buildDueReminderFcmPayload(reminder, listTitle, REMINDER_NOTIFICATION_CATEGORY),
                 env
               )
             );

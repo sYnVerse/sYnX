@@ -7,6 +7,7 @@ import {
 } from "../mobile/src/services/widgetPreferences";
 
 const mocks = vi.hoisted(() => {
+  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
   const asyncMap = new Map<string, string>();
   const widgetSnapshots = new Map<string, Record<string, unknown>>();
 
@@ -141,6 +142,10 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
   getTaskSortPreferences: vi.fn(() => ({ appDefault: "created", overrides: {} })),
   loadTaskSortPreferences: vi.fn(async () => undefined),
   subscribeTaskSortPreferences: vi.fn(() => () => undefined),
+}));
+vi.mock("../mobile/src/services/offlineOutbox", () => ({
+  reconcileOutboxOutcomes: vi.fn(async () => {}),
+  replayOutboxOp: vi.fn(async (op: unknown) => ({ op, status: "applied" })),
 }));
 
 import currentListWidgetHandle from "../mobile/src/widgets/CurrentListWidget";

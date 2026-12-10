@@ -79,12 +79,13 @@ export async function getDueReminderRecipients(db: D1Database, now: number): Pro
 /** Builds the FCM notification payload dispatched by the reminder cron. */
 export function buildDueReminderFcmPayload(
   reminder: Pick<DueReminderRow, "id" | "listId" | "userId" | "text" | "reminderAt" | "recurrence">,
-  listTitle: string
+  listTitle: string,
+  categoryId: string = REMINDER_NOTIFICATION_CATEGORY
 ) {
   return {
     title: listTitle,
     body: reminder.text,
-    categoryId: REMINDER_NOTIFICATION_CATEGORY,
+    categoryId,
     data: {
       todoId: reminder.id,
       listId: reminder.listId,
