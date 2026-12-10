@@ -20,6 +20,10 @@ import {
 import { handleApiRequest } from "../backend/api/router";
 import { cloudflareContext } from "../backend/services/context.server";
 import * as authServer from "../backend/services/auth.server";
+import {
+  AUTH_SESSION_COOKIE,
+  AUTH_SESSION_ID_COOKIE,
+} from "../backend/services/auth-cookies.server";
 import { finalizeWorkerResponse } from "../backend/services/worker-response.server";
 import { createAuthSession } from "../backend/services/auth-sessions.server";
 import { MAX_USER_CHANNEL_FANOUT } from "../backend/services/list-sync-broadcast.server";
@@ -29,6 +33,7 @@ import {
   installWebSyncFetchHeader,
 } from "../web/app/features/list/realtime-client-id";
 import { resolveWebSyncStatusText } from "../web/app/features/list/hooks/useRealtimeSync";
+import { action as logoutAction, loader as logoutLoader } from "../web/app/routes/logout";
 
 function createProvider(options?: {
   waitUntilCalls?: Promise<unknown>[];
@@ -138,6 +143,7 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       db.prepare("DELETE FROM pending_delete_requests WHERE list_id IN (?, ?)").bind(listId, privateListId),
       db.prepare("DELETE FROM shared_list_access WHERE list_id IN (?, ?)").bind(listId, privateListId),
       db.prepare("DELETE FROM list_archives WHERE list_id IN (?, ?)").bind(listId, privateListId),
+      db.prepare("DELETE FROM list_activity WHERE list_id IN (?, ?)").bind(listId, privateListId),
       db.prepare("DELETE FROM todos WHERE list_id IN (?, ?)").bind(listId, privateListId),
       db.prepare("DELETE FROM lists WHERE id IN (?, ?)").bind(listId, privateListId),
       db.prepare("DELETE FROM auth_session_tokens WHERE user_id IN (?, ?)").bind(ownerId, collabId),
@@ -805,6 +811,427 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
               .bind(vid, listId)
           )
         );
+      }
+    });
+
+    it("covers all remaining Stage 2 API v1 mutation routes and logout.tsx WS session revocation", async () => {
+      // Connect ownerUser, collabUser, and collabList sockets
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-owner",
+      });
+      const ownerUserEv = collectSocketEvents(
+        trackSocket(
+          (
+            await handleApiRequest(
+              new Request("https://synx.christran.io/api/v1/sync/ws?clientId=owner-u", {
+                headers: { Upgrade: "websocket" },
+              }),
+              createProvider()
+            )
+          )?.webSocket
+        )
+      );
+      await ownerUserEv.waitForMessage((m) => m.includes('"connected"'));
+
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: collabId,
+        email: `${collabId}@example.com`,
+        token: "tok-collab",
+      });
+      const collabUserEv = collectSocketEvents(
+        trackSocket(
+          (
+            await handleApiRequest(
+              new Request("https://synx.christran.io/api/v1/sync/ws?clientId=collab-u", {
+                headers: { Upgrade: "websocket" },
+              }),
+              createProvider()
+            )
+          )?.webSocket
+        )
+      );
+      await collabUserEv.waitForMessage((m) => m.includes('"connected"'));
+
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: collabId,
+        email: `${collabId}@example.com`,
+        token: "tok-collab",
+      });
+      const collabListEv = collectSocketEvents(
+        trackSocket(
+          (
+            await handleApiRequest(
+              new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws?clientId=collab-l`, {
+                headers: { Upgrade: "websocket" },
+              }),
+              createProvider()
+            )
+          )?.webSocket
+        )
+      );
+      await collabListEv.waitForMessage((m) => m.includes('"connected"'));
+
+      const ownerAuth = { userId: ownerId, email: `${ownerId}@example.com`, token: "tok-owner" };
+      const collabAuth = { userId: collabId, email: `${collabId}@example.com`, token: "tok-collab" };
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValue(ownerAuth);
+
+      const waitUntilCalls: Promise<unknown>[] = [];
+      let createdNewListId = "";
+      let tempSharedListId = "";
+      try {
+        // 1. POST /api/v1/lists -> user channel receives list_created
+        const createListRes = await handleApiRequest(
+          new Request("https://synx.christran.io/api/v1/lists", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+            body: JSON.stringify({ name: "Stage 2 Created List" }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(createListRes?.status).toBe(201);
+        createdNewListId = ((await createListRes!.json()) as { list: { id: string } }).list.id;
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await ownerUserEv.waitForMessage((m) => m.includes('"list_created"')))
+        ).toMatchObject({ type: "lists_changed", listId: createdNewListId, reason: "list_created" });
+
+        // 2. POST & DELETE /api/v1/lists/:id/archive -> user channel receives list_archived true & false
+        const archRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/lists/${createdNewListId}/archive`, {
+            method: "POST",
+            headers: { [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(archRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await ownerUserEv.waitForMessage((m) => m.includes('"archived":true')))
+        ).toMatchObject({ type: "list_archived", listId: createdNewListId, archived: true });
+
+        const unarchRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/lists/${createdNewListId}/archive`, {
+            method: "DELETE",
+            headers: { [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(unarchRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await ownerUserEv.waitForMessage((m) => m.includes('"archived":false')))
+        ).toMatchObject({ type: "list_archived", listId: createdNewListId, archived: false });
+
+        // 3. DELETE /api/v1/lists/:id/shared -> collaborator receives shared_list_removed
+        tempSharedListId = "list-temp-shared-remove";
+        await db.batch([
+          db
+            .prepare("INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, 'Shared Rm', ?, 'public_edit', ?)")
+            .bind(tempSharedListId, ownerId, Date.now()),
+          db
+            .prepare("INSERT INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
+            .bind(collabId, tempSharedListId, Date.now()),
+        ]);
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce(collabAuth);
+        const rmSharedRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/lists/${tempSharedListId}/shared`, {
+            method: "DELETE",
+            headers: { [X_SYNX_CLIENT_ID_HEADER]: "collab-web" },
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(rmSharedRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabUserEv.waitForMessage((m) => m.includes('"shared_list_removed"')))
+        ).toMatchObject({ type: "lists_changed", listId: tempSharedListId, reason: "shared_list_removed" });
+
+        // 4. toggle, undo-repeat, start, cancel start, reorder, clear-completed, and delete-requests on listId
+        const manager = new TodoManager(db, listId);
+        const rep = await manager.create("Repeat API", "none", Date.now() + 60_000, undefined, "daily", 10, ownerId);
+        const plain = await manager.create("Plain API", "none", undefined, undefined, "none", 15, ownerId);
+        const done = await manager.create("Done API", "none", undefined, undefined, "none", null, ownerId);
+        await manager.setCompleted(done.id, true, { userId: ownerId, isOwner: true });
+
+        // toggle
+        const toggleRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${rep.id}/toggle`, {
+            method: "POST",
+            headers: { [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(toggleRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"task_completed"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "task_completed" });
+
+        // undo-repeat
+        const undoRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${rep.id}/undo-repeat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+            body: JSON.stringify({}),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(undoRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"task_uncompleted"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "task_uncompleted" });
+
+        // start & cancel start
+        const startRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${plain.id}/start`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+            body: JSON.stringify({ startedAt: Date.now() }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(startRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"task_started"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "task_started" });
+
+        const cancelStartRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${plain.id}/start`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+            body: JSON.stringify({ action: "cancel" }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(cancelStartRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"task_start_canceled"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "task_start_canceled" });
+
+        // reorder
+        const reorderRes = await handleApiRequest(
+          new Request("https://synx.christran.io/api/v1/todos/reorder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+            body: JSON.stringify({ listId, orderedIds: [plain.id, rep.id] }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(reorderRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"tasks_reordered"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "tasks_reordered" });
+
+        // clear-completed
+        const clearRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/clear-completed?listId=${listId}`, {
+            method: "POST",
+            headers: { [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(clearRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"clear_completed"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "clear_completed" });
+
+        // delete-requests: collaborator requests task delete -> owner declines -> requests again -> owner approves -> collaborator requests list delete -> owner approves (4404 close)
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce(collabAuth);
+        const reqDel1 = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${plain.id}`, { method: "DELETE" }),
+          createProvider({ waitUntilCalls })
+        );
+        const reqDel1Body = (await reqDel1!.json()) as { requestId: string };
+        await Promise.all(waitUntilCalls.splice(0));
+        await ownerUserEv.waitForMessage((m) => m.includes('"delete_requests_changed"'));
+
+        const declineRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/delete-requests/${reqDel1Body.requestId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision: "decline" }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(declineRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"delete_declined"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "delete_declined" });
+
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce(collabAuth);
+        const reqDel2 = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${plain.id}`, { method: "DELETE" }),
+          createProvider({ waitUntilCalls })
+        );
+        const reqDel2Body = (await reqDel2!.json()) as { requestId: string };
+        await Promise.all(waitUntilCalls.splice(0));
+
+        const approveTaskRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/delete-requests/${reqDel2Body.requestId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision: "approve" }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(approveTaskRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(
+          JSON.parse(await collabListEv.waitForMessage((m) => m.includes('"delete_approved"')))
+        ).toMatchObject({ type: "list_updated", listId, reason: "delete_approved" });
+
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce(collabAuth);
+        const reqListDel = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/lists/${listId}`, { method: "DELETE" }),
+          createProvider({ waitUntilCalls })
+        );
+        const reqListDelBody = (await reqListDel!.json()) as { requestId: string };
+        await Promise.all(waitUntilCalls.splice(0));
+
+        const approveListRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/delete-requests/${reqListDelBody.requestId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision: "approve" }),
+          }),
+          createProvider({ waitUntilCalls })
+        );
+        expect(approveListRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect((await collabListEv.closedPromise).code).toBe(SYNC_WS_CLOSE_NOT_FOUND);
+        expect(collabListEv.messages.some((m) => m.includes('"list_deleted"'))).toBe(true);
+
+        // 5. logout.tsx action (POST ?local=true) & loader (GET ?local=true) revoke WS sessions on both user: and list: DOs
+        const sidPost = await createAuthSession(db, {
+          userId: ownerId,
+          source: "web",
+          accessToken: "web-tok-post",
+        });
+        const sidGet = await createAuthSession(db, {
+          userId: ownerId,
+          source: "web",
+          accessToken: "web-tok-get",
+        });
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+          userId: ownerId,
+          email: `${ownerId}@example.com`,
+          token: "web-tok-post",
+        });
+        const postUserEv = collectSocketEvents(
+          trackSocket(
+            (
+              await handleApiRequest(
+                new Request("https://synx.christran.io/api/v1/sync/ws?clientId=web-post-u", {
+                  headers: { Upgrade: "websocket", Cookie: `${AUTH_SESSION_ID_COOKIE}=${sidPost}` },
+                }),
+                createProvider()
+              )
+            )?.webSocket
+          )
+        );
+        await postUserEv.waitForMessage((m) => m.includes('"connected"'));
+
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+          userId: ownerId,
+          email: `${ownerId}@example.com`,
+          token: "web-tok-post",
+        });
+        const postListEv = collectSocketEvents(
+          trackSocket(
+            (
+              await handleApiRequest(
+                new Request(`https://synx.christran.io/api/v1/lists/${privateListId}/ws?clientId=web-post-l`, {
+                  headers: { Upgrade: "websocket", Cookie: `${AUTH_SESSION_ID_COOKIE}=${sidPost}` },
+                }),
+                createProvider()
+              )
+            )?.webSocket
+          )
+        );
+        await postListEv.waitForMessage((m) => m.includes('"connected"'));
+
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+          userId: ownerId,
+          email: `${ownerId}@example.com`,
+          token: "web-tok-get",
+        });
+        const getUserEv = collectSocketEvents(
+          trackSocket(
+            (
+              await handleApiRequest(
+                new Request("https://synx.christran.io/api/v1/sync/ws?clientId=web-get-u", {
+                  headers: { Upgrade: "websocket", Cookie: `${AUTH_SESSION_ID_COOKIE}=${sidGet}` },
+                }),
+                createProvider()
+              )
+            )?.webSocket
+          )
+        );
+        await getUserEv.waitForMessage((m) => m.includes('"connected"'));
+
+        vi.spyOn(authServer, "verifyAccessToken").mockResolvedValueOnce({
+          userId: ownerId,
+          email: `${ownerId}@example.com`,
+          token: "web-tok-post",
+        });
+        const logoutWait1: Promise<unknown>[] = [];
+        await logoutAction({
+          request: new Request("https://synx.christran.io/logout?local=true", {
+            method: "POST",
+            headers: {
+              Cookie: `${AUTH_SESSION_COOKIE}=web-tok-post; ${AUTH_SESSION_ID_COOKIE}=${sidPost}`,
+            },
+          }),
+          params: {},
+          context: createProvider({ waitUntilCalls: logoutWait1 }),
+        } as unknown as Parameters<typeof logoutAction>[0]);
+        await Promise.all(logoutWait1);
+
+        expect((await postUserEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
+        expect((await postListEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(getUserEv.getClosed()).toBeNull();
+
+        vi.spyOn(authServer, "verifyAccessToken").mockResolvedValueOnce({
+          userId: ownerId,
+          email: `${ownerId}@example.com`,
+          token: "web-tok-get",
+        });
+        const logoutWait2: Promise<unknown>[] = [];
+        await logoutLoader({
+          request: new Request("https://synx.christran.io/logout?local=true", {
+            headers: {
+              Cookie: `${AUTH_SESSION_COOKIE}=web-tok-get; ${AUTH_SESSION_ID_COOKIE}=${sidGet}`,
+            },
+          }),
+          params: {},
+          context: createProvider({ waitUntilCalls: logoutWait2 }),
+        } as unknown as Parameters<typeof logoutLoader>[0]);
+        await Promise.all(logoutWait2);
+        expect((await getUserEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
+      } finally {
+        const cleanupIds = [createdNewListId, tempSharedListId].filter(Boolean);
+        if (cleanupIds.length > 0) {
+          for (const id of cleanupIds) {
+            await db.batch([
+              db.prepare("DELETE FROM task_completions WHERE list_id = ?").bind(id),
+              db.prepare("DELETE FROM pending_delete_requests WHERE list_id = ?").bind(id),
+              db.prepare("DELETE FROM list_archives WHERE list_id = ?").bind(id),
+              db.prepare("DELETE FROM list_activity WHERE list_id = ?").bind(id),
+              db.prepare("DELETE FROM shared_list_access WHERE list_id = ?").bind(id),
+              db.prepare("DELETE FROM todos WHERE list_id = ?").bind(id),
+              db.prepare("DELETE FROM lists WHERE id = ?").bind(id),
+            ]);
+          }
+        }
       }
     });
   });
