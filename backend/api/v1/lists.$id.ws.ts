@@ -11,6 +11,7 @@ import {
 } from "../../services/guest-access.server";
 import { parseGuestSessionCookie } from "../../services/auth-cookies.server";
 import { SYNC_INTERNAL_HEADERS } from "../../durable-objects/list-sync-do";
+import { cloneSanitizedSyncUpgradeHeaders } from "../../services/list-sync-broadcast.server";
 import { X_SYNX_CLIENT_ID_HEADER } from "@synx/shared";
 
 /**
@@ -85,7 +86,7 @@ export async function loader({ request, params, context }: ApiRouteArgs<{ id: st
     "";
   const lastSeenRevision = url.searchParams.get("lastSeenRevision")?.trim() || "";
 
-  const headers = new Headers(request.headers);
+  const headers = cloneSanitizedSyncUpgradeHeaders(request.headers);
   headers.set(SYNC_INTERNAL_HEADERS.channel, "list");
   headers.set(SYNC_INTERNAL_HEADERS.listId, listId);
   headers.set(SYNC_INTERNAL_HEADERS.userId, viewerUserId);

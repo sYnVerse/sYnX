@@ -34,6 +34,20 @@ export function getListSyncStub(
 }
 
 /**
+ * Clones incoming WebSocket upgrade headers while stripping any spoofed internal
+ * `X-Sync-*` headers before the Worker attaches verified metadata for `ListSyncDO`.
+ */
+export function cloneSanitizedSyncUpgradeHeaders(incoming: Headers): Headers {
+  const headers = new Headers(incoming);
+  for (const name of [...headers.keys()]) {
+    if (name.toLowerCase().startsWith("x-sync-")) {
+      headers.delete(name);
+    }
+  }
+  return headers;
+}
+
+/**
  * Extracts `X-sYnX-Client-Id` header or optional `clientId` form field from an incoming mutation request
  * so the acting client tab/app can skip redundant self-echoes.
  */
@@ -299,6 +313,33 @@ export function broadcastUserEvent(
   runInWaitUntil(ctx, userStub.broadcastUser(event));
 }
 
+async function listUserSyncListIds(db: D1Database, userId: string): Promise<string[]> {
+  const ids = new Set<string>();
+  try {
+    const owned = await db
+      .prepare("SELECT id FROM lists WHERE owner_id = ?")
+      .bind(userId)
+      .all<{ id: string }>();
+    for (const row of owned.results || []) {
+      if (row.id) ids.add(row.id);
+    }
+  } catch (err) {
+    console.error("[ListSync] Failed to query user owned lists on session revoke:", err);
+  }
+  try {
+    const shared = await db
+      .prepare("SELECT list_id FROM shared_list_access WHERE user_id = ?")
+      .bind(userId)
+      .all<{ list_id: string }>();
+    for (const row of shared.results || []) {
+      if (row.list_id) ids.add(row.list_id);
+    }
+  } catch (err) {
+    console.error("[ListSync] Failed to query user shared lists on session revoke:", err);
+  }
+  return [...ids];
+}
+
 export function broadcastSessionRevoked(
   ctx: WaitUntilContext,
   env: SyncEnv,
@@ -306,7 +347,30 @@ export function broadcastSessionRevoked(
   options?: { sessionId?: string | null; reason?: string }
 ): void {
   if (!env?.LIST_SYNC_DO || !userId) return;
-  const userStub = getListSyncStub(env, `user:${userId}`);
-  if (!userStub) return;
-  runInWaitUntil(ctx, userStub.revokeSession(options));
+
+  runInWaitUntil(
+    ctx,
+    (async () => {
+      const revokeArgs = {
+        userId,
+        sessionId: options?.sessionId ?? null,
+        reason: options?.reason,
+      };
+      const tasks: Promise<unknown>[] = [];
+      const userStub = getListSyncStub(env, `user:${userId}`);
+      if (userStub) {
+        tasks.push(userStub.revokeSession(revokeArgs));
+      }
+      if (env.DB) {
+        const listIds = await listUserSyncListIds(env.DB, userId);
+        for (const listId of listIds) {
+          const listStub = getListSyncStub(env, `list:${listId}`);
+          if (listStub) {
+            tasks.push(listStub.revokeSession(revokeArgs));
+          }
+        }
+      }
+      await Promise.allSettled(tasks);
+    })()
+  );
 }

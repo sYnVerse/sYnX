@@ -240,14 +240,22 @@ export class ListSyncDO extends DurableObject<Env> {
     }
   }
 
-  async revokeSession(input?: { sessionId?: string | null; reason?: string }): Promise<void> {
+  async revokeSession(input?: {
+    userId?: string | null;
+    sessionId?: string | null;
+    reason?: string;
+  }): Promise<void> {
     const payload = JSON.stringify({ type: "session_revoked" } satisfies UserChannelServerEvent);
     const reason = input?.reason || "Session revoked";
     const targetSessionId = input?.sessionId || null;
+    const targetUserId = input?.userId || null;
 
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
-      if (targetSessionId && attachment?.sessionId && attachment.sessionId !== targetSessionId) {
+      if (targetUserId && (attachment?.isGuest || attachment?.userId !== targetUserId)) {
+        continue;
+      }
+      if (targetSessionId && attachment?.sessionId !== targetSessionId) {
         continue;
       }
       safeSend(ws, payload);

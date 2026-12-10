@@ -4,6 +4,7 @@ import { getRequestApiAuth } from "../../services/auth-context.server";
 import { isLocalTestToken, parseSessionIdCookie } from "../../services/auth.server";
 import { checkAccessTokenSession } from "../../services/auth-sessions.server";
 import { SYNC_INTERNAL_HEADERS } from "../../durable-objects/list-sync-do";
+import { cloneSanitizedSyncUpgradeHeaders } from "../../services/list-sync-broadcast.server";
 import { X_SYNX_CLIENT_ID_HEADER } from "@synx/shared";
 
 /**
@@ -47,7 +48,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
     url.searchParams.get("clientId")?.trim() ||
     "";
 
-  const headers = new Headers(request.headers);
+  const headers = cloneSanitizedSyncUpgradeHeaders(request.headers);
   headers.set(SYNC_INTERNAL_HEADERS.channel, "user");
   headers.set(SYNC_INTERNAL_HEADERS.userId, user.userId);
   headers.set(SYNC_INTERNAL_HEADERS.isGuest, "0");
