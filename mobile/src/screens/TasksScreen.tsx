@@ -590,6 +590,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     recoveredDraft,
     recoveredDrafts,
     clearDraft: clearModalDraft,
+    notifyReopenedModalClosed,
     handleModalSaveSuccess,
     handleModalSaveError,
   } = useModalDraftRecovery({
@@ -1356,7 +1357,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         initialReminderAt={editingTask?.reminderAt}
         recoveredDraft={editingTask ? (recoveredDrafts[editingTask.id] ?? null) : null}
         onDiscardDraft={() => editingTask && clearModalDraft(editingTask.id)}
-        onClose={() => setEditingTask(null)}
+        onClose={() => {
+          const closedId = editingTask?.id;
+          setEditingTask(null);
+          notifyReopenedModalClosed(closedId);
+        }}
         onSave={(updated, editMeta) => {
           if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
             if (editMeta) {
@@ -1402,7 +1407,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onModalSaveSuccess={handleModalSaveSuccess}
         onModalSaveError={handleModalSaveError}
         onDiscardDraft={clearModalDraft}
-        onClose={() => setSelectedTaskForBreakdown(null)}
+        onSubtaskModalClose={notifyReopenedModalClosed}
+        onClose={() => {
+          setSelectedTaskForBreakdown(null);
+          notifyReopenedModalClosed();
+        }}
       />
 
       <ListOptionsModal

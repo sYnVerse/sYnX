@@ -44,7 +44,12 @@ const mocks = vi.hoisted(() => {
   const toasts: Array<{
     message: string;
     tone?: string;
-    options?: { id?: string; actions?: Array<{ label: string; onPress: () => void; testID?: string }>; durationMs?: number | null };
+    options?: {
+      id?: string;
+      actions?: Array<{ label: string; onPress: () => void; testID?: string }>;
+      durationMs?: number | null;
+      onClose?: () => void;
+    };
   }> = [];
 
   const showToast = vi.fn((message: string, tone?: string, options?: any) => {
@@ -1474,14 +1479,19 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(mocks.toasts).toHaveLength(1);
     expect(mocks.toasts[0].message).toBe(SAVE_FAILED_TOAST);
 
-    // Tapping Reopen on task1 opens task1 AND promotes task2's toast immediately
+    // Tapping Reopen on task1 opens task1 and holds task2 until the reopened modal closes
     mocks.toasts[0].options!.actions!.find((a) => a.label === "Reopen")!.onPress();
     rerender();
     expect(reopenedIds).toEqual(["todo-q1"]);
+    expect(mocks.toasts).toHaveLength(1);
+
+    // Closing the reopened modal promotes task2's queued toast
+    recoveryApi.notifyReopenedModalClosed("todo-q1");
+    rerender();
     expect(mocks.toasts).toHaveLength(2);
     expect(mocks.toasts[1].message).toBe(SAVE_FAILED_TOAST);
 
-    // If task2 was deleted before Reopen is tapped -> shows TASK_DELETED_TOAST and does NOT overwrite it synchronously with task3!
+    // If task2 was deleted before Reopen is tapped -> shows TASK_DELETED_TOAST and waits for it to close before promoting task3!
     queryClient.setQueryData<TodoItem[]>(["todos", "list-1"], [task1, task3]);
     rerender();
     mocks.toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onPress();
@@ -1489,6 +1499,13 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(mocks.toasts).toHaveLength(3);
     expect(mocks.toasts[2].message).toBe(TASK_DELETED_TOAST);
     expect(recoveryApi.recoveredDrafts["todo-q2"]).toBeUndefined();
+
+    // Once TASK_DELETED_TOAST actually closes, task3 promotes via onClose callback
+    expect(typeof mocks.toasts[2].options?.onClose).toBe("function");
+    mocks.toasts[2].options!.onClose!();
+    rerender();
+    expect(mocks.toasts).toHaveLength(4);
+    expect(mocks.toasts[3].message).toBe(SAVE_FAILED_TOAST);
 
     // Mobile sign-out draft warning:
     const now = Date.now();

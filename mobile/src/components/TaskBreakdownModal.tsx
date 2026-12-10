@@ -250,9 +250,10 @@ interface TaskBreakdownModalProps {
   recoveredDraft?: RecoveredTaskDraft | null;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   reopenSubtaskRequest?: { subtask: TodoItem; seq: number } | null;
-  onModalSaveSuccess?: (todo: TodoItem) => void;
+  onModalSaveSuccess?: (todo: TodoItem, meta?: ModalDraftSaveMeta) => void;
   onModalSaveError?: (error: unknown, meta: ModalDraftSaveMeta) => void;
   onDiscardDraft?: (todoId?: string) => void;
+  onSubtaskModalClose?: (subtaskId?: string) => void;
 }
 
 export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
@@ -267,6 +268,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   onModalSaveSuccess,
   onModalSaveError,
   onDiscardDraft,
+  onSubtaskModalClose,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError } = useToast();
@@ -607,7 +609,11 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
             : null
         }
         onDiscardDraft={() => editingSubtask && onDiscardDraft?.(editingSubtask.id)}
-        onClose={() => setEditingSubtask(null)}
+        onClose={() => {
+          const closedId = editingSubtask?.id;
+          setEditingSubtask(null);
+          onSubtaskModalClose?.(closedId);
+        }}
         onSave={({ id, text, durationMinutes }, editMeta) => {
           if (isTempTodoId(id)) return;
           if (editMeta) {

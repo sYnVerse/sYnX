@@ -271,7 +271,11 @@ export interface UseEditTaskBatchSaveOptions {
   todos: Todo[];
   showToast: (
     message: string,
-    options?: { actions?: WebToastAction[]; durationMs?: number | null }
+    options?: {
+      actions?: WebToastAction[];
+      durationMs?: number | null;
+      onClose?: () => void;
+    }
   ) => void;
   dismissToast: () => void;
   onReopenModal: (todoId: string) => void;
@@ -309,18 +313,10 @@ export function useEditTaskBatchSave({
   const settledHistoryByTodoRef = useRef<Map<string, SettledRecord[]>>(new Map());
   const draftSeqByTodoRef = useRef<Map<string, number>>(new Map());
   const activeRecoveryToastTodoIdRef = useRef<string | null>(null);
+  const reopenHoldTodoIdRef = useRef<string | null>(null);
   const recoveryToastQueueRef = useRef<QueuedToastEntry[]>([]);
-  const transientNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transientNoticeTokenRef = useRef(0);
   const hydratedPromptedKeysRef = useRef<Set<string>>(new Set());
-
-  const clearTransientNoticeTimer = useCallback(() => {
-    if (transientNoticeTimerRef.current !== null) {
-      clearTimeout(transientNoticeTimerRef.current);
-      transientNoticeTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => clearTransientNoticeTimer, [clearTransientNoticeTimer]);
 
   const showToastRef = useRef(showToast);
   const dismissToastRef = useRef(dismissToast);
@@ -456,9 +452,6 @@ export function useEditTaskBatchSave({
       recoveryToastQueueRef.current = recoveryToastQueueRef.current.filter(
         (entry) => !(entry.todoId === todoId && entry.storageKey === targetStorageKey)
       );
-      recoveryToastQueueRef.current = recoveryToastQueueRef.current.filter(
-        (entry) => !(entry.todoId === todoId && entry.storageKey === targetStorageKey)
-      );
       const existingParsed = parseRecoveredTaskDraftMap(
         readStoredValue(targetStorageKey),
         Date.now(),
@@ -488,7 +481,12 @@ export function useEditTaskBatchSave({
   >(() => {});
 
   const promoteNextQueuedRecoveryToast = useCallback(() => {
-    if (activeRecoveryToastTodoIdRef.current !== null) return;
+    if (
+      activeRecoveryToastTodoIdRef.current !== null ||
+      reopenHoldTodoIdRef.current !== null
+    ) {
+      return;
+    }
     while (recoveryToastQueueRef.current.length > 0) {
       const next = recoveryToastQueueRef.current.shift()!;
       const nextDraft = readDraftFromScope(next.todoId, next.storageKey);
@@ -502,18 +500,32 @@ export function useEditTaskBatchSave({
     }
   }, [clearDraftForTodo, readDraftFromScope]);
 
-  const scheduleNextToastPromotionAfterTransientNotice = useCallback(() => {
-    clearTransientNoticeTimer();
-    if (recoveryToastQueueRef.current.length === 0) return;
-    transientNoticeTimerRef.current = setTimeout(() => {
-      transientNoticeTimerRef.current = null;
-      promoteNextQueuedRecoveryToast();
-    }, 2300);
-  }, [clearTransientNoticeTimer, promoteNextQueuedRecoveryToast]);
+  const showDeletedToastAndPromoteOnClose = useCallback(() => {
+    const token = ++transientNoticeTokenRef.current;
+    showToastRef.current(TASK_DELETED_TOAST, {
+      onClose: () => {
+        if (transientNoticeTokenRef.current !== token) return;
+        promoteNextQueuedRecoveryToast();
+      },
+    });
+  }, [promoteNextQueuedRecoveryToast]);
+
+  const notifyReopenedEditorClosed = useCallback(
+    (todoId?: string) => {
+      if (
+        reopenHoldTodoIdRef.current !== null &&
+        (todoId === undefined || reopenHoldTodoIdRef.current === todoId)
+      ) {
+        reopenHoldTodoIdRef.current = null;
+        promoteNextQueuedRecoveryToast();
+      }
+    },
+    [promoteNextQueuedRecoveryToast]
+  );
 
   const showRecoveryToastImmediately = useCallback(
     (draft: RecoveredTaskDraft, targetStorageKey: string = storageKeyRef.current) => {
-      clearTransientNoticeTimer();
+      transientNoticeTokenRef.current += 1;
       const toastKey = `${draft.todoId}:${draft.savedAt}`;
       hydratedPromptedKeysRef.current.add(toastKey);
       activeRecoveryToastTodoIdRef.current = draft.todoId;
@@ -532,10 +544,11 @@ export function useEditTaskBatchSave({
               const exists = todosRef.current.some((t) => t.id === draft.todoId);
               if (!exists) {
                 clearDraftForTodo(draft.todoId, targetStorageKey);
-                showToastRef.current(TASK_DELETED_TOAST);
-                scheduleNextToastPromotionAfterTransientNotice();
+                showDeletedToastAndPromoteOnClose();
                 return;
               }
+              // Hold any queued recovery toast until the reopened editor closes.
+              reopenHoldTodoIdRef.current = draft.todoId;
               if (draft.kind === "inlineText") {
                 onReopenInlineRef.current(
                   draft.todoId,
@@ -544,7 +557,6 @@ export function useEditTaskBatchSave({
               } else {
                 onReopenModalRef.current(draft.todoId);
               }
-              promoteNextQueuedRecoveryToast();
             },
           },
           {
@@ -566,9 +578,8 @@ export function useEditTaskBatchSave({
     },
     [
       clearDraftForTodo,
-      clearTransientNoticeTimer,
       promoteNextQueuedRecoveryToast,
-      scheduleNextToastPromotionAfterTransientNotice,
+      showDeletedToastAndPromoteOnClose,
     ]
   );
 
@@ -614,17 +625,14 @@ export function useEditTaskBatchSave({
   const upsertDraftRef = useRef(upsertDraft);
   const clearDraftForTodoRef = useRef(clearDraftForTodo);
   const promoteNextToastRef = useRef(promoteNextQueuedRecoveryToast);
-  const schedulePromotionAfterNoticeRef = useRef(
-    scheduleNextToastPromotionAfterTransientNotice
-  );
+  const showDeletedToastRef = useRef(showDeletedToastAndPromoteOnClose);
   const readDraftFromScopeRef = useRef(readDraftFromScope);
   useEffect(() => {
     presentRecoveryToastRef.current = presentRecoveryToast;
     upsertDraftRef.current = upsertDraft;
     clearDraftForTodoRef.current = clearDraftForTodo;
     promoteNextToastRef.current = promoteNextQueuedRecoveryToast;
-    schedulePromotionAfterNoticeRef.current =
-      scheduleNextToastPromotionAfterTransientNotice;
+    showDeletedToastRef.current = showDeletedToastAndPromoteOnClose;
     readDraftFromScopeRef.current = readDraftFromScope;
   });
 
@@ -661,6 +669,10 @@ export function useEditTaskBatchSave({
       const { input } = submission;
       const todoId = input.todo.id;
       const history = settledHistoryByTodoRef.current.get(todoId) ?? [];
+
+      if (input.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === todoId) {
+        reopenHoldTodoIdRef.current = null;
+      }
 
       if (!threw && data?.success === true) {
         history.push({
@@ -719,8 +731,7 @@ export function useEditTaskBatchSave({
           activeRecoveryToastTodoIdRef.current = null;
           dismissToastRef.current();
         }
-        showToastRef.current(TASK_DELETED_TOAST);
-        schedulePromotionAfterNoticeRef.current();
+        showDeletedToastRef.current();
         return;
       }
 
@@ -927,6 +938,9 @@ export function useEditTaskBatchSave({
       if (isPersonalGuest && !localWriteFailed) {
         return;
       }
+      if (reopenHoldTodoIdRef.current === todo.id) {
+        reopenHoldTodoIdRef.current = null;
+      }
       const targetStorageKey = storageKeyRef.current;
       if (isNotFoundErrorPayload(undefined, data)) {
         clearDraftForTodo(todo.id, targetStorageKey);
@@ -934,8 +948,7 @@ export function useEditTaskBatchSave({
           activeRecoveryToastTodoIdRef.current = null;
           dismissToastRef.current();
         }
-        showToastRef.current(TASK_DELETED_TOAST);
-        scheduleNextToastPromotionAfterTransientNotice();
+        showDeletedToastAndPromoteOnClose();
         return;
       }
 
@@ -965,7 +978,7 @@ export function useEditTaskBatchSave({
       isLoggedIn,
       isPersonalGuest,
       presentRecoveryToast,
-      scheduleNextToastPromotionAfterTransientNotice,
+      showDeletedToastAndPromoteOnClose,
       upsertDraft,
       userId,
     ]
@@ -978,6 +991,7 @@ export function useEditTaskBatchSave({
     recoveredDrafts: draftsByTodoId,
     submitBatchSave,
     clearRecoveredDraft,
+    notifyReopenedEditorClosed,
     reportInlineRenameFailure,
   };
 }

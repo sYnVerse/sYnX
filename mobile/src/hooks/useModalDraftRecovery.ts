@@ -66,19 +66,11 @@ export function useModalDraftRecovery({
   const [referenceNow] = useState(() => Date.now());
   const promptedDraftKeysRef = useRef<Set<string>>(new Set());
   const activeRecoveryToastTodoIdRef = useRef<string | null>(null);
+  const reopenHoldTodoIdRef = useRef<string | null>(null);
   const recoveryToastQueueRef = useRef<string[]>([]);
-  const transientNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transientNoticeTokenRef = useRef(0);
   const settledHistoryByTodoRef = useRef<Map<string, SettledRecord[]>>(new Map());
   const draftSeqByTodoRef = useRef<Map<string, number>>(new Map());
-
-  const clearTransientNoticeTimer = useCallback(() => {
-    if (transientNoticeTimerRef.current !== null) {
-      clearTimeout(transientNoticeTimerRef.current);
-      transientNoticeTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => clearTransientNoticeTimer, [clearTransientNoticeTimer]);
 
   const showToastRef = useRef(showToast);
   const showErrorRef = useRef(showError);
@@ -124,10 +116,15 @@ export function useModalDraftRecovery({
   const showToastNowRef = useRef<(draft: RecoveredTaskDraft) => void>(() => {});
   const clearDraftRef = useRef<(todoId?: string, opts?: { skipPromote?: boolean }) => void>(() => {});
   const promoteNextToastRef = useRef<() => void>(() => {});
-  const schedulePromotionAfterNoticeRef = useRef<() => void>(() => {});
+  const showDeletedToastRef = useRef<() => void>(() => {});
 
   const promoteNextQueuedRecoveryToast = useCallback(() => {
-    if (activeRecoveryToastTodoIdRef.current !== null) return;
+    if (
+      activeRecoveryToastTodoIdRef.current !== null ||
+      reopenHoldTodoIdRef.current !== null
+    ) {
+      return;
+    }
     while (recoveryToastQueueRef.current.length > 0) {
       const nextTodoId = recoveryToastQueueRef.current.shift()!;
       const nextDraft = draftsRef.current[nextTodoId];
@@ -142,14 +139,28 @@ export function useModalDraftRecovery({
     }
   }, []);
 
-  const scheduleNextToastPromotionAfterTransientNotice = useCallback(() => {
-    clearTransientNoticeTimer();
-    if (recoveryToastQueueRef.current.length === 0) return;
-    transientNoticeTimerRef.current = setTimeout(() => {
-      transientNoticeTimerRef.current = null;
-      promoteNextQueuedRecoveryToast();
-    }, 3300);
-  }, [clearTransientNoticeTimer, promoteNextQueuedRecoveryToast]);
+  const showDeletedToastAndPromoteOnClose = useCallback(() => {
+    const token = ++transientNoticeTokenRef.current;
+    showErrorRef.current(TASK_DELETED_TOAST, {
+      onClose: () => {
+        if (transientNoticeTokenRef.current !== token) return;
+        promoteNextQueuedRecoveryToast();
+      },
+    });
+  }, [promoteNextQueuedRecoveryToast]);
+
+  const notifyReopenedModalClosed = useCallback(
+    (todoId?: string) => {
+      if (
+        reopenHoldTodoIdRef.current !== null &&
+        (todoId === undefined || reopenHoldTodoIdRef.current === todoId)
+      ) {
+        reopenHoldTodoIdRef.current = null;
+        promoteNextQueuedRecoveryToast();
+      }
+    },
+    [promoteNextQueuedRecoveryToast]
+  );
 
   const clearDraft = useCallback(
     (todoId?: string, opts?: { skipPromote?: boolean }) => {
@@ -194,12 +205,11 @@ export function useModalDraftRecovery({
   useEffect(() => {
     clearDraftRef.current = clearDraft;
     promoteNextToastRef.current = promoteNextQueuedRecoveryToast;
-    schedulePromotionAfterNoticeRef.current =
-      scheduleNextToastPromotionAfterTransientNotice;
+    showDeletedToastRef.current = showDeletedToastAndPromoteOnClose;
   });
 
   const showRecoveryToastImmediately = useCallback((draft: RecoveredTaskDraft) => {
-    clearTransientNoticeTimer();
+    transientNoticeTokenRef.current += 1;
     const key = `${draft.todoId}:${draft.savedAt}`;
     promptedDraftKeysRef.current.add(key);
     activeRecoveryToastTodoIdRef.current = draft.todoId;
@@ -222,8 +232,7 @@ export function useModalDraftRecovery({
             const cachedTodo = findTodoInCache(rawTodosRef.current, draft.todoId);
             if (!cachedTodo) {
               clearDraftRef.current(draft.todoId, { skipPromote: true });
-              showErrorRef.current(TASK_DELETED_TOAST);
-              schedulePromotionAfterNoticeRef.current();
+              showDeletedToastRef.current();
               return;
             }
             const resolvedTodo =
@@ -235,12 +244,13 @@ export function useModalDraftRecovery({
                     subtasks: cachedTodo.subtasks ?? draft.serverTodo.subtasks,
                   }
                 : cachedTodo;
+            // Hold any queued recovery toast until the reopened modal closes.
+            reopenHoldTodoIdRef.current = draft.todoId;
             if (draft.kind === "subtaskModal") {
               onReopenSubtaskRef.current(resolvedTodo, draft);
             } else {
               onReopenTaskRef.current(resolvedTodo, draft);
             }
-            promoteNextToastRef.current();
           },
         },
         {
@@ -253,7 +263,7 @@ export function useModalDraftRecovery({
         },
       ],
     });
-  }, [clearTransientNoticeTimer]);
+  }, []);
 
   const presentRecoveryToast = useCallback((draft: RecoveredTaskDraft) => {
     const activeId = activeRecoveryToastTodoIdRef.current;
@@ -275,8 +285,9 @@ export function useModalDraftRecovery({
   // Load drafts scoped to the current user (while activeDraftsForList isolates on render immediately).
   useEffect(() => {
     let cancelled = false;
-    clearTransientNoticeTimer();
+    transientNoticeTokenRef.current += 1;
     activeRecoveryToastTodoIdRef.current = null;
+    reopenHoldTodoIdRef.current = null;
     recoveryToastQueueRef.current = [];
     dismissToastRef.current(RECOVERY_TOAST_ID);
     void loadRecoveredDrafts(userId).then((loadedMap) => {
@@ -306,7 +317,7 @@ export function useModalDraftRecovery({
     return () => {
       cancelled = true;
     };
-  }, [clearTransientNoticeTimer, listId, userId]);
+  }, [listId, userId]);
 
   useEffect(() => {
     if (rawTodos === undefined) return;
@@ -334,6 +345,9 @@ export function useModalDraftRecovery({
       const todoId = updatedTodo.id;
       const seq = meta?.seq;
       const dirtyFields = meta?.dirtyFields ?? [];
+      if (meta?.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === todoId) {
+        reopenHoldTodoIdRef.current = null;
+      }
       if (seq !== undefined) {
         const history = settledHistoryByTodoRef.current.get(todoId) ?? [];
         history.push({ seq, outcome: "success", dirtyFields });
@@ -388,6 +402,9 @@ export function useModalDraftRecovery({
 
   const handleModalSaveError = useCallback(
     (error: unknown, meta: ModalDraftSaveMeta) => {
+      if (meta.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === meta.todoId) {
+        reopenHoldTodoIdRef.current = null;
+      }
       const response = (
         error as { response?: { status?: number; data?: unknown } } | undefined
       )?.response;
@@ -405,8 +422,7 @@ export function useModalDraftRecovery({
           settledHistoryByTodoRef.current.set(meta.todoId, history);
         }
         clearDraftRef.current(meta.todoId, { skipPromote: true });
-        showErrorRef.current(TASK_DELETED_TOAST);
-        schedulePromotionAfterNoticeRef.current();
+        showDeletedToastRef.current();
         return;
       }
 
@@ -498,6 +514,7 @@ export function useModalDraftRecovery({
     recoveredDraft: activeDraft,
     recoveredDrafts: activeDraftsForList,
     clearDraft,
+    notifyReopenedModalClosed,
     handleModalSaveSuccess,
     handleModalSaveError,
   };

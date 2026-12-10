@@ -312,19 +312,26 @@ export default function TodoPage({
   }, [showSharePopover]);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastOnCloseRef = useRef<(() => void) | undefined>(undefined);
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
+    toastOnCloseRef.current = undefined;
     setToast((t) => ({ ...t, visible: false }));
   }, []);
 
   const showToast = useCallback(
     (
       message: string,
-      options?: { actions?: WebToastAction[]; durationMs?: number | null }
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      }
     ) => {
+      toastOnCloseRef.current = options?.onClose;
       setToast({ message, visible: true, actions: options?.actions });
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (options?.durationMs === null) {
@@ -334,10 +341,13 @@ export default function TodoPage({
       const duration =
         options?.durationMs ??
         (message.startsWith("Couldn't save") ? 4000 : 2200);
-      toastTimerRef.current = setTimeout(
-        () => setToast((t) => ({ ...t, visible: false })),
-        duration
-      );
+      toastTimerRef.current = setTimeout(() => {
+        toastTimerRef.current = null;
+        const onClose = toastOnCloseRef.current;
+        toastOnCloseRef.current = undefined;
+        setToast((t) => ({ ...t, visible: false }));
+        onClose?.();
+      }, duration);
     },
     []
   );
@@ -758,6 +768,7 @@ export default function TodoPage({
     recoveredDrafts,
     submitBatchSave,
     clearRecoveredDraft,
+    notifyReopenedEditorClosed,
     reportInlineRenameFailure,
   } = useEditTaskBatchSave({
     activeListId: effectiveActiveListId,
@@ -782,11 +793,12 @@ export default function TodoPage({
   const handleInlineRenameSettledOrCanceled = useCallback(
     (todoId: string) => {
       clearRecoveredDraft(todoId);
+      notifyReopenedEditorClosed(todoId);
       setReopenInlineDraft((prev) =>
         prev && prev.todoId === todoId ? null : prev
       );
     },
-    [clearRecoveredDraft]
+    [clearRecoveredDraft, notifyReopenedEditorClosed]
   );
 
   const handleInlineRenameFailure = useCallback(
@@ -1693,11 +1705,17 @@ export default function TodoPage({
               timerNow={timerNow}
               onTimerTick={setTimerNow}
               onNotify={showToast}
-              onOpenTodo={(id) => setDetailsTodoId(id)}
+              onOpenTodo={(id) => {
+                notifyReopenedEditorClosed(detailsTodo.id);
+                setDetailsTodoId(id);
+              }}
               onBatchSave={submitBatchSave}
               recoveredDraft={detailsDraft}
               onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
-              onClose={() => setDetailsTodoId(null)}
+              onClose={() => {
+                setDetailsTodoId(null);
+                notifyReopenedEditorClosed(detailsTodo.id);
+              }}
             />
           );
         })()}

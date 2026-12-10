@@ -681,7 +681,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     let modalOpen = true;
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     const todos = [makeTodo()];
     let hookApi: ReturnType<typeof useEditTaskBatchSave> | null = null;
@@ -820,7 +824,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     let modalOpen = true;
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     const todos = [makeTodo()];
     let hookApi: ReturnType<typeof useEditTaskBatchSave> | null = null;
@@ -1033,7 +1041,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     const todos = [makeTodo()];
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     let hookApi: ReturnType<typeof useEditTaskBatchSave> | null = null;
 
@@ -1146,7 +1158,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
 
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     let guestHook: ReturnType<typeof useGuestLists> | null = null;
     let batchHook: ReturnType<typeof useEditTaskBatchSave> | null = null;
@@ -1235,7 +1251,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     let serverTodo = makeTodo({ text: "Initial inline" });
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     let reopenInlineDraft: { todoId: string; text: string; seq: number } | null = null;
     let batchHookRef: ReturnType<typeof useEditTaskBatchSave> | null = null;
@@ -1390,7 +1410,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     ];
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     let hookApi!: ReturnType<typeof useEditTaskBatchSave>;
 
@@ -1490,7 +1514,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     let currentTodos = [makeTodo({ text: "Original", version: 1 })];
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     let hookApi!: ReturnType<typeof useEditTaskBatchSave>;
 
@@ -1954,7 +1982,11 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     let hookApi!: ReturnType<typeof useEditTaskBatchSave>;
     const toasts: Array<{
       message: string;
-      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+      options?: {
+        actions?: WebToastAction[];
+        durationMs?: number | null;
+        onClose?: () => void;
+      };
     }> = [];
     const reopenHistory: string[] = [];
 
@@ -2031,14 +2063,19 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     rerender();
     expect(toasts).toHaveLength(1);
 
-    // Clicking Reopen on existing todo-1 reopens todo-1 AND promotes todo-2 immediately (not stuck!)
+    // Clicking Reopen on existing todo-1 reopens todo-1 and holds todo-2 until the reopened editor closes
     toasts[0].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
     rerender();
     expect(reopenHistory).toEqual(["todo-1"]);
+    expect(toasts).toHaveLength(1);
+
+    // Closing the reopened editor promotes todo-2's queued toast
+    hookApi.notifyReopenedEditorClosed("todo-1");
+    rerender();
     expect(toasts).toHaveLength(2);
     expect(toasts[1].message).toBe(SAVE_FAILED_TOAST);
 
-    // Delete todo-2 before clicking Reopen on toast[1] -> shows TASK_DELETED_TOAST and does NOT overwrite it synchronously with todo-3!
+    // Delete todo-2 before clicking Reopen on toast[1] -> shows TASK_DELETED_TOAST and holds todo-3 until toast closes
     currentTodos = [currentTodos[0], currentTodos[2]];
     rerender();
     toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
@@ -2046,6 +2083,13 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     expect(toasts).toHaveLength(3);
     expect(toasts[2].message).toBe(TASK_DELETED_TOAST);
     expect(hookApi.recoveredDrafts["todo-2"]).toBeUndefined();
+
+    // Once TASK_DELETED_TOAST actually closes, todo-3 promotes via onClose callback
+    expect(typeof toasts[2].options?.onClose).toBe("function");
+    toasts[2].options!.onClose!();
+    rerender();
+    expect(toasts).toHaveLength(4);
+    expect(toasts[3].message).toBe(SAVE_FAILED_TOAST);
 
     // Sign-out warning flow (useSignOutConfirm + SignOutConfirmModal):
     // 1) User-1 currently has live drafts (todo-1 and todo-3), plus an expired draft ignored by count,
