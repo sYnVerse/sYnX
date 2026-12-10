@@ -21,7 +21,10 @@ import {
   getDueReminderRecipients,
 } from "../backend/services/due-reminders.server";
 import { sendFCMPushNotification } from "../backend/services/fcm.server";
-import { dispatchSilentSyncPush } from "../backend/services/sync-push.server";
+import {
+  dispatchSilentSyncPush,
+  supportsSilentSyncAppVersion,
+} from "../backend/services/sync-push.server";
 import { TodoManager } from "../backend/services/to-do-manager";
 import { action as webListAction } from "../web/app/features/list/action.server";
 
@@ -124,27 +127,27 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       await db.batch([
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-actor", ownerId, "tok-actor-android", now, "device-actor-1"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-tablet", ownerId, "tok-tablet-android", now, "device-tablet-2"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, NULL)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, NULL, '5.0.0')"
           )
           .bind("dt-legacy-null", ownerId, "tok-null-android", now),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'ios', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'ios', ?, ?, '5.0.0')"
           )
           .bind("dt-ios", ownerId, "tok-ios-device", now, "device-ios-3"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-collab", collabId, "tok-collab-android", now, "device-collab-4"),
       ]);
@@ -193,18 +196,102 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       }
     });
 
+    it("skips Android tokens with missing or < 5.0.0 app_version without consuming throttle", async () => {
+      expect(supportsSilentSyncAppVersion(null)).toBe(false);
+      expect(supportsSilentSyncAppVersion(undefined)).toBe(false);
+      expect(supportsSilentSyncAppVersion("")).toBe(false);
+      expect(supportsSilentSyncAppVersion("invalid")).toBe(false);
+      expect(supportsSilentSyncAppVersion("4.9.9")).toBe(false);
+      expect(supportsSilentSyncAppVersion("4.12.0")).toBe(false);
+      expect(supportsSilentSyncAppVersion("5.0.0")).toBe(true);
+      expect(supportsSilentSyncAppVersion("v5.0.1")).toBe(true);
+
+      const saJson = await makeTempServiceAccountJson();
+      const now = Date.now();
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, NULL)"
+          )
+          .bind("dt-ver-null", ownerId, "tok-ver-null", now, "dev-ver-null"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '')"
+          )
+          .bind("dt-ver-empty", ownerId, "tok-ver-empty", now, "dev-ver-empty"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '4.9.9')"
+          )
+          .bind("dt-ver-old", ownerId, "tok-ver-old", now, "dev-ver-old"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
+          )
+          .bind("dt-ver-500", ownerId, "tok-ver-500", now, "dev-ver-500"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.2.0')"
+          )
+          .bind("dt-ver-520", ownerId, "tok-ver-520", now, "dev-ver-520"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '4.8.1')"
+          )
+          .bind("dt-collab-old", collabId, "tok-collab-old", now, "dev-collab-old"),
+      ]);
+
+      const sent: SentFcmMessage[] = [];
+      mockFcmFetch(sent);
+      const syncEnv = {
+        DB: db,
+        LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
+        FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+      };
+
+      const res = await dispatchSilentSyncPush(syncEnv, {
+        listId: "list-app-version-gate",
+        revision: 3,
+        recipientUserIds: [ownerId, collabId],
+        urgency: "high",
+        now: 7_000_000,
+      });
+
+      expect(res.dispatchedCount).toBe(2);
+      expect(res.allowedUserIds).toEqual([ownerId]);
+      expect(sent.map((m) => m.token).sort()).toEqual(["tok-ver-500", "tok-ver-520"]);
+
+      // If collabId later registers a 5.0.0 device, the skipped 4.8.1 call must not have throttled them
+      await db
+        .prepare(
+          "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
+        )
+        .bind("dt-collab-500", collabId, "tok-collab-500", now, "dev-collab-500")
+        .run();
+
+      const resCollabUpgraded = await dispatchSilentSyncPush(syncEnv, {
+        listId: "list-app-version-gate",
+        revision: 4,
+        recipientUserIds: [collabId],
+        urgency: "high",
+        now: 7_001_000,
+      });
+      expect(resCollabUpgraded.dispatchedCount).toBe(1);
+      expect(sent.at(-1)?.token).toBe("tok-collab-500");
+    });
+
     it("enforces two-tier per-(user, list) throttle in ListSyncDO (15s high, 60s normal, high bypasses normal)", async () => {
       const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-o2", ownerId, "tok-o2", now, "dev-o2"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-c2", collabId, "tok-c2", now, "dev-c2"),
       ]);
@@ -317,12 +404,12 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       await db.batch([
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-act", ownerId, "tok-act", now, "dev-act"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-other", ownerId, "tok-other", now, "dev-other"),
       ]);
@@ -422,12 +509,12 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       await db.batch([
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-dead", ownerId, "tok-dead", now, "dev-dead"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-alive", ownerId, "tok-alive", now, "dev-alive"),
       ]);
@@ -483,7 +570,7 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       const dueAt = now - 5_000;
       await db
         .prepare(
-          "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
         )
         .bind("dt-cron", ownerId, "tok-cron", now, "dev-cron");
 
@@ -541,17 +628,17 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       await db.batch([
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-routes-act", ownerId, "tok-routes-act", now, "dev-routes-act"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-routes-other", ownerId, "tok-routes-other", now, "dev-routes-other"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-routes-collab", collabId, "tok-routes-collab", now, "dev-routes-collab"),
       ]);
@@ -974,17 +1061,17 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       await db.batch([
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-w-act", ownerId, "tok-w-act", now, "dev-w-act"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-w-other", ownerId, "tok-w-other", now, "dev-w-other"),
         db
           .prepare(
-            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
           )
           .bind("dt-w-collab", collabId, "tok-w-collab", now, "dev-w-collab"),
       ]);
