@@ -647,3 +647,46 @@ export async function verifyBearerToken(request: Request, env: AuthEnv | null | 
 
   return null;
 }
+
+/**
+ * Resolves the auth session binding for an authenticated WebSocket upgrade.
+ * - Uses `synx_session_id` cookie or skips lookup for local E2E test tokens.
+ * - Rejects revoked/expired (and any non-"active" / non-"untracked") token sessions with 401.
+ * - Fails closed with 503 on transient D1 errors so clients retry with backoff rather
+ *   than holding an unbound socket that bypasses session-revocation disconnects.
+ */
+export async function resolveSyncUpgradeSession(
+  db: D1Database,
+  request: Request,
+  token: string,
+): Promise<{ ok: true; sessionId: string | null } | { ok: false; response: Response }> {
+  const cookieSessionId = parseSessionIdCookie(request);
+  if (cookieSessionId || isLocalTestToken(token)) {
+    return { ok: true, sessionId: cookieSessionId };
+  }
+
+  try {
+    const tokenSession = await checkAccessTokenSession(db, token);
+    if (tokenSession.status === "active") {
+      return { ok: true, sessionId: tokenSession.sessionId };
+    }
+    if (tokenSession.status === "untracked") {
+      // Legacy / pre-session-tracking tokens stay allowed without a sessionId binding,
+      // matching `verifyAccessToken` in this module.
+      return { ok: true, sessionId: null };
+    }
+    return {
+      ok: false,
+      response: Response.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  } catch (err) {
+    console.error("[SyncWS] Session lookup failed during WebSocket upgrade:", err);
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Live sync temporarily unavailable" },
+        { status: 503 },
+      ),
+    };
+  }
+}

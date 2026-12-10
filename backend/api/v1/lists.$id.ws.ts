@@ -2,8 +2,7 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { getListAccess } from "../../services/api-helpers.server";
-import { isLocalTestToken, parseSessionIdCookie } from "../../services/auth.server";
-import { checkAccessTokenSession } from "../../services/auth-sessions.server";
+import { resolveSyncUpgradeSession } from "../../services/auth.server";
 import {
   GUEST_RATE_LIMIT_ERROR,
   guestWriteAllowed,
@@ -44,17 +43,11 @@ export async function loader({ request, params, context }: ApiRouteArgs<{ id: st
 
   if (user) {
     viewerUserId = user.userId;
-    sessionId = parseSessionIdCookie(request);
-    if (!sessionId && !isLocalTestToken(user.token)) {
-      try {
-        const tokenSession = await checkAccessTokenSession(db, user.token);
-        if (tokenSession.status === "active") {
-          sessionId = tokenSession.sessionId;
-        }
-      } catch {
-        // Non-fatal: continue without sessionId binding
-      }
+    const sessionResolution = await resolveSyncUpgradeSession(db, request, user.token);
+    if (!sessionResolution.ok) {
+      return sessionResolution.response;
     }
+    sessionId = sessionResolution.sessionId;
   } else {
     const guestId = parseGuestSessionCookie(request);
     if (!guestId || !isGuestId(guestId)) {

@@ -1,8 +1,7 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { isLocalTestToken, parseSessionIdCookie } from "../../services/auth.server";
-import { checkAccessTokenSession } from "../../services/auth-sessions.server";
+import { resolveSyncUpgradeSession } from "../../services/auth.server";
 import { SYNC_INTERNAL_HEADERS } from "../../durable-objects/list-sync-do";
 import { cloneSanitizedSyncUpgradeHeaders } from "../../services/list-sync-broadcast.server";
 import { X_SYNX_CLIENT_ID_HEADER } from "@synx/shared";
@@ -30,17 +29,11 @@ export async function loader({ request, context }: ApiRouteArgs) {
     return Response.json({ error: "Live sync unavailable" }, { status: 503 });
   }
 
-  let sessionId = parseSessionIdCookie(request);
-  if (!sessionId && !isLocalTestToken(user.token)) {
-    try {
-      const tokenSession = await checkAccessTokenSession(db, user.token);
-      if (tokenSession.status === "active") {
-        sessionId = tokenSession.sessionId;
-      }
-    } catch {
-      // Non-fatal: continue without sessionId binding
-    }
+  const sessionResolution = await resolveSyncUpgradeSession(db, request, user.token);
+  if (!sessionResolution.ok) {
+    return sessionResolution.response;
   }
+  const sessionId = sessionResolution.sessionId;
 
   const url = new URL(request.url);
   const clientId =
