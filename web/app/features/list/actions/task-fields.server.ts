@@ -3,7 +3,13 @@ import {
   parseConcurrencyOptions,
   type ListActionContext,
 } from "./context";
-import { formatRecurrenceLabel, normalizeRecurrence, TodoBaseFieldsSchema } from "@synx/shared";
+import {
+  formatRecurrenceLabel,
+  normalizeRecurrence,
+  TodoBaseFieldsSchema,
+  type PriorityLevel,
+  type RecurrencePattern,
+} from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 
@@ -249,4 +255,193 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
       durationMinutes != null ? `Duration → ${durationMinutes}m` : "Duration cleared",
   });
   return { success: true };
+}
+
+export async function handleUpdateTodoFields(ctx: ListActionContext) {
+  const {
+    formData,
+    db,
+    activeListId,
+    isLoggedIn,
+    userId,
+    listOwnerId,
+    todoManager,
+    scheduleActivityLog,
+    hasOwnership,
+    activeShareMode,
+  } = ctx;
+
+  const id = formData.get("id");
+  if (typeof id !== "string" || !id) {
+    return Response.json({ error: "Invalid task id" }, { status: 400 });
+  }
+
+  let text: string | undefined;
+  if (formData.has("text")) {
+    const rawText = formData.get("text");
+    if (typeof rawText !== "string" || !rawText.trim()) {
+      return Response.json({ error: "Invalid text" }, { status: 400 });
+    }
+    const trimmed = rawText.trim();
+    const textError = taskTextError(trimmed);
+    if (textError) {
+      return Response.json({ error: textError }, { status: 400 });
+    }
+    text = trimmed;
+  }
+
+  let priority: PriorityLevel | undefined;
+  if (formData.has("priority")) {
+    const rawPriority = formData.get("priority");
+    if (typeof rawPriority !== "string" || !VALID_PRIORITIES.has(rawPriority)) {
+      return Response.json({ error: "Invalid priority" }, { status: 400 });
+    }
+    priority = rawPriority as PriorityLevel;
+  }
+
+  let reminderAt: number | null | undefined;
+  if (formData.has("reminderAt")) {
+    const rawReminder = formData.get("reminderAt");
+    if (typeof rawReminder !== "string") {
+      return Response.json({ error: "Invalid reminderAt" }, { status: 400 });
+    }
+    const trimmed = rawReminder.trim();
+    if (trimmed === "" || trimmed === "null") {
+      reminderAt = null;
+    } else {
+      const parsedReminder = Number(trimmed);
+      if (!Number.isFinite(parsedReminder) || parsedReminder <= 0) {
+        return Response.json({ error: "Invalid reminderAt" }, { status: 400 });
+      }
+      reminderAt = parsedReminder;
+    }
+  }
+
+  let recurrence: RecurrencePattern | undefined;
+  if (formData.has("recurrence")) {
+    const normalized = normalizeRecurrence(formData.get("recurrence"));
+    if (!normalized) {
+      return Response.json({ error: "Invalid recurrence" }, { status: 400 });
+    }
+    recurrence = normalized;
+  }
+
+  let durationMinutes: number | null | undefined;
+  if (formData.has("durationMinutes")) {
+    const rawDuration = formData.get("durationMinutes");
+    if (typeof rawDuration !== "string") {
+      return Response.json({ error: "Invalid duration" }, { status: 400 });
+    }
+    const trimmed = rawDuration.trim();
+    if (trimmed === "" || trimmed === "null") {
+      durationMinutes = null;
+    } else {
+      const parsedDuration = Number(trimmed);
+      if (!Number.isFinite(parsedDuration) || parsedDuration < 0) {
+        return Response.json({ error: "Invalid duration" }, { status: 400 });
+      }
+      durationMinutes = parsedDuration;
+    }
+  }
+
+  const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
+  if (!concurrency.ok) return concurrency.response;
+
+  const existing = await db
+    .prepare(
+      "SELECT text, priority, reminder_at, reminder_user_id, recurrence, duration_minutes, version FROM todos WHERE id = ? AND list_id = ?"
+    )
+    .bind(id, activeListId)
+    .first<{
+      text: string;
+      priority: string | null;
+      reminder_at: number | null;
+      reminder_user_id: string | null;
+      recurrence: string | null;
+      duration_minutes: number | null;
+      version: number | null;
+    }>();
+
+  if (!existing) {
+    return Response.json({ error: "Task not found", code: "not_found" }, { status: 404 });
+  }
+
+  const textChanged = text !== undefined && text !== existing.text.trim();
+  const reminderChanged =
+    reminderAt !== undefined &&
+    (reminderAt ?? null) !== (existing.reminder_at ?? null);
+
+  if (textChanged && existing.reminder_at != null) {
+    if (!isLoggedIn) {
+      return Response.json(
+        { error: "Sign in to edit tasks that have reminders." },
+        { status: 403 }
+      );
+    }
+    if (!canEditReminderText(existing.reminder_user_id, listOwnerId, userId)) {
+      return Response.json(
+        { error: "Only the user who set the reminder can edit this task's text." },
+        { status: 403 }
+      );
+    }
+  }
+
+  let todo;
+  try {
+    todo = await todoManager.updateFields(
+      id,
+      {
+        text: textChanged ? text : undefined,
+        priority,
+        reminderAt: reminderChanged ? reminderAt : undefined,
+        recurrence,
+        durationMinutes,
+      },
+      {
+        reminderUserId: isLoggedIn ? userId : null,
+        baseFields: concurrency.baseFields,
+      }
+    );
+  } catch (err) {
+    const mapped = mapConcurrencyError(err);
+    if (mapped) return mapped;
+    throw err;
+  }
+
+  if (Number(todo.version ?? 1) !== Number(existing.version ?? 1)) {
+    const summaryParts: string[] = [];
+    if (textChanged && text !== undefined) {
+      summaryParts.push(existing.text ? `${existing.text} → ${text}` : text);
+    }
+    if (priority !== undefined && priority !== (existing.priority || "none")) {
+      summaryParts.push(`Priority → ${priority}`);
+    }
+    if (reminderChanged) {
+      summaryParts.push(reminderAt ? "Reminder set" : "Reminder cleared");
+    }
+    const existingRecurrence = normalizeRecurrence(existing.recurrence || "none") ?? "none";
+    if (recurrence !== undefined && recurrence !== existingRecurrence) {
+      summaryParts.push(`Repeat → ${formatRecurrenceLabel(recurrence)}`);
+    }
+    const existingDuration = existing.duration_minutes ?? null;
+    if (durationMinutes !== undefined && durationMinutes !== existingDuration) {
+      summaryParts.push(
+        durationMinutes != null ? `Duration → ${durationMinutes}m` : "Duration cleared"
+      );
+    }
+
+    if (summaryParts.length > 0) {
+      scheduleActivityLog({
+        listId: activeListId,
+        taskId: id,
+        action: "task_edited",
+        actorId: userId,
+        isOwner: hasOwnership,
+        shareMode: activeShareMode,
+        summary: summaryParts.join(", "),
+      });
+    }
+  }
+
+  return { success: true, todo };
 }

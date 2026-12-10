@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Await, href } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { getProfileLabel } from "~/profile-label";
+import { purgeWebRecoveredDraftsOnSignOut } from "~/features/list/hooks/useEditTaskBatchSave";
 import { WebModal } from "~/components/WebModal";
 import { WEB_VERSION } from "~/constants/changelog";
 import type { WebAccountSummary } from "@synx/backend/services/account-vault.server";
@@ -660,7 +661,12 @@ export function ProfileModal({
 
           {isLoggedIn ? (
             <>
-              <form action={href("/logout")} method="post" className="w-full">
+              <form
+                action={href("/logout")}
+                method="post"
+                className="w-full"
+                onSubmit={() => purgeWebRecoveredDraftsOnSignOut({ userId })}
+              >
                 <button
                   type="submit"
                   data-testid="sign-out-btn"
@@ -676,7 +682,12 @@ export function ProfileModal({
                 </button>
               </form>
               {accountsList.length >= 2 && (
-                <form action={href("/logout")} method="post" className="w-full">
+                <form
+                  action={href("/logout")}
+                  method="post"
+                  className="w-full"
+                  onSubmit={() => purgeWebRecoveredDraftsOnSignOut({ all: true })}
+                >
                   <input type="hidden" name="all" value="true" />
                   <button
                     type="submit"

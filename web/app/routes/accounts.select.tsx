@@ -3,6 +3,7 @@ import { href, redirect, useLoaderData } from "react-router";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { getProfileLabel } from "~/profile-label";
+import { purgeWebRecoveredDraftsOnSignOut } from "~/features/list/hooks/useEditTaskBatchSave";
 import {
   buildAuthClearCookieHeaders,
   clearAccountVaultCookie,
@@ -113,7 +114,11 @@ export default function AccountsSelect() {
             </a>
           ) : null}
 
-          <form method="post" action={href("/logout")}>
+          <form
+            method="post"
+            action={href("/logout")}
+            onSubmit={() => purgeWebRecoveredDraftsOnSignOut({ all: true })}
+          >
             <input type="hidden" name="all" value="true" />
             <button
               type="submit"

@@ -17,25 +17,38 @@ import { apiClient } from "../api/client";
 import {
   CUSTOM_RECURRENCE_LIMITS,
   CUSTOM_RECURRENCE_UNITS,
+  EDITABLE_TODO_FIELDS,
+  KEEP_MINE_LABEL,
   PriorityLevel,
   RECURRENCE_PRESETS,
   RecurrencePattern,
   ReminderSelection,
   TaskCompletionStats,
+  USE_LATEST_LABEL,
+  areAllConflictsResolved,
   combineDateAndTime,
+  computeDirtyTodoFields,
   defaultPickerValue,
   extractCustomRecurrenceParts,
   formatRecurrenceLabel,
   formatReminderPillLabel,
   formatReminderPreview,
   formatTaskCompletionStatsLine,
+  getFieldDisplayLabel,
   initialReminderSelection,
   isCustomRecurrence,
   nextFullHour,
   normalizeCustomRecurrence,
   prefers24HourClock,
+  resolveModalSaveBaseValues,
   resolveReminderAt,
+  type ConflictResolutionChoice,
   type CustomRecurrenceUnit,
+  type EditableTodoField,
+  type RecoveredTaskDraft,
+  type TaskDraftValues,
+  type TodoBaseFields,
+  type UpdateTodoInput,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,17 +63,27 @@ import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
 import { isTempTodoId } from "../utils/optimisticIds";
 import { MobileModal } from "./MobileModal";
 
+export interface TaskEditMeta {
+  dirtyFields: EditableTodoField[];
+  payload: UpdateTodoInput;
+  draftValues: TaskDraftValues;
+  baseFields: TodoBaseFields;
+}
+
 interface TaskModalProps {
   visible: boolean;
   onClose: () => void;
   /** May return a Promise — sheet stays open until it resolves; closes only on success. */
-  onSave: (task: {
-    text: string;
-    priority: PriorityLevel;
-    reminderAt?: number;
-    recurrence: RecurrencePattern;
-    durationMinutes?: number | null;
-  }) => void | Promise<void>;
+  onSave: (
+    task: {
+      text: string;
+      priority: PriorityLevel;
+      reminderAt?: number;
+      recurrence: RecurrencePattern;
+      durationMinutes?: number | null;
+    },
+    editMeta?: TaskEditMeta
+  ) => void | Promise<void>;
   onDelete?: () => void | Promise<void>;
   initialText?: string;
   initialPriority?: PriorityLevel;
@@ -71,6 +94,8 @@ interface TaskModalProps {
   isEditing?: boolean;
   taskId?: string;
   smartEnabled?: boolean;
+  recoveredDraft?: RecoveredTaskDraft | null;
+  onDiscardDraft?: () => void;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -87,6 +112,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   isEditing = false,
   taskId,
   smartEnabled,
+  recoveredDraft,
+  onDiscardDraft,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError } = useToast();
@@ -94,21 +121,103 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const prefSmartQuickAdd = useQuickAddPreferences();
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
   const insets = useSafeAreaInsets();
-  const [text, setText] = useState(initialText);
+
+  const activeDraft =
+    isEditing &&
+    recoveredDraft &&
+    recoveredDraft.kind === "modal" &&
+    taskId &&
+    recoveredDraft.todoId === taskId
+      ? recoveredDraft
+      : null;
+
+  const conflictFields: EditableTodoField[] = activeDraft?.isConflict
+    ? activeDraft.conflictingFields
+    : [];
+
+  const buildInitialFormState = () => {
+    const serverBase: {
+      text: string;
+      priority: PriorityLevel;
+      recurrence: RecurrencePattern;
+      durationMinutes: number | null;
+      reminderAt: number | null;
+    } = {
+      text: initialText,
+      priority: initialPriority || "none",
+      recurrence: initialRecurrence || "none",
+      durationMinutes: initialDurationMinutes ?? null,
+      reminderAt: initialReminderAt ?? null,
+    };
+    const saveBase = resolveModalSaveBaseValues(
+      serverBase,
+      activeDraft,
+      conflictFields
+    );
+    const nextText =
+      activeDraft && activeDraft.dirtyFields.includes("text")
+        ? (activeDraft.draftValues.text ?? serverBase.text)
+        : serverBase.text;
+    const nextManualPriority =
+      activeDraft && activeDraft.dirtyFields.includes("priority")
+        ? (activeDraft.draftValues.priority ?? "none")
+        : null;
+    const nextManualRecurrence =
+      activeDraft && activeDraft.dirtyFields.includes("recurrence")
+        ? (activeDraft.draftValues.recurrence ?? "none")
+        : null;
+    const effectiveInitRec = nextManualRecurrence ?? serverBase.recurrence;
+    const customParts = extractCustomRecurrenceParts(effectiveInitRec);
+    const nextManualDuration =
+      activeDraft && activeDraft.dirtyFields.includes("durationMinutes")
+        ? activeDraft.draftValues.durationMinutes != null
+          ? String(activeDraft.draftValues.durationMinutes)
+          : ""
+        : null;
+    const nextManualReminder: ReminderSelection | null =
+      activeDraft && activeDraft.dirtyFields.includes("reminderAt")
+        ? activeDraft.draftValues.reminderAt != null
+          ? { kind: "at", timestamp: activeDraft.draftValues.reminderAt }
+          : { kind: "none" }
+        : null;
+
+    return {
+      serverBase,
+      saveBase,
+      nextText,
+      nextManualPriority,
+      nextManualRecurrence,
+      nextShowCustom: isCustomRecurrence(effectiveInitRec),
+      nextCustomInterval: String(customParts.interval),
+      nextCustomUnit: customParts.unit,
+      nextManualDuration,
+      nextManualReminder,
+    };
+  };
+
+  const [initialSetup] = useState(buildInitialFormState);
+  const [openBaseValues, setOpenBaseValues] = useState(initialSetup.serverBase);
+  const [openSaveBaseValues, setOpenSaveBaseValues] = useState(initialSetup.saveBase);
+  const [text, setText] = useState(initialSetup.nextText);
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
-  const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(null);
-  const [manualRecurrence, setManualRecurrence] = useState<RecurrencePattern | null>(null);
-  const [showCustomRecurrence, setShowCustomRecurrence] = useState(() =>
-    isCustomRecurrence(initialRecurrence)
+  const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(
+    initialSetup.nextManualPriority
   );
-  const [customIntervalText, setCustomIntervalText] = useState(() =>
-    String(extractCustomRecurrenceParts(initialRecurrence).interval)
+  const [manualRecurrence, setManualRecurrence] = useState<RecurrencePattern | null>(
+    initialSetup.nextManualRecurrence
   );
-  const [customUnit, setCustomUnit] = useState<CustomRecurrenceUnit>(
-    () => extractCustomRecurrenceParts(initialRecurrence).unit
+  const [showCustomRecurrence, setShowCustomRecurrence] = useState(initialSetup.nextShowCustom);
+  const [customIntervalText, setCustomIntervalText] = useState(initialSetup.nextCustomInterval);
+  const [customUnit, setCustomUnit] = useState<CustomRecurrenceUnit>(initialSetup.nextCustomUnit);
+  const [manualDurationText, setManualDurationText] = useState<string | null>(
+    initialSetup.nextManualDuration
   );
-  const [manualDurationText, setManualDurationText] = useState<string | null>(null);
-  const [manualReminder, setManualReminder] = useState<ReminderSelection | null>(null);
+  const [manualReminder, setManualReminder] = useState<ReminderSelection | null>(
+    initialSetup.nextManualReminder
+  );
+  const [conflictChoices, setConflictChoices] = useState<
+    Partial<Record<EditableTodoField, ConflictResolutionChoice>>
+  >({});
   /** Which native picker dialog is open: the date first, then the time. */
   const [pickerStep, setPickerStep] = useState<"date" | "time" | null>(null);
   const [pickerDraft, setPickerDraft] = useState<Date>(() => new Date(nextFullHour()));
@@ -118,17 +227,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   /** Clock for smart quick-add & reminder preview; ticks on each minute boundary while open. */
   const [now, setNow] = useState(() => Date.now());
 
-  // Reset the form when the sheet opens or its initial values change. Done during
-  // render (React's "adjust state when a prop changes" pattern) rather than in an
-  // effect, so the sheet never paints a frame with the previous task's values.
+  // Reset the form only when the sheet opens, switches task, or reopens a
+  // different draft. Background cache updates while open never wipe inputs.
   const openState = {
     visible,
-    initialText,
-    initialPriority,
-    initialRecurrence,
-    initialDurationMinutes,
-    initialReminderAt,
+    taskId: taskId ?? null,
+    isEditing,
     baseDay,
+    draftKey: activeDraft ? activeDraft.savedAt : null,
   };
   const [prevOpenState, setPrevOpenState] = useState(openState);
   if (
@@ -138,16 +244,19 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   ) {
     setPrevOpenState(openState);
     if (visible) {
-      setText(initialText);
+      const next = buildInitialFormState();
+      setOpenBaseValues(next.serverBase);
+      setOpenSaveBaseValues(next.saveBase);
+      setText(next.nextText);
       setDismissedTokens([]);
-      setManualPriority(null);
-      setManualRecurrence(null);
-      setShowCustomRecurrence(isCustomRecurrence(initialRecurrence));
-      const customParts = extractCustomRecurrenceParts(initialRecurrence);
-      setCustomIntervalText(String(customParts.interval));
-      setCustomUnit(customParts.unit);
-      setManualDurationText(null);
-      setManualReminder(null);
+      setManualPriority(next.nextManualPriority);
+      setManualRecurrence(next.nextManualRecurrence);
+      setShowCustomRecurrence(next.nextShowCustom);
+      setCustomIntervalText(next.nextCustomInterval);
+      setCustomUnit(next.nextCustomUnit);
+      setManualDurationText(next.nextManualDuration);
+      setManualReminder(next.nextManualReminder);
+      setConflictChoices({});
       setPickerStep(null);
       setSaving(false);
     }
@@ -177,11 +286,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     manualRecurrence,
     manualDurationText,
     manualReminder,
-    initialPriority,
-    initialRecurrence,
-    initialDurationMinutes,
-    initialReminderAt,
+    initialPriority: isEditing ? openBaseValues.priority : initialPriority,
+    initialRecurrence: isEditing ? openBaseValues.recurrence : initialRecurrence,
+    initialDurationMinutes: isEditing ? openBaseValues.durationMinutes : initialDurationMinutes,
+    initialReminderAt: isEditing ? (openBaseValues.reminderAt ?? undefined) : initialReminderAt,
   });
+
+  const hasConflictUI = conflictFields.length > 0;
+  const allConflictsResolved =
+    !hasConflictUI || areAllConflictsResolved(conflictFields, conflictChoices);
 
   const priority = quickState.effectivePriority;
   const recurrence = quickState.effectiveRecurrence;
@@ -221,6 +334,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const chooseReminder = (next: ReminderSelection) => {
     setNow(Date.now());
     setManualReminder(next);
+    if (conflictChoices.reminderAt === "latest") {
+      setConflictChoices((prev) => ({ ...prev, reminderAt: "mine" }));
+    }
   };
 
   const openDateTimePicker = () => {
@@ -265,7 +381,151 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const customRecurrenceInvalid =
     (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
     !normalizeCustomRecurrence(parsedCustomRecurrenceInterval, customUnit);
-  const saveDisabled = !text.trim() || saving || customRecurrenceInvalid;
+  const saveDisabled =
+    !text.trim() || saving || customRecurrenceInvalid || !allConflictsResolved;
+
+  const formatConflictFieldValue = (
+    field: EditableTodoField,
+    values: TaskDraftValues
+  ): string => {
+    if (field === "text") {
+      return values.text ? `"${values.text}"` : "(empty)";
+    }
+    if (field === "priority") {
+      const p = values.priority || "none";
+      return p.charAt(0).toUpperCase() + p.slice(1);
+    }
+    if (field === "durationMinutes") {
+      return values.durationMinutes != null ? `${values.durationMinutes}m` : "None";
+    }
+    if (field === "reminderAt") {
+      if (values.reminderAt == null) return "None";
+      return formatReminderPreview(values.reminderAt, now)?.text ?? new Date(values.reminderAt).toLocaleString();
+    }
+    return formatRecurrenceLabel(values.recurrence || "none");
+  };
+
+  const chooseConflictResolution = (
+    field: EditableTodoField,
+    choice: ConflictResolutionChoice
+  ) => {
+    triggerHaptic();
+    setConflictChoices((prev) => ({ ...prev, [field]: choice }));
+    if (choice === "mine" && activeDraft) {
+      if (field === "text" && activeDraft.draftValues.text !== undefined) {
+        setText(activeDraft.draftValues.text);
+      } else if (field === "priority" && activeDraft.draftValues.priority !== undefined) {
+        setManualPriority(activeDraft.draftValues.priority);
+      } else if (field === "durationMinutes") {
+        setManualDurationText(
+          activeDraft.draftValues.durationMinutes != null
+            ? String(activeDraft.draftValues.durationMinutes)
+            : ""
+        );
+      } else if (field === "reminderAt") {
+        setManualReminder(
+          activeDraft.draftValues.reminderAt != null
+            ? { kind: "at", timestamp: activeDraft.draftValues.reminderAt }
+            : { kind: "none" }
+        );
+      } else if (field === "recurrence" && activeDraft.draftValues.recurrence !== undefined) {
+        const nextRec = activeDraft.draftValues.recurrence;
+        setManualRecurrence(nextRec);
+        const parts = extractCustomRecurrenceParts(nextRec);
+        setShowCustomRecurrence(isCustomRecurrence(nextRec));
+        setCustomIntervalText(String(parts.interval));
+        setCustomUnit(parts.unit);
+      }
+    } else if (choice === "latest") {
+      if (field === "text") {
+        setText(openBaseValues.text);
+      } else if (field === "priority") {
+        setManualPriority(null);
+      } else if (field === "durationMinutes") {
+        setManualDurationText(null);
+      } else if (field === "reminderAt") {
+        setManualReminder(null);
+      } else if (field === "recurrence") {
+        setManualRecurrence(null);
+        const parts = extractCustomRecurrenceParts(openBaseValues.recurrence);
+        setShowCustomRecurrence(isCustomRecurrence(openBaseValues.recurrence));
+        setCustomIntervalText(String(parts.interval));
+        setCustomUnit(parts.unit);
+      }
+    }
+  };
+
+  const renderConflictControls = (field: EditableTodoField) => {
+    if (!conflictFields.includes(field) || !activeDraft) return null;
+    const choice = conflictChoices[field];
+    const fieldLabel = getFieldDisplayLabel(field);
+    const draftLabel = formatConflictFieldValue(field, activeDraft.draftValues);
+    const latestLabel = formatConflictFieldValue(field, openBaseValues);
+    return (
+      <View
+        style={[
+          styles.conflictBox,
+          {
+            backgroundColor: "rgba(245, 158, 11, 0.1)",
+            borderColor: "rgba(245, 158, 11, 0.45)",
+          },
+        ]}
+      >
+        <View style={styles.conflictValuesCol}>
+          <Text style={[styles.conflictValueText, { color: theme.textPrimary }]}>
+            Mine: {draftLabel}
+          </Text>
+          <Text style={[styles.conflictValueText, { color: theme.textSecondary }]}>
+            Latest: {latestLabel}
+          </Text>
+        </View>
+        <View style={styles.conflictBtnsRow}>
+          <TouchableOpacity
+            testID={`conflict-keep-mine-${field}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${KEEP_MINE_LABEL} for ${fieldLabel}`}
+            accessibilityState={{ selected: choice === "mine" }}
+            style={[
+              styles.conflictChoiceBtn,
+              { borderColor: "rgba(245, 158, 11, 0.6)", backgroundColor: theme.inputBg },
+              choice === "mine" && { backgroundColor: "#F59E0B", borderColor: "#F59E0B" },
+            ]}
+            onPress={() => chooseConflictResolution(field, "mine")}
+          >
+            <Text
+              style={[
+                styles.conflictChoiceBtnText,
+                { color: choice === "mine" ? "#111827" : theme.textPrimary },
+              ]}
+            >
+              {KEEP_MINE_LABEL}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID={`conflict-use-latest-${field}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${USE_LATEST_LABEL} for ${fieldLabel}`}
+            accessibilityState={{ selected: choice === "latest" }}
+            style={[
+              styles.conflictChoiceBtn,
+              { borderColor: theme.inputBorder, backgroundColor: theme.inputBg },
+              choice === "latest" && { backgroundColor: theme.accent, borderColor: theme.accent },
+            ]}
+            onPress={() => chooseConflictResolution(field, "latest")}
+          >
+            <Text
+              style={[
+                styles.conflictChoiceBtnText,
+                { color: choice === "latest" ? "#FFFFFF" : theme.textPrimary },
+              ]}
+            >
+              {USE_LATEST_LABEL}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   const handleSave = (saveNow: number) => {
     if (saveDisabled) return;
@@ -276,6 +536,32 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const resolvedDurationMinutes = isNaN(parsedDur) ? null : parsedDur;
     const shouldAskReminder = reminderAt != null && quickState.reminderTouchedEffective;
 
+    const resolvedText = (quickState.effectiveTitle || text).trim();
+    let editMeta: TaskEditMeta | undefined;
+    if (isEditing) {
+      const currentValues: TaskDraftValues = {
+        text: resolvedText,
+        priority,
+        reminderAt: reminderAt ?? null,
+        recurrence,
+        durationMinutes: resolvedDurationMinutes,
+      };
+      const { dirtyFields, changes, baseFields } = computeDirtyTodoFields(
+        currentValues,
+        openSaveBaseValues,
+        EDITABLE_TODO_FIELDS
+      );
+      editMeta = {
+        dirtyFields,
+        payload: {
+          ...changes,
+          ...(dirtyFields.length > 0 ? { baseFields } : {}),
+        },
+        draftValues: changes,
+        baseFields,
+      };
+    }
+
     const finishSuccess = () => {
       onClose();
       // Contextual soft-ask when user first sets a reminder after declining
@@ -285,13 +571,16 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     };
 
     try {
-      const result = onSave({
-        text: quickState.effectiveTitle || text.trim(),
-        priority,
-        reminderAt: reminderAt as any,
-        recurrence,
-        durationMinutes: resolvedDurationMinutes,
-      });
+      const result = onSave(
+        {
+          text: resolvedText,
+          priority,
+          reminderAt: reminderAt as any,
+          recurrence,
+          durationMinutes: resolvedDurationMinutes,
+        },
+        editMeta
+      );
       if (result && typeof (result as Promise<void>).then === "function") {
         triggerHaptic();
         setSaving(true);
@@ -315,17 +604,27 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     }
   };
 
-  const isDirty =
-    text.trim() !== initialText.trim() ||
-    manualPriority != null ||
-    manualRecurrence != null ||
-    manualDurationText != null ||
-    manualReminder != null ||
-    dismissedTokens.length > 0;
+  const isDirty = isEditing
+    ? text.trim() !== openSaveBaseValues.text.trim() ||
+      manualPriority != null ||
+      manualRecurrence != null ||
+      manualDurationText != null ||
+      manualReminder != null
+    : text.trim() !== initialText.trim() ||
+      manualPriority != null ||
+      manualRecurrence != null ||
+      manualDurationText != null ||
+      manualReminder != null ||
+      dismissedTokens.length > 0;
 
   const requestClose = () => {
     if (saving) return;
-    confirmDiscardIfNeeded(isDirty, onClose);
+    confirmDiscardIfNeeded(isDirty || hasConflictUI, () => {
+      if (activeDraft) {
+        onDiscardDraft?.();
+      }
+      onClose();
+    });
   };
 
   return (
@@ -347,27 +646,57 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             {isEditing ? "Edit Task" : "New Task"}
           </Text>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Text style={[styles.label, { color: theme.textMuted }]}>Task Description</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  color: theme.textPrimary,
-                  backgroundColor: theme.inputBg,
-                  borderColor: theme.inputBorder,
-                },
-              ]}
-              placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
-              placeholderTextColor={theme.inputPlaceholder}
-              value={text}
-              onChangeText={(next) => {
-                setNow(Date.now());
-                setText(next);
-              }}
-              autoFocus
-              editable={!saving}
-              accessibilityLabel="Task description"
-            />
+            {hasConflictUI && (
+              <View
+                testID="task-modal-conflict-banner"
+                accessibilityLiveRegion="polite"
+                style={[
+                  styles.conflictBanner,
+                  {
+                    backgroundColor: "rgba(245, 158, 11, 0.12)",
+                    borderColor: "rgba(245, 158, 11, 0.45)",
+                  },
+                ]}
+              >
+                <Text style={[styles.conflictBannerText, { color: theme.textPrimary }]}>
+                  Changed on another device. Pick Keep mine or Use latest for each highlighted field.
+                </Text>
+              </View>
+            )}
+
+            <View
+              style={
+                conflictFields.includes("text")
+                  ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
+                  : undefined
+              }
+            >
+              <Text style={[styles.label, { color: theme.textMuted }]}>Task Description</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    color: theme.textPrimary,
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes("text") ? "#F59E0B" : theme.inputBorder,
+                  },
+                ]}
+                placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
+                placeholderTextColor={theme.inputPlaceholder}
+                value={text}
+                onChangeText={(next) => {
+                  setNow(Date.now());
+                  setText(next);
+                  if (conflictChoices.text === "latest") {
+                    setConflictChoices((prev) => ({ ...prev, text: "mine" }));
+                  }
+                }}
+                autoFocus
+                editable={!saving}
+                accessibilityLabel="Task description"
+              />
+              {renderConflictControls("text")}
+            </View>
             {!isEditing && effectiveSmartEnabled && text.trim().length === 0 && (
               <Text
                 style={[styles.quickAddHint, { color: theme.textMuted }]}
@@ -407,24 +736,40 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </View>
             )}
 
-            <Text style={[styles.label, { color: theme.textMuted }]}>Est. Duration (Minutes)</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  color: theme.textPrimary,
-                  backgroundColor: theme.inputBg,
-                  borderColor: theme.inputBorder,
-                },
-              ]}
-              keyboardType="number-pad"
-              placeholder="Optional (e.g. 15)"
-              placeholderTextColor={theme.inputPlaceholder}
-              value={durationMinutes}
-              onChangeText={setManualDurationText}
-              editable={!saving}
-              accessibilityLabel="Estimated duration in minutes"
-            />
+            <View
+              style={
+                conflictFields.includes("durationMinutes")
+                  ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
+                  : undefined
+              }
+            >
+              <Text style={[styles.label, { color: theme.textMuted }]}>Est. Duration (Minutes)</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    color: theme.textPrimary,
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes("durationMinutes")
+                      ? "#F59E0B"
+                      : theme.inputBorder,
+                  },
+                ]}
+                keyboardType="number-pad"
+                placeholder="Optional (e.g. 15)"
+                placeholderTextColor={theme.inputPlaceholder}
+                value={durationMinutes}
+                onChangeText={(val) => {
+                  setManualDurationText(val);
+                  if (conflictChoices.durationMinutes === "latest") {
+                    setConflictChoices((prev) => ({ ...prev, durationMinutes: "mine" }));
+                  }
+                }}
+                editable={!saving}
+                accessibilityLabel="Estimated duration in minutes"
+              />
+              {renderConflictControls("durationMinutes")}
+            </View>
             {statsLine ? (
               <Text
                 style={[styles.statsLine, { color: theme.textSecondary }]}
@@ -434,40 +779,59 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </Text>
             ) : null}
 
-            <Text style={[styles.label, { color: theme.textMuted }]}>Priority Level</Text>
-            <View style={styles.row} accessibilityRole="radiogroup">
-              {(["none", "low", "medium", "high"] as PriorityLevel[]).map((p) => (
-                <TouchableOpacity
-                  key={p}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: priority === p }}
-                  accessibilityLabel={`Priority ${p}`}
-                  style={[
-                    styles.pill,
-                    { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                    priority === p && { backgroundColor: theme.accent, borderColor: theme.accent },
-                  ]}
-                  onPress={() => {
-                    triggerHaptic();
-                    setManualPriority(p);
-                  }}
-                  disabled={saving}
-                >
-                  <Text
+            <View
+              style={
+                conflictFields.includes("priority")
+                  ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
+                  : undefined
+              }
+            >
+              <Text style={[styles.label, { color: theme.textMuted }]}>Priority Level</Text>
+              <View style={styles.row} accessibilityRole="radiogroup">
+                {(["none", "low", "medium", "high"] as PriorityLevel[]).map((p) => (
+                  <TouchableOpacity
+                    key={p}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: priority === p }}
+                    accessibilityLabel={`Priority ${p}`}
                     style={[
-                      styles.pillText,
-                      { color: theme.textSecondary },
-                      priority === p && { color: "#FFFFFF", fontWeight: "700" },
+                      styles.pill,
+                      { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                      priority === p && { backgroundColor: theme.accent, borderColor: theme.accent },
                     ]}
-                    maxFontSizeMultiplier={1.3}
+                    onPress={() => {
+                      triggerHaptic();
+                      setManualPriority(p);
+                      if (conflictChoices.priority === "latest") {
+                        setConflictChoices((prev) => ({ ...prev, priority: "mine" }));
+                      }
+                    }}
+                    disabled={saving}
                   >
-                    {p.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.pillText,
+                        { color: theme.textSecondary },
+                        priority === p && { color: "#FFFFFF", fontWeight: "700" },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
+                      {p.toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {renderConflictControls("priority")}
             </View>
 
-            <Text style={[styles.label, { color: theme.textMuted }]}>Recurrence Pattern</Text>
+            <View
+              style={
+                conflictFields.includes("recurrence")
+                  ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
+                  : undefined
+              }
+            >
+              <Text style={[styles.label, { color: theme.textMuted }]}>Recurrence Pattern</Text>
             <View style={styles.row} accessibilityRole="radiogroup">
               {RECURRENCE_PRESETS.map((r) => {
                 const selected = !showCustomRecurrence && recurrence === r;
@@ -625,8 +989,17 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 </View>
               );
             })()}
+            {renderConflictControls("recurrence")}
+            </View>
 
-            <Text style={[styles.label, { color: theme.textMuted }]}>Set Quick Reminder</Text>
+            <View
+              style={
+                conflictFields.includes("reminderAt")
+                  ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
+                  : undefined
+              }
+            >
+              <Text style={[styles.label, { color: theme.textMuted }]}>Set Quick Reminder</Text>
             <View style={styles.row}>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -737,6 +1110,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </Text>
             )}
             {/* Android opens these as native dialogs; each one shows when mounted. */}
+            {renderConflictControls("reminderAt")}
+            </View>
             {pickerStep === "date" && (
               <DateTimePicker
                 value={pickerDraft}
@@ -980,5 +1355,53 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     fontSize: typography.sm,
     fontWeight: "600",
+  },
+  conflictBanner: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: spacing.sm,
+  },
+  conflictBannerText: {
+    fontSize: typography.xs,
+    fontWeight: "600",
+  },
+  conflictFieldHighlight: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingBottom: 10,
+    marginTop: 6,
+    backgroundColor: "rgba(245, 158, 11, 0.05)",
+  },
+  conflictBox: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  conflictValuesCol: {
+    gap: 2,
+  },
+  conflictValueText: {
+    fontSize: typography.xs,
+    fontWeight: "600",
+  },
+  conflictBtnsRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  conflictChoiceBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  conflictChoiceBtnText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
   },
 });

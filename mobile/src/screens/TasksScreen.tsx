@@ -55,6 +55,7 @@ import { ListOptionsModal } from "../components/ListOptionsModal";
 import { EditListModal } from "../components/EditListModal";
 import { ShareListModal } from "../components/ShareListModal";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
 import { ChangelogModal } from "../components/ChangelogModal";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
@@ -70,6 +71,7 @@ import { completeTaskFromRequest, useSetTodoCompleted } from "../hooks/useSetTod
 import { useStartTodo } from "../hooks/useStartTodo";
 import { useListMutations } from "../hooks/useListMutations";
 import { useTaskMutations } from "../hooks/useTaskMutations";
+import { useModalDraftRecovery } from "../hooks/useModalDraftRecovery";
 import { syncActiveList, syncPinnedList } from "../services/widgetSync";
 import { getPinnedWidgetConfig, setPinnedWidgetConfig, type PinnedWidgetConfig } from "../services/widgetPreferences";
 import { useToast } from "../context/ToastContext";
@@ -134,6 +136,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   onSwitchLists,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
+  const { user } = useAuth();
   const { showToast } = useToast();
   const insets = useSafeAreaInsets();
   const fabBottom = getFabBottomOffset(insets.bottom);
@@ -143,6 +146,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [modalVisible, setModalVisible] = useState(false);
   const [editingTask, setEditingTask] = useState<TodoItem | null>(null);
   const [selectedTaskForBreakdown, setSelectedTaskForBreakdown] = useState<TodoItem | null>(null);
+  const [reopenSubtaskRequest, setReopenSubtaskRequest] = useState<{
+    subtask: TodoItem;
+    seq: number;
+  } | null>(null);
   const [showListOptionsModal, setShowListOptionsModal] = useState(false);
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
@@ -580,13 +587,51 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     [toggleStartTodo]
   );
   const {
+    recoveredDraft,
+    recoveredDrafts,
+    clearDraft: clearModalDraft,
+    handleModalSaveSuccess,
+    handleModalSaveError,
+  } = useModalDraftRecovery({
+    listId,
+    userId: user?.userId,
+    rawTodos,
+    onReopenTask: (task) => {
+      setEditingTask(task);
+    },
+    onReopenSubtask: (subtask) => {
+      const parent =
+        (subtask.parentId
+          ? rawTodos?.find((t) => t.id === subtask.parentId)
+          : undefined) ?? {
+          id: subtask.parentId ?? subtask.id,
+          listId: subtask.listId,
+          text: "",
+          completed: false,
+          priority: "none",
+          recurrence: "none",
+          reminderSent: false,
+          createdAt: subtask.createdAt,
+          subtasks: [subtask],
+        };
+      setSelectedTaskForBreakdown(parent);
+      setReopenSubtaskRequest((prev) => ({
+        subtask,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    },
+  });
+  const {
     createMutation,
     updateMutation,
     reorderMutation,
     deleteMutation,
     reviewDeleteMutation,
     isSlowPendingId: isSlowTaskUpdateId,
-  } = useTaskMutations(listId);
+  } = useTaskMutations(listId, {
+    onModalSaveSuccess: handleModalSaveSuccess,
+    onModalSaveError: handleModalSaveError,
+  });
 
   const activeTopLevelTasks = useMemo(
     () => structuredTodos.filter((t) => !t.completed),
@@ -1309,9 +1354,32 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         initialRecurrence={editingTask?.recurrence}
         initialDurationMinutes={editingTask?.durationMinutes}
         initialReminderAt={editingTask?.reminderAt}
+        recoveredDraft={editingTask ? (recoveredDrafts[editingTask.id] ?? null) : null}
+        onDiscardDraft={() => editingTask && clearModalDraft(editingTask.id)}
         onClose={() => setEditingTask(null)}
-        onSave={(updated) => {
+        onSave={(updated, editMeta) => {
           if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
+            if (editMeta) {
+              if (editMeta.dirtyFields.length === 0) {
+                if (recoveredDrafts[editingTask.id]) {
+                  clearModalDraft(editingTask.id);
+                }
+                return;
+              }
+              updateMutation.mutate({
+                id: editingTask.id,
+                payload: editMeta.payload,
+                modalDraft: {
+                  kind: "task",
+                  todoId: editingTask.id,
+                  listId,
+                  dirtyFields: editMeta.dirtyFields,
+                  draftValues: editMeta.draftValues,
+                  baseFields: editMeta.baseFields,
+                },
+              });
+              return;
+            }
             updateMutation.mutate({ id: editingTask.id, payload: updated });
           }
         }}
@@ -1327,6 +1395,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         task={selectedTaskForBreakdown}
         canEdit={canEdit}
         sortMode={taskSortMode}
+        recoveredDraft={recoveredDraft}
+        recoveredDrafts={recoveredDrafts}
+        reopenSubtaskRequest={reopenSubtaskRequest}
+        onModalSaveSuccess={handleModalSaveSuccess}
+        onModalSaveError={handleModalSaveError}
+        onDiscardDraft={clearModalDraft}
         onClose={() => setSelectedTaskForBreakdown(null)}
       />
 

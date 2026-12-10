@@ -8,8 +8,13 @@ import {
   applyStartTodoLocal,
   formatElapsedTimerLabel,
   formatRescheduledToast,
+  type RecoveredTaskDraft,
   type TaskCompletionStats,
 } from "@synx/shared";
+import {
+  resolveRecoveredTodoForModal,
+  type EditTaskBatchSaveInput,
+} from "~/features/list/hooks/useEditTaskBatchSave";
 import { priorityConfig } from "~/features/list/format";
 import { QuickAddTaskModal } from "./calendar/QuickAddTaskModal";
 import { EditTaskModal } from "./calendar/EditTaskModal";
@@ -36,6 +41,10 @@ interface CalendarViewProps {
   timerNow?: number;
   onTimerTick?: (now: number) => void;
   smartQuickAddEnabled?: boolean;
+  onBatchSave?: (input: EditTaskBatchSaveInput) => void;
+  recoveredDraft?: RecoveredTaskDraft | null;
+  recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  onDiscardDraft?: (todoId?: string) => void;
 }
 
 export function CalendarView({
@@ -50,6 +59,10 @@ export function CalendarView({
   timerNow = 0,
   onTimerTick,
   smartQuickAddEnabled = true,
+  onBatchSave,
+  recoveredDraft,
+  recoveredDrafts,
+  onDiscardDraft,
 }: CalendarViewProps) {
   const fetcher = useFetcher<{
     success?: boolean;
@@ -749,19 +762,27 @@ export function CalendarView({
       )}
 
       {/* Edit Task Modal */}
-      {editingTodo && (
-        <EditTaskModal
-          todo={editingTodo}
-          canEdit={canEdit}
-          subtasks={todos.filter((t) => t.parentId === editingTodo.id)}
-          completionStats={completionStatsByTodoId?.[editingTodo.id]}
-          timerNow={timerNow}
-          onTimerTick={onTimerTick}
-          onNotify={onNotify}
-          onOpenTodo={(id) => setEditingTodoId(id)}
-          onClose={() => setEditingTodoId(null)}
-        />
-      )}
+      {editingTodo && (() => {
+        const editingDraft =
+          recoveredDrafts?.[editingTodo.id] ??
+          (recoveredDraft?.todoId === editingTodo.id ? recoveredDraft : null);
+        return (
+          <EditTaskModal
+            todo={resolveRecoveredTodoForModal(editingTodo, editingDraft)}
+            canEdit={canEdit}
+            subtasks={todos.filter((t) => t.parentId === editingTodo.id)}
+            completionStats={completionStatsByTodoId?.[editingTodo.id]}
+            timerNow={timerNow}
+            onTimerTick={onTimerTick}
+            onNotify={onNotify}
+            onOpenTodo={(id) => setEditingTodoId(id)}
+            onBatchSave={onBatchSave}
+            recoveredDraft={editingDraft}
+            onDiscardDraft={() => onDiscardDraft?.(editingTodo.id)}
+            onClose={() => setEditingTodoId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

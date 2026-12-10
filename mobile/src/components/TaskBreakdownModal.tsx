@@ -21,6 +21,7 @@ import {
   resolveListReorderDragOutcome,
   sortTasks,
   splitCompletedTasks,
+  type RecoveredTaskDraft,
   type TaskSortMode,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
@@ -33,6 +34,7 @@ import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import { isTempTodoId } from "../utils/optimisticIds";
 import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useSubtaskMutations } from "../hooks/useSubtaskMutations";
+import type { ModalDraftSaveMeta } from "../hooks/useModalDraftRecovery";
 import { CompletedSectionHeader } from "./CompletedSectionHeader";
 import { SubtaskEditModal } from "./SubtaskEditModal";
 import { MobileModal } from "./MobileModal";
@@ -245,6 +247,12 @@ interface TaskBreakdownModalProps {
   /** The list's sort, so subtasks are ordered the same way as the list. */
   sortMode: TaskSortMode;
   onClose: () => void;
+  recoveredDraft?: RecoveredTaskDraft | null;
+  recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  reopenSubtaskRequest?: { subtask: TodoItem; seq: number } | null;
+  onModalSaveSuccess?: (todo: TodoItem) => void;
+  onModalSaveError?: (error: unknown, meta: ModalDraftSaveMeta) => void;
+  onDiscardDraft?: (todoId?: string) => void;
 }
 
 export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
@@ -253,6 +261,12 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   canEdit = true,
   sortMode,
   onClose,
+  recoveredDraft,
+  recoveredDrafts,
+  reopenSubtaskRequest,
+  onModalSaveSuccess,
+  onModalSaveError,
+  onDiscardDraft,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError } = useToast();
@@ -269,6 +283,12 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
   if (visible !== wasVisible) {
     setWasVisible(visible);
     if (visible) setCompletedOpen(false);
+  }
+
+  const [prevReopenSeq, setPrevReopenSeq] = useState<number>(0);
+  if (reopenSubtaskRequest && reopenSubtaskRequest.seq !== prevReopenSeq) {
+    setPrevReopenSeq(reopenSubtaskRequest.seq);
+    setEditingSubtask(reopenSubtaskRequest.subtask);
   }
 
   const { data: listTodos } = useQuery<TodoItem[]>({
@@ -300,6 +320,8 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
     onAddErrorRollback: (previousText) => {
       setNewSubtaskText((curr) => (curr === "" ? previousText : curr));
     },
+    onModalSaveSuccess,
+    onModalSaveError,
   });
 
   const overallDurationMinutes = useMemo(() => {
@@ -578,9 +600,40 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
       <SubtaskEditModal
         visible={!!editingSubtask}
         subtask={editingSubtask}
+        recoveredDraft={
+          editingSubtask
+            ? (recoveredDrafts?.[editingSubtask.id] ??
+              (recoveredDraft?.todoId === editingSubtask.id ? recoveredDraft : null))
+            : null
+        }
+        onDiscardDraft={() => editingSubtask && onDiscardDraft?.(editingSubtask.id)}
         onClose={() => setEditingSubtask(null)}
-        onSave={({ id, text, durationMinutes }) => {
+        onSave={({ id, text, durationMinutes }, editMeta) => {
           if (isTempTodoId(id)) return;
+          if (editMeta) {
+            if (editMeta.dirtyFields.length === 0) {
+              if (
+                recoveredDrafts?.[id] ||
+                recoveredDraft?.todoId === id
+              ) {
+                onDiscardDraft?.(id);
+              }
+              return;
+            }
+            updateSubtaskMutation.mutate({
+              id,
+              ...editMeta.payload,
+              modalDraft: {
+                kind: "subtask",
+                todoId: id,
+                listId: task.listId,
+                dirtyFields: editMeta.dirtyFields,
+                draftValues: editMeta.draftValues,
+                baseFields: editMeta.baseFields,
+              },
+            });
+            return;
+          }
           updateSubtaskMutation.mutate({ id, text, durationMinutes });
         }}
       />

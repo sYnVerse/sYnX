@@ -54,6 +54,56 @@ export function writeStoredValue(key: string, value: string | null) {
 }
 
 /**
+ * Writes (or removes) a value in localStorage and returns whether persistence
+ * succeeded. When localStorage throws, `memory` is left unchanged so callers
+ * do not treat a failed write as persisted.
+ */
+export function writeStoredValueStrict(key: string, value: string | null): boolean {
+  const prevExists = memory.has(key);
+  const prevValue = prevExists ? memory.get(key) ?? null : null;
+  memory.set(key, value);
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    notify();
+    return true;
+  } catch (e) {
+    console.error(`Failed to write ${key} to localStorage:`, e);
+    if (prevExists) memory.set(key, prevValue);
+    else memory.delete(key);
+    notify();
+    return false;
+  }
+}
+
+/**
+ * Removes all keys matching `predicate` from both in-memory cache and
+ * `localStorage` and notifies subscribed components.
+ */
+export function removeStoredValuesMatching(predicate: (key: string) => boolean): void {
+  const keysToDelete = new Set<string>();
+  for (const key of memory.keys()) {
+    if (predicate(key)) keysToDelete.add(key);
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && predicate(k)) keysToDelete.add(k);
+    }
+    for (const k of keysToDelete) {
+      memory.set(k, null);
+      localStorage.removeItem(k);
+    }
+  } catch (e) {
+    console.error("Failed to purge keys from localStorage:", e);
+    for (const k of keysToDelete) {
+      memory.set(k, null);
+    }
+  }
+  if (keysToDelete.size > 0) notify();
+}
+
+/**
  * The raw stored string for `key`. Null on the server, during hydration,
  * and when nothing is stored.
  */

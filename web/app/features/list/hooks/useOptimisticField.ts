@@ -26,6 +26,8 @@ export interface UseOptimisticFieldOptions<TValue, TData extends OptimisticActio
   onError?: (message: string) => void;
   /** Optional handler receiving structured error responses; returning true suppresses onError toast. */
   onErrorData?: (data: TData) => boolean;
+  /** Optional handler receiving either structured error data or undefined (network error); returning true suppresses onError toast. */
+  onFailure?: (data?: TData) => boolean;
   /** Invoked once when an in-flight write settles cleanly with `{ success: true }`. */
   onSuccess?: (data: TData) => void;
   /** Override slow-pending threshold (ms) for tests; defaults to 10s. */
@@ -42,6 +44,7 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
   fetcherKey,
   onError,
   onErrorData,
+  onFailure,
   onSuccess,
   slowPendingMs = SLOW_PENDING_THRESHOLD_MS,
 }: UseOptimisticFieldOptions<TValue, TData>) {
@@ -60,11 +63,13 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
   const activeSeqRef = useRef<number | null>(null);
   const onErrorRef = useRef(onError);
   const onErrorDataRef = useRef(onErrorData);
+  const onFailureRef = useRef(onFailure);
   const onSuccessRef = useRef(onSuccess);
 
   useEffect(() => {
     onErrorRef.current = onError;
     onErrorDataRef.current = onErrorData;
+    onFailureRef.current = onFailure;
     onSuccessRef.current = onSuccess;
   });
 
@@ -86,11 +91,13 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
 
     const data = fetcher.data as TData | undefined;
     if (data?.error) {
-      if (!onErrorDataRef.current?.(data)) {
+      if (!onFailureRef.current?.(data) && !onErrorDataRef.current?.(data)) {
         onErrorRef.current?.(formatSaveError(data.error));
       }
     } else if (!data || data.success !== true) {
-      onErrorRef.current?.(ROLLBACK_ERROR_MESSAGE);
+      if (!onFailureRef.current?.(data)) {
+        onErrorRef.current?.(ROLLBACK_ERROR_MESSAGE);
+      }
     } else {
       onSuccessRef.current?.(data);
     }

@@ -32,6 +32,11 @@ import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manag
 
 import type { loader as listLoader } from "./loader.server";
 import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
+import {
+  BatchSaveRunners,
+  resolveRecoveredTodoForModal,
+  useEditTaskBatchSave,
+} from "./hooks/useEditTaskBatchSave";
 import { useGuestLists } from "./hooks/useGuestLists";
 import { useProfileSettings } from "./hooks/useProfileSettings";
 import { useListDialogs } from "./hooks/useListDialogs";
@@ -279,6 +284,11 @@ export default function TodoPage({
 
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [detailsTodoId, setDetailsTodoId] = useState<string | null>(null);
+  const [reopenInlineDraft, setReopenInlineDraft] = useState<{
+    todoId: string;
+    text: string;
+    seq: number;
+  } | null>(null);
 
   // Apply the saved theme to the page once it is read from localStorage.
   // Skip while routes/_index is transiently redirecting to /$id so tests wait for the settled route.
@@ -313,10 +323,14 @@ export default function TodoPage({
   const showToast = useCallback(
     (
       message: string,
-      options?: { actions?: WebToastAction[]; durationMs?: number }
+      options?: { actions?: WebToastAction[]; durationMs?: number | null }
     ) => {
       setToast({ message, visible: true, actions: options?.actions });
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (options?.durationMs === null) {
+        toastTimerRef.current = null;
+        return;
+      }
       const duration =
         options?.durationMs ??
         (message.startsWith("Couldn't save") ? 4000 : 2200);
@@ -730,6 +744,60 @@ export default function TodoPage({
   useFetcherToast(completionActionFetcher, showToast);
   useFetcherToast(reorderFetcher, showToast);
   useEditTaskFetcherToasts(showToast);
+
+  const handleDismissInlineDraft = useCallback((todoId: string) => {
+    setReopenInlineDraft((prev) =>
+      prev && prev.todoId === todoId ? null : prev
+    );
+  }, []);
+
+  const {
+    pendingSubmissions,
+    handleSubmissionSettled,
+    recoveredDraft,
+    recoveredDrafts,
+    submitBatchSave,
+    clearRecoveredDraft,
+    reportInlineRenameFailure,
+  } = useEditTaskBatchSave({
+    activeListId: effectiveActiveListId,
+    userId,
+    isLoggedIn,
+    isSharedServerList,
+    hydrated,
+    todos: optimisticTodos,
+    showToast,
+    dismissToast,
+    onReopenModal: (todoId) => setDetailsTodoId(todoId),
+    onReopenInline: (todoId, text) =>
+      setReopenInlineDraft((prev) => ({
+        todoId,
+        text,
+        seq: (prev?.seq ?? 0) + 1,
+      })),
+    onDismissDraft: handleDismissInlineDraft,
+    onGuestAction: handleGuestAction,
+  });
+
+  const handleInlineRenameSettledOrCanceled = useCallback(
+    (todoId: string) => {
+      clearRecoveredDraft(todoId);
+      setReopenInlineDraft((prev) =>
+        prev && prev.todoId === todoId ? null : prev
+      );
+    },
+    [clearRecoveredDraft]
+  );
+
+  const handleInlineRenameFailure = useCallback(
+    (payload: Parameters<typeof reportInlineRenameFailure>[0]) => {
+      setReopenInlineDraft((prev) =>
+        prev && prev.todoId === payload.todo.id ? null : prev
+      );
+      reportInlineRenameFailure(payload);
+    },
+    [reportInlineRenameFailure]
+  );
 
   const handleReorderTasks = useCallback(
     (orderedIds: string[], parentId?: string | null) => {
@@ -1376,6 +1444,10 @@ export default function TodoPage({
                 timerNow={timerNow}
                 onTimerTick={setTimerNow}
                 smartQuickAddEnabled={smartQuickAddEnabled}
+                onBatchSave={submitBatchSave}
+                recoveredDraft={recoveredDraft}
+                recoveredDrafts={recoveredDrafts}
+                onDiscardDraft={clearRecoveredDraft}
               />
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
@@ -1401,6 +1473,10 @@ export default function TodoPage({
                       onOpenSubtasksError={promptForOpenSubtasks}
                       onTaskCompleted={handleTaskCompletedFeedback}
                       onOpenDetails={(t) => setDetailsTodoId(t.id)}
+                      reopenInlineDraft={reopenInlineDraft}
+                      onInlineRenameFailure={handleInlineRenameFailure}
+                      onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
+                      onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
@@ -1440,6 +1516,10 @@ export default function TodoPage({
                       onOpenSubtasksError={promptForOpenSubtasks}
                       onTaskCompleted={handleTaskCompletedFeedback}
                       onOpenDetails={(t) => setDetailsTodoId(t.id)}
+                      reopenInlineDraft={reopenInlineDraft}
+                      onInlineRenameFailure={handleInlineRenameFailure}
+                      onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
+                      onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
@@ -1602,19 +1682,30 @@ export default function TodoPage({
           onSkip={handleSkipGuestImport}
         />
 
-        {detailsTodo && (
-          <EditTaskModal
-            todo={detailsTodo}
-            canEdit={canEdit}
-            subtasks={detailsSubtasks}
-            completionStats={completionStatsByTodoId?.[detailsTodo.id]}
-            timerNow={timerNow}
-            onTimerTick={setTimerNow}
-            onNotify={showToast}
-            onOpenTodo={(id) => setDetailsTodoId(id)}
-            onClose={() => setDetailsTodoId(null)}
-          />
-        )}
+        {detailsTodo && (() => {
+          const detailsDraft = recoveredDrafts[detailsTodo.id] ?? null;
+          return (
+            <EditTaskModal
+              todo={resolveRecoveredTodoForModal(detailsTodo, detailsDraft)}
+              canEdit={canEdit}
+              subtasks={detailsSubtasks}
+              completionStats={completionStatsByTodoId?.[detailsTodo.id]}
+              timerNow={timerNow}
+              onTimerTick={setTimerNow}
+              onNotify={showToast}
+              onOpenTodo={(id) => setDetailsTodoId(id)}
+              onBatchSave={submitBatchSave}
+              recoveredDraft={detailsDraft}
+              onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
+              onClose={() => setDetailsTodoId(null)}
+            />
+          );
+        })()}
+
+        <BatchSaveRunners
+          submissions={pendingSubmissions}
+          onSettled={handleSubmissionSettled}
+        />
 
         {isSubtaskCompletionSlowPending && (
           <div
