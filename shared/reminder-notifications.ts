@@ -378,7 +378,13 @@ export function extractNotificationTapTarget(rawEvent: unknown): NotificationTap
     }
   }
   if (!data) return null;
-  if (data.kind === "ota_update" || data.kind === "native_update") return null;
+  if (
+    data.kind === "ota_update" ||
+    data.kind === "native_update" ||
+    data.type === "sync_list"
+  ) {
+    return null;
+  }
 
   const accountUserId = nonEmptyString(data.accountUserId);
   const listId = nonEmptyString(data.listId);

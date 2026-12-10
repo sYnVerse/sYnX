@@ -204,3 +204,234 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
       return null;
   }
 }
+
+export const SILENT_SYNC_PUSH_TYPE = "sync_list";
+export const SILENT_SYNC_HIGH_THROTTLE_MS = 15_000;
+export const SILENT_SYNC_NORMAL_THROTTLE_MS = 60_000;
+
+export type SilentSyncUrgency = "high" | "normal";
+
+export interface SilentSyncPushData {
+  type: typeof SILENT_SYNC_PUSH_TYPE;
+  listId: string;
+  revision: number;
+  accountUserId?: string;
+}
+
+export function buildSilentSyncCollapseKey(listId: string): string {
+  return `sync_${listId}`;
+}
+
+function asPlainRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    return asPlainRecord(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function parseSilentSyncPushData(raw: unknown): SilentSyncPushData | null {
+  const obj = asPlainRecord(raw);
+  if (!obj || obj.type !== SILENT_SYNC_PUSH_TYPE) return null;
+  if (typeof obj.listId !== "string" || obj.listId.trim().length === 0) return null;
+
+  const rawRevision = obj.revision;
+  let revision = 0;
+  if (typeof rawRevision === "number" && Number.isFinite(rawRevision) && rawRevision >= 0) {
+    revision = Math.floor(rawRevision);
+  } else if (typeof rawRevision === "string" && rawRevision.trim().length > 0) {
+    const parsed = Number(rawRevision.trim());
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      revision = Math.floor(parsed);
+    }
+  }
+
+  const accountUserId =
+    typeof obj.accountUserId === "string" && obj.accountUserId.trim().length > 0
+      ? obj.accountUserId.trim()
+      : undefined;
+
+  return {
+    type: SILENT_SYNC_PUSH_TYPE,
+    listId: obj.listId.trim(),
+    revision,
+    ...(accountUserId ? { accountUserId } : {}),
+  };
+}
+
+/**
+ * Extracts a `sync_list` payload from Expo foreground notification objects,
+ * `TaskManager` background payloads, or raw FCM data maps.
+ */
+export function extractSilentSyncPushData(rawEvent: unknown): SilentSyncPushData | null {
+  const direct = parseSilentSyncPushData(rawEvent);
+  if (direct) return direct;
+
+  const root = asPlainRecord(rawEvent);
+  if (!root) {
+    const parsedRoot = parseJsonRecord(rawEvent);
+    return parsedRoot ? parseSilentSyncPushData(parsedRoot) : null;
+  }
+
+  const candidates: unknown[] = [];
+  if ("data" in root) {
+    candidates.push(root.data);
+    const dataObj = asPlainRecord(root.data) ?? parseJsonRecord(root.data);
+    if (dataObj) {
+      candidates.push(dataObj);
+      if ("data" in dataObj) candidates.push(dataObj.data);
+    }
+  }
+  if ("body" in root) {
+    candidates.push(root.body);
+    const bodyObj = asPlainRecord(root.body) ?? parseJsonRecord(root.body);
+    if (bodyObj) candidates.push(bodyObj);
+  }
+
+  const requestFromRoot = asPlainRecord(root.request);
+  const notificationObj = asPlainRecord(root.notification);
+  const requestObj = requestFromRoot ?? asPlainRecord(notificationObj?.request);
+  const contentObj = asPlainRecord(requestObj?.content);
+  if (contentObj) {
+    if ("data" in contentObj) candidates.push(contentObj.data);
+    if ("dataString" in contentObj) candidates.push(contentObj.dataString);
+  }
+
+  const triggerObj = asPlainRecord(requestObj?.trigger);
+  const remoteMessageObj = asPlainRecord(triggerObj?.remoteMessage);
+  if (remoteMessageObj && "data" in remoteMessageObj) {
+    candidates.push(remoteMessageObj.data);
+  }
+
+  const dataNotificationObj = asPlainRecord(asPlainRecord(root.data)?.notification);
+  const dataRequestObj = asPlainRecord(dataNotificationObj?.request);
+  const dataContentObj = asPlainRecord(dataRequestObj?.content);
+  if (dataContentObj) {
+    if ("data" in dataContentObj) candidates.push(dataContentObj.data);
+    if ("dataString" in dataContentObj) candidates.push(dataContentObj.dataString);
+  }
+
+  for (const candidate of candidates) {
+    const obj = asPlainRecord(candidate) ?? parseJsonRecord(candidate);
+    if (!obj) continue;
+    const parsed = parseSilentSyncPushData(obj);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+export function shouldSuppressNotificationForSilentSync(rawNotification: unknown): boolean {
+  return extractSilentSyncPushData(rawNotification) !== null;
+}
+
+export interface SilentSyncReminderSnapshot {
+  todoId: string;
+  listId?: string;
+  accountUserId?: string;
+  expectedReminderAt?: number | null;
+  triggerTimestampMs?: number | null;
+  isSilentSync?: boolean;
+  isSystemUpdate?: boolean;
+}
+
+export function shouldDismissPresentedReminderOnSync(
+  item: SilentSyncReminderSnapshot,
+  context: {
+    listId: string;
+    accountUserId?: string;
+    listRemoved: boolean;
+    todoById: ReadonlyMap<
+      string,
+      { completed?: boolean; reminderAt?: number | null; reminderSent?: boolean }
+    >;
+    nowMs?: number;
+  }
+): boolean {
+  if (item.isSilentSync || item.isSystemUpdate) return false;
+  if (item.listId && item.listId !== context.listId) return false;
+  if (context.accountUserId && item.accountUserId && item.accountUserId !== context.accountUserId) {
+    return false;
+  }
+  if (!item.listId && !context.todoById.has(item.todoId)) return false;
+  if (context.listRemoved) return true;
+
+  const todo = context.todoById.get(item.todoId);
+  if (!todo) return true;
+  if (todo.completed) return true;
+  if (todo.reminderAt == null) return true;
+
+  if (
+    item.expectedReminderAt !== undefined &&
+    item.expectedReminderAt !== null &&
+    item.expectedReminderAt !== todo.reminderAt
+  ) {
+    return true;
+  }
+
+  const nowMs = context.nowMs ?? Date.now();
+  if (
+    (item.expectedReminderAt === undefined || item.expectedReminderAt === null) &&
+    todo.reminderAt > nowMs
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function shouldCancelScheduledReminderOnSync(
+  item: SilentSyncReminderSnapshot,
+  context: {
+    listId: string;
+    accountUserId?: string;
+    listRemoved: boolean;
+    todoById: ReadonlyMap<
+      string,
+      { completed?: boolean; reminderAt?: number | null; recurrence?: string | null }
+    >;
+    nowMs?: number;
+  }
+): boolean {
+  if (item.isSilentSync || item.isSystemUpdate) return false;
+  if (item.listId && item.listId !== context.listId) return false;
+  if (context.accountUserId && item.accountUserId && item.accountUserId !== context.accountUserId) {
+    return false;
+  }
+  if (!item.listId && !context.todoById.has(item.todoId)) return false;
+  if (context.listRemoved) return true;
+
+  const todo = context.todoById.get(item.todoId);
+  if (!todo) return true;
+  if (todo.completed) return true;
+  if (todo.reminderAt == null) return true;
+
+  const isRepeating =
+    typeof todo.recurrence === "string" && todo.recurrence.length > 0 && todo.recurrence !== "none";
+  const matchesSnoozedTrigger =
+    !isRepeating &&
+    item.triggerTimestampMs != null &&
+    Math.abs(item.triggerTimestampMs - todo.reminderAt) <= 1000;
+
+  if (item.expectedReminderAt !== undefined && item.expectedReminderAt !== null) {
+    // Repeating-task local snoozes (#110) keep server reminderAt unchanged until
+    // that occurrence is completed or rescheduled elsewhere.
+    if (item.expectedReminderAt === todo.reminderAt) return false;
+    // Non-repeating snoozes update server reminderAt to the snoozed trigger time.
+    if (matchesSnoozedTrigger) return false;
+    return true;
+  }
+
+  // Legacy snoozes scheduled without expectedReminderAt: keep non-repeating ones
+  // matching the server reminder time or repeating ones for a still-due occurrence.
+  if (matchesSnoozedTrigger) return false;
+  const nowMs = context.nowMs ?? Date.now();
+  if (isRepeating && todo.reminderAt <= nowMs) return false;
+  return true;
+}
