@@ -122,7 +122,9 @@ export async function handleCreateTask(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: "task_created",
+    pushUrgency: reminderAt != null ? "high" : "normal",
   });
   if (unarchivedList && isLoggedIn) {
     broadcastUserEvent({ waitUntil }, env, userId, {
@@ -150,6 +152,7 @@ export async function handleToggleTask(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id") as string;
   const reminderRow = await db
@@ -189,7 +192,9 @@ export async function handleToggleTask(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: todo.completed || todo.rescheduled ? "task_completed" : "task_uncompleted",
+    pushUrgency: todo.reminderAt != null || todo.rescheduled ? "high" : "normal",
   });
   return { success: true, todo };
 }
@@ -209,6 +214,7 @@ export async function handleSetCompleted(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   const completedRaw = formData.get("completed");
@@ -278,7 +284,9 @@ export async function handleSetCompleted(ctx: ListActionContext) {
       ownerId: listOwnerId ?? undefined,
       shareMode: activeShareMode,
       actorClientId,
+      actorDeviceId,
       reason: completed ? "task_completed" : "task_uncompleted",
+      pushUrgency: todo.reminderAt != null || rescheduled ? "high" : "normal",
     });
   }
   return {
@@ -302,6 +310,7 @@ export async function handleStartTask(ctx: ListActionContext) {
     listOwnerId,
     activeShareMode,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
@@ -350,6 +359,7 @@ export async function handleCancelStartTask(ctx: ListActionContext) {
     listOwnerId,
     activeShareMode,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
@@ -394,6 +404,7 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
@@ -437,7 +448,9 @@ export async function handleUndoRepeatTask(ctx: ListActionContext) {
       ownerId: listOwnerId ?? undefined,
       shareMode: activeShareMode,
       actorClientId,
+      actorDeviceId,
       reason: "task_uncompleted",
+      pushUrgency: todo.reminderAt != null ? "high" : "normal",
     });
   }
 
@@ -494,12 +507,13 @@ export async function handleDeleteTask(ctx: ListActionContext) {
     activeShareMode,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id") as string;
   const existing = await db
-    .prepare("SELECT text FROM todos WHERE id = ? AND list_id = ?")
+    .prepare("SELECT text, reminder_at FROM todos WHERE id = ? AND list_id = ?")
     .bind(id, activeListId)
-    .first<{ text: string }>();
+    .first<{ text: string; reminder_at: number | null }>();
   const result = await requestOrPerformDelete(db, {
     listId: activeListId,
     userId,
@@ -529,7 +543,10 @@ export async function handleDeleteTask(ctx: ListActionContext) {
         ownerId: listOwnerId ?? undefined,
         shareMode: activeShareMode,
         actorClientId,
+        actorDeviceId,
         reason: result.kind === "requested" ? "delete_requested" : "task_deleted",
+        pushUrgency:
+          result.kind === "deleted" && existing?.reminder_at != null ? "high" : "normal",
         ...(result.kind === "requested" ? { userEventType: "delete_requests_changed" } : {}),
       });
     }
@@ -560,6 +577,7 @@ export async function handleReorderTasks(ctx: ListActionContext) {
     listOwnerId,
     activeShareMode,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const rawOrderedIds = formData.get("orderedIds");
   if (typeof rawOrderedIds !== "string" || !rawOrderedIds.trim()) {
@@ -601,6 +619,7 @@ export async function handleReorderTasks(ctx: ListActionContext) {
       ownerId: listOwnerId ?? undefined,
       shareMode: activeShareMode,
       actorClientId,
+      actorDeviceId,
       reason: "tasks_reordered",
       skipUserBroadcast: true,
     });
@@ -664,6 +683,7 @@ export async function handleClearCompleted(ctx: ListActionContext) {
         ownerId: listOwnerId ?? undefined,
         shareMode: activeShareMode,
         actorClientId,
+        actorDeviceId,
         reason: result.kind === "requested" ? "delete_requested" : "clear_completed",
         ...(result.kind === "requested" && !result.alreadyExisted
           ? { userEventType: "delete_requests_changed" }

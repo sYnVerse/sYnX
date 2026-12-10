@@ -1,11 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  SILENT_SYNC_HIGH_THROTTLE_MS,
+  SILENT_SYNC_NORMAL_THROTTLE_MS,
   SYNC_WS_CLOSE_FORBIDDEN,
   SYNC_WS_CLOSE_NOT_FOUND,
   SYNC_WS_CLOSE_UNAUTHORIZED,
   parseLastSeenRevisionParam,
   type ListChannelServerEvent,
   type ShareMode,
+  type SilentSyncUrgency,
   type SyncChannel,
   type UserChannelServerEvent,
 } from "@synx/shared";
@@ -67,10 +70,102 @@ function readAttachment(ws: WebSocket): ListSyncSocketAttachment | null {
  * Channels use deterministic names: `list:<listId>` and `user:<userId>`.
  */
 export class ListSyncDO extends DurableObject<Env> {
+  private throttleByUser: Map<string, { lastHighAt?: number; lastAnyAt?: number }> | null = null;
+  private throttleLoadPromise: Promise<
+    Map<string, { lastHighAt?: number; lastAnyAt?: number }>
+  > | null = null;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Keep sockets hibernated across 30s client heartbeats with zero DO wakeups.
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  private async loadThrottleMap(): Promise<
+    Map<string, { lastHighAt?: number; lastAnyAt?: number }>
+  > {
+    if (this.throttleByUser) return this.throttleByUser;
+    if (!this.throttleLoadPromise) {
+      this.throttleLoadPromise = (async () => {
+        const stored =
+          (await this.ctx.storage.get<Record<string, { lastHighAt?: number; lastAnyAt?: number }>>(
+            "silent_sync_throttle"
+          )) ?? {};
+        const map = new Map<string, { lastHighAt?: number; lastAnyAt?: number }>();
+        for (const [k, v] of Object.entries(stored)) {
+          if (v && typeof v === "object") {
+            map.set(k, v);
+          }
+        }
+        this.throttleByUser = map;
+        return map;
+      })().finally(() => {
+        this.throttleLoadPromise = null;
+      });
+    }
+    return this.throttleLoadPromise;
+  }
+
+  /**
+   * Two-tier per-(userId, listId) silent FCM throttle:
+   * - `high` (reminder mutations): 15s throttle per (userId, listId), never blocked by a prior `normal` push.
+   * - `normal` (other list mutations): 60s throttle per (userId, listId), suppressed if either `high` or `normal` ran recently.
+   * Returns the subset of `userIds` permitted to dispatch now.
+   */
+  async claimSilentSyncPushUsers(input: {
+    listId?: string;
+    userIds: string[];
+    urgency: SilentSyncUrgency;
+    now?: number;
+  }): Promise<string[]> {
+    const now =
+      typeof input.now === "number" && Number.isFinite(input.now) ? input.now : Date.now();
+    const map = await this.loadThrottleMap();
+    const allowed: string[] = [];
+    let dirty = false;
+
+    for (const [key, entry] of map.entries()) {
+      const latest = Math.max(entry.lastAnyAt ?? 0, entry.lastHighAt ?? 0);
+      if (latest > 0 && now - latest >= SILENT_SYNC_NORMAL_THROTTLE_MS) {
+        map.delete(key);
+        dirty = true;
+      }
+    }
+
+    const listScope = input.listId || "";
+    const seenUsers = new Set<string>();
+    for (const userId of input.userIds) {
+      if (!userId || seenUsers.has(userId)) continue;
+      seenUsers.add(userId);
+      const throttleKey = `${userId}:${listScope}`;
+      const entry = map.get(throttleKey) ?? {};
+
+      if (input.urgency === "high") {
+        if (
+          entry.lastHighAt !== undefined &&
+          now - entry.lastHighAt < SILENT_SYNC_HIGH_THROTTLE_MS
+        ) {
+          continue;
+        }
+        map.set(throttleKey, { lastHighAt: now, lastAnyAt: now });
+      } else {
+        if (
+          entry.lastAnyAt !== undefined &&
+          now - entry.lastAnyAt < SILENT_SYNC_NORMAL_THROTTLE_MS
+        ) {
+          continue;
+        }
+        map.set(throttleKey, { ...entry, lastAnyAt: now });
+      }
+
+      allowed.push(userId);
+      dirty = true;
+    }
+
+    if (dirty) {
+      await this.ctx.storage.put("silent_sync_throttle", Object.fromEntries(map));
+    }
+    return allowed;
   }
 
   async fetch(request: Request): Promise<Response> {

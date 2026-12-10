@@ -21,6 +21,7 @@ export interface ListActionContext {
   scheduleActivityLog: (input: Parameters<typeof logListActivity>[1]) => void;
   waitUntil?: (promise: Promise<unknown>) => void;
   actorClientId?: string | null;
+  actorDeviceId?: string | null;
 }
 
 export type ListActionHandler = (ctx: ListActionContext) => Promise<unknown> | unknown;

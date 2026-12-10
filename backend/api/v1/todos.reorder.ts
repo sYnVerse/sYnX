@@ -5,7 +5,11 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { getListAccess } from "../../services/api-helpers.server";
 import { TodoManager } from "../../services/to-do-manager";
-import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== "POST") {
@@ -66,6 +70,7 @@ export async function action({ request, context }: ApiRouteArgs) {
       ownerId: access.list.owner_id,
       shareMode: access.list.share_mode,
       actorClientId: getRequestClientId(request),
+      actorDeviceId: getRequestDeviceId(request),
       reason: "tasks_reordered",
       skipUserBroadcast: true,
     });

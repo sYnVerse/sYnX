@@ -15,6 +15,7 @@ import {
   broadcastUserEvent,
   getListCollaboratorUserIds,
   getRequestClientId,
+  getRequestDeviceId,
 } from "../../services/list-sync-broadcast.server";
 
 /**
@@ -58,6 +59,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   const cfCtx = getCloudflareContext(context).ctx;
   const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
   const actorClientId = getRequestClientId(request);
+  const actorDeviceId = getRequestDeviceId(request);
 
   // Capture share_mode + target_type before approve can delete the list (or
   // decline removes the pending row), so activity logging still has context.
@@ -105,6 +107,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         ownerId: user.userId,
         collaboratorUserIds,
         actorClientId,
+        actorDeviceId,
       });
     } else {
       broadcastListUpdate(cfCtx, env, {
@@ -112,6 +115,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         ownerId: user.userId,
         shareMode: pendingMeta?.share_mode,
         actorClientId,
+        actorDeviceId,
         reason: "delete_approved",
       });
     }
@@ -154,6 +158,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     ownerId: user.userId,
     shareMode: pendingMeta?.share_mode,
     actorClientId,
+    actorDeviceId,
     reason: "delete_declined",
   });
   broadcastUserEvent(cfCtx, env, user.userId, {
