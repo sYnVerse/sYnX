@@ -126,7 +126,7 @@ const mocks = vi.hoisted(() => {
     const prev = hookInst.hooks[idx];
     if (!prev || !deps || !isSameDeps(prev.deps, deps)) {
       hookInst.hooks[idx] = { deps };
-      hookInst.effects[idx] = { deps, cleanup: prev?.cleanup, fn };
+      hookInst.effects[idx] = { deps, cleanup: hookInst.effects[idx]?.cleanup, fn };
       pendingEffects.push(idx);
     }
   }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   SYNC_STATUS_OFFLINE_TEXT,
   SYNC_STATUS_RECONNECTING_TEXT,
@@ -357,14 +357,17 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       defaultOptions: { queries: { retry: false } },
     });
     let failTodosRefetch = true;
-    queryClient.setQueryDefaults(["todos", "shared-1"], {
+    queryClient.setQueryData(["todos", "shared-1"], []);
+    queryClient.setQueryData(["list_meta", "shared-1"], { id: "shared-1", revision: 4 });
+    const unsubTodos = new QueryObserver(queryClient, {
+      queryKey: ["todos", "shared-1"],
       queryFn: async () => {
         if (failTodosRefetch) throw new Error("Network failure");
         return [];
       },
-    });
-    queryClient.setQueryData(["todos", "shared-1"], []);
-    queryClient.setQueryData(["list_meta", "shared-1"], { id: "shared-1", revision: 4 });
+      retry: false,
+      staleTime: Infinity,
+    }).subscribe(() => {});
 
     let activeToken = makeJwt("user-1");
     let activeAcc = "user-1";
@@ -474,5 +477,6 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     expect(onSessionRevoked).toHaveBeenCalledTimes(1);
 
     ctrl.dispose();
+    unsubTodos();
   });
 });
