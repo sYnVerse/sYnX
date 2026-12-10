@@ -455,12 +455,18 @@ export async function refreshTokenPair(options: {
   };
 }
 
+export type AccountRefreshTokenLookup = {
+  active: boolean;
+  refreshToken: string | null;
+};
+
 export function createSessionRefreshController(options: {
   store: SessionTokenStore;
   tokenEndpoint: string;
   clientId: string;
   fetchImpl?: typeof fetch;
   getAccountId?: () => Promise<string | null>;
+  getRefreshTokenForAccount?: (accountId: string | null) => Promise<AccountRefreshTokenLookup>;
   commitTokens?: (
     tokens: TokenSet,
     rotatedRefreshToken: boolean,
@@ -476,14 +482,23 @@ export function createSessionRefreshController(options: {
     const withAccount = <T extends RefreshResult>(result: T): T =>
       taggedAccountId !== undefined ? { ...result, accountId: taggedAccountId } : result;
 
-    if (options.getAccountId && taggedAccountId !== undefined) {
-      const activeBefore = await options.getAccountId();
-      if (activeBefore !== taggedAccountId) {
+    let refreshToken: string | null;
+    if (options.getRefreshTokenForAccount && taggedAccountId !== undefined) {
+      const lookup = await options.getRefreshTokenForAccount(taggedAccountId);
+      if (!lookup.active) {
         return { ok: false, reason: "stale_account", accountId: taggedAccountId };
       }
+      refreshToken = lookup.refreshToken;
+    } else {
+      if (options.getAccountId && taggedAccountId !== undefined) {
+        const activeBefore = await options.getAccountId();
+        if (activeBefore !== taggedAccountId) {
+          return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+        }
+      }
+      refreshToken = await options.store.getRefreshToken();
     }
 
-    const refreshToken = await options.store.getRefreshToken();
     const result = await refreshTokenPair({
       refreshToken,
       tokenEndpoint: options.tokenEndpoint,
@@ -491,14 +506,13 @@ export function createSessionRefreshController(options: {
       fetchImpl: options.fetchImpl,
     });
 
-    if (options.getAccountId && taggedAccountId !== undefined) {
-      const activeAfter = await options.getAccountId();
-      if (activeAfter !== taggedAccountId) {
-        return { ok: false, reason: "stale_account", accountId: taggedAccountId };
-      }
-    }
-
     if (!result.ok) {
+      if (options.getAccountId && taggedAccountId !== undefined) {
+        const activeAfter = await options.getAccountId();
+        if (activeAfter !== taggedAccountId) {
+          return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+        }
+      }
       return withAccount(result);
     }
 
@@ -512,6 +526,13 @@ export function createSessionRefreshController(options: {
         return { ok: false, reason: "stale_account", accountId: taggedAccountId ?? null };
       }
       return withAccount(result);
+    }
+
+    if (options.getAccountId && taggedAccountId !== undefined) {
+      const activeAfter = await options.getAccountId();
+      if (activeAfter !== taggedAccountId) {
+        return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+      }
     }
 
     await options.store.setAccessToken(result.tokens.accessToken);

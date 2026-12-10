@@ -233,10 +233,45 @@ export const sessionRefresh = createSessionRefreshController({
   tokenEndpoint: OPENAUTH_TOKEN_ENDPOINT,
   clientId: OPENAUTH_CLIENT_ID,
   getAccountId: getActiveAccountId,
+  getRefreshTokenForAccount: async (accountId) => {
+    return withAccountStoreLock(async () => {
+      const store = await readMobileAccountStore();
+      if (accountId) {
+        if (store.accounts.length > 0) {
+          if (store.activeUserId !== accountId) {
+            return { active: false, refreshToken: null };
+          }
+          return {
+            active: true,
+            refreshToken: store.accounts.find((a) => a.userId === accountId)?.refreshToken ?? null,
+          };
+        }
+        const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
+        const currentId = currentTok ? tryDecodeMobileJwtUser(currentTok)?.userId ?? null : null;
+        if (currentId && currentId !== accountId) {
+          return { active: false, refreshToken: null };
+        }
+      } else if (store.accounts.length > 0 && !store.activeUserId) {
+        return { active: false, refreshToken: null };
+      }
+      const rt = await SecureStore.getItemAsync(MOBILE_REFRESH_TOKEN_KEY).catch(() => null);
+      return { active: true, refreshToken: rt };
+    });
+  },
   commitTokens: async (tokens, rotatedRefreshToken, expectedAccountId) => {
     return mutateMobileAccountStore<boolean>(async (store) => {
       if (expectedAccountId) {
         if (store.accounts.length > 0 && store.activeUserId !== expectedAccountId) {
+          if (rotatedRefreshToken && tokens.refreshToken) {
+            console.warn(
+              `[auth:refresh] Saving rotated token for inactive account ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(store.activeUserId)})`,
+            );
+            const nextStore = updateMobileAccountTokens(store, expectedAccountId, {
+              accessToken: tokens.accessToken,
+              refreshToken: tokens.refreshToken,
+            });
+            return { store: nextStore, result: false };
+          }
           console.warn(
             `[auth:refresh] Dropping stale refresh tokens for ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(store.activeUserId)})`,
           );
