@@ -712,6 +712,8 @@ describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
         completed: false,
         priority: "high",
         createdAt: 100,
+        reminderSent: false,
+        recurrence: "none",
       },
     ];
     getSpy.mockImplementation(async (url: string) => {

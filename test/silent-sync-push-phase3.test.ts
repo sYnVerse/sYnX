@@ -461,7 +461,7 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       const res = await dispatchSilentSyncPush(
         { DB: db, LIST_SYNC_DO: baseEnv.LIST_SYNC_DO, FIREBASE_SERVICE_ACCOUNT_JSON: saJson },
         {
-          listId: listB,
+          listId: "list-stage3-unreg",
           revision: 9,
           recipientUserIds: [ownerId],
           urgency: "high",
