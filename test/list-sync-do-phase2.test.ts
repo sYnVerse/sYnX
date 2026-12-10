@@ -14,6 +14,7 @@ import {
   X_SYNX_CLIENT_ID_HEADER,
   computeSyncReconnectDelayMs,
   isTerminalSyncCloseCode,
+  isTerminalSyncProbeStatus,
   parseSyncServerEvent,
   shouldShowReconnectingStatus,
 } from "../shared/sync-events";
@@ -157,16 +158,23 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
   });
 
   describe("shared/sync-events helpers", () => {
-    it("computes full-jitter backoff within [0, min(30s, 1s * 2^attempt)]", () => {
+    it("computes full-jitter backoff with 100ms minimum floor and guards non-finite attempts", () => {
       expect(SYNC_RECONNECT_BASE_MS).toBe(1000);
       expect(SYNC_RECONNECT_MAX_MS).toBe(30_000);
       expect(SYNC_HEARTBEAT_INTERVAL_MS).toBe(30_000);
       expect(SYNC_RECONNECTING_STATUS_DELAY_MS).toBe(5000);
 
-      expect(computeSyncReconnectDelayMs(0, 0)).toBe(0);
+      expect(computeSyncReconnectDelayMs(0, 0)).toBe(100);
+      expect(computeSyncReconnectDelayMs(Number.NaN, 0)).toBe(100);
+      expect(computeSyncReconnectDelayMs(Number.NaN, 0.5)).toBe(500);
       expect(computeSyncReconnectDelayMs(0, 0.5)).toBe(500);
       expect(computeSyncReconnectDelayMs(2, 0.9999)).toBe(3999);
       expect(computeSyncReconnectDelayMs(10, 0.9999)).toBe(29_997);
+
+      expect(isTerminalSyncProbeStatus(401)).toBe(true);
+      expect(isTerminalSyncProbeStatus(403)).toBe(true);
+      expect(isTerminalSyncProbeStatus(404)).toBe(true);
+      expect(isTerminalSyncProbeStatus(429)).toBe(false);
     });
 
     it("gates Reconnecting status on 5s threshold and validates metadata-only frames", () => {
@@ -181,6 +189,28 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
 
       expect(parseSyncServerEvent("pong")).toBeNull();
       expect(parseSyncServerEvent("not-json")).toBeNull();
+      // Reject empty listId and negative or non-integer revisions on connected/list_updated
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId: "", revision: 0 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId: "   ", revision: 0 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId, revision: -1 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId, revision: 1.5 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "list_updated", listId: "", revision: 1 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "list_updated", listId, revision: -1 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "list_updated", listId, revision: 2.5 }))
+      ).toBeNull();
       expect(
         parseSyncServerEvent(
           JSON.stringify({ type: "list_updated", listId, revision: 6, actorClientId: "c1" })

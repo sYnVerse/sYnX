@@ -2,6 +2,7 @@ export const X_SYNX_CLIENT_ID_HEADER = "X-sYnX-Client-Id";
 
 export const SYNC_HEARTBEAT_INTERVAL_MS = 30_000;
 export const SYNC_RECONNECT_BASE_MS = 1_000;
+export const SYNC_RECONNECT_MIN_DELAY_MS = 100;
 export const SYNC_RECONNECT_MAX_MS = 30_000;
 export const SYNC_RECONNECTING_STATUS_DELAY_MS = 5_000;
 export const SYNC_REVALIDATE_DEBOUNCE_MS = 120;
@@ -78,17 +79,18 @@ export function isTerminalSyncCloseCode(code: number): boolean {
 }
 
 export function isTerminalSyncProbeStatus(status: number | null | undefined): boolean {
-  return status === 401 || status === 403 || status === 404 || status === 429;
+  return status === 401 || status === 403 || status === 404;
 }
 
 /**
- * Full-jitter exponential backoff between 0 and min(30s, 1s * 2^attempt).
+ * Full-jitter exponential backoff between 100ms and min(30s, 1s * 2^attempt).
  */
 export function computeSyncReconnectDelayMs(
   attempt: number,
   randomValue: number = Math.random()
 ): number {
-  const clampedAttempt = Math.min(30, Math.max(0, Math.floor(attempt)));
+  const safeAttempt = Number.isFinite(attempt) ? attempt : 0;
+  const clampedAttempt = Math.min(30, Math.max(0, Math.floor(safeAttempt)));
   const cap = Math.min(
     SYNC_RECONNECT_MAX_MS,
     SYNC_RECONNECT_BASE_MS * Math.pow(2, clampedAttempt)
@@ -96,7 +98,7 @@ export function computeSyncReconnectDelayMs(
   const clampedRandom = Number.isFinite(randomValue)
     ? Math.min(1, Math.max(0, randomValue))
     : Math.random();
-  return Math.floor(clampedRandom * cap);
+  return Math.max(SYNC_RECONNECT_MIN_DELAY_MS, Math.floor(clampedRandom * cap));
 }
 
 export function shouldShowReconnectingStatus(
@@ -135,7 +137,13 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
       if (obj.channel === "user") {
         return { type: "connected", channel: "user" };
       }
-      if (typeof obj.listId === "string" && typeof obj.revision === "number") {
+      if (
+        typeof obj.listId === "string" &&
+        obj.listId.trim().length > 0 &&
+        typeof obj.revision === "number" &&
+        Number.isInteger(obj.revision) &&
+        obj.revision >= 0
+      ) {
         return {
           type: "connected",
           listId: obj.listId,
@@ -148,7 +156,13 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
       return null;
     }
     case "list_updated": {
-      if (typeof obj.listId !== "string" || typeof obj.revision !== "number") {
+      if (
+        typeof obj.listId !== "string" ||
+        obj.listId.trim().length === 0 ||
+        typeof obj.revision !== "number" ||
+        !Number.isInteger(obj.revision) ||
+        obj.revision < 0
+      ) {
         return null;
       }
       return {

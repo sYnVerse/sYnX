@@ -558,7 +558,7 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       await vi.advanceTimersByTimeAsync(35_000);
       expect(createdSockets.filter((s) => s.url.includes("/lists/shared-1/ws")).length).toBe(listSocketsBefore);
 
-      // 3 consecutive user failures -> default fetch probe GET /api/v1/lists returns 429 (rate-limited, stops without revoke)
+      // 3 consecutive user failures -> default fetch probe GET /api/v1/lists returns 429 (rate-limited: retries with backoff, no revoke)
       latestUser().triggerClose(1006, "u1");
       await vi.advanceTimersByTimeAsync(2000);
       latestUser().triggerClose(1006, "u2");
@@ -575,7 +575,9 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       expect(onSessionRevoked).not.toHaveBeenCalled();
       const userSocketsBefore = createdSockets.filter((s) => s.url.includes("/sync/ws")).length;
       await vi.advanceTimersByTimeAsync(35_000);
-      expect(createdSockets.filter((s) => s.url.includes("/sync/ws")).length).toBe(userSocketsBefore);
+      expect(createdSockets.filter((s) => s.url.includes("/sync/ws")).length).toBeGreaterThan(
+        userSocketsBefore
+      );
 
       // Sign out and back in so the user socket reconnects fresh, then 3 failures probe 401 -> stops all and triggers onSessionRevoked
       ctrl.setSession({ userId: null, listId: null });
