@@ -19,7 +19,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "FIX",
-        text: "Task and subtask detail edits are no longer lost if a save fails after the sheet closes — your draft stays saved on your phone across restarts until it saves or you dismiss it.",
+        text: "Task and subtask detail edits are no longer lost if a save fails after the sheet closes — your draft stays saved on your phone across restarts until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
       },
       {
         type: "FIX",

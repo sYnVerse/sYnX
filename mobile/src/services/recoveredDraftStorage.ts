@@ -119,6 +119,51 @@ export function loadRecoveredDrafts(
   return enqueueScopeOp(scope, () => readScopeMapUnsafe(scope, now));
 }
 
+export async function countNonExpiredRecoveredDrafts(options?: {
+  userId?: string;
+  all?: boolean;
+  now?: number;
+}): Promise<number> {
+  const now = options?.now ?? Date.now();
+  if (!options?.all && options?.userId) {
+    const drafts = await loadRecoveredDrafts(options.userId, now);
+    return Object.keys(drafts).length;
+  }
+
+  const inflight = Array.from(scopeQueue.values());
+  if (inflight.length > 0) {
+    await Promise.all(inflight.map((p) => p.catch(() => {})));
+  }
+
+  try {
+    const scopes = new Set<string>(await readTrackedScopes());
+    const storageWithKeys = AsyncStorage as typeof AsyncStorage & {
+      getAllKeys?: () => Promise<readonly string[]>;
+    };
+    if (typeof storageWithKeys.getAllKeys === "function") {
+      const allKeys = await storageWithKeys.getAllKeys();
+      for (const k of allKeys) {
+        if (isRecoveredDraftStorageKey(k)) {
+          const scope = k.slice("synx_edit_task_recovered_draft:".length);
+          if (scope && scope !== "guest") {
+            scopes.add(scope);
+          }
+        }
+      }
+    }
+
+    let total = 0;
+    for (const scope of scopes) {
+      if (scope === "guest") continue;
+      const drafts = await enqueueScopeOp(scope, () => readScopeMapUnsafe(scope, now));
+      total += Object.keys(drafts).length;
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
 export function saveRecoveredDraft(draft: RecoveredTaskDraft): Promise<void> {
   const scope = getRecoveredDraftScope({ isGuest: false, userId: draft.userId });
   const key = getRecoveredDraftStorageKey(scope);

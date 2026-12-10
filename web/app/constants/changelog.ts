@@ -18,7 +18,7 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "FIX",
-        text: "Task detail edits and inline renames are no longer lost when a save fails after the dialog closes — your draft stays saved on this browser across reloads until it saves or you dismiss it.",
+        text: "Task detail edits and inline renames are no longer lost when a save fails after the dialog closes — your draft stays saved on this browser across reloads until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
       },
       {
         type: "FIX",

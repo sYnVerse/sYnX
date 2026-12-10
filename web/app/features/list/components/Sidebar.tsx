@@ -2,7 +2,7 @@ import { Suspense, useState, type Dispatch, type SetStateAction } from "react";
 import { Await, href, Link, type FetcherWithComponents } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { isListCompleted, type PendingDeleteRequest } from "@synx/shared";
-import { purgeWebRecoveredDraftsOnSignOut } from "../hooks/useEditTaskBatchSave";
+import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import type { GuestList } from "../guest-lists";
 
 interface SidebarProps {
@@ -59,6 +59,8 @@ export function Sidebar({
   onArchiveList,
   onUnarchiveList,
 }: SidebarProps) {
+  const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
+    useSignOutConfirm(userId);
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
   const allOwnedLists = lists.filter((l) => l.owner_id === userId);
   const myLists = isLoggedIn
@@ -438,7 +440,7 @@ export function Sidebar({
                   action={href("/logout")}
                   method="post"
                   className="inline"
-                  onSubmit={() => purgeWebRecoveredDraftsOnSignOut({ userId })}
+                  onSubmit={(e) => handleSignOutSubmit(e)}
                 >
                   <button
                     type="submit"
@@ -486,6 +488,11 @@ export function Sidebar({
           )}
         </div>
       </aside>
+      <SignOutConfirmModal
+        pendingSignOut={pendingSignOut}
+        onCancel={cancelSignOut}
+        onConfirm={confirmSignOut}
+      />
     </>
   );
 }

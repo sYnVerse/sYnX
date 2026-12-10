@@ -62,6 +62,39 @@ export function resolveRecoveredTodoForModal(
   };
 }
 
+export function countWebRecoveredDraftsForSignOut(options?: {
+  userId?: string;
+  all?: boolean;
+  now?: number;
+}): number {
+  const now = options?.now ?? Date.now();
+  if (!options?.all && options?.userId) {
+    const key = getRecoveredDraftStorageKey(
+      getRecoveredDraftScope({ isGuest: false, userId: options.userId })
+    );
+    const raw = readStoredValue(key);
+    const { drafts } = parseRecoveredTaskDraftMap(raw, now, RECOVERED_DRAFT_TTL_MS);
+    return Object.keys(drafts).length;
+  }
+
+  if (typeof localStorage === "undefined") return 0;
+  let count = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !isRecoveredDraftStorageKey(key) || isGuestRecoveredDraftStorageKey(key)) {
+        continue;
+      }
+      const raw = readStoredValue(key);
+      const { drafts } = parseRecoveredTaskDraftMap(raw, now, RECOVERED_DRAFT_TTL_MS);
+      count += Object.keys(drafts).length;
+    }
+  } catch {
+    // Storage unavailable
+  }
+  return count;
+}
+
 /**
  * Removes persisted recovery drafts for a signed-out user (or all signed-in
  * accounts when `all` is true or `userId` is omitted), leaving guest drafts intact.
@@ -277,7 +310,17 @@ export function useEditTaskBatchSave({
   const draftSeqByTodoRef = useRef<Map<string, number>>(new Map());
   const activeRecoveryToastTodoIdRef = useRef<string | null>(null);
   const recoveryToastQueueRef = useRef<QueuedToastEntry[]>([]);
+  const transientNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedPromptedKeysRef = useRef<Set<string>>(new Set());
+
+  const clearTransientNoticeTimer = useCallback(() => {
+    if (transientNoticeTimerRef.current !== null) {
+      clearTimeout(transientNoticeTimerRef.current);
+      transientNoticeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearTransientNoticeTimer, [clearTransientNoticeTimer]);
 
   const showToastRef = useRef(showToast);
   const dismissToastRef = useRef(dismissToast);
@@ -413,6 +456,9 @@ export function useEditTaskBatchSave({
       recoveryToastQueueRef.current = recoveryToastQueueRef.current.filter(
         (entry) => !(entry.todoId === todoId && entry.storageKey === targetStorageKey)
       );
+      recoveryToastQueueRef.current = recoveryToastQueueRef.current.filter(
+        (entry) => !(entry.todoId === todoId && entry.storageKey === targetStorageKey)
+      );
       const existingParsed = parseRecoveredTaskDraftMap(
         readStoredValue(targetStorageKey),
         Date.now(),
@@ -456,8 +502,18 @@ export function useEditTaskBatchSave({
     }
   }, [clearDraftForTodo, readDraftFromScope]);
 
+  const scheduleNextToastPromotionAfterTransientNotice = useCallback(() => {
+    clearTransientNoticeTimer();
+    if (recoveryToastQueueRef.current.length === 0) return;
+    transientNoticeTimerRef.current = setTimeout(() => {
+      transientNoticeTimerRef.current = null;
+      promoteNextQueuedRecoveryToast();
+    }, 2300);
+  }, [clearTransientNoticeTimer, promoteNextQueuedRecoveryToast]);
+
   const showRecoveryToastImmediately = useCallback(
     (draft: RecoveredTaskDraft, targetStorageKey: string = storageKeyRef.current) => {
+      clearTransientNoticeTimer();
       const toastKey = `${draft.todoId}:${draft.savedAt}`;
       hydratedPromptedKeysRef.current.add(toastKey);
       activeRecoveryToastTodoIdRef.current = draft.todoId;
@@ -477,7 +533,7 @@ export function useEditTaskBatchSave({
               if (!exists) {
                 clearDraftForTodo(draft.todoId, targetStorageKey);
                 showToastRef.current(TASK_DELETED_TOAST);
-                promoteNextQueuedRecoveryToast();
+                scheduleNextToastPromotionAfterTransientNotice();
                 return;
               }
               if (draft.kind === "inlineText") {
@@ -488,6 +544,7 @@ export function useEditTaskBatchSave({
               } else {
                 onReopenModalRef.current(draft.todoId);
               }
+              promoteNextQueuedRecoveryToast();
             },
           },
           {
@@ -507,7 +564,12 @@ export function useEditTaskBatchSave({
         ],
       });
     },
-    [clearDraftForTodo, promoteNextQueuedRecoveryToast]
+    [
+      clearDraftForTodo,
+      clearTransientNoticeTimer,
+      promoteNextQueuedRecoveryToast,
+      scheduleNextToastPromotionAfterTransientNotice,
+    ]
   );
 
   useEffect(() => {
@@ -552,12 +614,17 @@ export function useEditTaskBatchSave({
   const upsertDraftRef = useRef(upsertDraft);
   const clearDraftForTodoRef = useRef(clearDraftForTodo);
   const promoteNextToastRef = useRef(promoteNextQueuedRecoveryToast);
+  const schedulePromotionAfterNoticeRef = useRef(
+    scheduleNextToastPromotionAfterTransientNotice
+  );
   const readDraftFromScopeRef = useRef(readDraftFromScope);
   useEffect(() => {
     presentRecoveryToastRef.current = presentRecoveryToast;
     upsertDraftRef.current = upsertDraft;
     clearDraftForTodoRef.current = clearDraftForTodo;
     promoteNextToastRef.current = promoteNextQueuedRecoveryToast;
+    schedulePromotionAfterNoticeRef.current =
+      scheduleNextToastPromotionAfterTransientNotice;
     readDraftFromScopeRef.current = readDraftFromScope;
   });
 
@@ -653,7 +720,7 @@ export function useEditTaskBatchSave({
           dismissToastRef.current();
         }
         showToastRef.current(TASK_DELETED_TOAST);
-        promoteNextToastRef.current();
+        schedulePromotionAfterNoticeRef.current();
         return;
       }
 
@@ -868,7 +935,7 @@ export function useEditTaskBatchSave({
           dismissToastRef.current();
         }
         showToastRef.current(TASK_DELETED_TOAST);
-        promoteNextQueuedRecoveryToast();
+        scheduleNextToastPromotionAfterTransientNotice();
         return;
       }
 
@@ -898,7 +965,7 @@ export function useEditTaskBatchSave({
       isLoggedIn,
       isPersonalGuest,
       presentRecoveryToast,
-      promoteNextQueuedRecoveryToast,
+      scheduleNextToastPromotionAfterTransientNotice,
       upsertDraft,
       userId,
     ]

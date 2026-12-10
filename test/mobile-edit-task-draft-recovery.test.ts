@@ -4,8 +4,12 @@ import {
   KEEP_MINE_LABEL,
   RECOVERED_DRAFT_TTL_MS,
   SAVE_FAILED_TOAST,
+  SIGN_OUT_CANCEL_LABEL,
+  SIGN_OUT_CONFIRM_LABEL,
+  SIGN_OUT_UNSAVED_TITLE,
   TASK_DELETED_TOAST,
   USE_LATEST_LABEL,
+  formatSignOutDraftWarning,
   getRecoveredDraftScope,
   getRecoveredDraftStorageKey,
   type TodoItem,
@@ -483,9 +487,11 @@ import { useSubtaskMutations } from "../mobile/src/hooks/useSubtaskMutations";
 import { useModalDraftRecovery } from "../mobile/src/hooks/useModalDraftRecovery";
 import {
   clearRecoveredDraftsForUser,
+  countNonExpiredRecoveredDrafts,
   loadRecoveredDrafts,
   saveRecoveredDraft,
 } from "../mobile/src/services/recoveredDraftStorage";
+import { confirmSignOutWithDraftWarning } from "../mobile/src/services/signOutConfirmation";
 
 async function flushAsync(turns = 10) {
   for (let i = 0; i < turns; i++) {
@@ -1407,5 +1413,164 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     const cachedTodos = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"]) ?? [];
     expect(cachedTodos.find((t) => t.id === "todo-overlap")?.priority).toBe("high");
     expect(mocks.toasts.some((t) => t.message === SAVE_FAILED_TOAST)).toBe(true);
+  });
+
+  it("queues Mobile recovery toasts FIFO, promotes next on Reopen without replacing TASK_DELETED_TOAST, and warns on sign-out only for non-expired drafts", async () => {
+    const task1: TodoItem = { ...baseTask, id: "todo-q1", text: "One" };
+    const task2: TodoItem = { ...baseTask, id: "todo-q2", text: "Two" };
+    const task3: TodoItem = { ...baseTask, id: "todo-q3", text: "Three" };
+    queryClient.setQueryData<TodoItem[]>(["todos", "list-1"], [task1, task2, task3]);
+
+    let recoveryApi!: ReturnType<typeof useModalDraftRecovery>;
+    let mutationsApi!: ReturnType<typeof useTaskMutations>;
+    const reopenedIds: string[] = [];
+
+    function MobileQueueShell() {
+      const rawTodos = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"]);
+      recoveryApi = useModalDraftRecovery({
+        listId: "list-1",
+        userId: "user-1",
+        rawTodos,
+        onReopenTask: (task) => {
+          reopenedIds.push(task.id);
+        },
+        onReopenSubtask: () => {},
+      });
+      mutationsApi = useTaskMutations("list-1", {
+        onModalSaveSuccess: recoveryApi.handleModalSaveSuccess,
+        onModalSaveError: recoveryApi.handleModalSaveError,
+      });
+      return null;
+    }
+
+    const rerender = harness.mount(() =>
+      harness.reactMock.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        harness.reactMock.createElement(MobileQueueShell, null)
+      )
+    );
+    await flushAsync();
+
+    // Queue 3 failing tasks -> only the first toast shows immediately; others queue FIFO
+    for (const t of [task1, task2, task3]) {
+      mocks.apiClient.put.mockRejectedValueOnce(makeAxiosError(500, { error: "500" }));
+      mutationsApi.updateMutation.mutate({
+        id: t.id,
+        payload: { text: `Draft ${t.id}`, baseFields: { text: t.text } },
+        modalDraft: {
+          kind: "task",
+          todoId: t.id,
+          listId: "list-1",
+          dirtyFields: ["text"],
+          draftValues: { text: `Draft ${t.id}` },
+          baseFields: { text: t.text },
+        },
+      });
+      await flushAsync();
+    }
+    rerender();
+
+    expect(mocks.toasts).toHaveLength(1);
+    expect(mocks.toasts[0].message).toBe(SAVE_FAILED_TOAST);
+
+    // Tapping Reopen on task1 opens task1 AND promotes task2's toast immediately
+    mocks.toasts[0].options!.actions!.find((a) => a.label === "Reopen")!.onPress();
+    rerender();
+    expect(reopenedIds).toEqual(["todo-q1"]);
+    expect(mocks.toasts).toHaveLength(2);
+    expect(mocks.toasts[1].message).toBe(SAVE_FAILED_TOAST);
+
+    // If task2 was deleted before Reopen is tapped -> shows TASK_DELETED_TOAST and does NOT overwrite it synchronously with task3!
+    queryClient.setQueryData<TodoItem[]>(["todos", "list-1"], [task1, task3]);
+    rerender();
+    mocks.toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onPress();
+    rerender();
+    expect(mocks.toasts).toHaveLength(3);
+    expect(mocks.toasts[2].message).toBe(TASK_DELETED_TOAST);
+    expect(recoveryApi.recoveredDrafts["todo-q2"]).toBeUndefined();
+
+    // Mobile sign-out draft warning:
+    const now = Date.now();
+    await saveRecoveredDraft({
+      version: 1,
+      kind: "modal",
+      todoId: "todo-u2",
+      listId: "list-1",
+      userId: "user-2",
+      dirtyFields: ["text"],
+      draftValues: { text: "U2 draft" },
+      baseFields: { text: "Base" },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: now,
+    });
+    expect(await countNonExpiredRecoveredDrafts({ userId: "user-1", now })).toBe(2);
+    expect(await countNonExpiredRecoveredDrafts({ all: true, now })).toBe(3);
+
+    const onConfirm = vi.fn(async () => {
+      await clearRecoveredDraftsForUser("user-1");
+    });
+    const onNoDrafts = vi.fn();
+    await confirmSignOutWithDraftWarning({
+      userId: "user-1",
+      onConfirm,
+      onNoDrafts,
+    });
+
+    expect(onNoDrafts).not.toHaveBeenCalled();
+    expect(mocks.reactNative.Alert.alert).toHaveBeenCalledTimes(1);
+    const [title, message, buttons] = mocks.reactNative.Alert.alert.mock.calls[0] as any[];
+    expect(title).toBe(SIGN_OUT_UNSAVED_TITLE);
+    expect(message).toBe(formatSignOutDraftWarning(2));
+    expect(buttons.map((b: any) => b.text)).toEqual([
+      SIGN_OUT_CANCEL_LABEL,
+      SIGN_OUT_CONFIRM_LABEL,
+    ]);
+
+    // Cancel keeps user signed in and drafts intact
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(mocks.asyncStore.has(USER1_DRAFT_KEY)).toBe(true);
+
+    // Confirm runs logout cleanup (clearing user-1 while leaving user-2 intact)
+    buttons.find((b: any) => b.text === SIGN_OUT_CONFIRM_LABEL).onPress();
+    await flushAsync();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(mocks.asyncStore.has(USER1_DRAFT_KEY)).toBe(false);
+    expect(mocks.asyncStore.has(USER2_DRAFT_KEY)).toBe(true);
+
+    // Once user-1 has 0 drafts, sign-out proceeds with normal flow (onNoDrafts)
+    mocks.reactNative.Alert.alert.mockClear();
+    await confirmSignOutWithDraftWarning({
+      userId: "user-1",
+      onConfirm,
+      onNoDrafts,
+    });
+    expect(onNoDrafts).toHaveBeenCalledTimes(1);
+    expect(mocks.reactNative.Alert.alert).not.toHaveBeenCalled();
+
+    // Expired drafts do not trigger the unsaved-edits warning
+    await clearRecoveredDraftsForUser();
+    await saveRecoveredDraft({
+      version: 1,
+      kind: "modal",
+      todoId: "todo-exp",
+      listId: "list-1",
+      userId: "user-2",
+      dirtyFields: ["text"],
+      draftValues: { text: "Expired" },
+      baseFields: { text: "Base" },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: now - RECOVERED_DRAFT_TTL_MS - 10_000,
+    });
+    const onNoDraftsAll = vi.fn();
+    await confirmSignOutWithDraftWarning({
+      all: true,
+      onConfirm,
+      onNoDrafts: onNoDraftsAll,
+    });
+    expect(onNoDraftsAll).toHaveBeenCalledTimes(1);
+    expect(mocks.reactNative.Alert.alert).not.toHaveBeenCalled();
   });
 });

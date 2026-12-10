@@ -13,6 +13,16 @@ export const REOPEN_ACTION_LABEL = "Reopen";
 export const DISMISS_ACTION_LABEL = "Dismiss";
 export const KEEP_MINE_LABEL = "Keep mine";
 export const USE_LATEST_LABEL = "Use latest";
+export const SIGN_OUT_CONFIRM_LABEL = "Sign out";
+export const SIGN_OUT_CANCEL_LABEL = "Cancel";
+export const SIGN_OUT_UNSAVED_TITLE = "Unsaved edits";
+
+export function formatSignOutDraftWarning(count: number): string {
+  const safeCount = Math.max(1, Math.floor(count));
+  return safeCount === 1
+    ? "You have 1 unsaved edit. Signing out will discard it."
+    : `You have ${safeCount} unsaved edits. Signing out will discard them.`;
+}
 export const RECOVERED_DRAFT_STORAGE_PREFIX = "synx_edit_task_recovered_draft:";
 export const RECOVERED_DRAFT_SCOPES_KEY = "synx_edit_task_recovered_draft_scopes";
 export const RECOVERED_DRAFT_GUEST_SCOPE = "guest";

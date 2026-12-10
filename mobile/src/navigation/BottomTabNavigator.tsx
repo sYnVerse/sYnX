@@ -53,6 +53,7 @@ import {
   subscribeUpdateState,
   type UpdateState,
 } from "../services/updates";
+import { confirmSignOutWithDraftWarning } from "../services/signOutConfirmation";
 import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
@@ -813,7 +814,11 @@ const MainAppContent: React.FC = () => {
               { borderColor: theme.danger, backgroundColor: "transparent", width: "100%", maxWidth: 360, marginTop: 16 },
             ]}
             onPress={() => {
-              void logoutAll();
+              void confirmSignOutWithDraftWarning({
+                all: true,
+                onConfirm: () => logoutAll(),
+                onNoDrafts: () => logoutAll(),
+              });
             }}
             accessibilityRole="button"
           >

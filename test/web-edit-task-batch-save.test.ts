@@ -5,8 +5,11 @@ import {
   KEEP_MINE_LABEL,
   RECOVERED_DRAFT_TTL_MS,
   SAVE_FAILED_TOAST,
+  SIGN_OUT_CANCEL_LABEL,
+  SIGN_OUT_CONFIRM_LABEL,
   TASK_DELETED_TOAST,
   USE_LATEST_LABEL,
+  formatSignOutDraftWarning,
   getRecoveredDraftScope,
   getRecoveredDraftStorageKey,
   isNotFoundErrorPayload,
@@ -618,10 +621,15 @@ import { writeStoredValueStrict } from "../web/app/client-storage";
 import { EditTaskModal } from "../web/app/components/calendar/EditTaskModal";
 import {
   BatchSaveRunners,
+  countWebRecoveredDraftsForSignOut,
   purgeWebRecoveredDraftsOnSignOut,
   resolveRecoveredTodoForModal,
   useEditTaskBatchSave,
 } from "../web/app/features/list/hooks/useEditTaskBatchSave";
+import {
+  SignOutConfirmModal,
+  useSignOutConfirm,
+} from "../web/app/components/SignOutConfirmModal";
 import { EDIT_TASK_BATCH_FETCHER_KEY } from "../web/app/features/list/hooks/useFetcherToast";
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
 import { GUEST_STORAGE_KEY } from "../web/app/features/list/guest-lists";
@@ -1935,5 +1943,279 @@ describe("Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     expect(toasts[1].message).toBe(SAVE_FAILED_TOAST);
     toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
     expect(reopenHistory).toEqual(["todo-2"]);
+  });
+
+  it("promotes next queued toast when Reopen succeeds, keeps TASK_DELETED_TOAST visible when deleted, and warns on Web sign-out when non-expired drafts exist", async () => {
+    let currentTodos = [
+      makeTodo({ id: "todo-1", text: "First" }),
+      makeTodo({ id: "todo-2", text: "Second" }),
+      makeTodo({ id: "todo-3", text: "Third" }),
+    ];
+    let hookApi!: ReturnType<typeof useEditTaskBatchSave>;
+    const toasts: Array<{
+      message: string;
+      options?: { actions?: WebToastAction[]; durationMs?: number | null };
+    }> = [];
+    const reopenHistory: string[] = [];
+
+    function QueueShell() {
+      hookApi = useEditTaskBatchSave({
+        activeListId: "list-1",
+        userId: "user-1",
+        isLoggedIn: true,
+        isSharedServerList: false,
+        hydrated: true,
+        todos: currentTodos,
+        showToast: (message, options) => {
+          toasts.push({ message, options });
+        },
+        dismissToast: () => {},
+        onReopenModal: (id) => {
+          reopenHistory.push(id);
+        },
+        onReopenInline: () => {},
+        onGuestAction: () => true,
+      });
+
+      return {
+        $$typeof: Symbol.for("react.transitional.element"),
+        type: GuestContext.Provider,
+        key: null,
+        props: {
+          value: {
+            isLoggedIn: true,
+            canSetReminders: true,
+            currentUserId: "user-1",
+            listOwnerId: "user-1",
+            onGuestAction: () => true,
+          },
+          children: [
+            {
+              $$typeof: Symbol.for("react.transitional.element"),
+              type: BatchSaveRunners,
+              key: null,
+              props: {
+                submissions: hookApi.pendingSubmissions,
+                onSettled: hookApi.handleSubmissionSettled,
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    const rerender = harness.mount(() => ({
+      $$typeof: Symbol.for("react.transitional.element"),
+      type: QueueShell,
+      key: null,
+      props: {},
+    }));
+    fetcherMocks.setRerender(rerender);
+
+    // Queue 3 failures: todo-1 shows immediately, todo-2 and todo-3 queue FIFO
+    for (const todo of currentTodos) {
+      hookApi.submitBatchSave({
+        todo,
+        dirtyFields: ["text"],
+        changes: { text: `Draft ${todo.id}` },
+        baseFields: { text: todo.text },
+      });
+    }
+    rerender();
+
+    for (const todo of currentTodos) {
+      const k = fetcherMocks.findBatchKeysForTodo(EDIT_TASK_BATCH_FETCHER_KEY, todo.id)[0];
+      fetcherMocks.rejectEntry(k, new Error(`Fail ${todo.id}`));
+    }
+    await flushMicrotasks();
+    rerender();
+    expect(toasts).toHaveLength(1);
+
+    // Clicking Reopen on existing todo-1 reopens todo-1 AND promotes todo-2 immediately (not stuck!)
+    toasts[0].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
+    rerender();
+    expect(reopenHistory).toEqual(["todo-1"]);
+    expect(toasts).toHaveLength(2);
+    expect(toasts[1].message).toBe(SAVE_FAILED_TOAST);
+
+    // Delete todo-2 before clicking Reopen on toast[1] -> shows TASK_DELETED_TOAST and does NOT overwrite it synchronously with todo-3!
+    currentTodos = [currentTodos[0], currentTodos[2]];
+    rerender();
+    toasts[1].options!.actions!.find((a) => a.label === "Reopen")!.onClick();
+    rerender();
+    expect(toasts).toHaveLength(3);
+    expect(toasts[2].message).toBe(TASK_DELETED_TOAST);
+    expect(hookApi.recoveredDrafts["todo-2"]).toBeUndefined();
+
+    // Sign-out warning flow (useSignOutConfirm + SignOutConfirmModal):
+    // 1) User-1 currently has live drafts (todo-1 and todo-3), plus an expired draft ignored by count,
+    //    and user-2 has 1 live draft. Guest draft must NOT be counted or purged.
+    const now = Date.now();
+    writeStoredValueStrict(
+      GUEST_DRAFT_KEY,
+      JSON.stringify({
+        version: 1,
+        drafts: {
+          "todo-g": {
+            version: 1,
+            kind: "modal",
+            todoId: "todo-g",
+            listId: "list-1",
+            isGuest: true,
+            dirtyFields: ["text"],
+            draftValues: { text: "Guest" },
+            baseFields: { text: "G" },
+            isConflict: false,
+            conflictingFields: [],
+            savedAt: now,
+          },
+        },
+      })
+    );
+    writeStoredValueStrict(
+      USER2_DRAFT_KEY,
+      JSON.stringify({
+        version: 1,
+        drafts: {
+          "todo-u2": {
+            version: 1,
+            kind: "modal",
+            todoId: "todo-u2",
+            listId: "list-1",
+            userId: "user-2",
+            dirtyFields: ["text"],
+            draftValues: { text: "U2" },
+            baseFields: { text: "Orig" },
+            isConflict: false,
+            conflictingFields: [],
+            savedAt: now,
+          },
+        },
+      })
+    );
+
+    expect(countWebRecoveredDraftsForSignOut({ userId: "user-1", now })).toBe(2);
+    expect(countWebRecoveredDraftsForSignOut({ all: true, now })).toBe(3);
+
+    harness.reset();
+    let signOutUser = "user-1";
+    let signOutApi!: ReturnType<typeof useSignOutConfirm>;
+    const formSubmitSpy = vi.fn();
+
+    function SignOutShell() {
+      signOutApi = useSignOutConfirm(signOutUser);
+      return {
+        $$typeof: Symbol.for("react.transitional.element"),
+        type: SignOutConfirmModal,
+        key: null,
+        props: {
+          pendingSignOut: signOutApi.pendingSignOut,
+          onCancel: signOutApi.cancelSignOut,
+          onConfirm: signOutApi.confirmSignOut,
+        },
+      };
+    }
+
+    const rerenderSignOut = harness.mount(() => ({
+      $$typeof: Symbol.for("react.transitional.element"),
+      type: SignOutShell,
+      key: null,
+      props: {},
+    }));
+
+    // Attempting sign-out with drafts prevents default submit and shows warning modal
+    const prevent1 = vi.fn();
+    signOutApi.handleSignOutSubmit({
+      preventDefault: prevent1,
+      currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
+    } as any);
+    rerenderSignOut();
+
+    expect(prevent1).toHaveBeenCalledTimes(1);
+    expect(formSubmitSpy).not.toHaveBeenCalled();
+    const dialogText = harness
+      .findAll((n) => n.kind === "host")
+      .map((n) => harness.collectText(n))
+      .join(" ");
+    expect(dialogText).toContain(formatSignOutDraftWarning(2));
+
+    // Clicking Cancel keeps user signed in and drafts intact!
+    harness
+      .findAll(
+        (n) =>
+          n.kind === "host" &&
+          n.props?.["data-testid"] === "sign-out-cancel-btn" &&
+          harness.collectText(n) === SIGN_OUT_CANCEL_LABEL
+      )[0]
+      .props.onClick();
+    rerenderSignOut();
+    expect(formSubmitSpy).not.toHaveBeenCalled();
+    expect(storageMocks.store.has(USER1_DRAFT_KEY)).toBe(true);
+
+    // Attempting again and clicking "Sign out" purges user-1 drafts (keeping user-2 & guest) and submits
+    const prevent2 = vi.fn();
+    signOutApi.handleSignOutSubmit({
+      preventDefault: prevent2,
+      currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
+    } as any);
+    rerenderSignOut();
+    harness
+      .findAll(
+        (n) =>
+          n.kind === "host" &&
+          n.props?.["data-testid"] === "sign-out-confirm-btn" &&
+          harness.collectText(n) === SIGN_OUT_CONFIRM_LABEL
+      )[0]
+      .props.onClick();
+    rerenderSignOut();
+
+    expect(formSubmitSpy).toHaveBeenCalledTimes(1);
+    expect(storageMocks.store.has(USER1_DRAFT_KEY)).toBe(false);
+    expect(storageMocks.store.has(USER2_DRAFT_KEY)).toBe(true);
+    expect(storageMocks.store.has(GUEST_DRAFT_KEY)).toBe(true);
+
+    // With no drafts left for user-1, sign-out proceeds directly without preventing default
+    const prevent3 = vi.fn();
+    signOutApi.handleSignOutSubmit({
+      preventDefault: prevent3,
+      currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
+    } as any);
+    expect(prevent3).not.toHaveBeenCalled();
+
+    // Signing out of all accounts with expired user-2 draft proceeds directly without modal
+    writeStoredValueStrict(
+      USER2_DRAFT_KEY,
+      JSON.stringify({
+        version: 1,
+        drafts: {
+          "todo-exp": {
+            version: 1,
+            kind: "modal",
+            todoId: "todo-exp",
+            listId: "list-1",
+            userId: "user-2",
+            dirtyFields: ["text"],
+            draftValues: { text: "Expired" },
+            baseFields: { text: "Orig" },
+            isConflict: false,
+            conflictingFields: [],
+            savedAt: now - RECOVERED_DRAFT_TTL_MS - 10_000,
+          },
+        },
+      })
+    );
+    signOutUser = "user-2";
+    rerenderSignOut();
+    const preventExp = vi.fn();
+    signOutApi.handleSignOutSubmit(
+      {
+        preventDefault: preventExp,
+        currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
+      } as any,
+      { all: true }
+    );
+    expect(preventExp).not.toHaveBeenCalled();
+    expect(storageMocks.store.has(USER2_DRAFT_KEY)).toBe(false);
+    expect(storageMocks.store.has(GUEST_DRAFT_KEY)).toBe(true);
   });
 });

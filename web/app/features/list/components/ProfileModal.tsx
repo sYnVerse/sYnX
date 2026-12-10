@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Await, href } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { getProfileLabel } from "~/profile-label";
-import { purgeWebRecoveredDraftsOnSignOut } from "~/features/list/hooks/useEditTaskBatchSave";
+import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import { WebModal } from "~/components/WebModal";
 import { WEB_VERSION } from "~/constants/changelog";
 import type { WebAccountSummary } from "@synx/backend/services/account-vault.server";
@@ -125,6 +125,8 @@ export function ProfileModal({
   archiveSuggestionsEnabled = true,
   setArchiveSuggestionsEnabled,
 }: ProfileModalProps) {
+  const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
+    useSignOutConfirm(userId);
   const MAX_ACCOUNTS = 5;
   const activeSummary: WebAccountSummary = {
     userId,
@@ -141,7 +143,8 @@ export function ProfileModal({
       : [activeSummary];
 
   return (
-    <WebModal
+    <>
+      <WebModal
       open={isProfileOpen}
       onRequestClose={requestCloseProfile}
       layout="scroll"
@@ -665,7 +668,7 @@ export function ProfileModal({
                 action={href("/logout")}
                 method="post"
                 className="w-full"
-                onSubmit={() => purgeWebRecoveredDraftsOnSignOut({ userId })}
+                onSubmit={(e) => handleSignOutSubmit(e)}
               >
                 <button
                   type="submit"
@@ -686,7 +689,7 @@ export function ProfileModal({
                   action={href("/logout")}
                   method="post"
                   className="w-full"
-                  onSubmit={() => purgeWebRecoveredDraftsOnSignOut({ all: true })}
+                  onSubmit={(e) => handleSignOutSubmit(e, { all: true })}
                 >
                   <input type="hidden" name="all" value="true" />
                   <button
@@ -715,6 +718,12 @@ export function ProfileModal({
             </a>
           )}
         </div>
-    </WebModal>
+      </WebModal>
+      <SignOutConfirmModal
+        pendingSignOut={pendingSignOut}
+        onCancel={cancelSignOut}
+        onConfirm={confirmSignOut}
+      />
+    </>
   );
 }
