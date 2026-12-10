@@ -5,7 +5,11 @@ import * as v from "valibot";
 import { UpdateShareModeSchema } from "@synx/shared";
 import { serializeListRow, type ListRow } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
-import { broadcastListShareModeChange, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  broadcastListShareModeChange,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   if (request.method !== "PUT") {
@@ -75,6 +79,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         shareMode: parsed.shareMode,
         revision: Number(updated.revision ?? 0),
         actorClientId: getRequestClientId(request),
+        actorDeviceId: getRequestDeviceId(request),
       });
     }
 

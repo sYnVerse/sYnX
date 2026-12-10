@@ -17,11 +17,12 @@ import {
   broadcastListShareModeChange,
   broadcastListUpdate,
   broadcastUserEvent,
+  broadcastUserListArchiveChange,
   getListCollaboratorUserIds,
 } from "@synx/backend/services/list-sync-broadcast.server";
 
 export async function handleUpdateShareMode(ctx: ListActionContext) {
-  const { formData, db, userId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { formData, db, userId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   const listId = formData.get("listId") as string;
   const shareMode = formData.get("shareMode") as string;
   if (shareMode !== "private" && shareMode !== "public_read" && shareMode !== "public_edit") {
@@ -52,6 +53,7 @@ export async function handleUpdateShareMode(ctx: ListActionContext) {
       shareMode,
       revision: nextRevision,
       actorClientId,
+      actorDeviceId,
     });
   }
   scheduleActivityLog({
@@ -95,7 +97,7 @@ export async function handleCreateList(ctx: ListActionContext) {
 }
 
 export async function handleRenameList(ctx: ListActionContext) {
-  const { formData, db, userId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { formData, db, userId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   const listId = formData.get("listId") as string;
   const newName = formData.get("newName") as string;
   if (typeof newName !== "string" || !newName.trim()) {
@@ -121,6 +123,7 @@ export async function handleRenameList(ctx: ListActionContext) {
         ownerId: userId,
         shareMode: ownRow.share_mode,
         actorClientId,
+        actorDeviceId,
         reason: "list_renamed",
       });
     }
@@ -139,7 +142,7 @@ export async function handleRenameList(ctx: ListActionContext) {
 }
 
 export async function handleUpdateListCategory(ctx: ListActionContext) {
-  const { formData, db, userId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { formData, db, userId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   const listId = formData.get("listId") as string;
   const rawCategory = formData.get("category");
   const category = normalizeOptionalCategory(rawCategory);
@@ -163,6 +166,7 @@ export async function handleUpdateListCategory(ctx: ListActionContext) {
         ownerId: userId,
         shareMode: ownRow.share_mode,
         actorClientId,
+        actorDeviceId,
         reason: "list_category_changed",
       });
     }
@@ -192,6 +196,7 @@ export async function handleDeleteList(ctx: ListActionContext) {
     env,
     waitUntil,
     actorClientId,
+    actorDeviceId,
     scheduleActivityLog,
   } = ctx;
   const listId = formData.get("listId") as string;
@@ -239,6 +244,7 @@ export async function handleDeleteList(ctx: ListActionContext) {
         ownerId: listAccess.owner_id,
         collaboratorUserIds,
         actorClientId,
+        actorDeviceId,
       });
     } else if (!result.alreadyExisted) {
       broadcastListUpdate({ waitUntil }, env, {
@@ -246,6 +252,7 @@ export async function handleDeleteList(ctx: ListActionContext) {
         ownerId: listAccess.owner_id,
         shareMode: listAccess.share_mode,
         actorClientId,
+        actorDeviceId,
         reason: "delete_requested",
         userEventType: "delete_requests_changed",
       });
@@ -280,7 +287,7 @@ export async function handleDeleteList(ctx: ListActionContext) {
 }
 
 export async function handleArchiveList(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -308,11 +315,13 @@ export async function handleArchiveList(ctx: ListActionContext) {
       shareMode: access.list.share_mode,
       summary: access.list.name,
     });
-    broadcastUserEvent({ waitUntil }, env, userId, {
-      type: "list_archived",
+    broadcastUserListArchiveChange({ waitUntil }, env, {
+      userId,
       listId,
       archived: true,
+      revision: Number(access.list.revision ?? 0),
       actorClientId,
+      actorDeviceId,
     });
   }
 
@@ -338,7 +347,7 @@ export async function handleArchiveList(ctx: ListActionContext) {
 }
 
 export async function handleUnarchiveList(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, scheduleActivityLog } = ctx;
+  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -363,11 +372,13 @@ export async function handleUnarchiveList(ctx: ListActionContext) {
       shareMode: access.list.share_mode,
       summary: access.list.name,
     });
-    broadcastUserEvent({ waitUntil }, env, userId, {
-      type: "list_archived",
+    broadcastUserListArchiveChange({ waitUntil }, env, {
+      userId,
       listId,
       archived: false,
+      revision: Number(access.list.revision ?? 0),
       actorClientId,
+      actorDeviceId,
     });
   }
   return Response.json({ success: true, archived: false, archivedAt: null });

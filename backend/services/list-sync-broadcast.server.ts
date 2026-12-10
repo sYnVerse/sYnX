@@ -1,9 +1,15 @@
 import {
   X_SYNX_CLIENT_ID_HEADER,
+  X_SYNX_DEVICE_ID_HEADER,
   type ShareMode,
   type UserChannelServerEvent,
 } from "@synx/shared";
 import type { ListSyncDO } from "../durable-objects/list-sync-do";
+import {
+  dispatchSilentSyncPush,
+  resolveSilentSyncUrgency,
+  type SyncPushUrgencyOption,
+} from "./sync-push.server";
 
 type WaitUntilContext = {
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -12,6 +18,7 @@ type WaitUntilContext = {
 type SyncEnv = {
   DB?: D1Database;
   LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
 } | null | undefined;
 
 function runInWaitUntil(ctx: WaitUntilContext, task: Promise<unknown>): void {
@@ -59,6 +66,14 @@ export function getRequestClientId(request: Request, formData?: FormData | null)
     return formVal.trim().slice(0, 128);
   }
   return null;
+}
+
+/**
+ * Extracts `X-sYnX-Device-Id` header so silent FCM sync pushes skip the acting device.
+ */
+export function getRequestDeviceId(request: Request): string | null {
+  const headerVal = request.headers.get(X_SYNX_DEVICE_ID_HEADER)?.trim();
+  return headerVal ? headerVal.slice(0, 128) : null;
 }
 
 export const MAX_USER_CHANNEL_FANOUT = 25;
@@ -139,7 +154,10 @@ export interface BroadcastListUpdateOptions {
   ownerId?: string;
   shareMode?: ShareMode | string | null;
   actorClientId?: string | null;
+  actorDeviceId?: string | null;
   reason?: string;
+  /** Controls two-tier Stage 3 silent FCM urgency ("high" = 15s, "normal" = 60s, "none" = skip). */
+  pushUrgency?: SyncPushUrgencyOption;
   /** Optional extra user-channel event (e.g. `delete_requests_changed`) sent alongside `lists_changed`. */
   userEventType?: "lists_changed" | "delete_requests_changed";
   /** Skip broadcasting to `user:{userId}` channels (when only task order/content changed? No, counts can change). */
@@ -149,7 +167,8 @@ export interface BroadcastListUpdateOptions {
 }
 
 /**
- * Best-effort `ctx.waitUntil` broadcast to `list:<listId>` and impacted `user:<userId>` channels.
+ * Best-effort `ctx.waitUntil` broadcast to `list:<listId>`, impacted `user:<userId>` channels,
+ * and throttled Stage 3 Android silent FCM sync pushes for non-acting devices.
  * Performs zero extra D1 reads on private lists when `ownerId`, `shareMode`, and `revision` are passed.
  */
 export function broadcastListUpdate(
@@ -194,15 +213,24 @@ export function broadcastListUpdate(
         );
       }
 
-      if (!options.skipUserBroadcast && ownerId) {
-        const includeCollaborators =
-          options.includeCollaborators ??
-          COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? "");
-        const collaborators =
-          includeCollaborators && shareMode && shareMode !== "private" && env.DB
-            ? await listCollaboratorUserIds(env.DB, options.listId, MAX_USER_CHANNEL_FANOUT)
-            : [];
-        const recipients = buildCappedUserRecipients(ownerId, collaborators);
+      const pushUrgency = resolveSilentSyncUrgency(options.reason, options.pushUrgency);
+      const shouldPush = pushUrgency !== "none" && Boolean(ownerId) && Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      const shouldUserBroadcast = !options.skipUserBroadcast && Boolean(ownerId);
+      const includeCollaborators =
+        options.includeCollaborators ??
+        COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? "");
+      const needsCollaborators =
+        Boolean(shareMode && shareMode !== "private" && env.DB) &&
+        ((shouldUserBroadcast && includeCollaborators) || shouldPush);
+      const collaborators = needsCollaborators && env.DB
+        ? await listCollaboratorUserIds(env.DB, options.listId, MAX_USER_CHANNEL_FANOUT)
+        : [];
+
+      if (shouldUserBroadcast && ownerId) {
+        const recipients = buildCappedUserRecipients(
+          ownerId,
+          includeCollaborators ? collaborators : []
+        );
 
         const eventType = options.userEventType ?? "lists_changed";
         for (const userId of recipients) {
@@ -229,6 +257,19 @@ export function broadcastListUpdate(
         }
       }
 
+      if (pushUrgency !== "none" && ownerId && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        const pushRecipients = buildCappedUserRecipients(ownerId, collaborators);
+        tasks.push(
+          dispatchSilentSyncPush(env, {
+            listId: options.listId,
+            revision: resolvedRevision,
+            recipientUserIds: [...pushRecipients],
+            actorDeviceId: options.actorDeviceId ?? null,
+            urgency: pushUrgency,
+          })
+        );
+      }
+
       await Promise.allSettled(tasks);
     })()
   );
@@ -243,6 +284,7 @@ export function broadcastListShareModeChange(
     shareMode: ShareMode;
     revision: number;
     actorClientId?: string | null;
+    actorDeviceId?: string | null;
   }
 ): void {
   if (!env?.LIST_SYNC_DO || !options.listId) return;
@@ -289,6 +331,18 @@ export function broadcastListShareModeChange(
         );
       }
 
+      if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        tasks.push(
+          dispatchSilentSyncPush(env, {
+            listId: options.listId,
+            revision: options.revision,
+            recipientUserIds: [...recipients],
+            actorDeviceId: options.actorDeviceId ?? null,
+            urgency: options.shareMode === "private" ? "high" : "normal",
+          })
+        );
+      }
+
       await Promise.allSettled(tasks);
     })()
   );
@@ -302,6 +356,7 @@ export function broadcastListDeleted(
     ownerId: string;
     collaboratorUserIds?: string[];
     actorClientId?: string | null;
+    actorDeviceId?: string | null;
   }
 ): void {
   if (!env?.LIST_SYNC_DO || !options.listId) return;
@@ -333,6 +388,18 @@ export function broadcastListDeleted(
         );
       }
 
+      if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+        tasks.push(
+          dispatchSilentSyncPush(env, {
+            listId: options.listId,
+            revision: 0,
+            recipientUserIds: [...recipients],
+            actorDeviceId: options.actorDeviceId ?? null,
+            urgency: "high",
+          })
+        );
+      }
+
       await Promise.allSettled(tasks);
     })()
   );
@@ -348,6 +415,51 @@ export function broadcastUserEvent(
   const userStub = getListSyncStub(env, `user:${userId}`);
   if (!userStub) return;
   runInWaitUntil(ctx, userStub.broadcastUser(event));
+}
+
+/**
+ * Broadcasts a per-user archive/unarchive event over WebSocket AND dispatches a
+ * `normal`-priority Stage 3 silent FCM `sync_list` push to that user's non-acting
+ * Android devices so backgrounded widgets and tray reminders update.
+ */
+export function broadcastUserListArchiveChange(
+  ctx: WaitUntilContext,
+  env: SyncEnv,
+  options: {
+    userId: string;
+    listId: string;
+    archived: boolean;
+    revision?: number;
+    actorClientId?: string | null;
+    actorDeviceId?: string | null;
+  }
+): void {
+  if (!env || !options.userId || !options.listId) return;
+  const tasks: Promise<unknown>[] = [];
+  const userStub = getListSyncStub(env, `user:${options.userId}`);
+  if (userStub) {
+    tasks.push(
+      userStub.broadcastUser({
+        type: "list_archived",
+        listId: options.listId,
+        archived: options.archived,
+        actorClientId: options.actorClientId ?? null,
+      })
+    );
+  }
+  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    tasks.push(
+      dispatchSilentSyncPush(env, {
+        listId: options.listId,
+        revision: options.revision ?? 0,
+        recipientUserIds: [options.userId],
+        actorDeviceId: options.actorDeviceId ?? null,
+        urgency: "normal",
+      })
+    );
+  }
+  if (tasks.length === 0) return;
+  runInWaitUntil(ctx, Promise.allSettled(tasks));
 }
 
 async function listUserSyncListIds(db: D1Database, userId: string): Promise<string[]> {

@@ -16,6 +16,7 @@ import {
   broadcastListUpdate,
   getListCollaboratorUserIds,
   getRequestClientId,
+  getRequestDeviceId,
 } from "../../services/list-sync-broadcast.server";
 
 export async function loader({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
@@ -164,6 +165,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           ownerId: updated.owner_id,
           shareMode: updated.share_mode,
           actorClientId: getRequestClientId(request),
+          actorDeviceId: getRequestDeviceId(request),
           reason: nameChanged ? "list_renamed" : "list_category_changed",
         });
       }
@@ -217,12 +219,14 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       if (waitUntil) waitUntil(logPromise); else await logPromise;
 
       const actorClientId = getRequestClientId(request);
+      const actorDeviceId = getRequestDeviceId(request);
       if (result.kind === "deleted") {
         broadcastListDeleted(cfCtx, env, {
           listId,
           ownerId: access.list.owner_id,
           collaboratorUserIds,
           actorClientId,
+          actorDeviceId,
         });
       } else if (!result.alreadyExisted) {
         broadcastListUpdate(cfCtx, env, {
@@ -230,6 +234,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           ownerId: access.list.owner_id,
           shareMode,
           actorClientId,
+          actorDeviceId,
           reason: "delete_requested",
           userEventType: "delete_requests_changed",
         });

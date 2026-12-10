@@ -6,7 +6,10 @@ import type { ListActionContext } from "./actions/context";
 import { getActiveListAccess, checkListAccessGate } from "./actions/access.server";
 import { ACCOUNT_INTENTS, LIST_INTENTS } from "./actions/index.server";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { getRequestClientId } from "@synx/backend/services/list-sync-broadcast.server";
+import {
+  getRequestClientId,
+  getRequestDeviceId,
+} from "@synx/backend/services/list-sync-broadcast.server";
 
 export async function action({ request, context, params }: ActionFunctionArgs) {
   const { env, ctx: execCtx } = getCloudflareContext(context);
@@ -21,6 +24,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
     return Response.json({ error: "Invalid intent" }, { status: 400 });
   }
   const actorClientId = getRequestClientId(request, formData);
+  const actorDeviceId = getRequestDeviceId(request);
 
   const scheduleActivityLog = (
     input: Parameters<typeof logListActivity>[1]
@@ -52,6 +56,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
       scheduleActivityLog,
       waitUntil,
       actorClientId,
+      actorDeviceId,
     };
     try {
       return await accountHandler(ctx);
@@ -91,6 +96,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
     scheduleActivityLog,
     waitUntil,
     actorClientId,
+    actorDeviceId,
   };
 
   try {

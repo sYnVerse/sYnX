@@ -21,6 +21,14 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
       },
       {
+        type: "IMPR",
+        text: "Reminders and home-screen widgets on your Android devices now sync quietly in the background when tasks or lists change elsewhere.",
+      },
+      {
+        type: "FIX",
+        text: "Completing, deleting, or rescheduling a task no longer leaves stale reminders firing on a second phone or tablet.",
+      },
+      {
         type: "FIX",
         text: "Task detail edits and inline renames are no longer lost when a save fails after the dialog closes — your draft stays saved on this browser across reloads until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
       },

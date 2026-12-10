@@ -18,7 +18,12 @@ import {
   pendingTaskDeleteIds,
 } from "../../services/pending-deletes.server";
 import { TASK_LIMIT_ERROR, taskTextError } from "@synx/shared/write-limits";
-import { broadcastListUpdate, broadcastUserEvent, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  broadcastListUpdate,
+  broadcastUserEvent,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function loader({  request, context  }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
@@ -138,7 +143,9 @@ export async function action({  request, context  }: ApiRouteArgs) {
       ownerId: access.list?.owner_id,
       shareMode: access.list?.share_mode,
       actorClientId,
+      actorDeviceId: getRequestDeviceId(request),
       reason: "task_created",
+      pushUrgency: parsed.reminderAt != null ? "high" : "normal",
     });
     if (unarchivedList) {
       broadcastUserEvent(cfCtx, env, user.userId, {

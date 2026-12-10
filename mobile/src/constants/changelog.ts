@@ -22,6 +22,14 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
       },
       {
+        type: "IMPR",
+        text: "Reminders and home-screen widgets on your Android devices now sync quietly in the background when tasks or lists change elsewhere.",
+      },
+      {
+        type: "FIX",
+        text: "Completing, deleting, or rescheduling a task on another device no longer leaves stale reminders firing or banners lingering on your phone or tablet.",
+      },
+      {
         type: "FIX",
         text: "Task and subtask detail edits are no longer lost if a save fails after the sheet closes — your draft stays saved on your phone across restarts until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
       },

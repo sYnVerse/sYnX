@@ -6,14 +6,19 @@ export interface FCMMessagePayload {
   channelId?: string;
 }
 
-/**
- * Sends FCM push notification to a target device token using Firebase HTTP v1 API.
- * If FIREBASE_SERVICE_ACCOUNT_JSON is provided, signs RS256 JWT to acquire OAuth2 access token.
- */
-export async function sendFCMPushNotification(
+export interface FCMSilentDataPayload {
+  data: Record<string, string>;
+  androidPriority: "high" | "normal";
+  collapseKey?: string;
+}
+
+type FCMEnv = { FIREBASE_SERVICE_ACCOUNT_JSON?: string; DB?: D1Database };
+
+async function dispatchFCMMessageBody(
   token: string,
-  payload: FCMMessagePayload,
-  env: { FIREBASE_SERVICE_ACCOUNT_JSON?: string; DB?: D1Database }
+  messageBody: Record<string, unknown>,
+  env: FCMEnv,
+  logLabel: string
 ): Promise<boolean> {
   const serviceAccountRaw = env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountRaw) {
@@ -39,42 +44,10 @@ export async function sendFCMPushNotification(
     }
 
     const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
-    const androidChannelId = payload.channelId || "task_reminders";
-    const messageBody = payload.categoryId
-      ? {
-          token,
-          data: {
-            title: payload.title,
-            message: payload.body,
-            categoryId: payload.categoryId,
-            channelId: androidChannelId,
-            sound: "default",
-            ...(payload.data || {}),
-          },
-          android: {
-            priority: "high",
-          },
-        }
-      : {
-          token,
-          notification: {
-            title: payload.title,
-            body: payload.body,
-          },
-          data: payload.data || {},
-          android: {
-            priority: "high",
-            notification: {
-              sound: "default",
-              channel_id: androidChannelId,
-            },
-          },
-        };
-
     const response = await fetch(fcmEndpoint, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${accessToken}`,
+        Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -84,19 +57,84 @@ export async function sendFCMPushNotification(
 
     if (!response.ok) {
       const errText = await response.text();
-      console.error(`[FCM] Push failed with status ${response.status}: ${errText}`);
+      console.error(`[FCM] ${logLabel} failed with status ${response.status}: ${errText}`);
       if (isInvalidTokenResponse(errText) && env.DB) {
         await removeDeviceToken(env.DB as D1Database, token);
       }
       return false;
     }
 
-    console.log(`[FCM] Successfully dispatched push notification to token: ${token.substring(0, 10)}...`);
+    console.log(`[FCM] Successfully dispatched ${logLabel} to token: ${token.substring(0, 10)}...`);
     return true;
   } catch (error) {
-    console.error("[FCM] Error in sendFCMPushNotification:", error);
+    console.error(`[FCM] Error in ${logLabel}:`, error);
     return false;
   }
+}
+
+/**
+ * Sends FCM push notification to a target device token using Firebase HTTP v1 API.
+ * If FIREBASE_SERVICE_ACCOUNT_JSON is provided, signs RS256 JWT to acquire OAuth2 access token.
+ */
+export async function sendFCMPushNotification(
+  token: string,
+  payload: FCMMessagePayload,
+  env: FCMEnv
+): Promise<boolean> {
+  const androidChannelId = payload.channelId || "task_reminders";
+  const messageBody = payload.categoryId
+    ? {
+        token,
+        data: {
+          title: payload.title,
+          message: payload.body,
+          categoryId: payload.categoryId,
+          channelId: androidChannelId,
+          sound: "default",
+          ...(payload.data || {}),
+        },
+        android: {
+          priority: "high",
+        },
+      }
+    : {
+        token,
+        notification: {
+          title: payload.title,
+          body: payload.body,
+        },
+        data: payload.data || {},
+        android: {
+          priority: "high",
+          notification: {
+            sound: "default",
+            channel_id: androidChannelId,
+          },
+        },
+      };
+
+  return dispatchFCMMessageBody(token, messageBody, env, "push notification");
+}
+
+/**
+ * Sends an Android-only data-only FCM v1 message (no notification/title/message keys)
+ * for silent background list reconciliation.
+ */
+export async function sendFCMSilentDataPush(
+  token: string,
+  payload: FCMSilentDataPayload,
+  env: FCMEnv
+): Promise<boolean> {
+  const messageBody = {
+    token,
+    data: payload.data,
+    android: {
+      priority: payload.androidPriority,
+      ...(payload.collapseKey ? { collapse_key: payload.collapseKey } : {}),
+    },
+  };
+
+  return dispatchFCMMessageBody(token, messageBody, env, "silent sync push");
 }
 
 /**

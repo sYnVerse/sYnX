@@ -6,7 +6,11 @@ import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpe
 import { logListActivity } from "../../services/list-activity.server";
 import * as v from "valibot";
 import { UndoRepeatSchema, type UndoRepeatBaseFields } from "@synx/shared";
-import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/todos/:id/undo-repeat
@@ -96,7 +100,9 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       ownerId: access.list?.owner_id,
       shareMode: access.list?.share_mode,
       actorClientId: getRequestClientId(request),
+      actorDeviceId: getRequestDeviceId(request),
       reason: "task_uncompleted",
+      pushUrgency: todo.reminderAt != null ? "high" : "normal",
     });
   }
 

@@ -29,6 +29,7 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   const priorityRaw = formData.get("priority");
@@ -67,6 +68,7 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: "task_edited",
   });
   return { success: true, todo };
@@ -87,6 +89,7 @@ export async function handleUpdateText(ctx: ListActionContext) {
     env,
     waitUntil,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   const text = formData.get("text");
@@ -143,7 +146,9 @@ export async function handleUpdateText(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: "task_edited",
+    pushUrgency: previous?.reminder_at != null ? "high" : "normal",
   });
   return { success: true, todo };
 }
@@ -162,6 +167,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
@@ -196,7 +202,9 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: "task_edited",
+    pushUrgency: "high",
   });
   return { success: true };
 }
@@ -221,6 +229,7 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id");
   const recurrence = normalizeRecurrence(formData.get("recurrence"));
@@ -257,6 +266,7 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: "task_edited",
   });
   return { success: true };
@@ -275,6 +285,7 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
     waitUntil,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const id = formData.get("id") as string;
   const durationMinutesVal = formData.get("durationMinutes");
@@ -307,6 +318,7 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
     ownerId: listOwnerId ?? undefined,
     shareMode: activeShareMode,
     actorClientId,
+    actorDeviceId,
     reason: "task_edited",
   });
   return { success: true };
@@ -327,6 +339,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     env,
     waitUntil,
     actorClientId,
+    actorDeviceId,
   } = ctx;
 
   const id = formData.get("id");
@@ -466,6 +479,9 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     throw err;
   }
 
+  const existingRecurrence = normalizeRecurrence(existing.recurrence || "none") ?? "none";
+  const recurrenceChanged = recurrence !== undefined && recurrence !== existingRecurrence;
+
   if (Number(todo.version ?? 1) !== Number(existing.version ?? 1)) {
     const summaryParts: string[] = [];
     if (textChanged && text !== undefined) {
@@ -477,8 +493,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     if (reminderChanged) {
       summaryParts.push(reminderAt ? "Reminder set" : "Reminder cleared");
     }
-    const existingRecurrence = normalizeRecurrence(existing.recurrence || "none") ?? "none";
-    if (recurrence !== undefined && recurrence !== existingRecurrence) {
+    if (recurrenceChanged && recurrence !== undefined) {
       summaryParts.push(`Repeat → ${formatRecurrenceLabel(recurrence)}`);
     }
     const existingDuration = existing.duration_minutes ?? null;
@@ -500,12 +515,17 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
       });
     }
 
+    const reminderAffected =
+      reminderChanged ||
+      Boolean(existing.reminder_at != null && (recurrenceChanged || textChanged));
     broadcastListUpdate({ waitUntil }, env, {
       listId: activeListId,
       ownerId: listOwnerId ?? undefined,
       shareMode: activeShareMode,
       actorClientId,
+      actorDeviceId,
       reason: "task_edited",
+      pushUrgency: reminderAffected ? "high" : "normal",
     });
   }
 

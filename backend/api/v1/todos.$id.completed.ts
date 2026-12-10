@@ -11,7 +11,11 @@ import {
   type CompletionSource,
   type SetTodoCompletedBaseFields,
 } from "@synx/shared";
-import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/todos/:id/completed
@@ -131,7 +135,9 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       ownerId: access.list?.owner_id,
       shareMode: access.list?.share_mode,
       actorClientId: getRequestClientId(request),
+      actorDeviceId: getRequestDeviceId(request),
       reason: completed ? "task_completed" : "task_uncompleted",
+      pushUrgency: todo?.reminderAt != null || rescheduled ? "high" : "normal",
     });
   }
 

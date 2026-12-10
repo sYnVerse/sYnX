@@ -330,6 +330,7 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
     env,
     waitUntil,
     actorClientId,
+    actorDeviceId,
     scheduleActivityLog,
     activeListId,
   } = ctx;
@@ -387,6 +388,7 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
       ownerId: userId,
       collaboratorUserIds,
       actorClientId,
+      actorDeviceId,
     });
   } else {
     broadcastListUpdate({ waitUntil }, env, {
@@ -394,6 +396,7 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
       ownerId: userId,
       shareMode: pendingMeta?.share_mode,
       actorClientId,
+      actorDeviceId,
       reason: "delete_approved",
     });
   }
@@ -421,6 +424,7 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
     env,
     waitUntil,
     actorClientId,
+    actorDeviceId,
     scheduleActivityLog,
   } = ctx;
   if (!isLoggedIn) {
@@ -470,6 +474,7 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
     ownerId: userId,
     shareMode: pendingMeta?.share_mode,
     actorClientId,
+    actorDeviceId,
     reason: "delete_declined",
   });
   broadcastUserEvent({ waitUntil }, env, userId, {

@@ -7,7 +7,11 @@ import {
   logListActivity,
 } from "../../services/list-activity.server";
 import { requestOrPerformDelete } from "../../services/pending-deletes.server";
-import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, context  }: ApiRouteArgs) {
   if (request.method !== "POST") {
@@ -79,6 +83,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
         ownerId: access.list?.owner_id,
         shareMode: access.list?.share_mode,
         actorClientId: getRequestClientId(request),
+        actorDeviceId: getRequestDeviceId(request),
         reason: result.kind === "requested" ? "delete_requested" : "clear_completed",
         ...(result.kind === "requested" && !result.alreadyExisted
           ? { userEventType: "delete_requests_changed" }
