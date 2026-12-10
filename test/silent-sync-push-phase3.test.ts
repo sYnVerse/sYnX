@@ -885,9 +885,76 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         } as unknown as Parameters<typeof webListAction>[0]);
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebRem).some((m) => m.android?.priority === "high")).toBe(true);
+
+        // 9. PUT /api/v1/todos/:id text edit on reminder-bearing task sends high urgency
+        const lRemText = await createIsolatedList("l-s3-rem-text");
+        const mRemText = new TodoManager(db, lRemText);
+        const remTextTodo = await mRemText.create("Call clinic", "none", now + 300_000, undefined, "none", null, ownerId, ownerId);
+        const sentBeforeRemText = sent.length;
+        const resRemText = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${remTextTodo.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: JSON.stringify({ text: "Call clinic tomorrow" }),
+          }),
+          makeCtx()
+        );
+        expect(resRemText?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(sent.slice(sentBeforeRemText).at(-1)?.android?.priority).toBe("high");
+
+        // 10. Archive / Unarchive (API + Web) dispatch normal silent push ONLY to acting user's other devices
+        const lArchApi = await createIsolatedList("l-s3-arch-api", "public_edit");
+        const sentBeforeArch = sent.length;
+        const resArch = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lArchApi}/archive`, {
+            method: "POST",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+          }),
+          makeCtx()
+        );
+        expect(resArch?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        const archBatch = sent.slice(sentBeforeArch);
+        expect(archBatch.map((m) => m.token)).toEqual(["tok-routes-other"]);
+        expect(archBatch[0]?.android?.priority).toBe("normal");
+
+        const sentBeforeUnarchWeb = sent.length;
+        const unarchForm = new FormData();
+        unarchForm.set("intent", "unarchiveList");
+        unarchForm.set("listId", lArchApi);
+        await webListAction({
+          request: new Request(`https://synx.test/${lArchApi}`, {
+            method: "POST",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-routes-act" },
+            body: unarchForm,
+          }),
+          params: { id: lArchApi },
+          context: makeCtx() as any,
+        } as unknown as Parameters<typeof webListAction>[0]);
+        await Promise.all(waitUntilCalls.splice(0));
+        const unarchBatch = sent.slice(sentBeforeUnarchWeb);
+        // Within 60s normal throttle for same (owner, list), or if different list would send normal
+        expect(unarchBatch.every((m) => m.token === "tok-routes-other")).toBe(true);
+
+        const lArchWeb = await createIsolatedList("l-s3-arch-web", "public_edit");
+        const archForm = new FormData();
+        archForm.set("intent", "archiveList");
+        archForm.set("listId", lArchWeb);
+        const sentBeforeArchWeb = sent.length;
+        await webListAction({
+          request: new Request(`https://synx.test/${lArchWeb}`, { method: "POST", body: archForm }),
+          params: { id: lArchWeb },
+          context: makeCtx() as any,
+        } as unknown as Parameters<typeof webListAction>[0]);
+        await Promise.all(waitUntilCalls.splice(0));
+        const archWebBatch = sent.slice(sentBeforeArchWeb);
+        expect(archWebBatch.every((m) => m.data?.accountUserId === ownerId)).toBe(true);
+        expect(archWebBatch.every((m) => m.android?.priority === "normal")).toBe(true);
       } finally {
         for (const id of createdLists) {
           await db.batch([
+            db.prepare("DELETE FROM list_archives WHERE list_id = ?").bind(id),
             db.prepare("DELETE FROM pending_delete_requests WHERE list_id = ?").bind(id),
             db.prepare("DELETE FROM list_activity WHERE list_id = ?").bind(id),
             db.prepare("DELETE FROM shared_list_access WHERE list_id = ?").bind(id),

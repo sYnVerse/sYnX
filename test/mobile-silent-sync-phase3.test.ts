@@ -126,7 +126,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const widgetSync = {
-    syncAllWidgets: vi.fn(async () => {}),
+    syncAllWidgets: vi.fn(async (_qc?: any) => {}),
   };
 
   return {
@@ -735,5 +735,209 @@ describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
       expect(qc.getQueryData(["todos", "list-fg"])).toEqual(updatedTodos);
     });
     stopService();
+  });
+
+  it("serializes concurrent pings, cleans ['lists'] cache on 404/403, handles isArchived, and guards legacy JWT & unattributed notifications", async () => {
+    const qc = new QueryClient();
+    const listDelMeta = { id: "list-del-cache", name: "To Delete" };
+    const keepMeta = { id: "list-keep", name: "Keep" };
+    qc.setQueryData(["lists", "all"], [listDelMeta, keepMeta]);
+    qc.setQueryData(["lists"], [listDelMeta, keepMeta]);
+    qc.setQueryData(["list_meta", "list-del-cache"], listDelMeta);
+    qc.setQueryData(["delete-requests", "list-del-cache"], [{ id: "dr-1" }]);
+
+    // 1. Stale ['lists'] cache entries are removed BEFORE syncAllWidgets runs on 404
+    let listsCacheDuringWidgetSync: unknown = "unset";
+    mocks.widgetSync.syncAllWidgets.mockImplementationOnce(async (passedQc?: QueryClient) => {
+      listsCacheDuringWidgetSync = passedQc?.getQueryData(["lists", "all"]);
+    });
+    const getSpy = vi.spyOn(clientModule.apiClient, "get").mockRejectedValue({
+      response: { status: 404 },
+    });
+
+    const delOk = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-del-cache", revision: "9" },
+      qc
+    );
+    expect(delOk).toBe(true);
+    expect(listsCacheDuringWidgetSync).toEqual([keepMeta]);
+    expect(qc.getQueryData(["lists"])).toEqual([keepMeta]);
+    expect(qc.getQueryData(["list_meta", "list-del-cache"])).toBeUndefined();
+    expect(qc.getQueryData(["delete-requests", "list-del-cache"])).toBeUndefined();
+
+    // 2. Concurrent pings for same list: identical revision coalesces, newer revision runs strictly second
+    vi.clearAllMocks();
+    let releaseRev10List!: () => void;
+    const rev10Gate = new Promise<void>((resolve) => {
+      releaseRev10List = resolve;
+    });
+    let todosCallCount = 0;
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-race")) {
+        if (todosCallCount === 0) {
+          await rev10Gate;
+          return { data: { list: { id: "list-race", name: "Race v10" } } } as any;
+        }
+        return { data: { list: { id: "list-race", name: "Race v11" } } } as any;
+      }
+      todosCallCount += 1;
+      const n = todosCallCount;
+      return {
+        data: {
+          todos: [
+            {
+              id: `todo-${n}`,
+              listId: "list-race",
+              text: n === 1 ? "Stale v10" : "Fresh v11",
+              completed: false,
+              priority: "none",
+              createdAt: 100,
+              reminderSent: false,
+              recurrence: "none",
+            },
+          ],
+        },
+      } as any;
+    });
+
+    const p10a = handleSilentSyncPing({ type: "sync_list", listId: "list-race", revision: "10" }, qc);
+    const p10b = handleSilentSyncPing({ type: "sync_list", listId: "list-race", revision: "10" }, qc);
+    // Give p10a a tick to pause at rev10Gate, then queue rev 11
+    await Promise.resolve();
+    const p11 = handleSilentSyncPing({ type: "sync_list", listId: "list-race", revision: "11" }, qc);
+    releaseRev10List();
+
+    await expect(Promise.all([p10a, p10b, p11])).resolves.toEqual([true, true, true]);
+    expect(todosCallCount).toBe(2);
+    expect((qc.getQueryData(["todos", "list-race"]) as TodoItem[])[0].text).toBe("Fresh v11");
+
+    // 3. Archived list (isArchived: true) dismisses tray banners & cancels snoozes while preserving calendar
+    vi.clearAllMocks();
+    qc.setQueryData(["lists", "all"], [{ id: "list-arch", name: "Archived List" }, keepMeta]);
+    mocks.calendarEvents.set("evt-arch", {
+      id: "evt-arch",
+      delete: vi.fn(async () => {}),
+      update: vi.fn(async () => {}),
+    });
+    mocks.asyncMap.set("@synx_calendar_event_mappings", JSON.stringify({ "t-arch": "evt-arch" }));
+    mocks.asyncMap.set(
+      "@synx_calendar_event_state",
+      JSON.stringify({ "t-arch": { listId: "list-arch", reminderAt: Date.now() + 60_000 } })
+    );
+    mocks.presentedNotifications.push({
+      request: {
+        identifier: "reminder_t-arch",
+        content: { data: { todoId: "t-arch", listId: "list-arch", accountUserId: "user-active" } },
+      },
+    });
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-arch-sched",
+      content: { data: { todoId: "t-arch", listId: "list-arch", accountUserId: "user-active" } },
+      trigger: { type: "date", value: Date.now() + 120_000 },
+    });
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-arch")) {
+        return { data: { list: { id: "list-arch", name: "Archived List", isArchived: true } } } as any;
+      }
+      return {
+        data: {
+          todos: [
+            {
+              id: "t-arch",
+              listId: "list-arch",
+              text: "Still open task",
+              completed: false,
+              priority: "none",
+              createdAt: 100,
+              reminderAt: Date.now() + 60_000,
+              reminderSent: false,
+              recurrence: "none",
+            },
+          ],
+        },
+      } as any;
+    });
+
+    await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-arch", revision: "1", accountUserId: "user-active" },
+      qc
+    );
+    expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith("reminder_t-arch");
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
+      "reminder_t-arch-sched"
+    );
+    expect(mocks.calendarEvents.get("evt-arch")?.delete).not.toHaveBeenCalled();
+    expect(qc.getQueryData(["lists", "all"])).toEqual([keepMeta]);
+    expect((qc.getQueryData(["list_meta", "list-arch"]) as any)?.isArchived).toBe(true);
+    expect(mocks.widgetSync.syncAllWidgets).toHaveBeenCalledTimes(1);
+
+    // 4. Non-active account push skips un-attributed notifications even when listRemoved is true
+    vi.clearAllMocks();
+    mocks.secureMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-primary",
+        accounts: [
+          {
+            userId: "user-primary",
+            accessToken: "tok-primary",
+            refreshToken: "rt-primary",
+            email: "p@example.com",
+            updatedAt: 1,
+          },
+          {
+            userId: "user-secondary",
+            accessToken: "tok-secondary",
+            refreshToken: "rt-secondary",
+            email: "s@example.com",
+            updatedAt: 2,
+          },
+        ],
+      })
+    );
+    mocks.scheduledNotifications.push(
+      {
+        identifier: "reminder_t-legacy-primary",
+        content: { data: { todoId: "t-legacy-primary", listId: "list-shared" } },
+      },
+      {
+        identifier: "reminder_t-sec-owned",
+        content: {
+          data: {
+            todoId: "t-sec-owned",
+            listId: "list-shared",
+            accountUserId: "user-secondary",
+          },
+        },
+      }
+    );
+    getSpy.mockRejectedValue({ response: { status: 403 } });
+
+    await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-shared", revision: "1", accountUserId: "user-secondary" },
+      qc
+    );
+    expect(mocks.notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith("reminder_t-sec-owned");
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalledWith(
+      "reminder_t-legacy-primary"
+    );
+
+    // 5. Legacy single-account store: JWT belonging to user-primary rejects stale ping for user-old without API call
+    vi.clearAllMocks();
+    mocks.secureMap.delete(MOBILE_ACCOUNTS_STORE_KEY);
+    const jwtPayload = btoa(JSON.stringify({ sub: "user-primary", email: "p@example.com" }))
+      .replace(/=/g, "")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_");
+    mocks.secureMap.set(MOBILE_ACCESS_TOKEN_KEY, `hdr.${jwtPayload}.sig`);
+
+    const staleLegacyOk = await handleSilentSyncPing({
+      type: "sync_list",
+      listId: "list-old",
+      revision: "1",
+      accountUserId: "user-old",
+    });
+    expect(staleLegacyOk).toBe(false);
+    expect(getSpy).not.toHaveBeenCalled();
   });
 });
