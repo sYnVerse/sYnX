@@ -177,9 +177,9 @@ export function useModalDraftRecovery({
         if (activeRecoveryToastTodoIdRef.current === targetId) {
           activeRecoveryToastTodoIdRef.current = null;
           dismissToastRef.current(RECOVERY_TOAST_ID);
-          if (!opts?.skipPromote) {
-            promoteNextToastRef.current();
-          }
+        }
+        if (!opts?.skipPromote) {
+          promoteNextToastRef.current();
         }
         return;
       }
@@ -193,9 +193,9 @@ export function useModalDraftRecovery({
       if (activeRecoveryToastTodoIdRef.current === targetId) {
         activeRecoveryToastTodoIdRef.current = null;
         dismissToastRef.current(RECOVERY_TOAST_ID);
-        if (!opts?.skipPromote) {
-          promoteNextToastRef.current();
-        }
+      }
+      if (!opts?.skipPromote) {
+        promoteNextToastRef.current();
       }
       void removeRecoveredDraft(targetId, existing.userId ?? userIdRef.current);
     },
@@ -267,7 +267,8 @@ export function useModalDraftRecovery({
 
   const presentRecoveryToast = useCallback((draft: RecoveredTaskDraft) => {
     const activeId = activeRecoveryToastTodoIdRef.current;
-    if (activeId !== null && activeId !== draft.todoId) {
+    const hasHold = reopenHoldTodoIdRef.current !== null;
+    if ((activeId !== null && activeId !== draft.todoId) || hasHold) {
       if (!recoveryToastQueueRef.current.includes(draft.todoId)) {
         recoveryToastQueueRef.current.push(draft.todoId);
       }
@@ -345,7 +346,9 @@ export function useModalDraftRecovery({
       const todoId = updatedTodo.id;
       const seq = meta?.seq;
       const dirtyFields = meta?.dirtyFields ?? [];
-      if (meta?.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === todoId) {
+      const releasedHold =
+        meta?.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === todoId;
+      if (releasedHold) {
         reopenHoldTodoIdRef.current = null;
       }
       if (seq !== undefined) {
@@ -374,6 +377,9 @@ export function useModalDraftRecovery({
 
       // If a newer submission already failed, don't let an older success wipe its draft.
       if (seq < existingSeq) {
+        if (releasedHold) {
+          promoteNextToastRef.current();
+        }
         return;
       }
 
@@ -396,13 +402,18 @@ export function useModalDraftRecovery({
         [todoId]: remainingDraft,
       }));
       void saveRecoveredDraft(remainingDraft);
+      if (releasedHold) {
+        promoteNextToastRef.current();
+      }
     },
     []
   );
 
   const handleModalSaveError = useCallback(
     (error: unknown, meta: ModalDraftSaveMeta) => {
-      if (meta.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === meta.todoId) {
+      const releasedHold =
+        meta.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === meta.todoId;
+      if (releasedHold) {
         reopenHoldTodoIdRef.current = null;
       }
       const response = (
@@ -451,6 +462,9 @@ export function useModalDraftRecovery({
         (f) => !newerSettledFields.has(f)
       );
       if (allowedFields.length === 0) {
+        if (releasedHold) {
+          promoteNextToastRef.current();
+        }
         return;
       }
 
@@ -477,7 +491,12 @@ export function useModalDraftRecovery({
       };
 
       const filteredDraft = filterRecoveredDraftFields(rawDraft, allowedFields);
-      if (!filteredDraft) return;
+      if (!filteredDraft) {
+        if (releasedHold) {
+          promoteNextToastRef.current();
+        }
+        return;
+      }
 
       const existing = draftsRef.current[meta.todoId];
       const existingSeq = draftSeqByTodoRef.current.get(meta.todoId) ?? 0;
@@ -505,6 +524,9 @@ export function useModalDraftRecovery({
         [meta.todoId]: finalDraft,
       }));
       void saveRecoveredDraft(finalDraft);
+      if (releasedHold) {
+        promoteNextToastRef.current();
+      }
       presentRecoveryToastRef.current(finalDraft);
     },
     []
