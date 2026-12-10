@@ -648,6 +648,7 @@ export async function handleClearCompleted(ctx: ListActionContext) {
     activeShareMode,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const result = await requestOrPerformDelete(db, {
     listId: activeListId,
