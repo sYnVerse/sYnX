@@ -965,6 +965,546 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         }
       }
     });
+
+    it("covers all remaining Stage 2 and Stage 3 Web action intents and API edge cases", async () => {
+      const saJson = await makeTempServiceAccountJson();
+      const now = Date.now();
+      const createdLists: string[] = [];
+
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-w-act", ownerId, "tok-w-act", now, "dev-w-act"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-w-other", ownerId, "tok-w-other", now, "dev-w-other"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id) VALUES (?, ?, ?, 'android', ?, ?)"
+          )
+          .bind("dt-w-collab", collabId, "tok-w-collab", now, "dev-w-collab"),
+      ]);
+
+      const sent: SentFcmMessage[] = [];
+      mockFcmFetch(sent);
+
+      const waitUntilCalls: Promise<unknown>[] = [];
+      const makeCtx = () => {
+        const provider = new RouterContextProvider();
+        provider.set(cloudflareContext, {
+          env: {
+            DB: db,
+            LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
+            FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+          } as unknown as Env,
+          ctx: {
+            waitUntil: (p: Promise<unknown>) => {
+              waitUntilCalls.push(p);
+            },
+            passThroughOnException: vi.fn(),
+          } as unknown as ExecutionContext,
+        });
+        return provider;
+      };
+
+      const createIsolatedList = async (id: string, shareMode: "private" | "public_edit" = "private") => {
+        createdLists.push(id);
+        await db
+          .prepare(
+            "INSERT OR REPLACE INTO lists (id, name, owner_id, share_mode, created_at, revision) VALUES (?, ?, ?, ?, ?, 1)"
+          )
+          .bind(id, `List ${id}`, ownerId, shareMode, now)
+          .run();
+        if (shareMode !== "private") {
+          await db
+            .prepare("INSERT OR REPLACE INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
+            .bind(collabId, id, now)
+            .run();
+        }
+        return id;
+      };
+
+      const getRevision = async (id: string) => {
+        const row = await db.prepare("SELECT revision FROM lists WHERE id = ?").bind(id).first<{ revision: number }>();
+        return Number(row?.revision ?? 0);
+      };
+
+      const postWebIntent = async (
+        targetListId: string,
+        fields: Record<string, string>,
+        deviceId = "dev-w-act"
+      ) => {
+        const form = new FormData();
+        for (const [k, v] of Object.entries(fields)) form.set(k, v);
+        const beforeCount = sent.length;
+        const result = await webListAction({
+          request: new Request(`https://synx.test/${targetListId}`, {
+            method: "POST",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: deviceId },
+            body: form,
+          }),
+          params: { id: targetListId },
+          context: makeCtx() as any,
+        } as unknown as Parameters<typeof webListAction>[0]);
+        await Promise.all(waitUntilCalls.splice(0));
+        return { result, batch: sent.slice(beforeCount) };
+      };
+
+      const ownerApiAuth = { userId: ownerId, email: "owner@example.com", token: "tok-owner" };
+      const ownerWebAuth = {
+        userId: ownerId,
+        email: "owner@example.com",
+        isLoggedIn: true,
+        guestId: null,
+        isNewGuest: false,
+        accessToken: "tok-web-owner",
+      };
+      const collabWebAuth = {
+        userId: collabId,
+        email: "collab@example.com",
+        isLoggedIn: true,
+        guestId: null,
+        isNewGuest: false,
+        accessToken: "tok-web-collab",
+      };
+
+      try {
+        vi.spyOn(authContextServer, "getRequestApiAuth").mockResolvedValue(ownerApiAuth);
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(ownerWebAuth);
+
+        // 1. Remaining API edge cases: DELETE archive, cancel start, POST completions/:id/duration
+        const lApiEdge = await createIsolatedList("l-w-api-edge", "public_edit");
+        await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lApiEdge}/archive`, {
+            method: "POST",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-w-act" },
+          }),
+          makeCtx()
+        );
+        await Promise.all(waitUntilCalls.splice(0));
+
+        const lApiUnarch = await createIsolatedList("l-w-api-unarch", "public_edit");
+        await db
+          .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
+          .bind(ownerId, lApiUnarch, now)
+          .run();
+        const sentBeforeDelArch = sent.length;
+        const resDelArch = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/lists/${lApiUnarch}/archive`, {
+            method: "DELETE",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-w-act" },
+          }),
+          makeCtx()
+        );
+        expect(resDelArch?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        const delArchBatch = sent.slice(sentBeforeDelArch);
+        expect(delArchBatch.map((m) => m.token)).toEqual(["tok-w-other"]);
+        expect(delArchBatch[0]?.android?.priority).toBe("normal");
+
+        const mApiEdge = new TodoManager(db, lApiEdge);
+        const startTask = await mApiEdge.create("Cancelable timer");
+        await mApiEdge.startTodo(startTask.id, ownerId, now - 10_000);
+        const revBeforeCancel = await getRevision(lApiEdge);
+        const sentBeforeCancel = sent.length;
+        const resCancel = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/todos/${startTask.id}/start`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-w-act" },
+            body: JSON.stringify({ action: "cancel" }),
+          }),
+          makeCtx()
+        );
+        expect(resCancel?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(await getRevision(lApiEdge)).toBeGreaterThan(revBeforeCancel);
+        expect(sent.slice(sentBeforeCancel)).toHaveLength(0);
+
+        const untimedRes = await mApiEdge.setCompleted(startTask.id, true, { userId: ownerId, isOwner: true });
+        expect(untimedRes.completion?.id).toBeTruthy();
+        const revBeforeDur = await getRevision(lApiEdge);
+        const sentBeforeCompDur = sent.length;
+        const resCompDur = await handleApiRequest(
+          new Request(`https://synx.test/api/v1/completions/${untimedRes.completion!.id}/duration`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ durationMinutes: 25 }),
+          }),
+          makeCtx()
+        );
+        expect(resCompDur?.status).toBe(200);
+        await Promise.all(waitUntilCalls.splice(0));
+        expect(await getRevision(lApiEdge)).toBeGreaterThan(revBeforeDur);
+        expect(sent.slice(sentBeforeCompDur)).toHaveLength(0);
+
+        // 2. tasks.server.ts Web intents: create (rem vs plain), toggle (rem vs plain), setCompleted, start, cancelStart, undoRepeat, setCompletionDuration, reorderTasks, clearCompleted, delete
+        const lWebCreateRem = await createIsolatedList("l-w-create-rem");
+        const rCreateRem = await postWebIntent(lWebCreateRem, {
+          intent: "create",
+          text: "Sensitive dentist appointment",
+          reminderAt: String(now + 120_000),
+        });
+        expect(rCreateRem.batch.map((m) => m.token)).toEqual(["tok-w-other"]);
+        expect(rCreateRem.batch[0]?.android?.priority).toBe("high");
+        expect(JSON.stringify(rCreateRem.batch[0]?.data)).not.toContain("dentist");
+
+        const lWebCreatePlain = await createIsolatedList("l-w-create-plain");
+        const rCreatePlain = await postWebIntent(lWebCreatePlain, { intent: "create", text: "Milk" });
+        expect(rCreatePlain.batch.map((m) => m.token)).toEqual(["tok-w-other"]);
+        expect(rCreatePlain.batch[0]?.android?.priority).toBe("normal");
+
+        const lWebToggle = await createIsolatedList("l-w-toggle");
+        const tToggleRem = await new TodoManager(db, lWebToggle).create(
+          "Toggle rem",
+          "none",
+          now + 120_000,
+          undefined,
+          "none",
+          null,
+          ownerId,
+          ownerId
+        );
+        const rToggleRem = await postWebIntent(lWebToggle, { intent: "toggle", id: tToggleRem.id });
+        expect(rToggleRem.batch.some((m) => m.android?.priority === "high")).toBe(true);
+
+        const lWebSetComp = await createIsolatedList("l-w-set-comp");
+        const tSetComp = await new TodoManager(db, lWebSetComp).create(
+          "SetComp rem",
+          "none",
+          now + 180_000,
+          undefined,
+          "none",
+          null,
+          ownerId,
+          ownerId
+        );
+        const rSetComp = await postWebIntent(lWebSetComp, {
+          intent: "setCompleted",
+          id: tSetComp.id,
+          completed: "true",
+        });
+        expect(rSetComp.batch.some((m) => m.android?.priority === "high")).toBe(true);
+
+        const lWebTimer = await createIsolatedList("l-w-timer");
+        const mWebTimer = new TodoManager(db, lWebTimer);
+        const tTimer = await mWebTimer.create("Web timed task");
+        const revStart = await getRevision(lWebTimer);
+        const rStart = await postWebIntent(lWebTimer, { intent: "start", id: tTimer.id });
+        expect(await getRevision(lWebTimer)).toBeGreaterThan(revStart);
+        expect(rStart.batch).toHaveLength(0);
+
+        const revCancelStart = await getRevision(lWebTimer);
+        const rCancelStart = await postWebIntent(lWebTimer, { intent: "cancelStart", id: tTimer.id });
+        expect(await getRevision(lWebTimer)).toBeGreaterThan(revCancelStart);
+        expect(rCancelStart.batch).toHaveLength(0);
+
+        const compRow = await mWebTimer.setCompleted(tTimer.id, true, { userId: ownerId, isOwner: true });
+        const revCompDur = await getRevision(lWebTimer);
+        const rCompDur = await postWebIntent(lWebTimer, {
+          intent: "setCompletionDuration",
+          completionId: compRow.completion!.id,
+          durationMinutes: "20",
+        });
+        expect(await getRevision(lWebTimer)).toBeGreaterThan(revCompDur);
+        expect(rCompDur.batch).toHaveLength(0);
+
+        const lWebRepeat = await createIsolatedList("l-w-repeat");
+        const tRepeat = await new TodoManager(db, lWebRepeat).create(
+          "Repeat task",
+          "none",
+          now + 240_000,
+          undefined,
+          "daily",
+          null,
+          ownerId,
+          ownerId
+        );
+        await postWebIntent(lWebRepeat, { intent: "toggle", id: tRepeat.id });
+        const lWebUndo = await createIsolatedList("l-w-undo");
+        const mWebUndo = new TodoManager(db, lWebUndo);
+        const tUndo = await mWebUndo.create(
+          "Undo repeat",
+          "none",
+          now + 240_000,
+          undefined,
+          "daily",
+          null,
+          ownerId,
+          ownerId
+        );
+        await mWebUndo.toggle(tUndo.id, { userId: ownerId, isOwner: true, source: "web" });
+        const rUndo = await postWebIntent(lWebUndo, { intent: "undoRepeat", id: tUndo.id });
+        expect(rUndo.batch.some((m) => m.android?.priority === "high")).toBe(true);
+
+        const lWebReorder = await createIsolatedList("l-w-reorder");
+        const mWebReorder = new TodoManager(db, lWebReorder);
+        const tR1 = await mWebReorder.create("First");
+        const tR2 = await mWebReorder.create("Second");
+        const rReorder = await postWebIntent(lWebReorder, {
+          intent: "reorderTasks",
+          orderedIds: JSON.stringify([tR2.id, tR1.id]),
+        });
+        expect(rReorder.batch.map((m) => m.token)).toEqual(["tok-w-other"]);
+        expect(rReorder.batch[0]?.android?.priority).toBe("normal");
+
+        const lWebClear = await createIsolatedList("l-w-clear", "public_edit");
+        const tClear = await new TodoManager(db, lWebClear).create("Done item", "none", undefined, undefined, "none", null, ownerId, ownerId);
+        await new TodoManager(db, lWebClear).setCompleted(tClear.id, true, { userId: ownerId, isOwner: true });
+        const rClearOwner = await postWebIntent(lWebClear, { intent: "clearCompleted" });
+        expect(rClearOwner.batch.every((m) => m.token !== "tok-w-act" && m.android?.priority === "normal")).toBe(true);
+        expect(rClearOwner.batch.some((m) => m.token === "tok-w-other")).toBe(true);
+
+        // Collaborator clearCompleted & task delete -> pending approval
+        const lWebCollabClear = await createIsolatedList("l-w-collab-clear", "public_edit");
+        const tCollabDone = await new TodoManager(db, lWebCollabClear).create(
+          "Owner done item",
+          "none",
+          undefined,
+          undefined,
+          "none",
+          null,
+          ownerId,
+          ownerId
+        );
+        await new TodoManager(db, lWebCollabClear).setCompleted(tCollabDone.id, true, { userId: ownerId, isOwner: true });
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(collabWebAuth);
+        const rClearCollab = await postWebIntent(lWebCollabClear, { intent: "clearCompleted" }, "dev-w-collab");
+        expect(rClearCollab.batch.some((m) => m.token === "tok-w-other" && m.android?.priority === "normal")).toBe(true);
+
+        const lWebDel = await createIsolatedList("l-w-del-task", "public_edit");
+        const tDel = await new TodoManager(db, lWebDel).create(
+          "Del rem task",
+          "none",
+          now + 120_000,
+          undefined,
+          "none",
+          null,
+          ownerId,
+          ownerId
+        );
+        const rDelCollab = await postWebIntent(lWebDel, { intent: "delete", id: tDel.id }, "dev-w-collab");
+        expect((rDelCollab.result as { pendingApproval?: boolean })?.pendingApproval).toBe(true);
+
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(ownerWebAuth);
+        const lWebDelOwner = await createIsolatedList("l-w-del-owner");
+        const tDelOwner = await new TodoManager(db, lWebDelOwner).create(
+          "Owner del rem",
+          "none",
+          now + 120_000,
+          undefined,
+          "none",
+          null,
+          ownerId,
+          ownerId
+        );
+        const rDelOwner = await postWebIntent(lWebDelOwner, { intent: "delete", id: tDelOwner.id });
+        expect(rDelOwner.batch.some((m) => m.android?.priority === "high")).toBe(true);
+
+        // 3. task-fields.server.ts Web intents: updatePriority, updateText (plain vs rem), markReminderSent, updateRecurrence, updateDuration, updateTodo (with reminderAt)
+        const lFieldPrio = await createIsolatedList("l-w-f-prio");
+        const tFieldPrio = await new TodoManager(db, lFieldPrio).create("Field prio");
+        const rFieldPrio = await postWebIntent(lFieldPrio, {
+          intent: "updatePriority",
+          id: tFieldPrio.id,
+          priority: "high",
+        });
+        expect(rFieldPrio.batch.map((m) => m.token)).toEqual(["tok-w-other"]);
+        expect(rFieldPrio.batch[0]?.android?.priority).toBe("normal");
+
+        const lFieldTextPlain = await createIsolatedList("l-w-f-text-p");
+        const tFieldTextPlain = await new TodoManager(db, lFieldTextPlain).create("Old plain");
+        const rFieldTextPlain = await postWebIntent(lFieldTextPlain, {
+          intent: "updateText",
+          id: tFieldTextPlain.id,
+          text: "New plain",
+        });
+        expect(rFieldTextPlain.batch[0]?.android?.priority).toBe("normal");
+
+        const lFieldTextRem = await createIsolatedList("l-w-f-text-r");
+        const tFieldTextRem = await new TodoManager(db, lFieldTextRem).create(
+          "Old rem",
+          "none",
+          now + 120_000,
+          undefined,
+          "none",
+          null,
+          ownerId,
+          ownerId
+        );
+        const rFieldTextRem = await postWebIntent(lFieldTextRem, {
+          intent: "updateText",
+          id: tFieldTextRem.id,
+          text: "Updated rem",
+        });
+        expect(rFieldTextRem.batch[0]?.android?.priority).toBe("high");
+
+        const rMarkSent = await postWebIntent(lFieldTextRem, { intent: "markReminderSent", id: tFieldTextRem.id });
+        expect(rMarkSent.result).toMatchObject({ success: true });
+
+        const lFieldRec = await createIsolatedList("l-w-f-rec");
+        const tFieldRec = await new TodoManager(db, lFieldRec).create("Rec task");
+        const rFieldRec = await postWebIntent(lFieldRec, {
+          intent: "updateRecurrence",
+          id: tFieldRec.id,
+          recurrence: "weekly",
+        });
+        expect(rFieldRec.batch[0]?.android?.priority).toBe("normal");
+
+        const lFieldDur = await createIsolatedList("l-w-f-dur");
+        const tFieldDur = await new TodoManager(db, lFieldDur).create("Dur task");
+        const rFieldDur = await postWebIntent(lFieldDur, {
+          intent: "updateDuration",
+          id: tFieldDur.id,
+          durationMinutes: "30",
+        });
+        expect(rFieldDur.batch[0]?.android?.priority).toBe("normal");
+
+        const lFieldTodo = await createIsolatedList("l-w-f-todo");
+        const tFieldTodo = await new TodoManager(db, lFieldTodo).create("Todo fields");
+        const rFieldTodo = await postWebIntent(lFieldTodo, {
+          intent: "updateTodo",
+          id: tFieldTodo.id,
+          reminderAt: String(now + 300_000),
+          priority: "medium",
+        });
+        expect(rFieldTodo.batch.some((m) => m.android?.priority === "high")).toBe(true);
+
+        // 4. lists.server.ts Web intents: createList, renameList, updateListCategory, updateShareMode, deleteList (collab req + owner high)
+        const rCreateList = await postWebIntent(lWebReorder, {
+          intent: "createList",
+          listName: "Created Web Stage3 List",
+        });
+        expect(rCreateList.batch).toHaveLength(0);
+        const createdWebListRow = await db
+          .prepare("SELECT id FROM lists WHERE owner_id = ? AND name = ?")
+          .bind(ownerId, "Created Web Stage3 List")
+          .first<{ id: string }>();
+        expect(createdWebListRow?.id).toBeTruthy();
+
+        const lListRen = await createIsolatedList("l-w-ren", "public_edit");
+        const rRen = await postWebIntent(lListRen, {
+          intent: "renameList",
+          listId: lListRen,
+          newName: "Renamed Web List",
+        });
+        expect(new Set(rRen.batch.map((m) => m.token))).toEqual(new Set(["tok-w-other", "tok-w-collab"]));
+        expect(rRen.batch.every((m) => m.android?.priority === "normal")).toBe(true);
+
+        const lListCat = await createIsolatedList("l-w-cat", "public_edit");
+        const rCat = await postWebIntent(lListCat, {
+          intent: "updateListCategory",
+          listId: lListCat,
+          category: "Work",
+        });
+        expect(new Set(rCat.batch.map((m) => m.token))).toEqual(new Set(["tok-w-other", "tok-w-collab"]));
+
+        const lListShare = await createIsolatedList("l-w-share", "public_edit");
+        const rShare = await postWebIntent(lListShare, {
+          intent: "updateShareMode",
+          listId: lListShare,
+          shareMode: "private",
+        });
+        expect(new Set(rShare.batch.map((m) => m.token))).toEqual(new Set(["tok-w-other", "tok-w-collab"]));
+        expect(rShare.batch.every((m) => m.android?.priority === "high")).toBe(true);
+
+        const lListDelCollab = await createIsolatedList("l-w-del-list-collab", "public_edit");
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(collabWebAuth);
+        const rDelListCollab = await postWebIntent(
+          lListDelCollab,
+          { intent: "deleteList", listId: lListDelCollab },
+          "dev-w-collab"
+        );
+        expect((rDelListCollab.result as { pendingApproval?: boolean })?.pendingApproval).toBe(true);
+        expect(rDelListCollab.batch.some((m) => m.android?.priority === "normal")).toBe(true);
+
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(ownerWebAuth);
+        const lListDelOwner = await createIsolatedList("l-w-del-list-owner", "public_edit");
+        const rDelListOwner = await postWebIntent(lListDelOwner, {
+          intent: "deleteList",
+          listId: lListDelOwner,
+        });
+        expect(rDelListOwner.batch.some((m) => m.android?.priority === "high")).toBe(true);
+
+        // 5. account.server.ts Web intents: migrateGuestLists, removeSharedList, approveDeleteRequest, declineDeleteRequest
+        const rMigrate = await postWebIntent(lWebReorder, {
+          intent: "migrateGuestLists",
+          guestLists: JSON.stringify([
+            { id: "g-web-1", name: "Migrated Guest Stage3", todos: [{ text: "Guest item 1" }] },
+          ]),
+        });
+        expect(rMigrate.result).toBeInstanceOf(Response);
+        const migrateJson = (await (rMigrate.result as Response).json()) as { success: boolean; importedIds: string[] };
+        expect(migrateJson.importedIds).toContain("g-web-1");
+
+        const lRemoveShared = await createIsolatedList("l-w-rm-shared", "public_edit");
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(collabWebAuth);
+        await postWebIntent(lRemoveShared, { intent: "removeSharedList", listId: lRemoveShared }, "dev-w-collab");
+        const remainingShare = await db
+          .prepare("SELECT 1 FROM shared_list_access WHERE user_id = ? AND list_id = ?")
+          .bind(collabId, lRemoveShared)
+          .first();
+        expect(remainingShare).toBeNull();
+
+        // Approve task delete request & decline request & approve list delete request via Web action
+        const pendingTaskReq = await db
+          .prepare("SELECT id FROM pending_delete_requests WHERE list_id = ? AND target_type = 'task' LIMIT 1")
+          .bind(lWebDel)
+          .first<{ id: string }>();
+        const pendingClearReq = await db
+          .prepare("SELECT id FROM pending_delete_requests WHERE list_id = ? AND target_type = 'clear_completed' LIMIT 1")
+          .bind(lWebCollabClear)
+          .first<{ id: string }>();
+        const pendingListReq = await db
+          .prepare("SELECT id FROM pending_delete_requests WHERE list_id = ? AND target_type = 'list' LIMIT 1")
+          .bind(lListDelCollab)
+          .first<{ id: string }>();
+
+        vi.spyOn(authContextServer, "getRequestWebAuth").mockResolvedValue(ownerWebAuth);
+        const rApproveTask = await postWebIntent(lWebDel, {
+          intent: "approveDeleteRequest",
+          requestId: pendingTaskReq!.id,
+        });
+        expect(rApproveTask.batch.some((m) => m.token === "tok-w-collab" && m.android?.priority === "normal")).toBe(true);
+
+        const rDecline = await postWebIntent(lWebCollabClear, {
+          intent: "declineDeleteRequest",
+          requestId: pendingClearReq!.id,
+        });
+        expect(rDecline.batch.some((m) => m.token === "tok-w-collab" && m.android?.priority === "normal")).toBe(true);
+
+        const rApproveList = await postWebIntent(lListDelCollab, {
+          intent: "approveDeleteRequest",
+          requestId: pendingListReq!.id,
+        });
+        expect(rApproveList.batch.some((m) => m.android?.priority === "high")).toBe(true);
+      } finally {
+        const dynamicLists = await db
+          .prepare("SELECT id FROM lists WHERE owner_id IN (?, ?) AND id NOT IN (?, ?)")
+          .bind(ownerId, collabId, listA, listB)
+          .all<{ id: string }>();
+        const allToClean = Array.from(
+          new Set([...createdLists, ...(dynamicLists.results ?? []).map((r) => r.id)])
+        );
+        await db
+          .prepare("DELETE FROM device_tokens WHERE id IN ('dt-w-act', 'dt-w-other', 'dt-w-collab')")
+          .run();
+        for (const id of allToClean) {
+          await db.batch([
+            db.prepare("DELETE FROM list_archives WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM pending_delete_requests WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM list_activity WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM shared_list_access WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM task_completions WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM todos WHERE list_id = ?").bind(id),
+            db.prepare("DELETE FROM lists WHERE id = ?").bind(id),
+          ]);
+        }
+      }
+    });
   });
 
   describe("Stage 3B shared policy: banner suppression, snooze survival, 404/403 purge, active-account scoping", () => {
