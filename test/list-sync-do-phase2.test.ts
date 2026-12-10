@@ -1179,7 +1179,6 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         vi.spyOn(authServer, "verifyAccessToken").mockResolvedValueOnce({
           userId: ownerId,
           email: `${ownerId}@example.com`,
-          token: "web-tok-post",
         });
         const logoutWait1: Promise<unknown>[] = [];
         await logoutAction({
@@ -1202,7 +1201,6 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         vi.spyOn(authServer, "verifyAccessToken").mockResolvedValueOnce({
           userId: ownerId,
           email: `${ownerId}@example.com`,
-          token: "web-tok-get",
         });
         const logoutWait2: Promise<unknown>[] = [];
         await logoutLoader({
