@@ -17,6 +17,7 @@ export interface ToastOptions {
   id?: string;
   actions?: ToastAction[];
   durationMs?: number | null;
+  onClose?: () => void;
 }
 
 interface ToastState {
@@ -48,12 +49,14 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastSeqRef = useRef(0);
   const activeToastIdRef = useRef<string | undefined>(undefined);
+  const activeToastOnCloseRef = useRef<(() => void) | undefined>(undefined);
 
   const dismissToast = useCallback((onlyId?: string) => {
     if (onlyId !== undefined && activeToastIdRef.current !== onlyId) {
       return;
     }
     activeToastIdRef.current = undefined;
+    activeToastOnCloseRef.current = undefined;
     if (hideTimer.current) {
       clearTimeout(hideTimer.current);
       hideTimer.current = null;
@@ -74,6 +77,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       const seq = ++toastSeqRef.current;
       activeToastIdRef.current = options?.id;
+      activeToastOnCloseRef.current = options?.onClose;
       setToast({ message, tone, actions: options?.actions });
       opacity.setValue(0);
       Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }).start();
@@ -85,10 +89,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         hideTimer.current = setTimeout(() => {
           if (toastSeqRef.current !== seq) return;
           activeToastIdRef.current = undefined;
+          const onClose = activeToastOnCloseRef.current;
+          activeToastOnCloseRef.current = undefined;
           const fadeSeq = ++toastSeqRef.current;
           Animated.timing(opacity, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => {
             if (toastSeqRef.current === fadeSeq) {
               setToast(null);
+              onClose?.();
             }
           });
         }, timeoutMs);

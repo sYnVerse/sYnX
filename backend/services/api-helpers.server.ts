@@ -21,7 +21,7 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
     );
   }
   if (err instanceof TodoNotFoundError) {
-    return Response.json({ error: err.message }, { status: 404 });
+    return Response.json({ error: err.message, code: "not_found" }, { status: 404 });
   }
   if (err instanceof CompletionAttributionError) {
     return Response.json({ error: err.message }, { status: 403 });

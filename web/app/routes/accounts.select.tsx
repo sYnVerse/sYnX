@@ -3,6 +3,7 @@ import { href, redirect, useLoaderData } from "react-router";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { getProfileLabel } from "~/profile-label";
+import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import {
   buildAuthClearCookieHeaders,
   clearAccountVaultCookie,
@@ -55,6 +56,8 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
 
 export default function AccountsSelect() {
   const { accounts, maxAccounts } = useLoaderData<typeof loader>();
+  const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
+    useSignOutConfirm();
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
@@ -113,7 +116,11 @@ export default function AccountsSelect() {
             </a>
           ) : null}
 
-          <form method="post" action={href("/logout")}>
+          <form
+            method="post"
+            action={href("/logout")}
+            onSubmit={(e) => handleSignOutSubmit(e, { all: true })}
+          >
             <input type="hidden" name="all" value="true" />
             <button
               type="submit"
@@ -125,6 +132,11 @@ export default function AccountsSelect() {
           </form>
         </div>
       </div>
+      <SignOutConfirmModal
+        pendingSignOut={pendingSignOut}
+        onCancel={cancelSignOut}
+        onConfirm={confirmSignOut}
+      />
     </div>
   );
 }

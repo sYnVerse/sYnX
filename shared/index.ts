@@ -437,6 +437,8 @@ export * from "./changelog";
 
 export * from "./deep-link";
 
+export * from "./draft-recovery";
+
 export * from "./list-archive";
 
 export * from "./list-permissions";

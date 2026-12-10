@@ -12,7 +12,7 @@ export interface GuestActionPayload {
   category?: string;
   text?: string;
   priority?: "low" | "medium" | "high" | "none";
-  reminderAt?: number;
+  reminderAt?: number | null;
   parentId?: string | null;
   orderedIds?: string[];
   recurrence?: RecurrencePattern;
@@ -32,9 +32,9 @@ export const GuestContext = createContext<{
   canSetReminders: boolean;
   currentUserId?: string;
   listOwnerId?: string;
-  onGuestAction: (intent: string, payload?: GuestActionPayload) => void;
+  onGuestAction: (intent: string, payload?: GuestActionPayload) => boolean | void;
 }>({
   isLoggedIn: false,
   canSetReminders: true,
-  onGuestAction: () => {},
+  onGuestAction: () => true,
 });

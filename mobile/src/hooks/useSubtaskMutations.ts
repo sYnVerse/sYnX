@@ -1,7 +1,16 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
-import { applyOptimisticReorder, type TodoItem, type TodoList } from "../shared";
+import {
+  SAVE_FAILED_TOAST,
+  applyOptimisticReorder,
+  isNotFoundErrorPayload,
+  isVersionConflictPayload,
+  type TodoBaseFields,
+  type TodoItem,
+  type TodoList,
+} from "../shared";
+import type { ModalDraftSaveMeta } from "./useModalDraftRecovery";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { getErrorMessage, triggerErrorHaptic, triggerImpactHaptic } from "../utils/feedback";
@@ -17,6 +26,8 @@ import {
 
 export interface UseSubtaskMutationsOptions {
   onAddErrorRollback?: (previousText: string) => void;
+  onModalSaveSuccess?: (todo: TodoItem, meta?: ModalDraftSaveMeta) => void;
+  onModalSaveError?: (error: unknown, meta: ModalDraftSaveMeta) => void;
 }
 
 type AddSubtaskVars = {
@@ -53,6 +64,8 @@ type UpdateSubtaskVars = {
   id: string;
   text?: string;
   durationMinutes?: number | null;
+  baseFields?: TodoBaseFields;
+  modalDraft?: ModalDraftSaveMeta;
 };
 
 type UpdateSubtaskContext = {
@@ -408,11 +421,12 @@ export function useSubtaskMutations(
     UpdateSubtaskVars,
     UpdateSubtaskContext
   >({
-    mutationFn: async ({ id, text, durationMinutes }: UpdateSubtaskVars) => {
+    mutationFn: async ({ id, text, durationMinutes, baseFields }: UpdateSubtaskVars) => {
       if (isTempTodoId(id)) return undefined;
       const payload: Record<string, unknown> = {};
       if (text !== undefined) payload.text = text;
       if (durationMinutes !== undefined) payload.durationMinutes = durationMinutes;
+      if (baseFields !== undefined) payload.baseFields = baseFields;
       const res = await apiClient.put(`/api/v1/todos/${id}`, payload);
       return res.data?.todo as TodoItem | undefined;
     },
@@ -462,6 +476,12 @@ export function useSubtaskMutations(
       if (updatedTodo) {
         advanceTaskBaseline(subtaskBaselineByIdRef.current, vars.id, updatedTodo);
       }
+      if (vars.modalDraft && updatedTodo) {
+        options?.onModalSaveSuccess?.(updatedTodo, {
+          ...vars.modalDraft,
+          seq: context?.seq,
+        });
+      }
       if (context?.seq !== subtaskSeqByIdRef.current.get(vars.id)) return;
       const listId = context?.listId;
       if (listId && updatedTodo) {
@@ -478,8 +498,62 @@ export function useSubtaskMutations(
     },
     onError: (e, vars, context) => {
       if (context?.skipped) return;
-      if (context?.seq !== subtaskSeqByIdRef.current.get(vars.id)) return;
+      const isLatestSeq = context?.seq === subtaskSeqByIdRef.current.get(vars.id);
       const listId = context?.listId;
+      if (vars.modalDraft) {
+        const metaWithSeq: ModalDraftSaveMeta = {
+          ...vars.modalDraft,
+          seq: context?.seq,
+        };
+        const response = (
+          e as { response?: { status?: number; data?: unknown } } | undefined
+        )?.response;
+        if (response?.status === 409 && isVersionConflictPayload(response.data)) {
+          const serverTodo = response.data.todo;
+          if (isLatestSeq) {
+            advanceTaskBaseline(subtaskBaselineByIdRef.current, vars.id, serverTodo);
+            if (listId) {
+              queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+                patchTodosCache(old, serverTodo.id, (item) => ({
+                  ...item,
+                  ...serverTodo,
+                }))
+              );
+            }
+          }
+          triggerErrorHaptic(hapticsEnabled);
+          options?.onModalSaveError?.(e, metaWithSeq);
+          return;
+        }
+        if (isNotFoundErrorPayload(response?.status, response?.data)) {
+          if (isLatestSeq && listId) {
+            queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+              removeSubtaskFromCache(old, vars.id)
+            );
+            queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+          }
+          triggerErrorHaptic(hapticsEnabled);
+          options?.onModalSaveError?.(e, metaWithSeq);
+          return;
+        }
+        if (isLatestSeq) {
+          const baseline = subtaskBaselineByIdRef.current.get(vars.id);
+          if (listId && baseline) {
+            restoreTodoInCache(queryClient, listId, vars.id, baseline);
+          }
+          if (listId) {
+            queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+          }
+        }
+        triggerErrorHaptic(hapticsEnabled);
+        if (options?.onModalSaveError) {
+          options.onModalSaveError(e, metaWithSeq);
+        } else {
+          showError(SAVE_FAILED_TOAST);
+        }
+        return;
+      }
+      if (!isLatestSeq) return;
       const baseline = subtaskBaselineByIdRef.current.get(vars.id);
       if (listId && baseline) {
         restoreTodoInCache(queryClient, listId, vars.id, baseline);

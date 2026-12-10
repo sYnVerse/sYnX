@@ -34,6 +34,7 @@ import {
   AlertTriangle,
   Archive,
 } from "lucide-react-native";
+import { confirmSignOutWithDraftWarning } from "../services/signOutConfirmation";
 import {
   checkForUpdate,
   getUpdateState,
@@ -830,30 +831,42 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
 
   const confirmLogout = () => {
     triggerImpact();
-    Alert.alert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Log Out",
-        style: "destructive",
-        onPress: () => logout(),
+    void confirmSignOutWithDraftWarning({
+      userId: user?.userId,
+      onConfirm: () => logout(),
+      onNoDrafts: () => {
+        Alert.alert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Log Out",
+            style: "destructive",
+            onPress: () => logout(),
+          },
+        ]);
       },
-    ]);
+    });
   };
 
   const confirmLogoutAll = () => {
     triggerImpact();
-    Alert.alert(
-      "Sign out of all accounts?",
-      "All signed-in accounts on this device will be removed.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Sign Out All",
-          style: "destructive",
-          onPress: () => logoutAll(),
-        },
-      ],
-    );
+    void confirmSignOutWithDraftWarning({
+      all: true,
+      onConfirm: () => logoutAll(),
+      onNoDrafts: () => {
+        Alert.alert(
+          "Sign out of all accounts?",
+          "All signed-in accounts on this device will be removed.",
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Sign Out All",
+              style: "destructive",
+              onPress: () => logoutAll(),
+            },
+          ],
+        );
+      },
+    });
   };
 
   const handleAddAccountPress = () => {

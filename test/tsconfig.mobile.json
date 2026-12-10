@@ -12,6 +12,7 @@
     "mobile-calendar-soft-ask-context.test.ts",
     "mobile-calendar-reconcile.test.ts",
     "mobile-dev-test-auth.test.ts",
+    "mobile-edit-task-draft-recovery.test.ts",
     "mobile-optimistic-mutations.test.ts",
     "mobile-optimistic-perf-303.test.ts",
     "mobile-sign-out-cleanup.test.ts",

@@ -9,8 +9,16 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "When a task edit fails or conflicts with a change from another device, tap \"Reopen\" on the notice to restore your draft and choose Keep mine or Use latest for any conflicting fields.",
+      },
+      {
         type: "IMPR",
         text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
+      },
+      {
+        type: "FIX",
+        text: "Task detail edits and inline renames are no longer lost when a save fails after the dialog closes — your draft stays saved on this browser across reloads until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
       },
       {
         type: "FIX",

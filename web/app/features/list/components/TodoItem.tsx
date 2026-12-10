@@ -16,6 +16,7 @@ import {
 } from "@synx/shared";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { useOptimisticField } from "../hooks/useOptimisticField";
+import type { BatchSaveResponse } from "../hooks/useEditTaskBatchSave";
 import { priorityConfig } from "../format";
 import { getTaskDeleteLabel, getTaskRowBadges } from "../task-row-badges";
 import { FloatingPopover } from "./FloatingPopover";
@@ -70,6 +71,16 @@ export interface TodoItemProps {
   }) => void;
   /** Opens the shared task/subtask details modal (list page). */
   onOpenDetails?: (todo: Todo) => void;
+  reopenInlineDraft?: { todoId: string; text: string; seq: number } | null;
+  onInlineRenameFailure?: (payload: {
+    todo: Todo;
+    draftText: string;
+    baseText: string;
+    data?: BatchSaveResponse;
+    localWriteFailed?: boolean;
+  }) => void;
+  onInlineRenameSuccess?: (todoId: string) => void;
+  onInlineRenameCancel?: (todoId: string) => void;
   completionStatsByTodoId?: Record<string, TaskCompletionStats>;
   timerNow?: number;
   onTimerTick?: (now: number) => void;
@@ -93,6 +104,10 @@ export function TodoItem({
   onOpenSubtasksError,
   onTaskCompleted,
   onOpenDetails,
+  reopenInlineDraft,
+  onInlineRenameFailure,
+  onInlineRenameSuccess,
+  onInlineRenameCancel,
   completionStatsByTodoId,
   timerNow = 0,
   onTimerTick,
@@ -142,14 +157,30 @@ export function TodoItem({
 
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(todo.text);
+  const hasActiveInlineReopen = Boolean(
+    reopenInlineDraft && reopenInlineDraft.todoId === todo.id
+  );
+  const [syncedReopenSeq, setSyncedReopenSeq] = useState<number | null>(null);
+  if (
+    hasActiveInlineReopen &&
+    reopenInlineDraft &&
+    reopenInlineDraft.seq !== syncedReopenSeq
+  ) {
+    setSyncedReopenSeq(reopenInlineDraft.seq);
+    setEditText(reopenInlineDraft.text);
+    setIsEditing(true);
+  }
   // Reset the edit field when the saved text changes (e.g. after a save or a
-  // revalidation). Adjusting state during render avoids an extra effect pass.
+  // revalidation), unless the user is actively editing or reopening a draft.
   const [syncedText, setSyncedText] = useState(todo.text);
   if (syncedText !== todo.text) {
     setSyncedText(todo.text);
-    setEditText(todo.text);
+    if (!isEditing && !hasActiveInlineReopen) {
+      setEditText(todo.text);
+    }
   }
   const editInputRef = useRef<HTMLInputElement>(null);
+  const lastSubmittedEditRef = useRef<{ draftText: string; baseText: string } | null>(null);
   const [flashComplete, setFlashComplete] = useState(false);
   const lastRescheduleToastKey = useRef<string | null>(null);
 
@@ -221,10 +252,26 @@ export function TodoItem({
     onSuccess: handleToggleSuccess,
   });
 
-  const editField = useOptimisticField<string, { success?: boolean; todo?: Todo; error?: string }>({
+  const editField = useOptimisticField<string, BatchSaveResponse>({
     serverValue: todo.text,
     fetcherKey: `todo-edit-${todo.id}`,
     onError: onNotify,
+    onFailure: (data) => {
+      const submitted = lastSubmittedEditRef.current;
+      lastSubmittedEditRef.current = null;
+      if (!submitted || !onInlineRenameFailure) return false;
+      onInlineRenameFailure({
+        todo,
+        draftText: submitted.draftText,
+        baseText: submitted.baseText,
+        data,
+      });
+      return true;
+    },
+    onSuccess: () => {
+      lastSubmittedEditRef.current = null;
+      onInlineRenameSuccess?.(todo.id);
+    },
   });
 
   const startField = useOptimisticField<
@@ -332,16 +379,29 @@ export function TodoItem({
     if (!trimmed || !canEditText) return;
     if (trimmed === todo.text) {
       setIsEditing(false);
+      onInlineRenameSuccess?.(todo.id);
       return;
     }
     if (!isLoggedIn) {
-      onGuestAction("updateText", { id: todo.id, text: trimmed });
+      const guestOk = onGuestAction("updateText", { id: todo.id, text: trimmed });
+      if (guestOk === false) {
+        setIsEditing(false);
+        onInlineRenameFailure?.({
+          todo,
+          draftText: trimmed,
+          baseText: todo.text,
+          localWriteFailed: true,
+        });
+        return;
+      }
     }
+    lastSubmittedEditRef.current = { draftText: trimmed, baseText: todo.text };
     setIsEditing(false);
     void editField.submit(trimmed, {
       intent: "updateText",
       id: todo.id,
       text: trimmed,
+      baseFields: JSON.stringify({ text: todo.text }),
     });
   };
 
@@ -349,6 +409,7 @@ export function TodoItem({
     if (e.key === "Escape") {
       setEditText(optimisticText);
       setIsEditing(false);
+      onInlineRenameCancel?.(todo.id);
     }
   };
 
@@ -460,6 +521,7 @@ export function TodoItem({
               onClick={() => {
                 setEditText(optimisticText);
                 setIsEditing(false);
+                onInlineRenameCancel?.(todo.id);
               }}
               className="text-[10px] text-slate-500 hover:text-slate-350 px-1 py-1 cursor-pointer"
             >
@@ -797,6 +859,10 @@ export function TodoItem({
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
+                reopenInlineDraft={reopenInlineDraft}
+                onInlineRenameFailure={onInlineRenameFailure}
+                onInlineRenameSuccess={onInlineRenameSuccess}
+                onInlineRenameCancel={onInlineRenameCancel}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
@@ -840,6 +906,10 @@ export function TodoItem({
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
+                reopenInlineDraft={reopenInlineDraft}
+                onInlineRenameFailure={onInlineRenameFailure}
+                onInlineRenameSuccess={onInlineRenameSuccess}
+                onInlineRenameCancel={onInlineRenameCancel}
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}

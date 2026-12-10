@@ -1,5 +1,11 @@
 import { useCallback, useMemo } from "react";
-import { readStoredValue, useHydrated, useStoredValue, writeStoredValue } from "~/client-storage";
+import {
+  readStoredValue,
+  useHydrated,
+  useStoredValue,
+  writeStoredValue,
+  writeStoredValueStrict,
+} from "~/client-storage";
 import {
   applyOptimisticReorder,
   applySetCompletedLocal,
@@ -52,13 +58,13 @@ export function useGuestLists({
   const activeTodos: Todo[] | undefined = activeListMeta?.todos;
   const todos: Todo[] = useMemo(() => activeTodos || [], [activeTodos]);
 
-  const handleGuestAction = useCallback((intent: string, payload: GuestActionPayload = {}) => {
-    if (isLoggedIn) return;
+  const handleGuestAction = useCallback((intent: string, payload: GuestActionPayload = {}): boolean => {
+    if (isLoggedIn) return true;
     // Task changes on a shared list go to the server. List changes (create,
     // rename, delete, category) always target the guest's own local lists.
     const isListIntent =
       intent === "createList" || intent === "renameList" || intent === "deleteList" || intent === "updateListCategory";
-    if (isSharedServerList && !isListIntent) return;
+    if (isSharedServerList && !isListIntent) return true;
     // Read the latest stored lists (not the render's copy) so back-to-back
     // actions build on each other. Stamp the fallback list on first change.
     const now = Date.now();
@@ -216,7 +222,7 @@ export function useGuestLists({
             todos: l.todos.map((t) => (t.id === payload.id ? { ...t, text: payload.text || t.text } : t)),
           };
         });
-        break;
+        return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
       }
       case "updateReminder": {
         updatedLists = prevLists.map((l) => {
@@ -256,6 +262,39 @@ export function useGuestLists({
           };
         });
         break;
+      }
+      case "updateTodo": {
+        const hasText = Object.prototype.hasOwnProperty.call(payload, "text") && typeof payload.text === "string" && payload.text.trim().length > 0;
+        const hasPriority = Object.prototype.hasOwnProperty.call(payload, "priority") && payload.priority !== undefined;
+        const hasReminder = Object.prototype.hasOwnProperty.call(payload, "reminderAt");
+        const hasRecurrence = Object.prototype.hasOwnProperty.call(payload, "recurrence") && payload.recurrence !== undefined;
+        const hasDuration = Object.prototype.hasOwnProperty.call(payload, "durationMinutes");
+        const nextRecurrence = hasRecurrence
+          ? (normalizeRecurrence(payload.recurrence || "none") ?? "none")
+          : undefined;
+        updatedLists = prevLists.map((l) => {
+          if (l.id !== targetListId) return l;
+          return {
+            ...l,
+            todos: l.todos.map((t) => {
+              if (t.id !== payload.id) return t;
+              return {
+                ...t,
+                ...(hasText ? { text: payload.text!.trim() } : {}),
+                ...(hasPriority ? { priority: payload.priority || "none" } : {}),
+                ...(hasReminder
+                  ? {
+                      reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
+                      reminderSent: payload.reminderAt ? false : undefined,
+                    }
+                  : {}),
+                ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
+                ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
+              };
+            }),
+          };
+        });
+        return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
       }
       case "reorderTasks": {
         const orderedIds = Array.isArray(payload.orderedIds) ? payload.orderedIds : [];
@@ -317,6 +356,7 @@ export function useGuestLists({
     }
 
     writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+    return true;
   }, [isLoggedIn, isSharedServerList, effectiveActiveListId, userId]);
 
   // Guests on someone else's shared list can edit tasks but not reminders.
