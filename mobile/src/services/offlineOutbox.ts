@@ -33,6 +33,25 @@ let outboxQueueLock: Promise<unknown> = Promise.resolve();
 let isDrainingOutbox = false;
 let drainOutboxRequestedWhileBusy = false;
 const inFlightSnoozeByScope = new Map<string, Extract<OutboxOp, { kind: "snooze" }>>();
+type OutboxCountListener = (count: number) => void;
+const outboxCountListeners = new Set<OutboxCountListener>();
+
+export function subscribeOfflineOutbox(listener: OutboxCountListener): () => void {
+  outboxCountListeners.add(listener);
+  return () => {
+    outboxCountListeners.delete(listener);
+  };
+}
+
+function notifyOutboxCount(count: number): void {
+  for (const listener of outboxCountListeners) {
+    try {
+      listener(count);
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
 
 function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string {
   return `${op.accountUserId ?? ""}::${op.todoId}`;
@@ -121,6 +140,7 @@ export async function writeOfflineOutboxOps(ops: readonly OutboxOp[]): Promise<v
   } else {
     await AsyncStorage.setItem(SYNX_OFFLINE_OUTBOX_KEY, JSON.stringify(ops));
   }
+  notifyOutboxCount(ops.length);
 }
 
 export async function enqueueOfflineOutboxOp(op: OutboxOp): Promise<void> {

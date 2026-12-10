@@ -5,6 +5,7 @@ import { TodoManager } from "../../services/to-do-manager";
 import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import * as v from "valibot";
 import { CancelStartTodoSchema, StartTodoSchema } from "@synx/shared";
+import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/todos/:id/start — starts a running timer on a task.
@@ -72,6 +73,14 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         baseStartedAt,
         expectedReminderAt,
       });
+      broadcastListUpdate(getCloudflareContext(context).ctx, env, {
+        listId: todoRow.list_id,
+        ownerId: access.list?.owner_id,
+        shareMode: access.list?.share_mode,
+        actorClientId: getRequestClientId(request),
+        reason: "task_start_canceled",
+        skipUserBroadcast: true,
+      });
       return Response.json({ success: true, todo });
     } catch (err) {
       const mapped = mapTodoConcurrencyError(err);
@@ -104,6 +113,14 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     const todo = await manager.startTodo(todoId, user.userId, startedAt, {
       baseFields,
       expectedReminderAt,
+    });
+    broadcastListUpdate(getCloudflareContext(context).ctx, env, {
+      listId: todoRow.list_id,
+      ownerId: access.list?.owner_id,
+      shareMode: access.list?.share_mode,
+      actorClientId: getRequestClientId(request),
+      reason: "task_started",
+      skipUserBroadcast: true,
     });
     return Response.json({ success: true, todo });
   } catch (err) {

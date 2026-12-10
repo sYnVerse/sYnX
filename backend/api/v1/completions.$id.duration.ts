@@ -4,6 +4,7 @@ import { getRequestApiAuth } from "../../services/auth-context.server";
 import { setCompletionDuration } from "../../services/to-do-manager";
 import * as v from "valibot";
 import { SetCompletionDurationSchema } from "@synx/shared";
+import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/completions/:id/duration
@@ -44,6 +45,13 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   if (!completion) {
     return Response.json({ error: "Completion entry not found or already timed" }, { status: 404 });
   }
+
+  broadcastListUpdate(getCloudflareContext(context).ctx, env, {
+    listId: completion.listId,
+    actorClientId: getRequestClientId(request),
+    reason: "completion_duration_updated",
+    skipUserBroadcast: true,
+  });
 
   return Response.json({ success: true, completion });
 }

@@ -4,7 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { X_SYNX_DEVICE_ID_HEADER } from "../shared";
+import { X_SYNX_CLIENT_ID_HEADER, X_SYNX_DEVICE_ID_HEADER } from "../shared";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   MOBILE_ACCESS_TOKEN_KEY,
@@ -43,6 +43,52 @@ export const DEVICE_ID_KEY = "synx_device_id";
 
 let cachedDeviceId: string | null = null;
 let deviceIdInflight: Promise<string | null> | null = null;
+let processSyncClientId: string | null = null;
+
+type NetworkStatusListener = (isOnline: boolean) => void;
+const networkStatusListeners = new Set<NetworkStatusListener>();
+
+export function subscribeMobileNetworkStatus(listener: NetworkStatusListener): () => void {
+  networkStatusListeners.add(listener);
+  return () => {
+    networkStatusListeners.delete(listener);
+  };
+}
+
+function emitMobileNetworkStatus(isOnline: boolean): void {
+  for (const listener of networkStatusListeners) {
+    try {
+      listener(isOnline);
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
+export function getMobileSyncClientId(): string {
+  if (!processSyncClientId) {
+    processSyncClientId = generateDeviceId();
+  }
+  return processSyncClientId;
+}
+
+export function buildSyncWsBaseUrl(): string {
+  if (API_BASE_URL.startsWith("https://")) {
+    return `wss://${API_BASE_URL.slice("https://".length).replace(/\/+$/, "")}`;
+  }
+  if (API_BASE_URL.startsWith("http://")) {
+    return `ws://${API_BASE_URL.slice("http://".length).replace(/\/+$/, "")}`;
+  }
+  return API_BASE_URL.replace(/\/+$/, "");
+}
+
+export async function getActiveBearerToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function generateDeviceId(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
@@ -553,6 +599,7 @@ apiClient.interceptors.request.use(
     if (deviceId) {
       config.headers[X_SYNX_DEVICE_ID_HEADER] = deviceId;
     }
+    config.headers[X_SYNX_CLIENT_ID_HEADER] = getMobileSyncClientId();
 
     const retriableConfig = config as RetriableConfig;
     if (!config.headers.Authorization) {
@@ -592,18 +639,24 @@ function notifyNativeUpdateRequired(info: {
   }
 }
 
+function readResponseHeader(headers: any, name: string): string | undefined {
+  if (!headers) return undefined;
+  if (typeof headers.get === "function") {
+    const value = headers.get(name);
+    if (typeof value === "string") return value;
+  }
+  const lower = name.toLowerCase();
+  const direct = headers[lower] ?? headers[name];
+  return typeof direct === "string" ? direct : undefined;
+}
+
 function checkNativeUpdateHeader(headers?: any) {
   if (!headers) return;
-  const isRequired =
-    headers["x-synx-native-update-required"] === "1" ||
-    headers["X-sYnX-Native-Update-Required"] === "1";
+  const isRequired = readResponseHeader(headers, "X-sYnX-Native-Update-Required") === "1";
   if (isRequired) {
-    const downloadUrl =
-      headers["x-synx-native-update-url"] ||
-      headers["X-sYnX-Native-Update-Url"] ||
-      undefined;
+    const downloadUrl = readResponseHeader(headers, "X-sYnX-Native-Update-Url");
     notifyNativeUpdateRequired({
-      downloadUrl: typeof downloadUrl === "string" ? downloadUrl : undefined,
+      downloadUrl,
     });
   }
 }
@@ -615,14 +668,18 @@ function checkUpgradeRequiredResponse(error: AxiosError) {
   const data = error.response?.data as
     | { code?: string; message?: string; downloadUrl?: string; isBlocking?: boolean }
     | undefined;
+  const hasRequiredHeader =
+    readResponseHeader(error.response?.headers, "X-sYnX-Native-Update-Required") === "1";
+  if (!hasRequiredHeader && data?.code !== "UPGRADE_REQUIRED") {
+    return;
+  }
+
   const downloadUrl =
     (typeof data?.downloadUrl === "string" && data.downloadUrl) ||
-    error.response?.headers?.["x-synx-native-update-url"] ||
-    error.response?.headers?.["X-sYnX-Native-Update-Url"] ||
-    undefined;
+    readResponseHeader(error.response?.headers, "X-sYnX-Native-Update-Url");
 
   notifyNativeUpdateRequired({
-    downloadUrl: typeof downloadUrl === "string" ? downloadUrl : undefined,
+    downloadUrl,
     isBlocking: data?.isBlocking !== false,
     message: typeof data?.message === "string" ? data.message : undefined,
   });
@@ -630,10 +687,16 @@ function checkUpgradeRequiredResponse(error: AxiosError) {
 
 apiClient.interceptors.response.use(
   (res) => {
+    emitMobileNetworkStatus(true);
     checkNativeUpdateHeader(res.headers);
     return res;
   },
   async (error: AxiosError) => {
+    if (error.response) {
+      emitMobileNetworkStatus(true);
+    } else if (error.code !== "ERR_CANCELED") {
+      emitMobileNetworkStatus(false);
+    }
     if (error.response?.status === 426) {
       checkUpgradeRequiredResponse(error);
     } else if (error.response?.headers) {

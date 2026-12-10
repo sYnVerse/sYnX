@@ -25,14 +25,17 @@ import {
 import { activateWebAccountSlot } from "@synx/backend/services/web-account-switch.server";
 import { planLogoutAction, planLogoutLoader } from "@synx/backend/services/logout-policy.server";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
+import { broadcastSessionRevoked } from "@synx/backend/services/list-sync-broadcast.server";
 
 async function revokeLocalWebSession(
   request: Request,
-  env: (AuthEnv & { DB?: D1Database }) | null | undefined,
+  env: (AuthEnv & { DB?: D1Database; LIST_SYNC_DO?: Env["LIST_SYNC_DO"] }) | null | undefined,
+  execCtx?: { waitUntil?: (p: Promise<unknown>) => void } | null,
 ): Promise<string | null> {
   const accessToken = parseAuthSessionCookie(request);
   const sessionId = parseSessionIdCookie(request);
   let resolvedUserId: string | null = null;
+  let revokedSessionId: string | null = sessionId;
 
   if (accessToken) {
     try {
@@ -40,12 +43,17 @@ async function revokeLocalWebSession(
       if (verified) {
         resolvedUserId = verified.userId;
         if (env?.DB && !isLocalTestToken(accessToken)) {
-          await revokeAuthSessionForToken(env.DB, {
+          const result = await revokeAuthSessionForToken(env.DB, {
             token: accessToken,
             userId: verified.userId,
             source: "web",
             sessionId,
             reason: "logout_local",
+          });
+          revokedSessionId = result.sessionId;
+          broadcastSessionRevoked(execCtx, env, resolvedUserId, {
+            sessionId: revokedSessionId,
+            reason: "Logged out",
           });
           return resolvedUserId;
         }
@@ -68,6 +76,13 @@ async function revokeLocalWebSession(
     } catch (err) {
       console.error("Failed to revoke web session by id on local logout:", err);
     }
+  }
+
+  if (resolvedUserId) {
+    broadcastSessionRevoked(execCtx, env, resolvedUserId, {
+      sessionId: revokedSessionId,
+      reason: "Logged out",
+    });
   }
 
   return resolvedUserId;
@@ -139,12 +154,20 @@ async function isSignOutAllRequested(request: Request): Promise<boolean> {
 async function revokeAllVaultSessions(
   db: D1Database,
   vaultId: string,
+  env?: Env,
+  execCtx?: { waitUntil?: (p: Promise<unknown>) => void } | null,
 ): Promise<void> {
   try {
     const slots = await listVaultSlots(db, vaultId);
     for (const slot of slots) {
       if (slot.sessionId) {
         await revokeAuthSessionById(db, slot.sessionId, "logout_all").catch(() => {});
+      }
+      if (env && slot.userId) {
+        broadcastSessionRevoked(execCtx, env, slot.userId, {
+          sessionId: slot.sessionId ?? null,
+          reason: "Signed out of all accounts",
+        });
       }
     }
     await clearVault(db, vaultId);
@@ -158,7 +181,7 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
     return new Response("Method Not Allowed", { status: 405 });
   }
 
-  const { env } = getCloudflareContext(context);
+  const { env, ctx: execCtx } = getCloudflareContext(context);
   const { clientID, issuer } = getAuthSettings(request, env);
   const forceLocal = isLocalTestAuthAllowed(request, env);
   const url = new URL(request.url);
@@ -166,9 +189,9 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
   const signOutAll = await isSignOutAllRequested(request);
 
   if (signOutAll) {
-    await revokeLocalWebSession(request, env);
+    await revokeLocalWebSession(request, env, execCtx);
     if (vaultId && env.DB) {
-      await revokeAllVaultSessions(env.DB, vaultId);
+      await revokeAllVaultSessions(env.DB, vaultId, env, execCtx);
     }
     const plan = planLogoutAction(request.url, {
       clientID,
@@ -185,7 +208,7 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
   if (vaultId && env.DB) {
     const activeUserId = await resolveActiveUserIdForLogout(request, env, vaultId);
     if (activeUserId) {
-      await revokeLocalWebSession(request, env);
+      await revokeLocalWebSession(request, env, execCtx);
       const remaining = await removeVaultAccount(env.DB, vaultId, activeUserId);
 
       if (remaining.length === 1) {
@@ -199,10 +222,10 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
         });
       }
     } else if (url.searchParams.get("local") === "true" || forceLocal) {
-      await revokeLocalWebSession(request, env);
+      await revokeLocalWebSession(request, env, execCtx);
     }
   } else if (url.searchParams.get("local") === "true" || forceLocal) {
-    await revokeLocalWebSession(request, env);
+    await revokeLocalWebSession(request, env, execCtx);
   }
 
   const plan = planLogoutAction(request.url, {
@@ -218,16 +241,16 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
 };
 
 export const loader = async ({ request, context }: Route.LoaderArgs) => {
-  const { env } = getCloudflareContext(context);
+  const { env, ctx: execCtx } = getCloudflareContext(context);
   const forceLocal = isLocalTestAuthAllowed(request, env);
   const url = new URL(request.url);
   const vaultId = parseAccountVaultCookie(request);
   const signOutAll = url.searchParams.get("all") === "true" || url.searchParams.get("all") === "1";
 
   if (url.searchParams.get("local") === "true" || forceLocal || signOutAll) {
-    await revokeLocalWebSession(request, env);
+    await revokeLocalWebSession(request, env, execCtx);
     if (signOutAll && vaultId && env.DB) {
-      await revokeAllVaultSessions(env.DB, vaultId);
+      await revokeAllVaultSessions(env.DB, vaultId, env, execCtx);
     }
   }
   const plan = planLogoutLoader(request.url, { forceLocal });

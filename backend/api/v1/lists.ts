@@ -8,6 +8,7 @@ import { getArchivedListMap } from "../../services/list-archives.server";
 import { listSharedWithMe } from "../../services/shared-lists.server";
 import { ownerPayload, resolveDisplayName } from "../../services/user-profile.server";
 import { categoryError, listNameError, normalizeOptionalCategory } from "@synx/shared/write-limits";
+import { broadcastUserEvent, getRequestClientId } from "../../services/list-sync-broadcast.server";
 
 type ArchivedFilter = "exclude" | "only" | "all";
 
@@ -131,6 +132,13 @@ export async function action({  request, context  }: ApiRouteArgs) {
       isArchived: false,
       revision: 0,
     };
+
+    broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
+      type: "lists_changed",
+      listId: id,
+      reason: "list_created",
+      actorClientId: getRequestClientId(request),
+    });
 
     return Response.json({ success: true, list: newList }, { status: 201 });
   } catch (err: unknown) {

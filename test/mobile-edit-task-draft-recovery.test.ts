@@ -1590,4 +1590,100 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(onNoDraftsAll).toHaveBeenCalledTimes(1);
     expect(mocks.reactNative.Alert.alert).not.toHaveBeenCalled();
   });
+
+  it("queues newly failed saves behind an active reopen hold and promotes queued toasts when a recovered-draft save settles while the modal is open", async () => {
+    const task1: TodoItem = { ...baseTask, id: "todo-h1", text: "One" };
+    const task2: TodoItem = { ...baseTask, id: "todo-h2", text: "Two" };
+    queryClient.setQueryData<TodoItem[]>(["todos", "list-1"], [task1, task2]);
+
+    let recoveryApi!: ReturnType<typeof useModalDraftRecovery>;
+    let mutationsApi!: ReturnType<typeof useTaskMutations>;
+
+    function HoldQueueShell() {
+      const rawTodos = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"]);
+      recoveryApi = useModalDraftRecovery({
+        listId: "list-1",
+        userId: "user-1",
+        rawTodos,
+        onReopenTask: () => {},
+        onReopenSubtask: () => {},
+      });
+      mutationsApi = useTaskMutations("list-1", {
+        onModalSaveSuccess: recoveryApi.handleModalSaveSuccess,
+        onModalSaveError: recoveryApi.handleModalSaveError,
+      });
+      return null;
+    }
+
+    const rerender = harness.mount(() =>
+      harness.reactMock.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        harness.reactMock.createElement(HoldQueueShell, null)
+      )
+    );
+    await flushAsync();
+
+    // Fail task1 and tap Reopen -> active hold on todo-h1
+    mocks.apiClient.put.mockRejectedValueOnce(makeAxiosError(500, { error: "500" }));
+    mutationsApi.updateMutation.mutate({
+      id: task1.id,
+      payload: { text: "Draft 1", baseFields: { text: task1.text } },
+      modalDraft: {
+        kind: "task",
+        todoId: task1.id,
+        listId: "list-1",
+        dirtyFields: ["text"],
+        draftValues: { text: "Draft 1" },
+        baseFields: { text: task1.text },
+      },
+    });
+    await flushAsync();
+    rerender();
+    const initialToastCount = mocks.toasts.length;
+    const savedAt1 = recoveryApi.recoveredDrafts[task1.id]!.savedAt;
+    mocks.toasts[initialToastCount - 1].options!.actions!.find((a) => a.label === "Reopen")!.onPress();
+    rerender();
+
+    // Newly failed save for task2 while task1 modal is still open -> must queue instead of showing over modal!
+    mocks.apiClient.put.mockRejectedValueOnce(makeAxiosError(500, { error: "500" }));
+    mutationsApi.updateMutation.mutate({
+      id: task2.id,
+      payload: { text: "Draft 2", baseFields: { text: task2.text } },
+      modalDraft: {
+        kind: "task",
+        todoId: task2.id,
+        listId: "list-1",
+        dirtyFields: ["text"],
+        draftValues: { text: "Draft 2" },
+        baseFields: { text: task2.text },
+      },
+    });
+    await flushAsync();
+    rerender();
+    expect(mocks.toasts).toHaveLength(initialToastCount);
+
+    // Recovered-draft save for task1 settles while modal is still open (no notifyReopenedModalClosed) -> releases hold and promotes task2!
+    mocks.apiClient.put.mockResolvedValueOnce({
+      data: { todo: { ...task1, text: "Draft 1", version: 2 } },
+    });
+    mutationsApi.updateMutation.mutate({
+      id: task1.id,
+      payload: { text: "Draft 1", baseFields: { text: task1.text } },
+      modalDraft: {
+        kind: "task",
+        todoId: task1.id,
+        listId: "list-1",
+        dirtyFields: ["text"],
+        draftValues: { text: "Draft 1" },
+        baseFields: { text: task1.text },
+        fromDraftSavedAt: savedAt1,
+      },
+    });
+    await flushAsync();
+    rerender();
+
+    expect(mocks.toasts).toHaveLength(initialToastCount + 1);
+    expect(mocks.toasts[initialToastCount].message).toBe(SAVE_FAILED_TOAST);
+  });
 });

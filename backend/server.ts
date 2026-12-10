@@ -27,6 +27,8 @@ import {
 } from "@synx/shared";
 import { handleApiRequest } from "./api/router";
 
+export { ListSyncDO } from "./durable-objects/list-sync-do";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const handleRequest = createRequestHandler(build as any as ServerBuild);
 

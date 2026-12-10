@@ -6,6 +6,7 @@ import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpe
 import { logListActivity } from "../../services/list-activity.server";
 import * as v from "valibot";
 import { UndoRepeatSchema, type UndoRepeatBaseFields } from "@synx/shared";
+import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/todos/:id/undo-repeat
@@ -75,9 +76,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   if (undone) {
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(
-      getCloudflareContext(context).ctx
-    );
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
     const logPromise = logListActivity(db, {
       listId: todoRow.list_id,
       taskId: todoId,
@@ -90,6 +90,14 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     });
     if (waitUntil) waitUntil(logPromise);
     else await logPromise;
+
+    broadcastListUpdate(cfCtx, env, {
+      listId: todoRow.list_id,
+      ownerId: access.list?.owner_id,
+      shareMode: access.list?.share_mode,
+      actorClientId: getRequestClientId(request),
+      reason: "task_uncompleted",
+    });
   }
 
   return Response.json({ success: true, todo, undone });

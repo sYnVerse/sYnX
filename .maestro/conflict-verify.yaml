@@ -1,11 +1,14 @@
 appId: io.christran.synx
 ---
-# Quick-taps Complete after a simulated second device edited the reminder time,
-# verifying the "Updated on another device" refresh toast appears.
+# Saves an open Edit Task draft after a simulated second device edited the task
+# title, verifying Stage 1c's "Changed on another device" recovery toast + Reopen.
 - extendedWaitUntil:
-    visible: "Mark Conflict Sync Task complete"
+    visible: "Save task"
     timeout: 15000
-- tapOn: "Mark Conflict Sync Task complete"
+- tapOn: "Save task"
 - extendedWaitUntil:
-    visible: ".*Updated on another device.*"
+    visible: ".*Changed on another device.*"
     timeout: 15000
+- extendedWaitUntil:
+    visible: "Reopen"
+    timeout: 10000

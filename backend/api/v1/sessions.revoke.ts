@@ -3,6 +3,7 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { isLocalTestToken } from "../../services/auth.server";
 import { revokeAuthSessionForToken } from "../../services/auth-sessions.server";
+import { broadcastSessionRevoked } from "../../services/list-sync-broadcast.server";
 
 function extractSessionId(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
@@ -40,13 +41,18 @@ export async function action({ request, context }: ApiRouteArgs) {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { env } = getCloudflareContext(context);
+  const { env, ctx: cfCtx } = getCloudflareContext(context);
   const result = await revokeAuthSessionForToken(env.DB as D1Database, {
     token: user.token,
     userId: user.userId,
     source: "mobile",
     sessionId: extractSessionId(body),
     reason: "logout_mobile",
+  });
+
+  broadcastSessionRevoked(cfCtx, env, user.userId, {
+    sessionId: result.sessionId,
+    reason: "Session revoked",
   });
 
   return Response.json({ revoked: true, sessionId: result.sessionId });

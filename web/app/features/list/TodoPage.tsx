@@ -44,6 +44,7 @@ import { useVisibleTodos, type Filter } from "./hooks/useVisibleTodos";
 import { useBrowserReminders } from "./hooks/useBrowserReminders";
 import { useWebMcpTools } from "./hooks/useWebMcpTools";
 import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
+import { useRealtimeSync } from "./hooks/useRealtimeSync";
 
 import { CalendarView } from "~/components/calendar-view";
 import { EditTaskModal } from "~/components/calendar/EditTaskModal";
@@ -788,6 +789,17 @@ export default function TodoPage({
       })),
     onDismissDraft: handleDismissInlineDraft,
     onGuestAction: handleGuestAction,
+  });
+
+  const { syncStatusText } = useRealtimeSync({
+    enabled: hydrated && !isIndexRedirecting,
+    isLoggedIn,
+    userId,
+    activeListId: effectiveActiveListId,
+    activeListRevision: activeListMeta?.revision,
+    isSharedServerList,
+    hasQueuedSaves:
+      pendingSubmissions.length > 0 || Object.keys(recoveredDrafts).length > 0,
   });
 
   const handleInlineRenameSettledOrCanceled = useCallback(
@@ -1760,6 +1772,16 @@ export default function TodoPage({
                 No thanks
               </button>
             </div>
+          </div>
+        )}
+
+        {syncStatusText && (
+          <div
+            role="status"
+            data-testid="sync-status-pill"
+            className="fixed bottom-4 left-4 z-40 pointer-events-none select-none rounded-full border border-white/10 bg-slate-900/90 px-3 py-1 text-xs font-medium text-slate-300 shadow-lg backdrop-blur"
+          >
+            {syncStatusText}
           </div>
         )}
 

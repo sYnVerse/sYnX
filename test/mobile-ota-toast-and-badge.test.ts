@@ -481,6 +481,10 @@ vi.mock("../mobile/src/services/widgetPreferences", () => ({
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncActiveList: vi.fn(async () => {}),
+  syncAllWidgets: vi.fn(async () => {}),
+}));
+vi.mock("../mobile/src/services/realtimeSync", () => ({
+  useMobileRealtimeSync: () => ({ syncStatusText: null }),
 }));
 vi.mock("../mobile/src/services/welcomeTutorial", () => ({
   completeWelcomeForNewInstall: vi.fn(async () => {}),

@@ -492,6 +492,10 @@ const mocks = vi.hoisted(() => {
       }
       return result;
     }),
+    buildSyncWsBaseUrl: vi.fn(() => "wss://api.test.local"),
+    getActiveBearerToken: vi.fn(async () => "tok-1"),
+    getMobileSyncClientId: vi.fn(() => "test-client-id"),
+    subscribeMobileNetworkStatus: vi.fn(() => () => {}),
     registerMobileSession: vi.fn(async () => null),
     revokeMobileSession: vi.fn(async () => {}),
     setAuthFailureHandler: vi.fn((fn: (() => Promise<void>) | null) => {
@@ -634,6 +638,10 @@ vi.mock("../mobile/src/services/signOutCleanup", () => ({
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncActiveList: vi.fn(async () => {}),
   syncPinnedList: vi.fn(async () => {}),
+  syncAllWidgets: vi.fn(async () => {}),
+}));
+vi.mock("../mobile/src/services/realtimeSync", () => ({
+  useMobileRealtimeSync: () => ({ syncStatusText: null }),
 }));
 vi.mock("../mobile/src/services/calendar", () => ({
   syncTaskToNativeCalendar: vi.fn(async () => null),

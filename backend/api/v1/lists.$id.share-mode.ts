@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { UpdateShareModeSchema } from "@synx/shared";
 import { serializeListRow, type ListRow } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
+import { broadcastListShareModeChange, getRequestClientId } from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   if (request.method !== "PUT") {
@@ -54,7 +55,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     // and when entering private (activity would otherwise be skipped).
     const shareModeForLog =
       parsed.shareMode !== "private" ? parsed.shareMode : previousShareMode;
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
     const logPromise = logListActivity(db, {
       listId,
       action: "list_settings_changed",
@@ -65,6 +67,16 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       summary: `Share mode: ${previousShareMode} → ${parsed.shareMode}`,
     });
     if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+    if (parsed.shareMode !== previousShareMode) {
+      broadcastListShareModeChange(cfCtx, env, {
+        listId,
+        ownerId: updated.owner_id,
+        shareMode: parsed.shareMode,
+        revision: Number(updated.revision ?? 0),
+        actorClientId: getRequestClientId(request),
+      });
+    }
 
     return Response.json({
       success: true,

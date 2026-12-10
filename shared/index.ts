@@ -457,6 +457,8 @@ export * from "./reminder-notifications";
 
 export * from "./reminder-time";
 
+export * from "./sync-events";
+
 export * from "./task-sort";
 
 export * from "./task-priority-drag";
