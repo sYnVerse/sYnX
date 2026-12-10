@@ -801,4 +801,123 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       })
     );
   });
+
+  it("preserves causal ordering across differing op kinds and protects same-ms ops during removeHandledOutboxOps", async () => {
+    const complete1: OutboxOp = {
+      opId: "c-1",
+      kind: "complete",
+      todoId: "t-causal",
+      listId: "l-causal",
+      accountUserId: "user-1",
+      at: 1000,
+      payload: { completed: true, source: "notification" },
+    };
+    const snooze1: OutboxOp = {
+      opId: "s-1",
+      kind: "snooze",
+      todoId: "t-causal",
+      listId: "l-causal",
+      accountUserId: "user-1",
+      expectedReminderAt: 5000,
+      at: 1100,
+      payload: { reminderAt: 5600 },
+    };
+    const snooze2: OutboxOp = {
+      opId: "s-2",
+      kind: "snooze",
+      todoId: "t-causal",
+      listId: "l-causal",
+      accountUserId: "user-1",
+      expectedReminderAt: 5600,
+      at: 1200,
+      payload: { reminderAt: 6200 },
+    };
+
+    // complete -> snooze -> snooze collapses consecutive snoozes while preserving complete before snooze
+    const reconciledCompleteFirst = reconcileOutboxOps([complete1, snooze1, snooze2]);
+    expect(reconciledCompleteFirst.map((o) => [o.kind, o.opId])).toEqual([
+      ["complete", "c-1"],
+      ["snooze", "s-2"],
+    ]);
+    expect((reconciledCompleteFirst[1] as Extract<OutboxOp, { kind: "snooze" }>).expectedReminderAt).toBe(
+      5000
+    );
+
+    // snooze -> complete preserves both in causal order too
+    const snoozeThenComplete = reconcileOutboxOps([
+      { ...snooze1, at: 1000 },
+      { ...complete1, at: 1100 },
+    ]);
+    expect(snoozeThenComplete.map((o) => o.kind)).toEqual(["snooze", "complete"]);
+
+    // removeHandledOutboxOps: same-ms op (with or without opId) or different-kind op is never dropped
+    const sameMsWithoutId = {
+      opId: "",
+      kind: "complete" as const,
+      todoId: "t-causal",
+      accountUserId: "user-1",
+      at: 1000,
+      payload: { completed: false, source: "app" as const },
+    } as OutboxOp;
+    const sameMsWithNewId: OutboxOp = {
+      opId: "c-same-ms",
+      kind: "complete",
+      todoId: "t-causal",
+      accountUserId: "user-1",
+      at: 1000,
+      payload: { completed: false, source: "app" },
+    };
+    const olderWithoutId = {
+      opId: "",
+      kind: "complete" as const,
+      todoId: "t-causal",
+      accountUserId: "user-1",
+      at: 999,
+      payload: { completed: true, source: "app" as const },
+    } as OutboxOp;
+    const queuedSnoozeBeforeMaxAt: OutboxOp = {
+      opId: "s-keep",
+      kind: "snooze",
+      todoId: "t-causal",
+      accountUserId: "user-1",
+      at: 900,
+      payload: { reminderAt: 7000 },
+    };
+
+    const remaining = removeHandledOutboxOps(
+      [olderWithoutId, complete1, sameMsWithoutId, sameMsWithNewId, queuedSnoozeBeforeMaxAt],
+      [complete1]
+    );
+    expect(remaining).toEqual([sameMsWithoutId, sameMsWithNewId, queuedSnoozeBeforeMaxAt]);
+
+    // enqueueOfflineOutboxOp ensures every enqueued op always gets an opId
+    await enqueueOfflineOutboxOp(sameMsWithoutId);
+    const stored = await readOfflineOutboxOps();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].opId.trim().length).toBeGreaterThan(0);
+
+    // drainOfflineOutbox: complete succeeds while snooze on the same task returns retry -> only complete is removed
+    mocks.asyncStore.clear();
+    await enqueueOfflineOutboxOp(complete1);
+    await enqueueOfflineOutboxOp(snooze1);
+    const openRepeating = makeTodo({
+      id: "t-causal",
+      listId: "l-causal",
+      reminderAt: 5000,
+      recurrence: "daily",
+    });
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: { todos: [openRepeating] } } as any);
+    vi.spyOn(apiClient, "post").mockResolvedValueOnce({
+      data: { todo: { ...openRepeating, reminderAt: 95000 } },
+    } as any);
+    vi.spyOn(apiClient, "put").mockRejectedValueOnce({ response: { status: 500 } });
+
+    const outcomes = await drainOfflineOutbox();
+    expect(outcomes.map((o) => [o.op.kind, o.status])).toEqual([
+      ["complete", "applied"],
+      ["snooze", "retry"],
+    ]);
+    const leftInQueue = await readOfflineOutboxOps();
+    expect(leftInQueue.map((o) => o.opId)).toEqual(["s-1"]);
+  });
 });

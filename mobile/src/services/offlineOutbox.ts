@@ -9,6 +9,7 @@ import {
   fromPendingNotificationOp,
   getIncompleteSubtasks,
   isRecurring,
+  reconcileOutboxOpGroups,
   reconcileOutboxOps,
   removeHandledOutboxOps,
   shouldPromptSubtaskCompletion,
@@ -143,21 +144,33 @@ export async function writeOfflineOutboxOps(ops: readonly OutboxOp[]): Promise<v
   notifyOutboxCount(ops.length);
 }
 
+function ensureOutboxOpId(op: OutboxOp): OutboxOp {
+  if (typeof op.opId === "string" && op.opId.trim().length > 0) {
+    return op;
+  }
+  const generated =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID()
+      : `${op.kind}:${op.todoId}:${op.at}:${Math.random().toString(36).slice(2, 10)}`;
+  return { ...op, opId: generated };
+}
+
 export async function enqueueOfflineOutboxOp(op: OutboxOp): Promise<void> {
+  const identifiedOp = ensureOutboxOpId(op);
   await withOutboxQueueLock(async () => {
     const existing = await readOfflineOutboxOps();
-    const scope = outboxScopeKey(op);
+    const scope = outboxScopeKey(identifiedOp);
     const inFlightSnooze = inFlightSnoozeByScope.get(scope);
-    if (op.kind === "snooze" && inFlightSnooze) {
+    if (identifiedOp.kind === "snooze" && inFlightSnooze) {
       const nextOp: Extract<OutboxOp, { kind: "snooze" }> = {
-        ...op,
+        ...identifiedOp,
         expectedReminderAt: inFlightSnooze.payload.reminderAt,
       };
       const remaining = existing.filter((e) => e.opId !== inFlightSnooze.opId);
       const coalescedPending = reconcileOutboxOps([...remaining, nextOp]);
       await writeOfflineOutboxOps([inFlightSnooze, ...coalescedPending]);
     } else {
-      const reconciled = reconcileOutboxOps([...existing, op]);
+      const reconciled = reconcileOutboxOps([...existing, identifiedOp]);
       await writeOfflineOutboxOps(reconciled);
     }
     if (isDrainingOutbox) {
@@ -445,7 +458,8 @@ export async function drainOfflineOutbox(
       const snapshot = await withOutboxQueueLock(() => readOfflineOutboxOps());
       if (snapshot.length === 0) continue;
 
-      const reconciled = reconcileOutboxOps(snapshot);
+      const groups = reconcileOutboxOpGroups(snapshot);
+      const reconciled = groups.map((g) => g.op);
       for (const op of reconciled) {
         if (op.kind === "snooze") {
           inFlightSnoozeByScope.set(outboxScopeKey(op), op);
@@ -458,12 +472,9 @@ export async function drainOfflineOutbox(
         }
         allOutcomes.push(...outcomes);
 
-        const handledKeys = new Set(
-          outcomes
-            .filter((o) => o.status !== "retry")
-            .map((o) => outboxScopeKey(o.op))
+        const handled = groups.flatMap((group, idx) =>
+          outcomes[idx]?.status !== "retry" ? group.sourceOps : []
         );
-        const handled = snapshot.filter((op) => handledKeys.has(outboxScopeKey(op)));
 
         if (handled.length > 0) {
           await withOutboxQueueLock(async () => {

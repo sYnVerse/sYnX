@@ -84,41 +84,75 @@ function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string 
   return `${op.accountUserId ?? ""}::${op.todoId}`;
 }
 
+function outboxScopeKindKey(
+  op: Pick<OutboxOp, "accountUserId" | "todoId" | "kind">
+): string {
+  return `${outboxScopeKey(op)}::${op.kind}`;
+}
+
+export interface ReconciledOutboxGroup {
+  op: OutboxOp;
+  sourceOps: OutboxOp[];
+}
+
 /**
- * Collapses queued outbox ops so only the latest action per `(accountUserId, todoId)`
- * is replayed, preserving ascending `at` order.
- * When consecutive `"snooze"` ops are coalesced for the same task, keeps the earlier
- * snooze's original `expectedReminderAt` (the server's pre-snooze reminder time) while
- * adopting the newer snooze's target `payload.reminderAt`.
+ * Groups consecutive same-kind queued outbox ops per `(accountUserId, todoId)` while
+ * preserving causal ordering when op types differ (e.g., `complete` followed by `snooze`).
  */
-export function reconcileOutboxOps(ops: readonly OutboxOp[]): OutboxOp[] {
+export function reconcileOutboxOpGroups(
+  ops: readonly OutboxOp[]
+): ReconciledOutboxGroup[] {
   const ordered = ops
     .map((op, idx) => ({ op, idx }))
     .sort((a, b) => a.op.at - b.op.at || a.idx - b.idx);
-  const latestByScope = new Map<string, { op: OutboxOp; idx: number }>();
+  const groups: { op: OutboxOp; idx: number; sourceOps: OutboxOp[] }[] = [];
+  const lastGroupIdxByScope = new Map<string, number>();
+
   for (const entry of ordered) {
     const key = outboxScopeKey(entry.op);
-    const prev = latestByScope.get(key);
-    let nextOp = entry.op;
-    if (prev && prev.op.kind === "snooze" && entry.op.kind === "snooze") {
-      const coalesced: Extract<OutboxOp, { kind: "snooze" }> = { ...entry.op };
-      if (prev.op.expectedReminderAt !== undefined) {
-        coalesced.expectedReminderAt = prev.op.expectedReminderAt;
-      } else {
-        delete coalesced.expectedReminderAt;
+    const prevIdx = lastGroupIdxByScope.get(key);
+    const prev = prevIdx !== undefined ? groups[prevIdx] : undefined;
+
+    if (prev && prev.op.kind === entry.op.kind) {
+      let nextOp = entry.op;
+      if (prev.op.kind === "snooze" && entry.op.kind === "snooze") {
+        const coalesced: Extract<OutboxOp, { kind: "snooze" }> = { ...entry.op };
+        if (prev.op.expectedReminderAt !== undefined) {
+          coalesced.expectedReminderAt = prev.op.expectedReminderAt;
+        } else {
+          delete coalesced.expectedReminderAt;
+        }
+        nextOp = coalesced;
       }
-      nextOp = coalesced;
+      prev.op = nextOp;
+      prev.idx = entry.idx;
+      prev.sourceOps.push(entry.op);
+      continue;
     }
-    latestByScope.set(key, { op: nextOp, idx: entry.idx });
+
+    groups.push({ op: entry.op, idx: entry.idx, sourceOps: [entry.op] });
+    lastGroupIdxByScope.set(key, groups.length - 1);
   }
-  return Array.from(latestByScope.values())
+
+  return groups
     .sort((a, b) => a.op.at - b.op.at || a.idx - b.idx)
-    .map((entry) => entry.op);
+    .map(({ op, sourceOps }) => ({ op, sourceOps }));
+}
+
+/**
+ * Collapses consecutive same-kind queued ops per `(accountUserId, todoId)` while
+ * preserving causal ordering when op kinds differ (`complete` followed by `snooze`).
+ * Consecutive `"snooze"` ops keep the earlier snooze's `expectedReminderAt` while
+ * adopting the newer snooze's target `payload.reminderAt`.
+ */
+export function reconcileOutboxOps(ops: readonly OutboxOp[]): OutboxOp[] {
+  return reconcileOutboxOpGroups(ops).map((group) => group.op);
 }
 
 /**
  * Removes ops that were handled during a replay pass without dropping newer taps
- * queued while the drain was in flight.
+ * queued while the drain was in flight (including distinct ops queued in the same
+ * millisecond or different-kind ops still awaiting replay).
  */
 export function removeHandledOutboxOps(
   current: readonly OutboxOp[],
@@ -126,19 +160,19 @@ export function removeHandledOutboxOps(
 ): OutboxOp[] {
   if (handled.length === 0) return [...current];
   const handledOpIds = new Set<string>();
-  const maxHandledAtByScope = new Map<string, number>();
+  const maxHandledAtByScopeKind = new Map<string, number>();
   for (const op of handled) {
     if (op.opId) handledOpIds.add(op.opId);
-    const key = outboxScopeKey(op);
-    const prev = maxHandledAtByScope.get(key);
+    const key = outboxScopeKindKey(op);
+    const prev = maxHandledAtByScopeKind.get(key);
     if (prev === undefined || op.at > prev) {
-      maxHandledAtByScope.set(key, op.at);
+      maxHandledAtByScopeKind.set(key, op.at);
     }
   }
   return current.filter((op) => {
     if (op.opId && handledOpIds.has(op.opId)) return false;
-    const maxAt = maxHandledAtByScope.get(outboxScopeKey(op));
-    if (maxAt !== undefined && op.at <= maxAt) return false;
+    const maxAt = maxHandledAtByScopeKind.get(outboxScopeKindKey(op));
+    if (maxAt !== undefined && op.at < maxAt) return false;
     return true;
   });
 }
