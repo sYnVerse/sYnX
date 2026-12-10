@@ -339,6 +339,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     env,
     waitUntil,
     actorClientId,
+    actorDeviceId,
   } = ctx;
 
   const id = formData.get("id");

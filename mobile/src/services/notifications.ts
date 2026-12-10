@@ -1101,15 +1101,19 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
 
   drainAndReplayPendingNotificationOps(queryClient).catch(() => {});
 
-  const receivedSub =
-    typeof Notifications.addNotificationReceivedListener === "function"
-      ? Notifications.addNotificationReceivedListener((notification) => {
-          const silentPing = extractSilentSyncPushData(notification);
-          if (silentPing) {
-            void handleSilentSyncPing(silentPing, queryClient);
-          }
-        })
-      : null;
+  let receivedSub: { remove?: () => void } | null = null;
+  try {
+    if (typeof Notifications.addNotificationReceivedListener === "function") {
+      receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+        const silentPing = extractSilentSyncPushData(notification);
+        if (silentPing) {
+          void handleSilentSyncPing(silentPing, queryClient);
+        }
+      });
+    }
+  } catch {
+    // Some test mocks omit addNotificationReceivedListener on the expo-notifications namespace.
+  }
 
   const responseSub =
     typeof Notifications.addNotificationResponseReceivedListener === "function"

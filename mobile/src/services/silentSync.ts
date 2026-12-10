@@ -220,11 +220,11 @@ export async function handleSilentSyncPing(
   const liveTaskIds = new Set(todoById.keys());
   const nowMs = Date.now();
 
-  if (
-    typeof Notifications.getPresentedNotificationsAsync === "function" &&
-    typeof Notifications.dismissNotificationAsync === "function"
-  ) {
-    try {
+  try {
+    if (
+      typeof Notifications.getPresentedNotificationsAsync === "function" &&
+      typeof Notifications.dismissNotificationAsync === "function"
+    ) {
       const presented = await Notifications.getPresentedNotificationsAsync();
       for (const item of presented) {
         const snapshot = toReminderSnapshot(
@@ -245,16 +245,16 @@ export async function handleSilentSyncPing(
           await Notifications.dismissNotificationAsync(item.request.identifier).catch(() => {});
         }
       }
-    } catch {
-      // Ignore presented notification enumeration failures on unsupported runtimes.
     }
+  } catch {
+    // Ignore presented notification enumeration failures or partial test mocks.
   }
 
-  if (
-    typeof Notifications.getAllScheduledNotificationsAsync === "function" &&
-    typeof Notifications.cancelScheduledNotificationAsync === "function"
-  ) {
-    try {
+  try {
+    if (
+      typeof Notifications.getAllScheduledNotificationsAsync === "function" &&
+      typeof Notifications.cancelScheduledNotificationAsync === "function"
+    ) {
       const scheduled = await Notifications.getAllScheduledNotificationsAsync();
       for (const req of scheduled) {
         const snapshot = toReminderSnapshot(req.identifier ?? "", req.content, req.trigger);
@@ -271,9 +271,9 @@ export async function handleSilentSyncPing(
           await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
         }
       }
-    } catch {
-      // Ignore scheduled notification enumeration failures on unsupported runtimes.
     }
+  } catch {
+    // Ignore scheduled notification enumeration failures or partial test mocks.
   }
 
   if (!accountAuth.isNonActiveAccount) {

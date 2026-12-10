@@ -43,6 +43,7 @@ export async function handleCreateTask(ctx: ListActionContext) {
     env,
     listOwnerId,
     actorClientId,
+    actorDeviceId,
   } = ctx;
   const text = formData.get("text");
   const priority =
