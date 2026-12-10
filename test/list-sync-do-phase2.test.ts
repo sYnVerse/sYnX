@@ -1001,9 +1001,8 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
 
         const cancelStartRes = await handleApiRequest(
           new Request(`https://synx.christran.io/api/v1/todos/${plain.id}/start`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
-            body: JSON.stringify({ action: "cancel" }),
+            method: "DELETE",
+            headers: { [X_SYNX_CLIENT_ID_HEADER]: "owner-web" },
           }),
           createProvider({ waitUntilCalls })
         );

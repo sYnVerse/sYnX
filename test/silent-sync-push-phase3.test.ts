@@ -1113,9 +1113,8 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         const sentBeforeCancel = sent.length;
         const resCancel = await handleApiRequest(
           new Request(`https://synx.test/api/v1/todos/${startTask.id}/start`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", [X_SYNX_DEVICE_ID_HEADER]: "dev-w-act" },
-            body: JSON.stringify({ action: "cancel" }),
+            method: "DELETE",
+            headers: { [X_SYNX_DEVICE_ID_HEADER]: "dev-w-act" },
           }),
           makeCtx()
         );
