@@ -13,11 +13,15 @@ import {
   MOBILE_ACCOUNTS_STORE_KEY,
   createEmptyMobileAccountStore,
   createSessionRefreshController,
+  formatShortAccountId,
   parseMobileAccountStore,
+  refreshTokenPair,
   serializeMobileAccountStore,
   shouldSignOutAfterRefreshFailure,
+  tryDecodeMobileJwtUser,
   updateMobileAccountTokens,
   type MobileAccountStore,
+  type RefreshResult,
   type SessionTokenStore,
 } from "../shared/mobile-session";
 import { getRuntimeDevTestAuthConfig } from "./devTestAuth";
@@ -95,7 +99,10 @@ declare module "axios" {
   }
 }
 
-type RetriableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+type RetriableConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+  _accountUserId?: string | null;
+};
 
 export async function readMobileAccountStore(): Promise<MobileAccountStore> {
   try {
@@ -166,19 +173,40 @@ export async function updateStoredMobileAccountTokens(
   });
 }
 
-export async function syncActiveAccountTokenPatch(patch: {
-  accessToken?: string;
-  refreshToken?: string | null;
-  sessionId?: string | null;
-}): Promise<void> {
+export async function getActiveAccountId(): Promise<string | null> {
+  const store = await readMobileAccountStore();
+  if (store.activeUserId) {
+    return store.activeUserId;
+  }
+  if (store.accounts.length > 0) {
+    return null;
+  }
+  const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
+  return token ? tryDecodeMobileJwtUser(token)?.userId ?? null : null;
+}
+
+export async function syncActiveAccountTokenPatch(
+  patch: {
+    accessToken?: string;
+    refreshToken?: string | null;
+    sessionId?: string | null;
+  },
+  expectedAccountUserId?: string | null,
+): Promise<boolean> {
   try {
-    await mutateMobileAccountStore((store) => {
-      if (!store.activeUserId) return { store, result: store };
+    return await mutateMobileAccountStore<boolean>((store) => {
+      if (!store.activeUserId) return { store, result: false };
+      if (expectedAccountUserId && store.activeUserId !== expectedAccountUserId) {
+        console.warn(
+          `[auth:refresh] Dropping stale token patch for ${formatShortAccountId(expectedAccountUserId)} (active=${formatShortAccountId(store.activeUserId)})`,
+        );
+        return { store, result: false };
+      }
       const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
-      return { store: nextStore, result: nextStore };
+      return { store: nextStore, result: true };
     });
   } catch {
-    // Best-effort sync with multi-account store.
+    return false;
   }
 }
 
@@ -204,7 +232,64 @@ export const sessionRefresh = createSessionRefreshController({
   store: secureSessionStore,
   tokenEndpoint: OPENAUTH_TOKEN_ENDPOINT,
   clientId: OPENAUTH_CLIENT_ID,
+  getAccountId: getActiveAccountId,
+  commitTokens: async (tokens, rotatedRefreshToken, expectedAccountId) => {
+    return mutateMobileAccountStore<boolean>(async (store) => {
+      if (expectedAccountId) {
+        if (store.accounts.length > 0 && store.activeUserId !== expectedAccountId) {
+          console.warn(
+            `[auth:refresh] Dropping stale refresh tokens for ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(store.activeUserId)})`,
+          );
+          return { store, result: false };
+        }
+        if (store.accounts.length === 0) {
+          const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
+          const currentId = currentTok ? tryDecodeMobileJwtUser(currentTok)?.userId ?? null : null;
+          if (currentId && currentId !== expectedAccountId) {
+            console.warn(
+              `[auth:refresh] Dropping stale legacy refresh tokens for ${formatShortAccountId(expectedAccountId)}`,
+            );
+            return { store, result: false };
+          }
+        }
+      }
+
+      await SecureStore.setItemAsync(MOBILE_ACCESS_TOKEN_KEY, tokens.accessToken);
+      if (rotatedRefreshToken && tokens.refreshToken) {
+        await SecureStore.setItemAsync(MOBILE_REFRESH_TOKEN_KEY, tokens.refreshToken);
+      }
+
+      if (!store.activeUserId) {
+        return { store, result: true };
+      }
+
+      const patch: { accessToken: string; refreshToken?: string | null } = {
+        accessToken: tokens.accessToken,
+      };
+      if (rotatedRefreshToken && tokens.refreshToken) {
+        patch.refreshToken = tokens.refreshToken;
+      }
+      const nextStore = updateMobileAccountTokens(store, store.activeUserId, patch);
+      return { store: nextStore, result: true };
+    });
+  },
 });
+
+/**
+ * Refreshes a target account's refresh token in-memory before switching to it,
+ * without touching SecureStore or the active account store.
+ */
+export async function refreshTargetAccountTokens(
+  targetUserId: string,
+  refreshToken: string,
+): Promise<RefreshResult> {
+  const result = await refreshTokenPair({
+    refreshToken,
+    tokenEndpoint: OPENAUTH_TOKEN_ENDPOINT,
+    clientId: OPENAUTH_CLIENT_ID,
+  });
+  return { ...result, accountId: targetUserId };
+}
 
 const accountRefreshControllers = new Map<
   string,
@@ -263,10 +348,10 @@ function getOrCreateAccountRefreshController(accountUserId: string) {
  */
 export async function refreshAccountAccessToken(accountUserId: string): Promise<string | null> {
   const store = await readMobileAccountStore();
-  if (!store.activeUserId || store.activeUserId === accountUserId) {
-    const refreshed = await sessionRefresh.refresh();
+  if (store.accounts.length === 0 || store.activeUserId === accountUserId) {
+    const refreshed = await sessionRefresh.refresh(accountUserId);
     if (refreshed.ok) {
-      void registerMobileSession(refreshed.tokens.accessToken);
+      void registerMobileSession(refreshed.tokens.accessToken, accountUserId);
       return refreshed.tokens.accessToken;
     }
     return null;
@@ -359,17 +444,28 @@ export async function executeWithAccountAuth<T>(
 }
 
 /** Called when refresh cannot recover the session (invalid / missing refresh token). */
-let authFailureHandler: (() => Promise<void>) | null = null;
+let authFailureHandler: ((expectedAccountId?: string | null) => Promise<void>) | null = null;
 let authFailureInflight: Promise<void> | null = null;
 
-export function setAuthFailureHandler(handler: (() => Promise<void>) | null) {
+export function setAuthFailureHandler(
+  handler: ((expectedAccountId?: string | null) => Promise<void>) | null,
+) {
   authFailureHandler = handler;
 }
 
-async function notifyAuthFailure() {
+async function notifyAuthFailure(expectedAccountId?: string | null) {
   if (!authFailureHandler) return;
+  if (expectedAccountId) {
+    const activeNow = await getActiveAccountId();
+    if (activeNow !== expectedAccountId) {
+      console.warn(
+        `[auth:failure] Ignoring auth failure for inactive account ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(activeNow)})`,
+      );
+      return;
+    }
+  }
   if (!authFailureInflight) {
-    authFailureInflight = authFailureHandler().finally(() => {
+    authFailureInflight = authFailureHandler(expectedAccountId).finally(() => {
       authFailureInflight = null;
     });
   }
@@ -423,11 +519,15 @@ apiClient.interceptors.request.use(
       config.headers[X_SYNX_DEVICE_ID_HEADER] = deviceId;
     }
 
+    const retriableConfig = config as RetriableConfig;
     if (!config.headers.Authorization) {
       const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY);
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
+    }
+    if (!config.skipAuthRefresh && retriableConfig._accountUserId === undefined) {
+      retriableConfig._accountUserId = await getActiveAccountId();
     }
     return config;
   },
@@ -510,17 +610,42 @@ apiClient.interceptors.response.use(
     }
 
     original._retry = true;
+    const requestAccountId = original._accountUserId ?? null;
+    const activeBeforeRefresh = await getActiveAccountId();
+    const expectedAccountId = requestAccountId ?? activeBeforeRefresh;
 
-    const refreshed = await sessionRefresh.refresh();
+    if (requestAccountId && activeBeforeRefresh !== requestAccountId) {
+      console.warn(
+        `[auth:retry] Dropping 401 retry for inactive account ${formatShortAccountId(requestAccountId)} (active=${formatShortAccountId(activeBeforeRefresh)})`,
+      );
+      return Promise.reject(error);
+    }
+
+    const refreshed = await sessionRefresh.refresh(expectedAccountId ?? undefined);
+    const activeAfterRefresh = await getActiveAccountId();
+    if (expectedAccountId && activeAfterRefresh !== expectedAccountId) {
+      console.warn(
+        `[auth:retry] Dropping 401 refresh result for ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(activeAfterRefresh)})`,
+      );
+      return Promise.reject(error);
+    }
+
     if (refreshed.ok) {
-      void registerMobileSession(refreshed.tokens.accessToken);
+      if (refreshed.accountId && activeAfterRefresh && refreshed.accountId !== activeAfterRefresh) {
+        console.warn(
+          `[auth:retry] Dropping mismatched refresh token for ${formatShortAccountId(refreshed.accountId)} (active=${formatShortAccountId(activeAfterRefresh)})`,
+        );
+        return Promise.reject(error);
+      }
+      void registerMobileSession(refreshed.tokens.accessToken, activeAfterRefresh);
       original.headers = original.headers ?? {};
       original.headers.Authorization = `Bearer ${refreshed.tokens.accessToken}`;
+      original._accountUserId = activeAfterRefresh;
       return apiClient.request(original);
     }
 
-    if (shouldSignOutAfterRefreshFailure(refreshed.reason)) {
-      await notifyAuthFailure();
+    if (refreshed.reason !== "stale_account" && shouldSignOutAfterRefreshFailure(refreshed.reason)) {
+      await notifyAuthFailure(expectedAccountId);
     }
 
     return Promise.reject(error);
@@ -532,11 +657,24 @@ apiClient.interceptors.response.use(
  * signing out can immediately revoke the active access token. Best-effort and
  * skipped for local E2E unsigned test tokens.
  */
-export async function registerMobileSession(accessToken?: string): Promise<string | null> {
+export async function registerMobileSession(
+  accessToken?: string,
+  expectedAccountId?: string | null,
+): Promise<string | null> {
   if (DEV_TEST_AUTH_ENABLED) return null;
   try {
     const token = accessToken ?? (await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY));
     if (!token || token.startsWith("e2e_test_session:")) return null;
+
+    if (expectedAccountId) {
+      const activeNow = await getActiveAccountId();
+      if (activeNow && activeNow !== expectedAccountId) {
+        console.warn(
+          `[auth:session] Skipping session registration for inactive account ${formatShortAccountId(expectedAccountId)} (active=${formatShortAccountId(activeNow)})`,
+        );
+        return null;
+      }
+    }
 
     const existingSessionId = await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
     const res = await apiClient.post(
@@ -553,8 +691,15 @@ export async function registerMobileSession(accessToken?: string): Promise<strin
         ? res.data.sessionId
         : null;
     if (sessionId) {
-      await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
-      await syncActiveAccountTokenPatch({ sessionId });
+      if (expectedAccountId) {
+        const patched = await syncActiveAccountTokenPatch({ sessionId }, expectedAccountId);
+        if (patched) {
+          await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
+        }
+      } else {
+        await SecureStore.setItemAsync(MOBILE_SESSION_ID_KEY, sessionId);
+        await syncActiveAccountTokenPatch({ sessionId });
+      }
     }
     return sessionId;
   } catch (err) {
@@ -563,7 +708,10 @@ export async function registerMobileSession(accessToken?: string): Promise<strin
       axiosErr?.response?.status === 401 &&
       axiosErr.response.data?.error === "Session revoked"
     ) {
-      await notifyAuthFailure();
+      const tokenUserId =
+        expectedAccountId ??
+        (accessToken ? tryDecodeMobileJwtUser(accessToken)?.userId ?? null : null);
+      await notifyAuthFailure(tokenUserId);
     }
     return null;
   }

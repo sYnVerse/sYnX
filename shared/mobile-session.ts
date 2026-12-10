@@ -17,6 +17,29 @@ export function formatShortAccountId(userId: string | null | undefined): string 
   return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
 }
 
+/** Best-effort decode of JWT payload for mobile OAuth access tokens. */
+export function tryDecodeMobileJwtUser(
+  token: string,
+): { userId: string; email: string } | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const b64 = padded + "=".repeat(padLen);
+    if (typeof atob !== "function") return null;
+    const json = atob(b64);
+    const payload = JSON.parse(json) as Record<string, unknown>;
+    const props = (payload.properties as Record<string, unknown>) || payload;
+    const userId = String(props.id || props.sub || props.userId || "");
+    const email = String(props.email || "");
+    if (!userId && !email) return null;
+    return { userId: userId || email, email: email || userId };
+  } catch {
+    return null;
+  }
+}
+
 export interface StoredMobileAccount {
   userId: string;
   email: string;
