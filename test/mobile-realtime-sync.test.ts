@@ -175,12 +175,15 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     const nativeGateSpy = vi.fn();
     clientMod.onNativeUpdateRequired(nativeGateSpy);
 
-    const reqCfg = await clientMod.apiClient.interceptors.request.handlers[0].fulfilled!({
-      headers: {} as any,
-    } as any);
+    const requestFulfilled = clientMod.apiClient.interceptors.request.handlers?.[0]?.fulfilled;
+    expect(requestFulfilled).toBeDefined();
+    const reqCfg = await requestFulfilled!({
+      headers: {} as never,
+    } as never);
     expect(reqCfg.headers[X_SYNX_CLIENT_ID_HEADER]).toBe(clientMod.getMobileSyncClientId());
 
-    const rejectedHandler = clientMod.apiClient.interceptors.response.handlers[0].rejected!;
+    const rejectedHandler = clientMod.apiClient.interceptors.response.handlers?.[0]?.rejected!;
+    expect(rejectedHandler).toBeDefined();
 
     // Generic 426 without header or code -> must NOT trigger native update gate!
     await expect(
