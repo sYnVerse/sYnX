@@ -22,6 +22,7 @@ import { cloudflareContext } from "../backend/services/context.server";
 import * as authServer from "../backend/services/auth.server";
 import { finalizeWorkerResponse } from "../backend/services/worker-response.server";
 import { createAuthSession } from "../backend/services/auth-sessions.server";
+import { MAX_USER_CHANNEL_FANOUT } from "../backend/services/list-sync-broadcast.server";
 import { TodoManager } from "../backend/services/to-do-manager";
 import {
   getWebSyncClientId,
@@ -337,7 +338,23 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       const collabEvents = collectSocketEvents(collabWs);
       await collabEvents.waitForMessage((m) => m.includes('"connected"'));
 
-      // Connect collaborator to user:{collabId} channel
+      // Connect owner and collaborator to their respective user:{userId} channels
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-owner",
+      });
+      const ownerUserRes = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws?clientId=owner-rail", {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider()
+      );
+      expect(ownerUserRes?.status).toBe(101);
+      const ownerUserWs = trackSocket(ownerUserRes?.webSocket);
+      const ownerUserEvents = collectSocketEvents(ownerUserWs);
+      await ownerUserEvents.waitForMessage((m) => m.includes('"connected"'));
+
       vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
         userId: collabId,
         email: `${collabId}@example.com`,
@@ -378,7 +395,7 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       expect(createRes?.status).toBe(201);
       await Promise.all(waitUntilCalls);
 
-      // Collaborator receives metadata-only list_updated + lists_changed; no task text leaked
+      // Collaborator receives metadata-only list_updated on list channel; no task text leaked
       const listMsg = await collabEvents.waitForMessage((m) => m.includes('"list_updated"'));
       expect(listMsg).not.toContain("Sensitive secret task text");
       expect(JSON.parse(listMsg)).toMatchObject({
@@ -388,11 +405,40 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         reason: "task_created",
       });
 
-      const userMsg = await collabUserEvents.waitForMessage((m) => m.includes('"lists_changed"'));
-      expect(JSON.parse(userMsg)).toMatchObject({
+      // Owner user channel receives lists_changed for rail count; shared-list visitor does NOT
+      const ownerUserMsg = await ownerUserEvents.waitForMessage((m) =>
+        m.includes('"lists_changed"')
+      );
+      expect(JSON.parse(ownerUserMsg)).toMatchObject({
         type: "lists_changed",
         listId,
         reason: "task_created",
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(collabUserEvents.messages.some((m) => m.includes('"lists_changed"'))).toBe(false);
+
+      // List-level rename DOES fan out to shared-list visitor's user channel
+      const renameWaitUntil: Promise<unknown>[] = [];
+      const renameRes = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            [X_SYNX_CLIENT_ID_HEADER]: "tab-owner",
+          },
+          body: JSON.stringify({ name: "Renamed Shared Sync List" }),
+        }),
+        createProvider({ waitUntilCalls: renameWaitUntil })
+      );
+      expect(renameRes?.status).toBe(200);
+      await Promise.all(renameWaitUntil);
+      const renamedUserMsg = await collabUserEvents.waitForMessage((m) =>
+        m.includes('"list_renamed"')
+      );
+      expect(JSON.parse(renamedUserMsg)).toMatchObject({
+        type: "lists_changed",
+        listId,
+        reason: "list_renamed",
       });
 
       // Acting tab-owner skipped its own echo
@@ -542,6 +588,224 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         listId,
         reason: "completion_duration_updated",
       });
+    });
+
+    it("preserves sessionless sockets on targeted sessionId revoke, closes owner list: sockets on revoke, and strips spoofed X-Sync-* headers", async () => {
+      const sessionA = await createAuthSession(db, {
+        userId: ownerId,
+        source: "mobile",
+        accessToken: "tok-owner-session-a",
+      });
+
+      // Socket 1 (with sessionA) on BOTH user:owner and list:{listId}, plus spoofed X-Sync-* headers
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-owner-session-a",
+      });
+      const sessionUserRes = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws?clientId=with-session", {
+          headers: {
+            Upgrade: "websocket",
+            "X-Sync-Session-Id": "spoofed-session",
+            "X-Sync-User-Id": "spoofed-user",
+            "X-Sync-Is-Guest": "1",
+          },
+        }),
+        createProvider()
+      );
+      expect(sessionUserRes?.status).toBe(101);
+      const sessionUserEv = collectSocketEvents(trackSocket(sessionUserRes?.webSocket));
+      await sessionUserEv.waitForMessage((m) => m.includes('"connected"'));
+
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-owner-session-a",
+      });
+      const sessionListRes = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws?clientId=list-session`, {
+          headers: {
+            Upgrade: "websocket",
+            "X-Sync-Last-Seen-Revision": "999",
+            "X-Sync-Channel": "user",
+          },
+        }),
+        createProvider()
+      );
+      expect(sessionListRes?.status).toBe(101);
+      const sessionListEv = collectSocketEvents(trackSocket(sessionListRes?.webSocket));
+      const listConnected = JSON.parse(
+        await sessionListEv.waitForMessage((m) => m.includes('"connected"'))
+      );
+      // Spoofed X-Sync-Last-Seen-Revision was stripped so catchUpNeeded is not true
+      expect(listConnected).toEqual({
+        type: "connected",
+        listId,
+        revision: 5,
+      });
+
+      // Socket 2 (no sessionId: local test token) on user:owner + collaborator on list:{listId}
+      const origDevAuth = (authServer as Record<string, unknown>).isLocalTestToken;
+      void origDevAuth;
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "e2e_test_session:user-sync-owner:owner%40example.com",
+      });
+      const noSessionUserRes = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws?clientId=no-session", {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider()
+      );
+      const noSessionUserEv = collectSocketEvents(trackSocket(noSessionUserRes?.webSocket));
+      await noSessionUserEv.waitForMessage((m) => m.includes('"connected"'));
+
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
+        userId: collabId,
+        email: `${collabId}@example.com`,
+        token: "tok-collab",
+      });
+      const collabListRes = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws?clientId=collab-list`, {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider()
+      );
+      const collabListEv = collectSocketEvents(trackSocket(collabListRes?.webSocket));
+      await collabListEv.waitForMessage((m) => m.includes('"connected"'));
+
+      // Revoking sessionA must close BOTH sessionA's user: AND list: sockets,
+      // while leaving the sessionless owner socket and collaborator's list: socket open!
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValue({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-owner-session-a",
+      });
+      const revokeWaitUntil: Promise<unknown>[] = [];
+      const revokeRes = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sessions/revoke", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sessionA }),
+        }),
+        createProvider({ waitUntilCalls: revokeWaitUntil })
+      );
+      expect(revokeRes?.status).toBe(200);
+      await Promise.all(revokeWaitUntil);
+
+      expect((await sessionUserEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
+      expect((await sessionListEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(noSessionUserEv.getClosed()).toBeNull();
+      expect(collabListEv.getClosed()).toBeNull();
+    });
+
+    it("caps list-level collaborator user-channel fan-out at MAX_USER_CHANNEL_FANOUT and broadcasts from PUT/completed todo routes", async () => {
+      // Seed > MAX_USER_CHANNEL_FANOUT collaborators in shared_list_access
+      const now = Date.now();
+      const visitorIds: string[] = [];
+      for (let i = 0; i < MAX_USER_CHANNEL_FANOUT + 5; i++) {
+        visitorIds.push(`visitor-cap-${i}`);
+      }
+      try {
+        await db.batch(
+          visitorIds.map((vid, idx) =>
+            db
+              .prepare(
+                "INSERT OR REPLACE INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)"
+              )
+              .bind(vid, listId, now + idx)
+          )
+        );
+
+        // Spy on LIST_SYNC_DO idFromName via a wrapped namespace
+        const calledNames: string[] = [];
+        const baseEnv = workerEnv as unknown as Env;
+        const wrappedProvider = new RouterContextProvider();
+        const waitUntilCalls: Promise<unknown>[] = [];
+        const spyNamespace = {
+          idFromName(name: string) {
+            calledNames.push(name);
+            return baseEnv.LIST_SYNC_DO.idFromName(name);
+          },
+          get(id: DurableObjectId) {
+            return baseEnv.LIST_SYNC_DO.get(id);
+          },
+        };
+        wrappedProvider.set(cloudflareContext, {
+          env: { DB: baseEnv.DB, LIST_SYNC_DO: spyNamespace as unknown as Env["LIST_SYNC_DO"] } as Env,
+          ctx: {
+            waitUntil: (p: Promise<unknown>) => waitUntilCalls.push(p),
+            passThroughOnException: vi.fn(),
+          } as unknown as ExecutionContext,
+        });
+
+        vi.spyOn(authServer, "verifyBearerToken").mockResolvedValue({
+          userId: ownerId,
+          email: `${ownerId}@example.com`,
+          token: "tok-owner",
+        });
+
+        // 1. Task update route (PUT /api/v1/todos/:id) -> bumps revision, broadcasts list_updated, ONLY owner user: channel
+        const manager = new TodoManager(db, listId);
+        const task = await manager.create("Route broadcast task", "none", undefined, undefined, "none", undefined, ownerId);
+
+        const putRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${task.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: "Route broadcast task v2" }),
+          }),
+          wrappedProvider
+        );
+        expect(putRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls);
+        const putUserChannels = calledNames.filter((n) => n.startsWith("user:"));
+        expect(putUserChannels).toEqual([`user:${ownerId}`]);
+
+        // 2. Task completed route (POST /api/v1/todos/:id/completed) -> broadcasts list_updated & skips visitors
+        calledNames.length = 0;
+        waitUntilCalls.length = 0;
+        const completeRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/todos/${task.id}/completed`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ completed: true }),
+          }),
+          wrappedProvider
+        );
+        expect(completeRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls);
+        expect(calledNames).toContain(`list:${listId}`);
+        expect(calledNames.filter((n) => n.startsWith("user:"))).toEqual([`user:${ownerId}`]);
+
+        // 3. List rename route (PUT /api/v1/lists/:id) -> collaborator fan-out capped at MAX_USER_CHANNEL_FANOUT total users
+        calledNames.length = 0;
+        waitUntilCalls.length = 0;
+        const renameRes = await handleApiRequest(
+          new Request(`https://synx.christran.io/api/v1/lists/${listId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "Capped Fanout List" }),
+          }),
+          wrappedProvider
+        );
+        expect(renameRes?.status).toBe(200);
+        await Promise.all(waitUntilCalls);
+        const renameUserChannels = new Set(calledNames.filter((n) => n.startsWith("user:")));
+        expect(renameUserChannels.has(`user:${ownerId}`)).toBe(true);
+        expect(renameUserChannels.size).toBe(MAX_USER_CHANNEL_FANOUT);
+      } finally {
+        await db.batch(
+          visitorIds.map((vid) =>
+            db
+              .prepare("DELETE FROM shared_list_access WHERE user_id = ? AND list_id = ?")
+              .bind(vid, listId)
+          )
+        );
+      }
     });
   });
 

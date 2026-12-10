@@ -336,4 +336,143 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
 
     ctrl.dispose();
   });
+
+  it("closes both sockets on account switch and sign-out, verifies token owner, defers lastSeenRevision on failed refetch, and stops after 3-failure probe", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController, extractRealtimeTokenUserId } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const makeJwt = (uid: string) => {
+      const encode = (obj: Record<string, unknown>) =>
+        btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      return `${encode({ alg: "HS256" })}.${encode({ sub: uid, email: `${uid}@test.local` })}.sig`;
+    };
+
+    expect(extractRealtimeTokenUserId(makeJwt("user-a"))).toBe("user-a");
+    expect(extractRealtimeTokenUserId("e2e_test_session:user-b:user-b%40test.local")).toBe("user-b");
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let failTodosRefetch = true;
+    queryClient.setQueryDefaults(["todos", "shared-1"], {
+      queryFn: async () => {
+        if (failTodosRefetch) throw new Error("Network failure");
+        return [];
+      },
+    });
+    queryClient.setQueryData(["todos", "shared-1"], []);
+    queryClient.setQueryData(["list_meta", "shared-1"], { id: "shared-1", revision: 4 });
+
+    let activeToken = makeJwt("user-1");
+    let activeAcc = "user-1";
+    const createdSockets: MockWebSocket[] = [];
+    const probeResults = new Map<string, number>();
+    const onListRemoved = vi.fn();
+    const onSessionRevoked = vi.fn();
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-1",
+      getAccessToken: async () => activeToken,
+      getActiveAccountId: async () => activeAcc,
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      probeChannel: async (channel, listId) =>
+        probeResults.get(`${channel}:${listId ?? ""}`) ?? 200,
+      onListRemoved,
+      onSessionRevoked,
+    });
+
+    ctrl.setSession({ userId: "user-1", listId: "shared-1" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(createdSockets).toHaveLength(2);
+    const list1 = createdSockets[0];
+    const user1 = createdSockets[1];
+    list1.triggerOpen();
+    user1.triggerOpen();
+
+    // Catch-up arrives while todos refetch fails -> lastSeenRevision MUST stay 4
+    list1.triggerMessage({ type: "connected", listId: "shared-1", revision: 9, catchUpNeeded: true });
+    await vi.advanceTimersByTimeAsync(50);
+
+    list1.triggerClose(1006, "drop");
+    await vi.advanceTimersByTimeAsync(2000);
+    const listAfterFail = [...createdSockets].reverse().find((s) => s.url.includes("/lists/shared-1/ws"))!;
+    expect(listAfterFail.url).toContain("lastSeenRevision=4");
+    listAfterFail.triggerOpen();
+
+    // Now refetch succeeds -> next reconnect carries revision 9
+    failTodosRefetch = false;
+    listAfterFail.triggerMessage({ type: "list_updated", listId: "shared-1", revision: 9, actorClientId: "other" });
+    await vi.advanceTimersByTimeAsync(200);
+    listAfterFail.triggerClose(1006, "drop2");
+    await vi.advanceTimersByTimeAsync(2000);
+    const listAfterOk = [...createdSockets].reverse().find((s) => s.url.includes("/lists/shared-1/ws"))!;
+    expect(listAfterOk.url).toContain("lastSeenRevision=9");
+
+    // Account switch to user-2 on the SAME shared-1 list closes BOTH user-1 sockets!
+    // While token still belongs to user-1, user-2 sockets must NOT connect.
+    ctrl.setSession({ userId: "user-2", listId: "shared-1" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listAfterOk.closedWith[0]?.code).toBe(1000);
+    expect(user1.closedWith[0]?.code).toBe(1000);
+    const countWithMismatchedToken = createdSockets.length;
+
+    // Update token & active account to user-2 -> reconnect opens user-2 sockets cleanly
+    activeToken = makeJwt("user-2");
+    activeAcc = "user-2";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(createdSockets.length).toBe(countWithMismatchedToken + 2);
+    const listUser2 = [...createdSockets].reverse().find((s) => s.url.includes("/lists/shared-1/ws"))!;
+    const user2Sock = [...createdSockets].reverse().find((s) => s.url.includes("/sync/ws"))!;
+    // Revision map cleared on account switch -> does not reuse user-1's lastSeenRevision=9
+    expect(listUser2.url).not.toContain("lastSeenRevision=9");
+    listUser2.triggerOpen();
+    user2Sock.triggerOpen();
+
+    // Sign-out closes both sockets and stops reconnecting
+    ctrl.setSession({ userId: null, listId: null });
+    expect(listUser2.closedWith[0]?.code).toBe(1000);
+    expect(user2Sock.closedWith[0]?.code).toBe(1000);
+    const countSignedOut = createdSockets.length;
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(createdSockets).toHaveLength(countSignedOut);
+
+    // Sign back in and trigger 3 consecutive list failures -> probe returns 404 -> calls onListRemoved and stops looping
+    probeResults.set("list:shared-1", 404);
+    ctrl.setSession({ userId: "user-2", listId: "shared-1" });
+    await vi.advanceTimersByTimeAsync(0);
+    const latestList = () => [...createdSockets].reverse().find((s) => s.url.includes("/lists/shared-1/ws"))!;
+    latestList().triggerClose(1006, "f1");
+    await vi.advanceTimersByTimeAsync(2000);
+    latestList().triggerClose(1006, "f2");
+    await vi.advanceTimersByTimeAsync(5000);
+    latestList().triggerClose(1006, "f3");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onListRemoved).toHaveBeenCalledWith("shared-1", 404);
+    const countAfter404 = createdSockets.length;
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(createdSockets).toHaveLength(countAfter404);
+
+    // 3 failures on user channel -> probe returns 401 -> calls onSessionRevoked and stops looping
+    probeResults.set("user:", 401);
+    const latestUser = () => [...createdSockets].reverse().find((s) => s.url.includes("/sync/ws"))!;
+    latestUser().triggerClose(1006, "u1");
+    await vi.advanceTimersByTimeAsync(2000);
+    latestUser().triggerClose(1006, "u2");
+    await vi.advanceTimersByTimeAsync(5000);
+    latestUser().triggerClose(1006, "u3");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onSessionRevoked).toHaveBeenCalledTimes(1);
+
+    ctrl.dispose();
+  });
 });
