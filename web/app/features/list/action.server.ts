@@ -96,6 +96,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
     scheduleActivityLog,
     waitUntil,
     actorClientId,
+    actorDeviceId,
   };
 
   try {
