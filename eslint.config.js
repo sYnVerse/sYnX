@@ -48,7 +48,7 @@ export default tseslint.config(
 
   // Node scripts and config files
   {
-    files: ["scripts/**/*.{js,mjs}", "*.config.{js,ts}", "web/*.config.{js,ts}", "e2e/*.config.{js,ts}"],
+    files: ["scripts/**/*.{js,mjs}", ".github/scripts/**/*.{js,mjs}", "*.config.{js,ts}", "web/*.config.{js,ts}", "e2e/*.config.{js,ts}"],
     languageOptions: { globals: { ...globals.node } },
   },
 
