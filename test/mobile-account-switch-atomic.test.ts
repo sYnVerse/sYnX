@@ -436,7 +436,7 @@ async function flushAsync(turns = 10) {
 
 describe("mobile atomic account switch & stale refresh protection (#341)", () => {
   const originalAdapter = apiClient.defaults.adapter;
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let fetchSpy: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
 
   beforeEach(() => {
     harness.resetTree();
@@ -536,7 +536,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const { tokA, tokB } = seedTwoAccounts("user-a");
     const tokAFresh = `${makeJwt("user-a", "a@example.com")}-fresh`;
 
-    fetchSpy.mockImplementation(async (_input, init) => {
+    fetchSpy.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = String(init?.body ?? "");
       if (body.includes("refresh_token=rt-a")) {
         return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a-2" });
@@ -588,9 +588,13 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const tokBFresh = `${makeJwt("user-b", "b@example.com")}-fresh`;
 
     let resolveLateRefreshA!: (res: Response) => void;
+    let markLateRefreshAStarted!: () => void;
+    const lateRefreshAStarted = new Promise<void>((resolve) => {
+      markLateRefreshAStarted = resolve;
+    });
     let rtACalls = 0;
 
-    fetchSpy.mockImplementation(async (_input, init) => {
+    fetchSpy.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = String(init?.body ?? "");
       if (body.includes("refresh_token=rt-a")) {
         rtACalls += 1;
@@ -599,6 +603,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
         }
         return new Promise<Response>((resolve) => {
           resolveLateRefreshA = resolve;
+          markLateRefreshAStarted();
         });
       }
       if (body.includes("refresh_token=rt-b")) {
@@ -614,8 +619,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     // Start an active-account foreground refresh for Account A (will hang in flight).
     mocks.triggerAppState("background");
     mocks.triggerAppState("active");
-    await Promise.resolve();
-    await Promise.resolve();
+    await lateRefreshAStarted;
 
     // Switch to Account B while Account A's refresh is still in flight.
     const switchResult = await getAuth().switchAccount("user-b");
@@ -630,7 +634,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(patchApplied).toBe(false);
     await flushAsync();
 
-    // Account B MUST remain active with its own tokens intact.
+    // Account B MUST remain active with its own tokens intact, while A's rotated token is saved on A's record.
     expect(getAuth().user?.userId).toBe("user-b");
     expect(getAuth().token).toBe(tokBFresh);
     expect(mocks.secureStoreMap.get(MOBILE_ACCESS_TOKEN_KEY)).toBe(tokBFresh);
@@ -638,6 +642,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const storeAfter = parseMobileAccountStore(mocks.secureStoreMap.get(MOBILE_ACCOUNTS_STORE_KEY));
     expect(storeAfter.activeUserId).toBe("user-b");
     expect(storeAfter.accounts.find((a) => a.userId === "user-b")?.accessToken).toBe(tokBFresh);
+    expect(storeAfter.accounts.find((a) => a.userId === "user-a")?.refreshToken).toBe("rt-a-late");
   });
 
   it("drops a 401 retry when the active account changed while the request was in flight", async () => {
@@ -666,7 +671,10 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
       return { status: 200, statusText: "OK", headers: {}, config, data: {} };
     };
 
-    const reqPromise = apiClient.get("/api/v1/todos");
+    const reqRejected = apiClient.get("/api/v1/todos").then(
+      () => false,
+      () => true,
+    );
     await flushAsync(3);
 
     // Switch active account to user-b before the 401 arrives.
@@ -697,7 +705,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     );
 
     release401();
-    await expect(reqPromise).rejects.toBeTruthy();
+    expect(await reqRejected).toBe(true);
     expect(retried).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -707,7 +715,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const tokAFresh = `${makeJwt("user-a", "a@example.com")}-initial`;
     let rtACalls = 0;
 
-    fetchSpy.mockImplementation(async (_input, init) => {
+    fetchSpy.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = String(init?.body ?? "");
       if (body.includes("refresh_token=rt-a")) {
         rtACalls += 1;
@@ -759,6 +767,10 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     let activeId: string | null = "user-a";
     const committed: string[] = [];
     let releaseA!: (r: Response) => void;
+    let markAStarted!: () => void;
+    const aStarted = new Promise<void>((resolve) => {
+      markAStarted = resolve;
+    });
 
     const controller = createSessionRefreshController({
       store: {
@@ -776,11 +788,12 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
         committed.push(`${accountId}:${tokens.accessToken}`);
         return true;
       },
-      fetchImpl: (async (_url: string, init?: RequestInit) => {
+      fetchImpl: (async (_url: RequestInfo | URL, init?: RequestInit) => {
         const body = String(init?.body ?? "");
         if (body.includes("refresh_token=rt-a")) {
           return new Promise<Response>((resolve) => {
             releaseA = resolve;
+            markAStarted();
           });
         }
         return jsonResponse({ access_token: "b-fresh", refresh_token: "rt-b-fresh" });
@@ -788,7 +801,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     });
 
     const pA = controller.refresh("user-a");
-    await Promise.resolve();
+    await aStarted;
     activeId = "user-b";
 
     // Refresh for user-b must NOT coalesce onto user-a's inflight promise.
@@ -814,7 +827,7 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
   it("formats short account ids and wires UI await + error toast + keyboardShouldPersistTaps", () => {
     expect(formatShortAccountId(null)).toBe("none");
     expect(formatShortAccountId("user-1")).toBe("user-1");
-    expect(formatShortAccountId("user_mobile_e2e_2")).toBe("user_m...e2_2");
+    expect(formatShortAccountId("user_mobile_e2e_2")).toBe("user_m...2e_2");
 
     expect(settingsScreenSource).toContain('keyboardShouldPersistTaps="handled"');
     expect(settingsScreenSource).toContain("await switchAccount(acc.userId)");
