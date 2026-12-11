@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-11",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Expanded the What's New modal to fill more of the screen with balanced top and bottom spacing.",
+      },
+    ],
+  },
+  {
+    version: "v5.0.0",
     date: "2026-12-10",
     title: "What's new?",
     changes: [

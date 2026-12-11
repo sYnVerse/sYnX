@@ -5,23 +5,89 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { X, Sparkles } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 import { MOBILE_VERSION, MOBILE_CHANGELOG } from "../constants/changelog";
-import { sortChangelogItems } from "../shared/changelog";
+import { sortChangelogItems, type ReleaseNote } from "../shared/changelog";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
 import { MobileModal } from "./MobileModal";
+
+const OVERLAY_VERTICAL_PADDING = 16;
+const VIEWPORT_HEIGHT_RATIO = 0.8;
+
+export interface ChangelogModalLayoutInput {
+  windowHeight: number;
+  insetTop: number;
+  insetBottom: number;
+}
+
+export interface ChangelogModalLayout {
+  usableHeight: number;
+  maxHeight: number;
+  marginTop: number;
+  marginBottom: number;
+}
+
+/**
+ * Computes symmetric vertical sizing for the centered What's New modal within the
+ * safe-area viewport (respecting status bar and Android gesture / 3-button nav bar).
+ */
+export function getChangelogModalLayout({
+  windowHeight,
+  insetTop,
+  insetBottom,
+}: ChangelogModalLayoutInput): ChangelogModalLayout {
+  const safeTop = Math.max(0, insetTop);
+  const safeBottom = Math.max(0, insetBottom);
+  const safeWindowHeight = Math.max(0, windowHeight);
+
+  // MobileModal's centerOverlay applies `padding: 16` around centerContent.
+  // Adding extra outer margins only when an inset exceeds 16 keeps the card
+  // centered inside the safe viewport without stealing backdrop taps.
+  const marginTop = Math.max(0, safeTop - OVERLAY_VERTICAL_PADDING);
+  const marginBottom = Math.max(0, safeBottom - OVERLAY_VERTICAL_PADDING);
+  const effectiveTop = Math.max(OVERLAY_VERTICAL_PADDING, safeTop);
+  const effectiveBottom = Math.max(OVERLAY_VERTICAL_PADDING, safeBottom);
+
+  const usableHeight = Math.max(0, safeWindowHeight - safeTop - safeBottom);
+  const availableHeight = Math.max(0, safeWindowHeight - effectiveTop - effectiveBottom);
+  const maxHeight = Math.min(
+    availableHeight,
+    Math.round(usableHeight * VIEWPORT_HEIGHT_RATIO),
+  );
+
+  return {
+    usableHeight,
+    maxHeight,
+    marginTop,
+    marginBottom,
+  };
+}
 
 interface ChangelogModalProps {
   visible: boolean;
   onClose: () => void;
   onDismiss?: () => void;
+  releases?: readonly ReleaseNote[];
 }
 
-export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose, onDismiss }) => {
+export const ChangelogModal: React.FC<ChangelogModalProps> = ({
+  visible,
+  onClose,
+  onDismiss,
+  releases = MOBILE_CHANGELOG,
+}) => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const layout = getChangelogModalLayout({
+    windowHeight,
+    insetTop: insets.top,
+    insetBottom: insets.bottom,
+  });
 
   return (
     <MobileModal
@@ -30,117 +96,136 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose
       onDismiss={onDismiss}
       presentation="center"
       overlayColor="rgba(15, 23, 42, 0.75)"
-      contentStyle={styles.centerContent}
+      statusBarTranslucent
+      contentStyle={[
+        styles.centerContent,
+        {
+          maxHeight: layout.maxHeight,
+          marginTop: layout.marginTop,
+          marginBottom: layout.marginBottom,
+        },
+      ]}
     >
-        <SafeAreaView style={styles.safeContainer}>
-          <View style={[styles.modalCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
-            <View style={[styles.header, { borderBottomColor: theme.cardBorder }]}>
-              <View style={styles.headerLeft}>
+      <View
+        style={[
+          styles.modalCard,
+          {
+            backgroundColor: theme.cardBg,
+            borderColor: theme.cardBorder,
+            maxHeight: layout.maxHeight,
+          },
+        ]}
+      >
+        <View style={[styles.header, { borderBottomColor: theme.cardBorder }]}>
+          <View style={styles.headerLeft}>
+            <View
+              style={[
+                styles.iconCircle,
+                {
+                  backgroundColor: theme.badgeSuccessBg,
+                  borderColor: theme.badgeSuccessBorder,
+                },
+              ]}
+            >
+              <Sparkles size={18} color={theme.badgeSuccessFg} />
+            </View>
+            <View>
+              <View style={styles.titleRow}>
+                <Text style={[styles.title, { color: theme.textPrimary }]}>What&apos;s new?</Text>
                 <View
                   style={[
-                    styles.iconCircle,
+                    styles.versionBadge,
                     {
                       backgroundColor: theme.badgeSuccessBg,
                       borderColor: theme.badgeSuccessBorder,
                     },
                   ]}
                 >
-                  <Sparkles size={18} color={theme.badgeSuccessFg} />
-                </View>
-                <View>
-                  <View style={styles.titleRow}>
-                    <Text style={[styles.title, { color: theme.textPrimary }]}>What&apos;s new?</Text>
-                    <View
-                      style={[
-                        styles.versionBadge,
-                        {
-                          backgroundColor: theme.badgeSuccessBg,
-                          borderColor: theme.badgeSuccessBorder,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.versionBadgeText, { color: theme.badgeSuccessFg }]}>
-                        {MOBILE_VERSION}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-                    Latest features, fixes & improvements
+                  <Text style={[styles.versionBadgeText, { color: theme.badgeSuccessFg }]}>
+                    {MOBILE_VERSION}
                   </Text>
                 </View>
               </View>
-
-              <TouchableOpacity
-                style={styles.closeBtn}
-                onPress={onClose}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <X size={20} color={theme.textMuted} />
-              </TouchableOpacity>
+              <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+                Latest features, fixes & improvements
+              </Text>
             </View>
-
-            <ScrollView style={styles.scrollList} contentContainerStyle={{ paddingVertical: 12 }}>
-              {MOBILE_CHANGELOG.map((release) => (
-                <View key={release.version} style={styles.releaseSection}>
-                  <View style={[styles.releaseHeader, { borderBottomColor: theme.inputBorder }]}>
-                    <Text style={[styles.releaseVersion, { color: theme.badgeSuccessFg }]}>
-                      {release.version}
-                    </Text>
-                    {release.date && (
-                      <Text style={[styles.releaseDate, { color: theme.textMuted }]}>{release.date}</Text>
-                    )}
-                  </View>
-                  <View style={styles.itemsList}>
-                    {sortChangelogItems(release.changes).map((item, index) => {
-                      const isNew = item.type === "NEW";
-                      const isImpr = item.type === "IMPR";
-
-                      const badgeBg = isNew
-                        ? theme.badgeSuccessBg
-                        : isImpr
-                        ? theme.accentLight
-                        : "rgba(217, 119, 6, 0.15)";
-
-                      const badgeText = isNew
-                        ? theme.badgeSuccessFg
-                        : isImpr
-                        ? theme.accent
-                        : "#B45309";
-
-                      const badgeBorder = isNew
-                        ? theme.badgeSuccessBorder
-                        : isImpr
-                        ? theme.accent + "55"
-                        : "rgba(180, 83, 9, 0.35)";
-
-                      return (
-                        <View key={index} style={styles.changeItemRow}>
-                          <View
-                            style={[styles.tagBadge, { backgroundColor: badgeBg, borderColor: badgeBorder }]}
-                          >
-                            <Text style={[styles.tagText, { color: badgeText }]}>{item.type}</Text>
-                          </View>
-                          <Text style={[styles.changeText, { color: theme.textPrimary }]}>{item.text}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-
-            <TouchableOpacity
-              style={[styles.dismissBtn, { backgroundColor: theme.accent }]}
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Got it"
-            >
-              <Text style={styles.dismissBtnText}>Got it!</Text>
-            </TouchableOpacity>
           </View>
-        </SafeAreaView>
+
+          <TouchableOpacity
+            style={styles.closeBtn}
+            onPress={onClose}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <X size={20} color={theme.textMuted} />
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          style={styles.scrollList}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator
+        >
+          {releases.map((release) => (
+            <View key={release.version} style={styles.releaseSection}>
+              <View style={[styles.releaseHeader, { borderBottomColor: theme.inputBorder }]}>
+                <Text style={[styles.releaseVersion, { color: theme.badgeSuccessFg }]}>
+                  {release.version}
+                </Text>
+                {release.date && (
+                  <Text style={[styles.releaseDate, { color: theme.textMuted }]}>{release.date}</Text>
+                )}
+              </View>
+              <View style={styles.itemsList}>
+                {sortChangelogItems(release.changes).map((item, index) => {
+                  const isNew = item.type === "NEW";
+                  const isImpr = item.type === "IMPR";
+
+                  const badgeBg = isNew
+                    ? theme.badgeSuccessBg
+                    : isImpr
+                    ? theme.accentLight
+                    : "rgba(217, 119, 6, 0.15)";
+
+                  const badgeText = isNew
+                    ? theme.badgeSuccessFg
+                    : isImpr
+                    ? theme.accent
+                    : "#B45309";
+
+                  const badgeBorder = isNew
+                    ? theme.badgeSuccessBorder
+                    : isImpr
+                    ? theme.accent + "55"
+                    : "rgba(180, 83, 9, 0.35)";
+
+                  return (
+                    <View key={index} style={styles.changeItemRow}>
+                      <View
+                        style={[styles.tagBadge, { backgroundColor: badgeBg, borderColor: badgeBorder }]}
+                      >
+                        <Text style={[styles.tagText, { color: badgeText }]}>{item.type}</Text>
+                      </View>
+                      <Text style={[styles.changeText, { color: theme.textPrimary }]}>{item.text}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+
+        <TouchableOpacity
+          style={[styles.dismissBtn, { backgroundColor: theme.accent }]}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Got it"
+        >
+          <Text style={styles.dismissBtnText}>Got it!</Text>
+        </TouchableOpacity>
+      </View>
     </MobileModal>
   );
 };
@@ -148,18 +233,13 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ visible, onClose
 const styles = StyleSheet.create({
   centerContent: {
     maxWidth: 440,
-    maxHeight: "85%",
-  },
-  safeContainer: {
-    width: "100%",
-    flexShrink: 1,
   },
   modalCard: {
+    width: "100%",
     flexShrink: 1,
     borderRadius: 24,
     borderWidth: 1,
     padding: spacing.lg,
-    maxHeight: "82%",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.25,
@@ -167,6 +247,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   header: {
+    flexShrink: 0,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -218,7 +299,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   scrollList: {
+    flexShrink: 1,
+    flexGrow: 0,
     marginVertical: 4,
+  },
+  scrollContent: {
+    paddingVertical: 12,
   },
   releaseSection: {
     marginBottom: 16,
@@ -267,6 +353,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   dismissBtn: {
+    flexShrink: 0,
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",

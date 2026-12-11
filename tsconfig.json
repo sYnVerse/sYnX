@@ -42,6 +42,7 @@
     "test/mobile-list-archives.test.ts",
     "test/mobile-snooze-preferences.test.ts",
     "test/mobile-welcome-tutorial.test.ts",
+    "test/mobile-changelog-modal.test.ts",
     "test/mobile-changelog-seen.test.ts",
     "test/mobile-ota-toast-and-badge.test.ts",
     "test/mobile-device-id.test.ts",
