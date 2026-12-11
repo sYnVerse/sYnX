@@ -3,14 +3,19 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   apiClient,
   executeWithAccountAuth,
+  getActiveAccountId,
   resolveAccountRequestAuth,
   type AccountRequestAuth,
 } from "../api/client";
 import {
   REMINDER_NOTIFICATION_ID_PREFIX,
+  applySetCompletedLocal,
   extractSilentSyncPushData,
+  isRecurring,
+  reconcileOutboxOps,
   shouldCancelScheduledReminderOnSync,
   shouldDismissPresentedReminderOnSync,
+  type OutboxOp,
   type SilentSyncPushData,
   type SilentSyncReminderSnapshot,
   type TodoItem,
@@ -21,6 +26,7 @@ import {
   reconcileTasksWithNativeCalendar,
 } from "./calendar";
 import { getCachedListName } from "./listNames";
+import { readOfflineOutboxOps } from "./offlineOutbox";
 import { syncAllWidgets } from "./widgetSync";
 
 const SILENT_SYNC_FETCH_TIMEOUT_MS = 8000;
@@ -233,15 +239,127 @@ type PendingSyncEntry = {
 
 type ActiveSyncEntry = {
   revision: number;
+  queryClient?: QueryClient;
   currentPromise: Promise<boolean>;
   pending?: PendingSyncEntry;
 };
 
 const activeSyncByScope = new Map<string, ActiveSyncEntry>();
 
+function patchTodoInTodosList(
+  todos: readonly TodoItem[],
+  todoId: string,
+  updater: (item: TodoItem) => TodoItem
+): TodoItem[] {
+  return todos.map((item) => {
+    if (item.id === todoId) return updater(item);
+    if (item.subtasks?.some((sub) => sub.id === todoId)) {
+      return {
+        ...item,
+        subtasks: item.subtasks.map((sub) => (sub.id === todoId ? updater(sub) : sub)),
+      };
+    }
+    return item;
+  });
+}
+
+function applyPendingOutboxOpsToFetchedTodos(
+  todos: TodoItem[],
+  ops: readonly OutboxOp[],
+  opts: {
+    listId: string;
+    accountUserId?: string;
+    todoById: ReadonlyMap<string, TodoItem>;
+    cachedTodoIds?: ReadonlySet<string>;
+  }
+): TodoItem[] {
+  const scoped = ops.filter((op) => {
+    if (op.accountUserId && opts.accountUserId && op.accountUserId !== opts.accountUserId) {
+      return false;
+    }
+    if (op.listId) {
+      return op.listId === opts.listId;
+    }
+    return opts.todoById.has(op.todoId) || Boolean(opts.cachedTodoIds?.has(op.todoId));
+  });
+  if (scoped.length === 0) return todos;
+
+  let next = todos;
+  for (const op of reconcileOutboxOps(scoped)) {
+    next = patchTodoInTodosList(next, op.todoId, (item) => {
+      if (op.kind === "complete") {
+        if (
+          isRecurring(item.recurrence) &&
+          op.expectedReminderAt !== undefined &&
+          (item.reminderAt ?? null) !== (op.expectedReminderAt ?? null)
+        ) {
+          return item;
+        }
+        return applySetCompletedLocal(item, op.payload.completed).todo;
+      }
+      if (
+        op.expectedReminderAt !== undefined &&
+        (item.reminderAt ?? null) !== (op.expectedReminderAt ?? null)
+      ) {
+        return item;
+      }
+      return {
+        ...item,
+        reminderAt: op.payload.reminderAt,
+        reminderSent: false,
+      };
+    });
+  }
+  return next;
+}
+
+async function applySilentSyncQueryCacheUpdates(
+  queryClient: QueryClient,
+  ping: SilentSyncPushData,
+  resolvedAccountUserId: string | undefined,
+  fetched: SilentSyncFetchResult,
+  todoById: ReadonlyMap<string, TodoItem>
+): Promise<void> {
+  if (fetched.listRemoved) {
+    queryClient.removeQueries({ queryKey: ["todos", ping.listId] });
+    queryClient.removeQueries({ queryKey: ["active_list_todos_preview", ping.listId] });
+    queryClient.removeQueries({ queryKey: ["list_meta", ping.listId] });
+    queryClient.removeQueries({ queryKey: ["delete-requests", ping.listId] });
+  } else {
+    const cachedTodoIds = collectCachedTaskIdsForList(queryClient, ping.listId);
+    const outboxOps = await readOfflineOutboxOps().catch(() => []);
+    const effectiveAccountUserId =
+      ping.accountUserId ??
+      resolvedAccountUserId ??
+      (await getActiveAccountId().catch(() => null)) ??
+      undefined;
+    const todosForCache = applyPendingOutboxOpsToFetchedTodos(fetched.todos, outboxOps, {
+      listId: ping.listId,
+      accountUserId: effectiveAccountUserId,
+      todoById,
+      cachedTodoIds,
+    });
+
+    queryClient.setQueryData(["todos", ping.listId], todosForCache);
+    if (fetched.listMeta) {
+      queryClient.setQueryData(["list_meta", ping.listId], fetched.listMeta);
+    }
+    if (
+      queryClient.getQueryData(["active_list_todos_preview", ping.listId]) !== undefined
+    ) {
+      queryClient.setQueryData(["active_list_todos_preview", ping.listId], todosForCache);
+    }
+  }
+  syncListsQueryCaches(queryClient, ping.listId, {
+    removed: fetched.listRemoved,
+    listMeta: fetched.listMeta,
+  });
+  void queryClient.invalidateQueries({ queryKey: ["lists"] });
+}
+
 async function executeSilentSyncPing(
   ping: SilentSyncPushData,
-  queryClient?: QueryClient
+  getQueryClient: () => QueryClient | undefined
 ): Promise<boolean> {
   const accountAuth = await resolveAccountRequestAuth(ping.accountUserId);
   if (accountAuth.isNonActiveAccount && !accountAuth.headers?.Authorization) {
@@ -324,7 +442,7 @@ async function executeSilentSyncPing(
   }
 
   if (!accountAuth.isNonActiveAccount) {
-    const knownListTaskIds = collectCachedTaskIdsForList(queryClient, ping.listId);
+    const knownListTaskIds = collectCachedTaskIdsForList(getQueryClient(), ping.listId);
     await purgeDeletedListTasksFromNativeCalendar(
       ping.listId,
       fetched.listRemoved ? null : liveTaskIds,
@@ -332,40 +450,39 @@ async function executeSilentSyncPing(
     ).catch(() => 0);
 
     if (!fetched.listRemoved && fetched.todos.length > 0) {
-      await reconcileTasksWithNativeCalendar(fetched.todos, (id) =>
-        id === ping.listId && fetched.listMeta?.name
+      await reconcileTasksWithNativeCalendar(fetched.todos, (id) => {
+        const qc = getQueryClient();
+        return id === ping.listId && fetched.listMeta?.name
           ? fetched.listMeta.name
-          : queryClient
-            ? getCachedListName(queryClient, id)
-            : null
-      ).catch(() => 0);
+          : qc
+            ? getCachedListName(qc, id)
+            : null;
+      }).catch(() => 0);
     }
 
-    if (queryClient) {
-      if (fetched.listRemoved) {
-        queryClient.removeQueries({ queryKey: ["todos", ping.listId] });
-        queryClient.removeQueries({ queryKey: ["active_list_todos_preview", ping.listId] });
-        queryClient.removeQueries({ queryKey: ["list_meta", ping.listId] });
-        queryClient.removeQueries({ queryKey: ["delete-requests", ping.listId] });
-      } else {
-        queryClient.setQueryData(["todos", ping.listId], fetched.todos);
-        if (fetched.listMeta) {
-          queryClient.setQueryData(["list_meta", ping.listId], fetched.listMeta);
-        }
-        if (
-          queryClient.getQueryData(["active_list_todos_preview", ping.listId]) !== undefined
-        ) {
-          queryClient.setQueryData(["active_list_todos_preview", ping.listId], fetched.todos);
+    let appliedQueryClient: QueryClient | undefined;
+    while (true) {
+      const targetQueryClient = getQueryClient();
+      if (targetQueryClient && targetQueryClient !== appliedQueryClient) {
+        appliedQueryClient = targetQueryClient;
+        await applySilentSyncQueryCacheUpdates(
+          targetQueryClient,
+          ping,
+          accountAuth.accountUserId,
+          fetched,
+          todoById
+        );
+        await syncAllWidgets(targetQueryClient).catch(() => {});
+        continue;
+      }
+      if (!appliedQueryClient) {
+        await syncAllWidgets(undefined).catch(() => {});
+        if (getQueryClient()) {
+          continue;
         }
       }
-      syncListsQueryCaches(queryClient, ping.listId, {
-        removed: fetched.listRemoved,
-        listMeta: fetched.listMeta,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["lists"] });
+      break;
     }
-
-    await syncAllWidgets(queryClient).catch(() => {});
   }
 
   return true;
@@ -387,17 +504,24 @@ export async function handleSilentSyncPing(
   const scopeKey = `${ping.accountUserId ?? ""}::${ping.listId}`;
   const active = activeSyncByScope.get(scopeKey);
   if (active) {
-    // Coalesce duplicate foreground deliveries (e.g. NotificationReceivedListener + TaskManager
-    // firing for the exact same revision) while preserving one follow-up run for newer revisions.
-    if (ping.revision > 0 && active.revision >= ping.revision && !active.pending) {
+    if (queryClient) {
+      active.queryClient = queryClient;
+      if (active.pending) {
+        active.pending.queryClient = queryClient;
+      }
+    }
+    // Coalesce duplicate or stale versioned deliveries (e.g. NotificationReceivedListener +
+    // TaskManager firing for the same revision, or an older revision arriving out of order)
+    // without clobbering any queued follow-up (including a queued revision: 0 forced refresh).
+    if (ping.revision > 0 && active.revision >= ping.revision) {
       return active.currentPromise;
     }
     if (active.pending) {
-      if (ping.revision === 0 || ping.revision >= active.pending.ping.revision) {
+      if (
+        ping.revision > active.pending.ping.revision ||
+        (ping.revision === 0 && active.pending.ping.revision === 0)
+      ) {
         active.pending.ping = ping;
-      }
-      if (queryClient) {
-        active.pending.queryClient = queryClient;
       }
       return active.pending.promise;
     }
@@ -407,7 +531,7 @@ export async function handleSilentSyncPing(
     });
     active.pending = {
       ping,
-      queryClient,
+      queryClient: queryClient ?? active.queryClient,
       promise: pendingPromise,
       resolve: resolvePending,
     };
@@ -420,12 +544,12 @@ export async function handleSilentSyncPing(
   });
   const entry: ActiveSyncEntry = {
     revision: ping.revision,
+    queryClient,
     currentPromise: initialPromise,
   };
   activeSyncByScope.set(scopeKey, entry);
 
   let currentPing = ping;
-  let currentQueryClient = queryClient;
   let resolveCurrent = initialResolve;
 
   try {
@@ -433,7 +557,7 @@ export async function handleSilentSyncPing(
       entry.revision = currentPing.revision;
       let ok = false;
       try {
-        ok = await executeSilentSyncPing(currentPing, currentQueryClient);
+        ok = await executeSilentSyncPing(currentPing, () => entry.queryClient);
       } catch {
         ok = false;
       }
@@ -443,7 +567,7 @@ export async function handleSilentSyncPing(
       if (!nextPending) break;
       entry.pending = undefined;
       currentPing = nextPending.ping;
-      currentQueryClient = nextPending.queryClient;
+      entry.queryClient = nextPending.queryClient;
       resolveCurrent = nextPending.resolve;
       entry.revision = nextPending.ping.revision;
       entry.currentPromise = nextPending.promise;
