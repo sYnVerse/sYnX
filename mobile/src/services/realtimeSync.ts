@@ -253,12 +253,20 @@ export function createMobileRealtimeSyncController(
   };
 
   const refetchListQueries = async (listId: string) => {
+    const todosQueryBefore = options.queryClient
+      .getQueryCache()
+      .find({ queryKey: ["todos", listId], exact: true });
+    const hadActiveTodosObserver = Boolean(
+      todosQueryBefore && todosQueryBefore.getObserversCount() > 0 && todosQueryBefore.isActive()
+    );
     const todosBefore = options.queryClient.getQueryState(["todos", listId]);
     const metaBefore = options.queryClient.getQueryState(["list_meta", listId]);
     const prevTodosErrCount = todosBefore?.errorUpdateCount ?? 0;
     const prevMetaErrCount = metaBefore?.errorUpdateCount ?? 0;
     const prevTodosFailCount = todosBefore?.fetchFailureCount ?? 0;
     const prevMetaFailCount = metaBefore?.fetchFailureCount ?? 0;
+    const prevTodosDataUpdateCount = todosBefore?.dataUpdateCount ?? 0;
+    const prevTodosUpdatedAt = todosBefore?.dataUpdatedAt ?? 0;
 
     try {
       await Promise.all([
@@ -272,6 +280,12 @@ export function createMobileRealtimeSyncController(
     }
 
     if (disposed || currentListId !== listId) return;
+    const todosQueryAfter = options.queryClient
+      .getQueryCache()
+      .find({ queryKey: ["todos", listId], exact: true });
+    const hasActiveTodosObserver = Boolean(
+      todosQueryAfter && todosQueryAfter.getObserversCount() > 0 && todosQueryAfter.isActive()
+    );
     const todosAfter = options.queryClient.getQueryState(["todos", listId]);
     const metaAfter = options.queryClient.getQueryState(["list_meta", listId]);
     const todosFailed =
@@ -284,7 +298,20 @@ export function createMobileRealtimeSyncController(
       (metaAfter?.error != null &&
         ((metaAfter.errorUpdateCount ?? 0) > prevMetaErrCount ||
           (metaAfter.fetchFailureCount ?? 0) > prevMetaFailCount));
-    if (todosFailed || metaFailed) {
+    const todosRefetched = Boolean(
+      todosAfter &&
+        todosAfter.status === "success" &&
+        todosAfter.fetchStatus === "idle" &&
+        ((todosAfter.dataUpdateCount ?? 0) > prevTodosDataUpdateCount ||
+          (todosAfter.dataUpdatedAt ?? 0) > prevTodosUpdatedAt)
+    );
+    if (
+      !hadActiveTodosObserver ||
+      !hasActiveTodosObserver ||
+      todosFailed ||
+      metaFailed ||
+      !todosRefetched
+    ) {
       return;
     }
 
@@ -682,6 +709,8 @@ export function createMobileRealtimeSyncController(
         if (parsed.type === "session_revoked") {
           userCtrl.terminated = true;
           listCtrl.terminated = true;
+          userCtrl.downSinceMs = null;
+          listCtrl.downSinceMs = null;
           closeSocket(userCtrl);
           closeSocket(listCtrl);
           syncReconnectingIndicator();

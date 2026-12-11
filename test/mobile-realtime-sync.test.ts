@@ -240,7 +240,13 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
 
     const queryClient = new QueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    queryClient.setQueryData(["todos", "list-1"], []);
     queryClient.setQueryData(["list_meta", "list-1"], { id: "list-1", revision: 4 });
+    const unsubTodos = new QueryObserver(queryClient, {
+      queryKey: ["todos", "list-1"],
+      queryFn: async () => [],
+      staleTime: Infinity,
+    }).subscribe(() => {});
 
     const createdSockets: MockWebSocket[] = [];
     const onDrainOutbox = vi.fn(async () => []);
@@ -335,6 +341,7 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     expect(createdSockets).toHaveLength(4);
 
     ctrl.dispose();
+    unsubTodos();
   });
 
   it("closes both sockets on account switch and sign-out, verifies token owner, defers lastSeenRevision on failed refetch, and stops after 3-failure probe", async () => {
@@ -595,6 +602,132 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       expect(onSessionRevoked).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
+      ctrl.dispose();
+    }
+  });
+
+  it("does not advance lastSeenRevision without an active QueryObserver and closes both sockets on user-channel session_revoked", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["todos", "list-bg"], []);
+    queryClient.setQueryData(["list_meta", "list-bg"], { id: "list-bg", revision: 4 });
+
+    const createdSockets: MockWebSocket[] = [];
+    const onSessionRevoked = vi.fn();
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-obs",
+      getAccessToken: async () => "bearer-obs",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onSessionRevoked,
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-obs", listId: "list-bg" });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const listSock1 = createdSockets.find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      const userSock1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      listSock1.triggerOpen();
+      userSock1.triggerOpen();
+
+      // 1. No QueryObserver mounted -> query becomes invalidated, but lastSeenRevision MUST stay 4
+      listSock1.triggerMessage({ type: "connected", listId: "list-bg", revision: 7, catchUpNeeded: true });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(queryClient.getQueryState(["todos", "list-bg"])?.isInvalidated).toBe(true);
+
+      listSock1.triggerMessage({
+        type: "list_updated",
+        listId: "list-bg",
+        revision: 9,
+        actorClientId: "other-device",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+
+      listSock1.triggerClose(1006, "drop-no-obs");
+      await vi.advanceTimersByTimeAsync(2000);
+      const listSockAfterNoObs = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      expect(listSockAfterNoObs.url).toContain("lastSeenRevision=4");
+      listSockAfterNoObs.triggerOpen();
+
+      // 2. Disabled QueryObserver (enabled: false) -> still inactive, so lastSeenRevision stays 4
+      const disabledUnsub = new QueryObserver(queryClient, {
+        queryKey: ["todos", "list-bg"],
+        queryFn: async () => [],
+        enabled: false,
+      }).subscribe(() => {});
+      listSockAfterNoObs.triggerMessage({
+        type: "list_updated",
+        listId: "list-bg",
+        revision: 10,
+        actorClientId: "other-device",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      disabledUnsub();
+
+      listSockAfterNoObs.triggerClose(1006, "drop-disabled-obs");
+      await vi.advanceTimersByTimeAsync(2000);
+      const listSockAfterDisabled = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      expect(listSockAfterDisabled.url).toContain("lastSeenRevision=4");
+      listSockAfterDisabled.triggerOpen();
+
+      // 3. Active QueryObserver mounted and refetches cleanly -> lastSeenRevision advances to 11
+      const todosFetchSpy = vi.fn(async () => [{ id: "t1", listId: "list-bg", text: "Fresh" }]);
+      const activeUnsub = new QueryObserver(queryClient, {
+        queryKey: ["todos", "list-bg"],
+        queryFn: todosFetchSpy,
+        staleTime: Infinity,
+      }).subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      todosFetchSpy.mockClear();
+
+      listSockAfterDisabled.triggerMessage({
+        type: "list_updated",
+        listId: "list-bg",
+        revision: 11,
+        actorClientId: "other-device",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(todosFetchSpy).toHaveBeenCalledTimes(1);
+
+      listSockAfterDisabled.triggerClose(1006, "drop-active-obs");
+      await vi.advanceTimersByTimeAsync(2000);
+      const listSockAfterActive = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      expect(listSockAfterActive.url).toContain("lastSeenRevision=11");
+      listSockAfterActive.triggerOpen();
+      activeUnsub();
+
+      // 4. session_revoked on user channel closes BOTH user and list sockets and stops reconnecting
+      const socketsBeforeRevoke = createdSockets.length;
+      userSock1.triggerMessage({ type: "session_revoked" });
+      expect(userSock1.closedWith[0]?.code).toBe(1000);
+      expect(listSockAfterActive.closedWith[0]?.code).toBe(1000);
+      expect(onSessionRevoked).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(40_000);
+      ctrl.handleAppStateChange("background");
+      ctrl.handleAppStateChange("active");
+      expect(createdSockets).toHaveLength(socketsBeforeRevoke);
+    } finally {
       ctrl.dispose();
     }
   });
