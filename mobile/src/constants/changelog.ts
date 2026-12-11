@@ -8,6 +8,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: MOBILE_VERSION,
     date: "2026-12-11",
     title: "What's new?",
+    changes: [],
+  },
+  {
+    version: "v5.0.1",
+    date: "2026-12-11",
+    title: "What's new?",
     changes: [
       {
         type: "FIX",
