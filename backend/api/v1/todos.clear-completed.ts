@@ -7,6 +7,11 @@ import {
   logListActivity,
 } from "../../services/list-activity.server";
 import { requestOrPerformDelete } from "../../services/pending-deletes.server";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, context  }: ApiRouteArgs) {
   if (request.method !== "POST") {
@@ -32,7 +37,8 @@ export async function action({  request, context  }: ApiRouteArgs) {
     return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
   }
 
-  const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+  const cfCtx = getCloudflareContext(context).ctx;
+  const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
   const result = await requestOrPerformDelete(db, {
     listId,
     userId: user.userId,
@@ -70,6 +76,20 @@ export async function action({  request, context  }: ApiRouteArgs) {
           : undefined,
     });
     if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+    if (result.kind === "deleted" || result.deletedOwnCount || !result.alreadyExisted) {
+      broadcastListUpdate(cfCtx, env, {
+        listId,
+        ownerId: access.list?.owner_id,
+        shareMode: access.list?.share_mode,
+        actorClientId: getRequestClientId(request),
+        actorDeviceId: getRequestDeviceId(request),
+        reason: result.kind === "requested" ? "delete_requested" : "clear_completed",
+        ...(result.kind === "requested" && !result.alreadyExisted
+          ? { userEventType: "delete_requests_changed" }
+          : {}),
+      });
+    }
   }
 
   if (result.kind === "deleted") {

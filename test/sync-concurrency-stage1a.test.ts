@@ -1201,8 +1201,8 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     await manager.updateFields(parent.id, { reminderAt: updatedReminderAt }); // schedule edit v2 -> v3
     const revBeforeConflict = await getListRevision();
 
-    // Stale baseFields.reminderAt on recurring POST /completed returns 409 naming only reminderAt
-    // and leaves parent reminder, subtask completion, task_completions, and list revision untouched.
+    // Another device edited reminderAt without completing -> stale baseFields.reminderAt returns 409
+    // naming only reminderAt, leaving parent reminder, subtask completion, task_completions, and list revision untouched.
     const conflictRes = await todoCompletedAction({
       request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
         method: "POST",
@@ -1219,6 +1219,25 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
     expect(conflictRes.status).toBe(409);
     const conflictBody = (await conflictRes.json()) as { conflictingFields: string[] };
     expect(conflictBody.conflictingFields).toEqual(["reminderAt"]);
+    expect(await getListRevision()).toBe(revBeforeConflict);
+
+    // Recurrence changed on another device -> returns 409 naming recurrence.
+    const recurrenceConflictRes = await todoCompletedAction({
+      request: new Request(`https://example.com/api/v1/todos/${parent.id}/completed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: true,
+          baseFields: { completed: false, reminderAt: updatedReminderAt, recurrence: "weekly" },
+          opId: "recurring-stale-op-2",
+        }),
+      }),
+      params: { id: parent.id },
+      context: ctx,
+    });
+    expect(recurrenceConflictRes.status).toBe(409);
+    const recurrenceConflictBody = (await recurrenceConflictRes.json()) as { conflictingFields: string[] };
+    expect(recurrenceConflictBody.conflictingFields).toEqual(["recurrence"]);
     expect(await getListRevision()).toBe(revBeforeConflict);
 
     const rows = await manager.list();

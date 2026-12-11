@@ -13,6 +13,7 @@ import { useOptimisticField } from "./useOptimisticField";
 export interface SubtaskPromptState {
   todo: Todo;
   incompleteCount: number;
+  pendingDeleteCount?: number;
 }
 
 interface UseSubtaskCompletionPromptOptions {
@@ -83,8 +84,14 @@ export function useSubtaskCompletionPrompt({
       if (!shouldPromptSubtaskCompletion(todo, nextCompleted, candidates)) {
         return false;
       }
-      const incompleteCount = getIncompleteSubtasks(todo, candidates).length;
-      setPromptState({ todo, incompleteCount });
+      const incompleteSubtasks = getIncompleteSubtasks(todo, candidates);
+      const incompleteCount = incompleteSubtasks.length;
+      const pendingDeleteCount = incompleteSubtasks.filter((item) => item.pendingDelete).length;
+      setPromptState({
+        todo,
+        incompleteCount,
+        ...(pendingDeleteCount > 0 ? { pendingDeleteCount } : {}),
+      });
       return true;
     },
     [optimisticTodos, fetchers]
@@ -122,12 +129,22 @@ export function useSubtaskCompletionPrompt({
     setPromptState(null);
   }, []);
 
-  const promptForOpenSubtasks = useCallback((todo: Todo, openSubtaskCount: number) => {
-    setPromptState({
-      todo,
-      incompleteCount: Math.max(1, openSubtaskCount),
-    });
-  }, []);
+  const promptForOpenSubtasks = useCallback(
+    (todo: Todo, openSubtaskCount: number, pendingDeleteCount?: number) => {
+      const resolvedPendingDeleteCount =
+        typeof pendingDeleteCount === "number"
+          ? Math.max(0, pendingDeleteCount)
+          : getIncompleteSubtasks(todo, optimisticTodos).filter((item) => item.pendingDelete).length;
+      setPromptState({
+        todo,
+        incompleteCount: Math.max(1, openSubtaskCount),
+        ...(resolvedPendingDeleteCount > 0
+          ? { pendingDeleteCount: resolvedPendingDeleteCount }
+          : {}),
+      });
+    },
+    [optimisticTodos]
+  );
 
   return {
     optimisticTodos,

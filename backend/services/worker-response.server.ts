@@ -172,6 +172,19 @@ export function finalizeWorkerResponse(
 
   applyNativeUpdateHeaders(headers, nativeCheck);
 
+  if (response.status === 101) {
+    const responseWithSocket = response as Response & { webSocket?: WebSocket };
+    if (responseWithSocket.webSocket) {
+      return new Response(null, {
+        status: 101,
+        statusText: response.statusText,
+        headers,
+        webSocket: responseWithSocket.webSocket,
+      } as ResponseInit);
+    }
+    return response;
+  }
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

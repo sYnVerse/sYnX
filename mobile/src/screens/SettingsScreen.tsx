@@ -34,6 +34,7 @@ import {
   AlertTriangle,
   Archive,
 } from "lucide-react-native";
+import { confirmSignOutWithDraftWarning } from "../services/signOutConfirmation";
 import {
   checkForUpdate,
   getUpdateState,
@@ -207,6 +208,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
   const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState());
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [reloadingUpdate, setReloadingUpdate] = useState(false);
+  const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribeUpdateState(setUpdateState);
@@ -830,30 +832,42 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
 
   const confirmLogout = () => {
     triggerImpact();
-    Alert.alert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Log Out",
-        style: "destructive",
-        onPress: () => logout(),
+    void confirmSignOutWithDraftWarning({
+      userId: user?.userId,
+      onConfirm: () => logout(),
+      onNoDrafts: () => {
+        Alert.alert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Log Out",
+            style: "destructive",
+            onPress: () => logout(),
+          },
+        ]);
       },
-    ]);
+    });
   };
 
   const confirmLogoutAll = () => {
     triggerImpact();
-    Alert.alert(
-      "Sign out of all accounts?",
-      "All signed-in accounts on this device will be removed.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Sign Out All",
-          style: "destructive",
-          onPress: () => logoutAll(),
-        },
-      ],
-    );
+    void confirmSignOutWithDraftWarning({
+      all: true,
+      onConfirm: () => logoutAll(),
+      onNoDrafts: () => {
+        Alert.alert(
+          "Sign out of all accounts?",
+          "All signed-in accounts on this device will be removed.",
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Sign Out All",
+              style: "destructive",
+              onPress: () => logoutAll(),
+            },
+          ],
+        );
+      },
+    });
   };
 
   const handleAddAccountPress = () => {
@@ -911,6 +925,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
     <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
       contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
+      keyboardShouldPersistTaps="handled"
     >
       {/* Account */}
       <View style={styles.sectionHeader}>
@@ -1019,6 +1034,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
               : []
           ).map((acc) => {
             const isActive = acc.userId === user?.userId;
+            const isSwitching = switchingUserId === acc.userId;
             return (
               <TouchableOpacity
                 key={acc.userId}
@@ -1027,10 +1043,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
                     ? "settings-active-account-row"
                     : `settings-switch-account-${acc.userId}`
                 }
-                disabled={isActive}
-                onPress={() => {
+                disabled={isActive || switchingUserId !== null}
+                onPress={async () => {
+                  if (switchingUserId !== null) return;
                   triggerImpact();
-                  void switchAccount(acc.userId);
+                  setSwitchingUserId(acc.userId);
+                  try {
+                    const result = await switchAccount(acc.userId);
+                    if (!result.ok) {
+                      showError(result.message);
+                    }
+                  } catch (e) {
+                    showError(getErrorMessage(e, "Failed to switch accounts."));
+                  } finally {
+                    setSwitchingUserId(null);
+                  }
                 }}
                 style={[
                   styles.switcherRow,
@@ -1053,6 +1080,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
                   <View style={[styles.activeBadge, { backgroundColor: theme.accent }]}>
                     <Text style={styles.activeBadgeText}>Active</Text>
                   </View>
+                ) : isSwitching ? (
+                  <ActivityIndicator size="small" color={theme.accent} />
                 ) : (
                   <Text style={[styles.switchLabel, { color: theme.accent }]}>Switch</Text>
                 )}

@@ -21,14 +21,19 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
     );
   }
   if (err instanceof TodoNotFoundError) {
-    return Response.json({ error: err.message }, { status: 404 });
+    return Response.json({ error: err.message, code: "not_found" }, { status: 404 });
   }
   if (err instanceof CompletionAttributionError) {
     return Response.json({ error: err.message }, { status: 403 });
   }
   if (err instanceof OpenSubtasksError) {
     return Response.json(
-      { error: err.message, code: err.code, openSubtaskCount: err.openSubtaskCount },
+      {
+        error: err.message,
+        code: err.code,
+        openSubtaskCount: err.openSubtaskCount,
+        pendingDeleteCount: err.pendingDeleteCount,
+      },
       { status: 409 }
     );
   }

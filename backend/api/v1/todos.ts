@@ -18,6 +18,12 @@ import {
   pendingTaskDeleteIds,
 } from "../../services/pending-deletes.server";
 import { TASK_LIMIT_ERROR, taskTextError } from "@synx/shared/write-limits";
+import {
+  broadcastListUpdate,
+  broadcastUserEvent,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function loader({  request, context  }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
@@ -107,7 +113,9 @@ export async function action({  request, context  }: ApiRouteArgs) {
       user.userId
     );
 
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
+    const actorClientId = getRequestClientId(request);
     const logPromise = logListActivity(db, {
       listId: parsed.listId,
       taskId: todo.id,
@@ -128,6 +136,25 @@ export async function action({  request, context  }: ApiRouteArgs) {
       request,
       waitUntil,
     });
+
+    broadcastListUpdate(cfCtx, env, {
+      listId: parsed.listId,
+      revision: listRevision,
+      ownerId: access.list?.owner_id,
+      shareMode: access.list?.share_mode,
+      actorClientId,
+      actorDeviceId: getRequestDeviceId(request),
+      reason: "task_created",
+      pushUrgency: parsed.reminderAt != null ? "high" : "normal",
+    });
+    if (unarchivedList) {
+      broadcastUserEvent(cfCtx, env, user.userId, {
+        type: "list_archived",
+        listId: parsed.listId,
+        archived: false,
+        actorClientId,
+      });
+    }
 
     return Response.json({ success: true, todo, unarchivedList, listRevision }, { status: 201 });
   } catch (err: unknown) {

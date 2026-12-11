@@ -454,6 +454,16 @@ const mocks = vi.hoisted(() => {
 
   let authFailureHandler: (() => Promise<void>) | null = null;
 
+  const readMobileAccountStore = async () => {
+    const raw = secureStore.get("synx_accounts_store") ?? null;
+    if (!raw) return { activeUserId: null, accounts: [] };
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return { activeUserId: null, accounts: [] };
+    }
+  };
+
   const clientModule = {
     apiClient,
     TOKEN_KEY: "synx_access_token",
@@ -462,6 +472,30 @@ const mocks = vi.hoisted(() => {
     OPENAUTH_CLIENT_ID: "synx",
     OPENAUTH_TOKEN_ENDPOINT: "https://auth.christran.io/token",
     sessionRefresh,
+    getActiveAccountId: vi.fn(async () => (await readMobileAccountStore()).activeUserId ?? null),
+    refreshTargetAccountTokens: vi.fn(async (targetUserId: string) => ({
+      ok: true,
+      tokens: { accessToken: "refreshed", refreshToken: "refreshed-rt" },
+      rotatedRefreshToken: false,
+      accountId: targetUserId,
+    })),
+    readMobileAccountStore: vi.fn(readMobileAccountStore),
+    mutateMobileAccountStore: vi.fn(async (mutator: (s: any) => Promise<{ store: any; result: any }> | { store: any; result: any }) => {
+      const current = await readMobileAccountStore();
+      const { store: nextStore, result } = await mutator(current);
+      if (nextStore !== current) {
+        if (!nextStore?.accounts?.length) {
+          secureStore.delete("synx_accounts_store");
+        } else {
+          secureStore.set("synx_accounts_store", JSON.stringify(nextStore));
+        }
+      }
+      return result;
+    }),
+    buildSyncWsBaseUrl: vi.fn(() => "wss://api.test.local"),
+    getActiveBearerToken: vi.fn(async () => "tok-1"),
+    getMobileSyncClientId: vi.fn(() => "test-client-id"),
+    subscribeMobileNetworkStatus: vi.fn(() => () => {}),
     registerMobileSession: vi.fn(async () => null),
     revokeMobileSession: vi.fn(async () => {}),
     setAuthFailureHandler: vi.fn((fn: (() => Promise<void>) | null) => {
@@ -604,6 +638,10 @@ vi.mock("../mobile/src/services/signOutCleanup", () => ({
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncActiveList: vi.fn(async () => {}),
   syncPinnedList: vi.fn(async () => {}),
+  syncAllWidgets: vi.fn(async () => {}),
+}));
+vi.mock("../mobile/src/services/realtimeSync", () => ({
+  useMobileRealtimeSync: () => ({ syncStatusText: null }),
 }));
 vi.mock("../mobile/src/services/calendar", () => ({
   syncTaskToNativeCalendar: vi.fn(async () => null),

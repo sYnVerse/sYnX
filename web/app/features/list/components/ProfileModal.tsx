@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Await, href } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { getProfileLabel } from "~/profile-label";
+import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import { WebModal } from "~/components/WebModal";
 import { WEB_VERSION } from "~/constants/changelog";
 import type { WebAccountSummary } from "@synx/backend/services/account-vault.server";
@@ -124,6 +125,8 @@ export function ProfileModal({
   archiveSuggestionsEnabled = true,
   setArchiveSuggestionsEnabled,
 }: ProfileModalProps) {
+  const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
+    useSignOutConfirm(userId);
   const MAX_ACCOUNTS = 5;
   const activeSummary: WebAccountSummary = {
     userId,
@@ -140,7 +143,8 @@ export function ProfileModal({
       : [activeSummary];
 
   return (
-    <WebModal
+    <>
+      <WebModal
       open={isProfileOpen}
       onRequestClose={requestCloseProfile}
       layout="scroll"
@@ -660,7 +664,12 @@ export function ProfileModal({
 
           {isLoggedIn ? (
             <>
-              <form action={href("/logout")} method="post" className="w-full">
+              <form
+                action={href("/logout")}
+                method="post"
+                className="w-full"
+                onSubmit={(e) => handleSignOutSubmit(e)}
+              >
                 <button
                   type="submit"
                   data-testid="sign-out-btn"
@@ -676,7 +685,12 @@ export function ProfileModal({
                 </button>
               </form>
               {accountsList.length >= 2 && (
-                <form action={href("/logout")} method="post" className="w-full">
+                <form
+                  action={href("/logout")}
+                  method="post"
+                  className="w-full"
+                  onSubmit={(e) => handleSignOutSubmit(e, { all: true })}
+                >
                   <input type="hidden" name="all" value="true" />
                   <button
                     type="submit"
@@ -704,6 +718,12 @@ export function ProfileModal({
             </a>
           )}
         </div>
-    </WebModal>
+      </WebModal>
+      <SignOutConfirmModal
+        pendingSignOut={pendingSignOut}
+        onCancel={cancelSignOut}
+        onConfirm={confirmSignOut}
+      />
+    </>
   );
 }

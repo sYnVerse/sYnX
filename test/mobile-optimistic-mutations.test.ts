@@ -362,8 +362,9 @@ import {
   SLOW_MUTATION_THRESHOLD_MS,
   useSetTodoCompleted,
 } from "../mobile/src/hooks/useSetTodoCompleted";
+import { useStartTodo } from "../mobile/src/hooks/useStartTodo";
 import { useTaskMutations } from "../mobile/src/hooks/useTaskMutations";
-import type { TodoItem } from "../shared";
+import { UPDATED_ON_ANOTHER_DEVICE_MESSAGE, type TodoItem } from "../shared";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -501,12 +502,22 @@ describe("mobile optimistic update safeguards (#170)", () => {
     await flushAsync();
 
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
-    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(1, "/api/v1/todos/todo-1/completed", {
-      completed: true,
-    });
-    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(2, "/api/v1/todos/todo-1/completed", {
-      completed: false,
-    });
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/todos/todo-1/completed",
+      expect.objectContaining({
+        completed: true,
+        baseFields: { completed: false },
+      })
+    );
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/todos/todo-1/completed",
+      expect.objectContaining({
+        completed: false,
+        baseFields: { completed: false },
+      })
+    );
     expect(
       queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.find((t) => t.id === "todo-1")
         ?.completed
@@ -842,5 +853,116 @@ describe("mobile optimistic update safeguards (#170)", () => {
     expect(finalTask?.text).toBe("Confirmed Draft");
     expect(finalTask?.priority).toBe("medium");
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+  });
+
+  it("quick-tap 409 version_conflict patches serverTodo into cache and shows refreshed toast in useSetTodoCompleted and useStartTodo", async () => {
+    const mon = Date.UTC(2026, 11, 7, 9, 0, 0);
+    const tue = Date.UTC(2026, 11, 8, 9, 0, 0);
+    const repeatingTask: TodoItem = {
+      ...baseTask,
+      id: "todo-rep",
+      text: "Daily stretch",
+      recurrence: "daily",
+      reminderAt: mon,
+      version: 1,
+    };
+    queryClient.setQueryData(["todos", "list-1"], [repeatingTask]);
+
+    let startHook!: ReturnType<typeof useStartTodo>;
+    const StartProbe = () => {
+      startHook = useStartTodo("list-1");
+      return null;
+    };
+    harness.mount(() =>
+      harness.reactMock.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        harness.reactMock.createElement(StartProbe, null)
+      )
+    );
+
+    const refreshedServerTodo: TodoItem = {
+      ...repeatingTask,
+      reminderAt: tue,
+      version: 2,
+    };
+    const conflictErr: any = new Error("Conflict");
+    conflictErr.isAxiosError = true;
+    conflictErr.response = {
+      status: 409,
+      data: {
+        code: "version_conflict",
+        conflictingFields: ["reminderAt"],
+        todo: refreshedServerTodo,
+      },
+    };
+    mocks.apiClient.post.mockRejectedValueOnce(conflictErr);
+
+    startHook.toggleStartTodo(repeatingTask, Date.now());
+    await flushAsync();
+
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/todo-rep/start",
+      expect.objectContaining({
+        expectedReminderAt: mon,
+        baseFields: { startedAt: null, reminderAt: mon },
+      })
+    );
+    const afterStart = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0];
+    expect(afterStart?.reminderAt).toBe(tue);
+    expect(afterStart?.version).toBe(2);
+    expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+
+    // Same for useSetTodoCompleted 409 version_conflict
+    mocks.showToast.mockClear();
+    const completedHook = mountCompletedHook();
+    const serverUpdated: TodoItem = { ...refreshedServerTodo, version: 3, recurrence: "weekly" };
+    const completeConflictErr: any = new Error("Conflict");
+    completeConflictErr.isAxiosError = true;
+    completeConflictErr.response = {
+      status: 409,
+      data: {
+        code: "version_conflict",
+        conflictingFields: ["recurrence"],
+        todo: serverUpdated,
+      },
+    };
+    mocks.apiClient.post.mockRejectedValueOnce(completeConflictErr);
+
+    completedHook().setCompleted(refreshedServerTodo, true);
+    await flushAsync();
+
+    const afterComplete = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0];
+    expect(afterComplete?.recurrence).toBe("weekly");
+    expect(afterComplete?.version).toBe(3);
+    expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+  });
+
+  it("re-prompt on 409 open_subtasks uses server openSubtaskCount and pendingDeleteCount even when cache is stale", async () => {
+    // Local cache has only the parent (no subtasks cached yet)
+    const staleParent: TodoItem = { ...baseTask, id: "p-stale", text: "Stale parent" };
+    queryClient.setQueryData(["todos", "list-1"], [staleParent]);
+
+    const openSubtasksErr: any = new Error("Open subtasks");
+    openSubtasksErr.isAxiosError = true;
+    openSubtasksErr.response = {
+      status: 409,
+      data: {
+        code: "open_subtasks",
+        openSubtaskCount: 3,
+        pendingDeleteCount: 2,
+      },
+    };
+    mocks.apiClient.post.mockRejectedValueOnce(openSubtasksErr);
+    const alertSpy = vi.spyOn(mocks.reactNative.Alert, "alert");
+
+    const completedHook = mountCompletedHook();
+    completedHook().setCompleted(staleParent, true);
+    await flushAsync();
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    const [title, message] = alertSpy.mock.calls[0];
+    expect(title).toBe("Complete subtasks too?");
+    expect(message).toContain("3 incomplete subtasks, including 2 waiting for delete approval");
   });
 });

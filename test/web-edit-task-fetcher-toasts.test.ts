@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import editTaskModalSource from "../web/app/components/calendar/EditTaskModal.tsx?raw";
+import useEditTaskBatchSaveSource from "../web/app/features/list/hooks/useEditTaskBatchSave.ts?raw";
 import todoPageSource from "../web/app/features/list/TodoPage.tsx?raw";
 
 type MockFetcherState = {
@@ -92,84 +93,59 @@ describe("EditTaskModal page-level error toast surfacing", () => {
     useEditTaskFetcherToasts(onToast);
   }
 
-  it("subscribes to all 6 keyed EditTaskModal fetchers and surfaces settled server errors once", () => {
+  it("subscribes to the keyed EditTaskModal delete fetcher and surfaces settled server errors once", () => {
     const onToast = vi.fn();
     RenderToastHarness(onToast);
 
-    expect(Array.from(harness.fetcherStates.keys())).toEqual(
-      Object.values(EDIT_TASK_FETCHER_KEYS)
-    );
+    expect(Array.from(harness.fetcherStates.keys())).toEqual([
+      EDIT_TASK_FETCHER_KEYS.delete,
+    ]);
     expect(onToast).not.toHaveBeenCalled();
 
-    // Settling textFetcher with an error fires onToast once.
-    const textError = { error: "Couldn't save, change undone" };
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.text, { state: "idle", data: textError });
+    // Settling deleteFetcher with an error fires onToast once.
+    const deleteError = { error: "Task not found" };
+    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.delete, { state: "idle", data: deleteError });
     RenderToastHarness(onToast);
     expect(onToast).toHaveBeenCalledTimes(1);
-    expect(onToast).toHaveBeenCalledWith("Couldn't save, change undone");
+    expect(onToast).toHaveBeenCalledWith("Task not found");
 
     // Re-rendering with the same data reference does not duplicate the toast.
     RenderToastHarness(onToast);
     expect(onToast).toHaveBeenCalledTimes(1);
   });
 
-  it("surfaces parallel failures across multiple submitted fields even after modal unmount", () => {
-    const onToast = vi.fn();
-    RenderToastHarness(onToast);
-
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.priority, {
-      state: "idle",
-      data: { error: "Unauthorized access to list" },
-    });
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.duration, {
-      state: "idle",
-      data: { error: "Couldn't save, change undone" },
-    });
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.delete, {
-      state: "idle",
-      data: { error: "Task not found" },
-    });
-
-    RenderToastHarness(onToast);
-    expect(onToast).toHaveBeenCalledTimes(3);
-    expect(onToast).toHaveBeenNthCalledWith(1, "Unauthorized access to list");
-    expect(onToast).toHaveBeenNthCalledWith(2, "Couldn't save, change undone");
-    expect(onToast).toHaveBeenNthCalledWith(3, "Task not found");
-  });
-
   it("ignores in-flight fetchers, clean successes, and collaborator pending-approval notices", () => {
     const onToast = vi.fn();
     RenderToastHarness(onToast);
 
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.text, {
+    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.delete, {
       state: "submitting",
       data: { error: "Stale error while resubmitting" },
     });
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.reminder, {
+    RenderToastHarness(onToast);
+    expect(onToast).not.toHaveBeenCalled();
+
+    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.delete, {
       state: "idle",
       data: { success: true },
     });
-    harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.recurrence, {
-      state: "idle",
-      data: { success: true, guestLocalStorage: true },
-    });
+    RenderToastHarness(onToast);
+    expect(onToast).not.toHaveBeenCalled();
+
     harness.fetcherStates.set(EDIT_TASK_FETCHER_KEYS.delete, {
       state: "idle",
       data: { pendingApproval: true, message: "Delete request sent to list owner for approval" },
     });
-
     RenderToastHarness(onToast);
     expect(onToast).not.toHaveBeenCalled();
   });
 
-  it("wires EditTaskModal to shared EDIT_TASK_FETCHER_KEYS and mounts useEditTaskFetcherToasts in TodoPage", () => {
-    expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.text");
-    expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.priority");
-    expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.reminder");
-    expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.recurrence");
-    expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.duration");
+  it("wires EditTaskModal to delete key + batch save and mounts useEditTaskBatchSave and useEditTaskFetcherToasts in TodoPage", () => {
     expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.delete");
+    expect(editTaskModalSource).toContain("onBatchSave");
     expect(editTaskModalSource).toMatch(/handleSave[\s\S]*onClose\(\);/);
+    expect(useEditTaskBatchSaveSource).toContain("EDIT_TASK_BATCH_FETCHER_KEY");
     expect(todoPageSource).toContain("useEditTaskFetcherToasts(showToast);");
+    expect(todoPageSource).toContain("useEditTaskBatchSave(");
   });
 });

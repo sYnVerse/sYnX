@@ -4,12 +4,15 @@ import * as TaskManager from "expo-task-manager";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Linking, Platform } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
-import { apiClient, DEVICE_PUSH_TOKEN_KEY, getOrCreateDeviceId } from "../api/client";
 import {
-  MOBILE_ACCOUNTS_STORE_KEY,
-  parseMobileAccountStore,
-  type MobileAccountStore,
-} from "../shared/mobile-session";
+  apiClient,
+  DEVICE_PUSH_TOKEN_KEY,
+  executeWithAccountAuth,
+  getOrCreateDeviceId,
+  readMobileAccountStore,
+  resolveAccountRequestAuth,
+  type AccountRequestAuth,
+} from "../api/client";
 import {
   SOFT_ASK_REASK_MS,
   evaluateSoftAskPolicy,
@@ -17,15 +20,15 @@ import {
   REMINDER_NOTIFICATION_CATEGORY,
   REMINDER_ACTION_COMPLETE,
   REMINDER_ACTION_SNOOZE,
+  SYNX_OFFLINE_OUTBOX_KEY,
+  SYNX_PENDING_NOTIFICATION_OPS_KEY,
   computeSnoozedReminderAt,
   reminderSnoozeDurationMs,
   reminderNotificationIdentifier,
   extractReminderNotificationActionPayload,
   extractNotificationTapTarget,
-  extractPendingNotificationOps,
-  reconcilePendingNotificationOps,
-  removeHandledNotificationOps,
-  classifyWidgetReplayError,
+  classifyOutboxReplayError,
+  fromPendingNotificationOp,
   applySetCompletedLocal,
   isRepeatingTaskRecurrence,
   shouldPromptSubtaskCompletion,
@@ -33,13 +36,16 @@ import {
   buildCompleteTaskDeepLink,
   extractSubtaskPromptNotificationTap,
   extractMobileUpdateNotificationTap,
+  extractSilentSyncPushData,
+  shouldSuppressNotificationForSilentSync,
   APP_UPDATE_NOTIFICATION_CHANNEL,
   type PushPermissionStatus,
-  type PendingNotificationOp,
   type TodoItem,
 } from "../shared";
-import { reconcileTasksWithNativeCalendar, syncTaskToNativeCalendar } from "./calendar";
+import { syncTaskToNativeCalendar } from "./calendar";
 import { getCachedListName } from "./listNames";
+import { drainOfflineOutbox, enqueueOfflineOutboxOp } from "./offlineOutbox";
+import { handleSilentSyncPing } from "./silentSync";
 import { readSnoozeMinutesForNotification } from "./snoozePreferences";
 import { notifyOpenSubtasksForTask } from "./subtaskPromptNotification";
 import { syncAllWidgets } from "./widgetSync";
@@ -51,21 +57,31 @@ import {
   requestNotificationNavigation,
 } from "./accountSwitchBridge";
 
-export { SOFT_ASK_REASK_MS };
+export { SOFT_ASK_REASK_MS, SYNX_OFFLINE_OUTBOX_KEY, SYNX_PENDING_NOTIFICATION_OPS_KEY };
 export type { PushPermissionStatus };
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (notification) => {
+    if (shouldSuppressNotificationForSilentSync(notification)) {
+      return {
+        shouldShowAlert: false,
+        shouldShowBanner: false,
+        shouldShowList: false,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      };
+    }
+    return {
+      shouldShowAlert: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    };
+  },
 });
 
 export const REMINDER_NOTIFICATION_TASK = "synx-reminder-notification-task";
-export const SYNX_PENDING_NOTIFICATION_OPS_KEY = "SYNX_PENDING_NOTIFICATION_OPS";
 
 const SOFT_ASK_DECLINED_AT_KEY = "SYNX_PUSH_SOFT_ASK_DECLINED_AT";
 const SOFT_ASK_REMINDER_NUDGED_KEY = "SYNX_PUSH_SOFT_ASK_REMINDER_NUDGED";
@@ -147,11 +163,10 @@ export async function getPushPermissionStatus(): Promise<PushPermissionStatus> {
   return mapped;
 }
 
-async function readSafeAccountStore(): Promise<MobileAccountStore | null> {
+async function readSafeAccountStore() {
   try {
-    const raw = await SecureStore.getItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
-    if (!raw) return null;
-    return parseMobileAccountStore(raw);
+    const store = await readMobileAccountStore();
+    return store.accounts.length > 0 || store.activeUserId ? store : null;
   } catch {
     return null;
   }
@@ -413,7 +428,13 @@ export async function scheduleLocalNotification(
   title: string,
   body: string,
   triggerTimestamp: number,
-  options?: { todoId?: string; listId?: string; recurrence?: string }
+  options?: {
+    todoId?: string;
+    listId?: string;
+    accountUserId?: string;
+    recurrence?: string;
+    expectedReminderAt?: number | null;
+  }
 ) {
   if (triggerTimestamp <= Date.now()) return;
   await ensureReminderNotificationCategory().catch(() => {});
@@ -428,7 +449,11 @@ export async function scheduleLocalNotification(
       data: {
         todoId,
         ...(options?.listId ? { listId: options.listId } : {}),
+        ...(options?.accountUserId ? { accountUserId: options.accountUserId } : {}),
         ...(options?.recurrence ? { recurrence: options.recurrence } : {}),
+        ...(options?.expectedReminderAt !== undefined
+          ? { expectedReminderAt: options.expectedReminderAt }
+          : {}),
         title,
         message: body,
         categoryId: REMINDER_NOTIFICATION_CATEGORY,
@@ -448,15 +473,6 @@ export async function cancelLocalNotification(id: string) {
 
 const ACTION_DEDUP_WINDOW_MS = 2000;
 const handledActionKeys = new Map<string, number>();
-let notificationQueueLock: Promise<unknown> = Promise.resolve();
-let isDrainingNotificationOps = false;
-let drainNotificationOpsRequestedWhileBusy = false;
-
-function withNotificationQueueLock<T>(work: () => Promise<T>): Promise<T> {
-  const run = notificationQueueLock.then(work, work);
-  notificationQueueLock = run.catch(() => undefined);
-  return run;
-}
 
 /** Testing helper to clear in-memory deduplication state between runs. */
 export function resetNotificationActionDedupForTests(): void {
@@ -605,43 +621,6 @@ type ServerLookupResult =
   | { status: "missing" }
   | { status: "failed" };
 
-type AccountRequestAuth = {
-  headers?: { Authorization: string };
-  skipAuthRefresh?: boolean;
-  isNonActiveAccount: boolean;
-};
-
-function toAccountAxiosConfig(
-  auth: AccountRequestAuth,
-): { headers?: { Authorization: string }; skipAuthRefresh?: boolean } | undefined {
-  if (!auth.skipAuthRefresh && !auth.headers) return undefined;
-  return {
-    ...(auth.skipAuthRefresh ? { skipAuthRefresh: true } : {}),
-    ...(auth.headers ? { headers: auth.headers } : {}),
-  };
-}
-
-async function getRequestAuthConfigForAccount(
-  accountUserId?: string,
-): Promise<AccountRequestAuth> {
-  if (!accountUserId) {
-    return { isNonActiveAccount: false };
-  }
-  const store = await readSafeAccountStore();
-  if (!store || !store.activeUserId || store.activeUserId === accountUserId) {
-    return { isNonActiveAccount: false };
-  }
-  const match = store.accounts.find((a) => a.userId === accountUserId);
-  if (!match?.accessToken) {
-    return { isNonActiveAccount: true };
-  }
-  return {
-    headers: { Authorization: `Bearer ${match.accessToken}` },
-    skipAuthRefresh: true,
-    isNonActiveAccount: true,
-  };
-}
-
 /**
  * The task isn't saved on this phone, so ask the server for its list (the
  * task and its subtasks come back together). Gives up after a few seconds.
@@ -662,13 +641,15 @@ async function fetchTodoFromServer(
         reject(new Error("Timed out"));
       }, SERVER_LOOKUP_TIMEOUT_MS);
     });
+    const effectiveAuth: AccountRequestAuth = accountAuth ?? { isNonActiveAccount: false };
     const res = await Promise.race([
-      apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
-        timeout: SERVER_LOOKUP_TIMEOUT_MS,
-        ...(controller ? { signal: controller.signal } : {}),
-        ...(accountAuth?.skipAuthRefresh ? { skipAuthRefresh: true } : {}),
-        ...(accountAuth?.headers ? { headers: accountAuth.headers } : {}),
-      }),
+      executeWithAccountAuth(effectiveAuth, (extra) =>
+        apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+          timeout: SERVER_LOOKUP_TIMEOUT_MS,
+          ...(controller ? { signal: controller.signal } : {}),
+          ...(extra ?? {}),
+        })
+      ),
       timeout,
     ]);
     const todos = res?.data?.todos;
@@ -720,7 +701,7 @@ async function handleSubtaskPromptTap(
   if (tap.notificationId && typeof Notifications.dismissNotificationAsync === "function") {
     await Notifications.dismissNotificationAsync(tap.notificationId).catch(() => {});
   }
-  const accountAuth = await getRequestAuthConfigForAccount(tap.accountUserId);
+  const accountAuth = await resolveAccountRequestAuth(tap.accountUserId);
   if (accountAuth.isNonActiveAccount && tap.accountUserId) {
     await requestAccountSwitchForNotification(tap.accountUserId);
   }
@@ -765,32 +746,6 @@ function invalidateTodoCaches(queryClient: QueryClient | undefined, listId: stri
     queryClient.invalidateQueries({ queryKey: ["list_meta", listId], refetchType: "all" });
   }
   queryClient.invalidateQueries({ queryKey: ["lists"] });
-}
-
-async function readPendingNotificationOps(): Promise<PendingNotificationOp[]> {
-  try {
-    const raw = await AsyncStorage.getItem(SYNX_PENDING_NOTIFICATION_OPS_KEY);
-    if (!raw) return [];
-    return extractPendingNotificationOps(JSON.parse(raw));
-  } catch {
-    return [];
-  }
-}
-
-async function writePendingNotificationOps(ops: readonly PendingNotificationOp[]): Promise<void> {
-  if (ops.length === 0) {
-    await AsyncStorage.removeItem(SYNX_PENDING_NOTIFICATION_OPS_KEY);
-  } else {
-    await AsyncStorage.setItem(SYNX_PENDING_NOTIFICATION_OPS_KEY, JSON.stringify(ops));
-  }
-}
-
-async function queuePendingNotificationOp(op: PendingNotificationOp): Promise<void> {
-  await withNotificationQueueLock(async () => {
-    const existing = await readPendingNotificationOps();
-    const reconciled = reconcilePendingNotificationOps([...existing, op]);
-    await writePendingNotificationOps(reconciled);
-  });
 }
 
 async function dismissReminderUiAndScheduled(todoId: string, notificationId?: string): Promise<void> {
@@ -874,7 +829,7 @@ export async function handleReminderNotificationAction(
       "default_tap",
     );
     if (shouldDeduplicateAction(tapKey, Date.now())) return false;
-    const accountAuth = await getRequestAuthConfigForAccount(tapTarget.accountUserId);
+    const accountAuth = await resolveAccountRequestAuth(tapTarget.accountUserId);
     if (accountAuth.isNonActiveAccount && tapTarget.accountUserId) {
       await requestAccountSwitchForNotification(tapTarget.accountUserId);
     }
@@ -898,7 +853,7 @@ export async function handleReminderNotificationAction(
     return false;
   }
 
-  const accountAuth = await getRequestAuthConfigForAccount(payload.accountUserId);
+  const accountAuth = await resolveAccountRequestAuth(payload.accountUserId);
   const scopedQueryClient = accountAuth.isNonActiveAccount ? undefined : queryClient;
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
@@ -964,17 +919,11 @@ export async function handleReminderNotificationAction(
         completed: true,
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       };
-      const extraConfig = toAccountAxiosConfig(accountAuth);
-      const res = extraConfig
-        ? await apiClient.post(
-            `/api/v1/todos/${payload.todoId}/completed`,
-            completeBody,
-            extraConfig,
-          )
-        : await apiClient.post(
-            `/api/v1/todos/${payload.todoId}/completed`,
-            completeBody,
-          );
+      const res = await executeWithAccountAuth(accountAuth, (extra) =>
+        extra
+          ? apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody, extra)
+          : apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody)
+      );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       if (!accountAuth.isNonActiveAccount) {
         await applySyncedTodoSideEffects(updatedTodo, effectiveListId, scopedQueryClient);
@@ -983,7 +932,7 @@ export async function handleReminderNotificationAction(
       const responseData = (
         err as { response?: { status?: number; data?: { code?: string; openSubtaskCount?: number } } }
       )?.response;
-      const classification = classifyWidgetReplayError(
+      const classification = classifyOutboxReplayError(
         responseData?.status,
         responseData?.data?.code
       );
@@ -1005,15 +954,17 @@ export async function handleReminderNotificationAction(
         return true;
       }
       if (classification === "retry") {
-        await queuePendingNotificationOp({
-          kind: "complete",
-          todoId: payload.todoId,
-          ...(effectiveListId ? { listId: effectiveListId } : {}),
-          ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
-          completed: true,
-          at: now,
-          ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
-        });
+        await enqueueOfflineOutboxOp(
+          fromPendingNotificationOp({
+            kind: "complete",
+            todoId: payload.todoId,
+            ...(effectiveListId ? { listId: effectiveListId } : {}),
+            ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
+            completed: true,
+            at: now,
+            ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+          })
+        );
       }
     }
     return true;
@@ -1024,6 +975,12 @@ export async function handleReminderNotificationAction(
       await Notifications.dismissNotificationAsync(payload.notificationId).catch(() => {});
     }
     const cachedTodo = findTodoInQueryCaches(scopedQueryClient, payload.listId, payload.todoId);
+    const expectedReminderAt =
+      cachedTodo?.reminderAt !== undefined
+        ? cachedTodo.reminderAt
+        : payload.reminderAt !== undefined
+          ? payload.reminderAt
+          : undefined;
     const effectiveRecurrence = payload.recurrence ?? cachedTodo?.recurrence;
     const isRepeating = isRepeatingTaskRecurrence(effectiveRecurrence);
     const snoozeMinutes = await readSnoozeMinutesForNotification();
@@ -1037,7 +994,9 @@ export async function handleReminderNotificationAction(
       {
         todoId: payload.todoId,
         listId: payload.listId,
+        ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
         ...(effectiveRecurrence ? { recurrence: effectiveRecurrence } : {}),
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       }
     ).catch(() => {});
 
@@ -1056,27 +1015,31 @@ export async function handleReminderNotificationAction(
     }
 
     try {
-      const snoozeExtra = toAccountAxiosConfig(accountAuth);
-      const res = snoozeExtra
-        ? await apiClient.put(`/api/v1/todos/${payload.todoId}`, { reminderAt }, snoozeExtra)
-        : await apiClient.put(`/api/v1/todos/${payload.todoId}`, { reminderAt });
+      const res = await executeWithAccountAuth(accountAuth, (extra) =>
+        extra
+          ? apiClient.put(`/api/v1/todos/${payload.todoId}`, { reminderAt }, extra)
+          : apiClient.put(`/api/v1/todos/${payload.todoId}`, { reminderAt })
+      );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       if (!accountAuth.isNonActiveAccount) {
         await applySyncedTodoSideEffects(updatedTodo, payload.listId, scopedQueryClient);
       }
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
-      if (classifyWidgetReplayError(status) === "retry") {
-        await queuePendingNotificationOp({
-          kind: "snooze",
-          todoId: payload.todoId,
-          ...(payload.listId ? { listId: payload.listId } : {}),
-          ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
-          reminderAt,
-          ...(payload.title ? { title: payload.title } : {}),
-          ...(payload.body ? { body: payload.body } : {}),
-          at: now,
-        });
+      if (classifyOutboxReplayError(status) === "retry") {
+        await enqueueOfflineOutboxOp(
+          fromPendingNotificationOp({
+            kind: "snooze",
+            todoId: payload.todoId,
+            ...(payload.listId ? { listId: payload.listId } : {}),
+            ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
+            reminderAt,
+            ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+            ...(payload.title ? { title: payload.title } : {}),
+            ...(payload.body ? { body: payload.body } : {}),
+            at: now,
+          })
+        );
       }
     }
     return true;
@@ -1085,189 +1048,19 @@ export async function handleReminderNotificationAction(
   return false;
 }
 
-type ReplayOutcome = {
-  op: PendingNotificationOp;
-  status: "applied" | "open_subtasks" | "rejected" | "retry";
-  todo?: TodoItem;
-  openSubtaskCount?: number;
-};
-
-async function replayPendingNotificationOp(op: PendingNotificationOp): Promise<ReplayOutcome> {
-  const accountAuth = await getRequestAuthConfigForAccount(op.accountUserId);
-  const extraConfig = toAccountAxiosConfig(accountAuth);
-  try {
-    if (op.kind === "complete") {
-      if (op.listId) {
-        const fromServer = await fetchTodoFromServer(op.listId, op.todoId, accountAuth);
-        if (fromServer.status === "missing") {
-          return { op, status: "rejected" };
-        }
-        if (fromServer.status === "found") {
-          const { todo, listTodos } = fromServer.lookup;
-          if (!isRepeatingTaskRecurrence(todo.recurrence) && todo.completed) {
-            return { op, status: "applied", todo };
-          }
-          if (shouldPromptSubtaskCompletion(todo, true, listTodos)) {
-            return {
-              op,
-              status: "open_subtasks",
-              todo,
-              openSubtaskCount: getIncompleteSubtasks(todo, listTodos).length,
-            };
-          }
-        }
-      }
-      const completeBody = {
-        completed: true,
-        ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
-      };
-      const res = extraConfig
-        ? await apiClient.post(`/api/v1/todos/${op.todoId}/completed`, completeBody, extraConfig)
-        : await apiClient.post(`/api/v1/todos/${op.todoId}/completed`, completeBody);
-      return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
-    }
-
-    const res = extraConfig
-      ? await apiClient.put(`/api/v1/todos/${op.todoId}`, { reminderAt: op.reminderAt }, extraConfig)
-      : await apiClient.put(`/api/v1/todos/${op.todoId}`, { reminderAt: op.reminderAt });
-    let todo = res.data?.todo as TodoItem | undefined;
-    if (op.reminderAt <= Date.now()) {
-      try {
-        const marked = extraConfig
-          ? await apiClient.post(`/api/v1/todos/${op.todoId}/mark-reminder-sent`, undefined, extraConfig)
-          : await apiClient.post(`/api/v1/todos/${op.todoId}/mark-reminder-sent`);
-        if (marked.data?.todo) {
-          todo = marked.data.todo as TodoItem;
-        }
-      } catch {
-        // Non-fatal: snooze update already landed on the server.
-      }
-    }
-    return { op, status: "applied", todo };
-  } catch (err: unknown) {
-    const responseData = (
-      err as { response?: { status?: number; data?: { code?: string; openSubtaskCount?: number } } }
-    )?.response;
-    const classified = classifyWidgetReplayError(
-      responseData?.status,
-      responseData?.data?.code
-    );
-    if (classified === "open_subtasks") {
-      return {
-        op,
-        status: "open_subtasks",
-        openSubtaskCount:
-          typeof responseData?.data?.openSubtaskCount === "number"
-            ? responseData.data.openSubtaskCount
-            : undefined,
-      };
-    }
-    return { op, status: classified };
-  }
-}
-
 /**
- * Replays notification Complete / Snooze actions that were queued while offline.
+ * Replays notification Complete / Snooze actions that were queued while offline
+ * via the unified offline outbox (migrating legacy `SYNX_PENDING_NOTIFICATION_OPS`).
  */
 export async function drainAndReplayPendingNotificationOps(
   queryClient?: QueryClient
 ): Promise<void> {
-  if (isDrainingNotificationOps) {
-    drainNotificationOpsRequestedWhileBusy = true;
-    return;
-  }
-
-  isDrainingNotificationOps = true;
-  try {
-    do {
-      drainNotificationOpsRequestedWhileBusy = false;
-
-      const snapshot = await withNotificationQueueLock(() => readPendingNotificationOps());
-      if (snapshot.length === 0) continue;
-
-      const reconciled = reconcilePendingNotificationOps(snapshot);
-      const outcomes: ReplayOutcome[] = [];
-      for (const op of reconciled) {
-        outcomes.push(await replayPendingNotificationOp(op));
-      }
-
-      const handledTodoIds = new Set(
-        outcomes.filter((o) => o.status !== "retry").map((o) => o.op.todoId)
-      );
-      const handled = snapshot.filter((op) => handledTodoIds.has(op.todoId));
-
-      if (handled.length > 0) {
-        await withNotificationQueueLock(async () => {
-          const latest = await readPendingNotificationOps();
-          await writePendingNotificationOps(removeHandledNotificationOps(latest, handled));
-        });
-      }
-
-      const activeStore = await readSafeAccountStore();
-      const activeAccountId = activeStore?.activeUserId;
-      const isOutcomeForActive = (op: PendingNotificationOp) =>
-        !op.accountUserId || !activeAccountId || op.accountUserId === activeAccountId;
-
-      const appliedTodos: TodoItem[] = [];
-      const touchedListIds = new Set<string>();
-      const openSubtaskOutcomes: ReplayOutcome[] = [];
-      for (const outcome of outcomes) {
-        const forActive = isOutcomeForActive(outcome.op);
-        if (outcome.status === "open_subtasks") {
-          const listId = outcome.todo?.listId ?? outcome.op.listId;
-          if (forActive && listId) touchedListIds.add(listId);
-          openSubtaskOutcomes.push(outcome);
-          continue;
-        }
-        if (outcome.status !== "applied") continue;
-        const listId = outcome.todo?.listId ?? outcome.op.listId;
-        if (forActive && listId) touchedListIds.add(listId);
-        if (forActive && outcome.todo) {
-          appliedTodos.push(outcome.todo);
-          patchTodoInQueryCaches(queryClient, listId, outcome.todo.id, (item) => ({
-            ...item,
-            ...outcome.todo,
-            subtasks: item.subtasks,
-          }));
-        }
-      }
-
-      for (const listId of touchedListIds) {
-        invalidateTodoCaches(queryClient, listId);
-      }
-
-      if (appliedTodos.length > 0) {
-        await reconcileTasksWithNativeCalendar(
-          appliedTodos,
-          queryClient ? (listId) => getCachedListName(queryClient, listId) : undefined
-        ).catch(() => 0);
-      }
-      if (
-        outcomes.some(
-          (o) =>
-            isOutcomeForActive(o.op) &&
-            (o.status === "applied" || o.status === "open_subtasks"),
-        )
-      ) {
-        await syncAllWidgets(queryClient).catch(() => {});
-      }
-      for (const outcome of openSubtaskOutcomes) {
-        await notifyOpenSubtasksForTask({
-          todoId: outcome.op.todoId,
-          listId: outcome.todo?.listId ?? outcome.op.listId,
-          accountUserId: outcome.op.accountUserId,
-          taskText: outcome.todo?.text,
-          openCount: outcome.openSubtaskCount,
-          openInAppIfActive: isOutcomeForActive(outcome.op),
-        });
-      }
-    } while (drainNotificationOpsRequestedWhileBusy);
-  } catch (e) {
-    console.warn("[notifications] Error draining pending notification ops:", e);
-  } finally {
-    isDrainingNotificationOps = false;
-  }
+  await drainOfflineOutbox(queryClient, {
+    syncWidgets: () => syncAllWidgets(queryClient),
+  });
 }
+
+let activeServiceQueryClient: QueryClient | undefined;
 
 try {
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(
@@ -1276,7 +1069,14 @@ try {
       if (error || !data) {
         return Notifications.BackgroundNotificationTaskResult?.NoData;
       }
-      const handled = await handleReminderNotificationAction(data);
+      const silentPing = extractSilentSyncPushData(data);
+      if (silentPing) {
+        const synced = await handleSilentSyncPing(silentPing, activeServiceQueryClient);
+        return synced
+          ? Notifications.BackgroundNotificationTaskResult?.NewData
+          : Notifications.BackgroundNotificationTaskResult?.NoData;
+      }
+      const handled = await handleReminderNotificationAction(data, activeServiceQueryClient);
       return handled
         ? Notifications.BackgroundNotificationTaskResult?.NewData
         : Notifications.BackgroundNotificationTaskResult?.NoData;
@@ -1291,6 +1091,7 @@ try {
  * response listener, and foreground offline-queue replay.
  */
 export function startNotificationResponseService(queryClient: QueryClient): () => void {
+  activeServiceQueryClient = queryClient;
   ensureAndroidReminderChannel().catch(() => {});
   ensureReminderNotificationCategory().catch(() => {});
 
@@ -1299,6 +1100,20 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
   }
 
   drainAndReplayPendingNotificationOps(queryClient).catch(() => {});
+
+  let receivedSub: { remove?: () => void } | null = null;
+  try {
+    if (typeof Notifications.addNotificationReceivedListener === "function") {
+      receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+        const silentPing = extractSilentSyncPushData(notification);
+        if (silentPing) {
+          void handleSilentSyncPing(silentPing, queryClient);
+        }
+      });
+    }
+  } catch {
+    // Some test mocks omit addNotificationReceivedListener on the expo-notifications namespace.
+  }
 
   const responseSub =
     typeof Notifications.addNotificationResponseReceivedListener === "function"
@@ -1331,6 +1146,10 @@ export function startNotificationResponseService(queryClient: QueryClient): () =
   });
 
   return () => {
+    if (activeServiceQueryClient === queryClient) {
+      activeServiceQueryClient = undefined;
+    }
+    receivedSub?.remove?.();
     responseSub?.remove?.();
     appStateSub.remove();
   };

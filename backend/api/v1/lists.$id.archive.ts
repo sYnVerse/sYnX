@@ -5,6 +5,11 @@ import { getListAccess } from "../../services/api-helpers.server";
 import { archiveListForUser, unarchiveListForUser } from "../../services/list-archives.server";
 import { recordSharedListAccess } from "../../services/shared-lists.server";
 import { logListActivity } from "../../services/list-activity.server";
+import {
+  broadcastUserListArchiveChange,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 /**
  * POST /api/v1/lists/:id/archive — hides this list for the signed-in caller.
@@ -55,6 +60,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       });
       if (waitUntil) waitUntil(logPromise);
       else await logPromise;
+
+      broadcastUserListArchiveChange(cfCtx, env, {
+        userId: user.userId,
+        listId,
+        archived: true,
+        revision: Number(access.list.revision ?? 0),
+        actorClientId: getRequestClientId(request),
+        actorDeviceId: getRequestDeviceId(request),
+      });
     }
     return Response.json({ success: true, archived: true, archivedAt });
   }
@@ -72,6 +86,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     });
     if (waitUntil) waitUntil(logPromise);
     else await logPromise;
+
+    broadcastUserListArchiveChange(cfCtx, env, {
+      userId: user.userId,
+      listId,
+      archived: false,
+      revision: Number(access.list.revision ?? 0),
+      actorClientId: getRequestClientId(request),
+      actorDeviceId: getRequestDeviceId(request),
+    });
   }
   return Response.json({ success: true, archived: false, archivedAt: null });
 }

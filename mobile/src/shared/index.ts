@@ -437,6 +437,8 @@ export * from "./changelog";
 
 export * from "./deep-link";
 
+export * from "./draft-recovery";
+
 export * from "./list-archive";
 
 export * from "./list-permissions";
@@ -445,6 +447,8 @@ export * from "./mobile-ux";
 
 export * from "./mobile-version";
 
+export * from "./offline-outbox";
+
 export * from "./phone-carriers";
 
 export * from "./recurrence";
@@ -452,6 +456,8 @@ export * from "./recurrence";
 export * from "./reminder-notifications";
 
 export * from "./reminder-time";
+
+export * from "./sync-events";
 
 export * from "./task-sort";
 

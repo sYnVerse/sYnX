@@ -4,6 +4,7 @@ import { clearPersistedQueryCache } from "./storage";
 import { clearWidgetPreferences } from "./widgetPreferences";
 import { resetWidgetsLoggedOut } from "./widgetSync";
 import { clearSnoozePreferences } from "./snoozePreferences";
+import { clearRecoveredDraftsForUser } from "./recoveredDraftStorage";
 
 export interface ClearSignedOutDeviceOptions {
   keepPushTokenStored?: boolean;
@@ -37,5 +38,8 @@ export async function clearSignedOutDeviceData(
   await clearPersistedQueryCache();
   await clearWidgetPreferences();
   await clearSnoozePreferences();
+  await clearRecoveredDraftsForUser(
+    options?.allAccountsPush ? undefined : options?.signedOutUserId
+  );
   resetWidgetsLoggedOut();
 }

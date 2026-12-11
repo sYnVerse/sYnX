@@ -5,13 +5,19 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { getListAccess } from "../../services/api-helpers.server";
 import { TodoManager } from "../../services/to-do-manager";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
 
-  const db = getCloudflareContext(context).env.DB as D1Database;
+  const { env, ctx: cfCtx } = getCloudflareContext(context);
+  const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -59,6 +65,15 @@ export async function action({ request, context }: ApiRouteArgs) {
   );
   try {
     const todos = await todoManager.reorder(orderedIds, normalizedParentId);
+    broadcastListUpdate(cfCtx, env, {
+      listId,
+      ownerId: access.list.owner_id,
+      shareMode: access.list.share_mode,
+      actorClientId: getRequestClientId(request),
+      actorDeviceId: getRequestDeviceId(request),
+      reason: "tasks_reordered",
+      skipUserBroadcast: true,
+    });
     return Response.json({ success: true, todos });
   } catch (e) {
     return Response.json(

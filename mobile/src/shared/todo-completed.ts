@@ -4,6 +4,8 @@ import type { SubtaskCompletionAction } from "./index";
 
 /** Toast message shown when another device or queued offline op already completed this occurrence. */
 export const ALREADY_COMPLETED_OCCURRENCE_MESSAGE = "This occurrence was already completed.";
+/** Toast message shown when a quick-tap hits a real 409 conflict and refreshes from the server. */
+export const UPDATED_ON_ANOTHER_DEVICE_MESSAGE = "Updated on another device — refreshed";
 
 /** True when a task repeats on a schedule (not "none"). */
 export function isRecurring(recurrence?: string | null): boolean {
@@ -127,9 +129,9 @@ export type SubtaskPromptCandidate = {
 };
 
 /**
- * Returns incomplete, non-pending-delete subtasks belonging to `parent`,
- * combining `allTodos` (matching `parentId === parent.id`) and `parent.subtasks`
- * without duplicates.
+ * Returns incomplete subtasks belonging to `parent` (including subtasks waiting
+ * for delete approval, matching `TodoManager.setCompleted`), combining `allTodos`
+ * (matching `parentId === parent.id`) and `parent.subtasks` without duplicates.
  */
 export function getIncompleteSubtasks<
   T extends {
@@ -147,7 +149,7 @@ export function getIncompleteSubtasks<
     for (const item of items) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      if (!item.completed && !item.pendingDelete) {
+      if (!item.completed) {
         incomplete.push(item);
       }
     }
@@ -199,19 +201,36 @@ export function shouldPromptSubtaskCompletion<
 }
 
 /** Formats alert copy for completing or promoting incomplete subtasks. */
-export function formatSubtaskCompletionPrompt(incompleteCount: number): {
+export function formatSubtaskCompletionPrompt(
+  incompleteCount: number,
+  pendingDeleteCount = 0
+): {
   title: string;
   message: string;
   completeLabel: string;
   promoteLabel: string;
   cancelLabel: string;
 } {
+  const total = Math.max(1, incompleteCount);
+  const pending = Math.max(0, Math.min(total, pendingDeleteCount));
+  let message: string;
+  if (pending === 0) {
+    message =
+      total === 1
+        ? "This task has 1 incomplete subtask. Would you like to mark it complete too, or keep it open as a top-level task?"
+        : `This task has ${total} incomplete subtasks. Would you like to mark them complete too, or keep them open as top-level tasks?`;
+  } else if (pending >= total) {
+    message =
+      total === 1
+        ? "This task has 1 incomplete subtask waiting for delete approval. Would you like to mark it complete too, or keep it open as a top-level task?"
+        : `This task has ${total} incomplete subtasks waiting for delete approval. Would you like to mark them complete too, or keep them open as top-level tasks?`;
+  } else {
+    message = `This task has ${total} incomplete subtasks, including ${pending} waiting for delete approval. Would you like to mark them complete too, or keep them open as top-level tasks?`;
+  }
+
   return {
     title: "Complete subtasks too?",
-    message:
-      incompleteCount === 1
-        ? "This task has 1 incomplete subtask. Would you like to mark it complete too, or keep it open as a top-level task?"
-        : `This task has ${incompleteCount} incomplete subtasks. Would you like to mark them complete too, or keep them open as top-level tasks?`,
+    message,
     completeLabel: "Yes, complete all",
     promoteLabel: "No, keep open",
     cancelLabel: "Cancel",
@@ -251,7 +270,7 @@ export function applySetCompletedWithSubtasksLocal<
   const promotedIds = new Set<string>();
   if (parentBecameCompleted && subtaskAction === "promote") {
     for (const item of todos) {
-      if (item.parentId === id && !item.completed && !item.pendingDelete) {
+      if (item.parentId === id && !item.completed) {
         promotedIds.add(item.id);
       }
     }
@@ -278,12 +297,12 @@ export function applySetCompletedWithSubtasksLocal<
 
       if (parentBecameCompleted && subtaskAction === "complete" && item.subtasks) {
         nextSubtasks = item.subtasks.map((st) =>
-          !st.completed && !st.pendingDelete ? applySetCompletedLocal(st, true, timeZone).todo : st
+          !st.completed ? applySetCompletedLocal(st, true, timeZone).todo : st
         );
       } else if (parentBecameCompleted && subtaskAction === "promote" && item.subtasks) {
         const kept: T[] = [];
         for (const st of item.subtasks) {
-          if (!st.completed && !st.pendingDelete) {
+          if (!st.completed) {
             if (!promotedIds.has(st.id)) {
               promotedFromNested.push({ ...st, parentId: undefined });
             }
@@ -307,8 +326,7 @@ export function applySetCompletedWithSubtasksLocal<
       item.parentId === id &&
       parentBecameCompleted &&
       subtaskAction === "complete" &&
-      !item.completed &&
-      !item.pendingDelete
+      !item.completed
     ) {
       nextList.push(applySetCompletedLocal(item, true, timeZone).todo);
       continue;

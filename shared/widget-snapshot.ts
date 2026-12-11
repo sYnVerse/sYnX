@@ -187,9 +187,9 @@ export function buildListWidgetSnapshot(
   };
 }
 
-/** Open (not done, not pending delete) subtasks from the flat list or nested on the task. */
+/** Open (not done, including pending-delete) subtasks from the flat list or nested on the task. */
 function hasOpenWidgetSubtasks(task: TodoItem, flatSubtasks: readonly TodoItem[]): true | undefined {
-  const isOpen = (s: TodoItem) => !s.completed && !s.pendingDelete;
+  const isOpen = (s: TodoItem) => !s.completed;
   return flatSubtasks.some(isOpen) || (task.subtasks ?? []).some(isOpen) ? true : undefined;
 }
 

@@ -12,6 +12,11 @@ import * as v from "valibot";
 import { UpdateTodoSchema } from "@synx/shared";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   const env = getCloudflareContext(context).env;
@@ -95,7 +100,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       );
 
       if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
-        const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+        const cfCtx = getCloudflareContext(context).ctx;
+        const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
         const logPromise = logListActivity(db, {
           listId: todoRow.list_id,
           taskId: todoId,
@@ -107,6 +113,22 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           summary: textChanged ? trimmedText : undefined,
         });
         if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+        const reminderAffected =
+          reminderChanged ||
+          Boolean(
+            todoRow.reminder_at != null &&
+              (parsed.recurrence !== undefined || textChanged)
+          );
+        broadcastListUpdate(cfCtx, env, {
+          listId: todoRow.list_id,
+          ownerId: access.list?.owner_id,
+          shareMode: access.list?.share_mode,
+          actorClientId: getRequestClientId(request),
+          actorDeviceId: getRequestDeviceId(request),
+          reason: "task_edited",
+          pushUrgency: reminderAffected ? "high" : "normal",
+        });
       }
 
       return Response.json({ success: true, todo: updatedTodo });
@@ -119,7 +141,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   }
 
   if (request.method === "DELETE") {
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
     const result = await requestOrPerformDelete(db, {
       listId: todoRow.list_id,
       userId: user.userId,
@@ -146,6 +169,20 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
             : todoRow.text,
       });
       if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+      if (result.kind === "deleted" || !result.alreadyExisted) {
+        broadcastListUpdate(cfCtx, env, {
+          listId: todoRow.list_id,
+          ownerId: access.list?.owner_id,
+          shareMode: access.list?.share_mode,
+          actorClientId: getRequestClientId(request),
+          actorDeviceId: getRequestDeviceId(request),
+          reason: result.kind === "requested" ? "delete_requested" : "task_deleted",
+          pushUrgency:
+            result.kind === "deleted" && todoRow.reminder_at != null ? "high" : "normal",
+          ...(result.kind === "requested" ? { userEventType: "delete_requests_changed" } : {}),
+        });
+      }
     }
 
     if (result.kind === "deleted") {

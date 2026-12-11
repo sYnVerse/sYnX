@@ -9,6 +9,37 @@ export const MOBILE_SESSION_ID_KEY = "synx_session_id";
 export const MOBILE_ACCOUNTS_STORE_KEY = "synx_mobile_accounts_v1";
 export const MAX_MOBILE_ACCOUNTS = 5;
 
+/** Short non-sensitive account identifier for diagnostic logs. */
+export function formatShortAccountId(userId: string | null | undefined): string {
+  const trimmed = typeof userId === "string" ? userId.trim() : "";
+  if (!trimmed) return "none";
+  if (trimmed.length <= 12) return trimmed;
+  return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
+}
+
+/** Best-effort decode of JWT payload for mobile OAuth access tokens. */
+export function tryDecodeMobileJwtUser(
+  token: string,
+): { userId: string; email: string } | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const b64 = padded + "=".repeat(padLen);
+    if (typeof atob !== "function") return null;
+    const json = atob(b64);
+    const payload = JSON.parse(json) as Record<string, unknown>;
+    const props = (payload.properties as Record<string, unknown>) || payload;
+    const userId = String(props.id || props.sub || props.userId || "");
+    const email = String(props.email || "");
+    if (!userId && !email) return null;
+    return { userId: userId || email, email: email || userId };
+  } catch {
+    return null;
+  }
+}
+
 export interface StoredMobileAccount {
   userId: string;
   email: string;
@@ -284,14 +315,55 @@ export type RefreshFailureReason =
   | "invalid_grant"
   | "http_error"
   | "network"
-  | "malformed_response";
+  | "malformed_response"
+  | "stale_account";
 
 export type RefreshResult =
-  | { ok: true; tokens: TokenSet; rotatedRefreshToken: boolean }
-  | { ok: false; reason: RefreshFailureReason; status?: number };
+  | { ok: true; tokens: TokenSet; rotatedRefreshToken: boolean; accountId?: string | null }
+  | { ok: false; reason: RefreshFailureReason; status?: number; accountId?: string | null };
+
+export type SwitchAccountErrorCode =
+  | "account_not_found"
+  | "session_expired"
+  | "network"
+  | "refresh_failed"
+  | "storage_error";
+
+export type SwitchAccountResult =
+  | { ok: true; account: StoredMobileAccount }
+  | {
+      ok: false;
+      error: SwitchAccountErrorCode;
+      message: string;
+      reason?: RefreshFailureReason;
+    };
+
+export function mapRefreshFailureToSwitchError(
+  reason: RefreshFailureReason,
+): { error: SwitchAccountErrorCode; message: string; reason: RefreshFailureReason } {
+  if (reason === "invalid_grant" || reason === "no_refresh_token") {
+    return {
+      error: "session_expired",
+      message: "That account's session expired. Please sign in again.",
+      reason,
+    };
+  }
+  if (reason === "network") {
+    return {
+      error: "network",
+      message: "Couldn't switch accounts while offline. Check your connection and try again.",
+      reason,
+    };
+  }
+  return {
+    error: "refresh_failed",
+    message: "Couldn't switch accounts right now. Please try again.",
+    reason,
+  };
+}
 
 export type SessionRefreshController = {
-  refresh: () => Promise<RefreshResult>;
+  refresh: (expectedAccountId?: string | null) => Promise<RefreshResult>;
   /** Test/helper: whether a refresh is currently in flight. */
   isRefreshing: () => boolean;
 };
@@ -321,84 +393,197 @@ function parseTokenError(data: unknown, status: number): RefreshFailureReason {
   return "http_error";
 }
 
+export async function refreshTokenPair(options: {
+  refreshToken: string | null | undefined;
+  tokenEndpoint: string;
+  clientId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<RefreshResult> {
+  const refreshToken = options.refreshToken;
+  if (!refreshToken) {
+    return { ok: false, reason: "no_refresh_token" };
+  }
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let res: Response;
+  try {
+    res = await fetchImpl(options.tokenEndpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: options.clientId,
+        refresh_token: refreshToken,
+      }).toString(),
+    });
+  } catch {
+    return { ok: false, reason: "network" };
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    return { ok: false, reason: "malformed_response", status: res.status };
+  }
+
+  if (!res.ok) {
+    return { ok: false, reason: parseTokenError(data, res.status), status: res.status };
+  }
+
+  const accessToken =
+    data && typeof data === "object" && "access_token" in data
+      ? (data as { access_token: unknown }).access_token
+      : null;
+  if (typeof accessToken !== "string" || !accessToken) {
+    return { ok: false, reason: "malformed_response", status: res.status };
+  }
+
+  const nextRefresh =
+    data && typeof data === "object" && "refresh_token" in data
+      ? (data as { refresh_token: unknown }).refresh_token
+      : undefined;
+  const rotatedRefreshToken = typeof nextRefresh === "string" && nextRefresh.length > 0;
+
+  return {
+    ok: true,
+    tokens: {
+      accessToken,
+      refreshToken: rotatedRefreshToken ? nextRefresh : refreshToken,
+    },
+    rotatedRefreshToken,
+  };
+}
+
+export type AccountRefreshTokenLookup = {
+  active: boolean;
+  refreshToken: string | null;
+};
+
 export function createSessionRefreshController(options: {
   store: SessionTokenStore;
   tokenEndpoint: string;
   clientId: string;
   fetchImpl?: typeof fetch;
+  getAccountId?: () => Promise<string | null>;
+  getRefreshTokenForAccount?: (accountId: string | null) => Promise<AccountRefreshTokenLookup>;
+  commitTokens?: (
+    tokens: TokenSet,
+    rotatedRefreshToken: boolean,
+    accountId: string | null,
+  ) => Promise<boolean>;
 }): SessionRefreshController {
-  let inflight: Promise<RefreshResult> | null = null;
+  let inflight: {
+    accountId: string | null | undefined;
+    promise: Promise<RefreshResult>;
+  } | null = null;
 
-  async function performRefresh(): Promise<RefreshResult> {
-    const refreshToken = await options.store.getRefreshToken();
-    if (!refreshToken) {
-      return { ok: false, reason: "no_refresh_token" };
+  async function performRefresh(taggedAccountId: string | null | undefined): Promise<RefreshResult> {
+    const withAccount = <T extends RefreshResult>(result: T): T =>
+      taggedAccountId !== undefined ? { ...result, accountId: taggedAccountId } : result;
+
+    let refreshToken: string | null;
+    if (options.getRefreshTokenForAccount && taggedAccountId !== undefined) {
+      const lookup = await options.getRefreshTokenForAccount(taggedAccountId);
+      if (!lookup.active) {
+        return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+      }
+      refreshToken = lookup.refreshToken;
+    } else {
+      if (options.getAccountId && taggedAccountId !== undefined) {
+        const activeBefore = await options.getAccountId();
+        if (activeBefore !== taggedAccountId) {
+          return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+        }
+      }
+      refreshToken = await options.store.getRefreshToken();
     }
 
-    const fetchImpl = options.fetchImpl ?? fetch;
-    let res: Response;
-    try {
-      res = await fetchImpl(options.tokenEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: options.clientId,
-          refresh_token: refreshToken,
-        }).toString(),
-      });
-    } catch {
-      return { ok: false, reason: "network" };
+    const result = await refreshTokenPair({
+      refreshToken,
+      tokenEndpoint: options.tokenEndpoint,
+      clientId: options.clientId,
+      fetchImpl: options.fetchImpl,
+    });
+
+    if (!result.ok) {
+      if (options.getAccountId && taggedAccountId !== undefined) {
+        const activeAfter = await options.getAccountId();
+        if (activeAfter !== taggedAccountId) {
+          return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+        }
+      }
+      return withAccount(result);
     }
 
-    let data: unknown;
-    try {
-      data = await res.json();
-    } catch {
-      return { ok: false, reason: "malformed_response", status: res.status };
+    if (options.commitTokens) {
+      const committed = await options.commitTokens(
+        result.tokens,
+        result.rotatedRefreshToken,
+        taggedAccountId ?? null,
+      );
+      if (!committed) {
+        return { ok: false, reason: "stale_account", accountId: taggedAccountId ?? null };
+      }
+      return withAccount(result);
     }
 
-    if (!res.ok) {
-      return { ok: false, reason: parseTokenError(data, res.status), status: res.status };
+    if (options.getAccountId && taggedAccountId !== undefined) {
+      const activeAfter = await options.getAccountId();
+      if (activeAfter !== taggedAccountId) {
+        return { ok: false, reason: "stale_account", accountId: taggedAccountId };
+      }
     }
 
-    const accessToken =
-      data && typeof data === "object" && "access_token" in data
-        ? (data as { access_token: unknown }).access_token
-        : null;
-    if (typeof accessToken !== "string" || !accessToken) {
-      return { ok: false, reason: "malformed_response", status: res.status };
+    await options.store.setAccessToken(result.tokens.accessToken);
+    if (result.rotatedRefreshToken && result.tokens.refreshToken) {
+      await options.store.setRefreshToken(result.tokens.refreshToken);
     }
 
-    const nextRefresh =
-      data && typeof data === "object" && "refresh_token" in data
-        ? (data as { refresh_token: unknown }).refresh_token
-        : undefined;
-    const rotatedRefreshToken = typeof nextRefresh === "string" && nextRefresh.length > 0;
-
-    await options.store.setAccessToken(accessToken);
-    if (rotatedRefreshToken) {
-      await options.store.setRefreshToken(nextRefresh);
-    }
-
-    const storedRefresh = rotatedRefreshToken
-      ? nextRefresh
+    const storedRefresh = result.rotatedRefreshToken
+      ? result.tokens.refreshToken
       : await options.store.getRefreshToken();
 
-    return {
+    return withAccount({
       ok: true,
-      tokens: { accessToken, refreshToken: storedRefresh },
-      rotatedRefreshToken,
-    };
+      tokens: { accessToken: result.tokens.accessToken, refreshToken: storedRefresh },
+      rotatedRefreshToken: result.rotatedRefreshToken,
+    });
   }
 
-  async function refresh(): Promise<RefreshResult> {
-    if (!inflight) {
-      inflight = performRefresh().finally(() => {
-        inflight = null;
-      });
+  function refresh(expectedAccountId?: string | null): Promise<RefreshResult> {
+    if (expectedAccountId === undefined && !options.getAccountId) {
+      if (!inflight || inflight.accountId !== undefined) {
+        const promise = performRefresh(undefined).finally(() => {
+          if (inflight?.promise === promise) {
+            inflight = null;
+          }
+        });
+        inflight = { accountId: undefined, promise };
+      }
+      return inflight.promise;
     }
-    return inflight;
+
+    return (async () => {
+      const resolvedAccountId =
+        expectedAccountId !== undefined
+          ? expectedAccountId
+          : options.getAccountId
+            ? await options.getAccountId()
+            : undefined;
+
+      if (inflight && inflight.accountId === resolvedAccountId) {
+        return inflight.promise;
+      }
+
+      const promise = performRefresh(resolvedAccountId).finally(() => {
+        if (inflight?.promise === promise) {
+          inflight = null;
+        }
+      });
+      inflight = { accountId: resolvedAccountId, promise };
+      return promise;
+    })();
   }
 
   return {
