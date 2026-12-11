@@ -4,7 +4,7 @@ sYnX is a to-do list app for the web and Android. The web app is a React Router 
 
 Live at [synx.christran.io](https://synx.christran.io).
 
-[docs/screenshots/web-list.png]
+![sYnX web app: a list with priorities, reminders, durations, recurring tasks and subtasks](docs/screenshots/web-list.png)
 
 <table>
   <tr>
@@ -63,7 +63,7 @@ Live at [synx.christran.io](https://synx.christran.io).
 * Five color themes: Midnight Indigo (default), Emerald Forest, Sunset Rose, Cyberpunk Neon and Light Pastel.
 * A progress ring for each list, confetti when you finish the last task, and a What's New popup for each release.
 
-[docs/screenshots/web-calendar.png]
+![sYnX web app calendar view](docs/screenshots/web-calendar.png)
 
 For the Android app's extras, see [Mobile app](#mobile-app).
 
