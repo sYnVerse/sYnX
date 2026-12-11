@@ -267,6 +267,46 @@ describe("guest list cleanup", () => {
     }
   });
 
+  it("chunks closeListDeleted DO RPCs across multiple batches when deleting more than 10 expired guest lists", async () => {
+    const extraIds = Array.from({ length: 14 }, (_, idx) => `guest-batch-${idx + 1}`);
+    for (const id of extraIds) {
+      await insertList(id, GUEST, now - 2 * DAY_MS, 86400);
+    }
+
+    const closeCalls: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const doIdToName = new Map<string, string>();
+    const fakeNamespace = {
+      idFromName: (name: string) => {
+        doIdToName.set(name, name);
+        return name as unknown as DurableObjectId;
+      },
+      get: () => ({
+        closeListDeleted: vi.fn(async (listId: string) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          closeCalls.push(listId);
+          await Promise.resolve();
+          inFlight -= 1;
+        }),
+      }),
+    } as unknown as Env["LIST_SYNC_DO"];
+
+    const waitUntilCalls: Promise<unknown>[] = [];
+    const deleted = await deleteExpiredGuestLists(env.DB, now, {
+      env: { LIST_SYNC_DO: fakeNamespace },
+      ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
+    });
+
+    // 1 from beforeEach ("guest-expired") + 14 extra = 15 expired guest lists across 2 chunks (10 + 5)
+    expect(deleted).toBe(15);
+    await Promise.all(waitUntilCalls);
+
+    expect(maxInFlight).toBeLessThanOrEqual(10);
+    expect(closeCalls.sort()).toEqual(["guest-expired", ...extraIds].sort());
+  });
+
   it("migration 0002 deletes every guest-owned list and nothing else", async () => {
     const migration = env.TEST_MIGRATIONS.find((m) => m.name.startsWith("0002_"));
     expect(migration).toBeDefined();
