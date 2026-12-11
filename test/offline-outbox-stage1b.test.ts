@@ -920,4 +920,49 @@ describe("Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     const leftInQueue = await readOfflineOutboxOps();
     expect(leftInQueue.map((o) => o.opId)).toEqual(["s-1"]);
   });
+
+  it("leaves unexecuted ops queued when outcomes has missing entries from an early abort", async () => {
+    const op1: OutboxOp = {
+      opId: "partial-1",
+      kind: "complete",
+      todoId: "t-p1",
+      listId: "l-partial",
+      at: 1000,
+      payload: { completed: true, source: "notification" },
+    };
+    const op2: OutboxOp = {
+      opId: "partial-2",
+      kind: "complete",
+      todoId: "t-p2",
+      listId: "l-partial",
+      at: 1100,
+      payload: { completed: true, source: "notification" },
+    };
+    const op3: OutboxOp = {
+      opId: "partial-3",
+      kind: "snooze",
+      todoId: "t-p3",
+      listId: "l-partial",
+      at: 1200,
+      payload: { reminderAt: 9000 },
+    };
+
+    await enqueueOfflineOutboxOp(op1);
+    await enqueueOfflineOutboxOp(op2);
+    await enqueueOfflineOutboxOp(op3);
+
+    const outcomes = await drainOfflineOutbox(undefined, {
+      replayOp: async (op) => {
+        if (op.opId === "partial-1") {
+          return { op, status: "applied" };
+        }
+        // Simulate partial replay abort leaving outcomes[1] and outcomes[2] missing
+        return undefined;
+      },
+    });
+
+    expect(outcomes).toHaveLength(1);
+    const remaining = await readOfflineOutboxOps();
+    expect(remaining.map((o) => o.opId)).toEqual(["partial-2", "partial-3"]);
+  });
 });

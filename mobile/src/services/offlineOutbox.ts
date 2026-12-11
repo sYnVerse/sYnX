@@ -442,7 +442,10 @@ export async function reconcileOutboxOutcomes(
  */
 export async function drainOfflineOutbox(
   queryClient?: QueryClient,
-  options?: { syncWidgets?: () => Promise<void> }
+  options?: {
+    syncWidgets?: () => Promise<void>;
+    replayOp?: (op: OutboxOp) => Promise<OutboxReplayOutcome | undefined>;
+  }
 ): Promise<OutboxReplayOutcome[]> {
   if (isDrainingOutbox) {
     drainOutboxRequestedWhileBusy = true;
@@ -450,6 +453,7 @@ export async function drainOfflineOutbox(
   }
 
   const allOutcomes: OutboxReplayOutcome[] = [];
+  const replay = options?.replayOp ?? replayOutboxOp;
   isDrainingOutbox = true;
   try {
     do {
@@ -467,13 +471,19 @@ export async function drainOfflineOutbox(
       }
       const outcomes: OutboxReplayOutcome[] = [];
       try {
-        for (const op of reconciled) {
-          outcomes.push(await replayOutboxOp(op));
+        try {
+          for (const op of reconciled) {
+            const outcome = await replay(op);
+            if (!outcome) break;
+            outcomes.push(outcome);
+          }
+        } catch (err) {
+          console.warn("[offlineOutbox] Replay aborted early:", err);
         }
         allOutcomes.push(...outcomes);
 
         const handled = groups.flatMap((group, idx) =>
-          outcomes[idx]?.status !== "retry" ? group.sourceOps : []
+          outcomes[idx] != null && outcomes[idx].status !== "retry" ? group.sourceOps : []
         );
 
         if (handled.length > 0) {
