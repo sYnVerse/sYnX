@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { env } from "cloudflare:test";
+import { RouterContextProvider } from "react-router";
+import { handleApiRequest } from "../backend/api/router";
 import { getOptionalUser } from "../backend/services/auth.server";
+import { cloudflareContext } from "../backend/services/context.server";
 import {
   GUEST_REMINDER_DENIAL,
   GUEST_SHARED_LIST_INTENTS,
@@ -9,6 +12,7 @@ import {
   isGuestId,
   isListFull,
 } from "../backend/services/guest-access.server";
+import { SYNC_WS_CLOSE_NOT_FOUND } from "../shared/sync-events";
 import { MAX_TASK_TEXT_LENGTH, MAX_TASKS_PER_LIST, taskTextError } from "../shared/write-limits";
 
 const GUEST = "guest_0b6f3c1e-2d4a-4f5b-9c8d-7e6f5a4b3c2d";
@@ -138,6 +142,71 @@ describe("guest list cleanup", () => {
     expect(todos.results.map((t) => t.id)).toEqual(["user-task"]);
     const access = await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_list_access").first<{ n: number }>();
     expect(access?.n).toBe(0);
+  });
+
+  it("closes open list: ListSyncDO sockets with 4404 when expired guest lists are purged", async () => {
+    const connectGuestSocket = async (listId: string) => {
+      const provider = new RouterContextProvider();
+      provider.set(cloudflareContext, {
+        env: env as unknown as Env,
+        ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      });
+      const res = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
+          headers: { Upgrade: "websocket", Cookie: `guest_session=${GUEST}` },
+        }),
+        provider
+      );
+      expect(res?.status).toBe(101);
+      const ws = res?.webSocket;
+      if (!ws) throw new Error("Expected webSocket on 101 response");
+      const messages: string[] = [];
+      let closed: { code: number; reason: string } | null = null;
+      let resolveClose!: (info: { code: number; reason: string }) => void;
+      const closedPromise = new Promise<{ code: number; reason: string }>((resolve) => {
+        resolveClose = resolve;
+      });
+      ws.addEventListener("message", (ev) => {
+        messages.push(typeof ev.data === "string" ? ev.data : String(ev.data));
+      });
+      ws.addEventListener("close", (ev) => {
+        closed = { code: ev.code, reason: ev.reason };
+        resolveClose(closed);
+      });
+      ws.accept();
+      return { ws, messages, closedPromise, getClosed: () => closed };
+    };
+
+    const expiredSock = await connectGuestSocket("guest-expired");
+    const freshSock = await connectGuestSocket("guest-fresh");
+    try {
+      const waitUntilCalls: Promise<unknown>[] = [];
+      const deleted = await deleteExpiredGuestLists(env.DB, now, {
+        env: env as unknown as Env,
+        ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
+      });
+      expect(deleted).toBe(1);
+      await Promise.all(waitUntilCalls);
+
+      const closeInfo = await expiredSock.closedPromise;
+      expect(closeInfo.code).toBe(SYNC_WS_CLOSE_NOT_FOUND);
+      expect(expiredSock.messages.some((m) => m.includes('"list_deleted"') && m.includes("guest-expired"))).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 20));
+      expect(freshSock.getClosed()).toBeNull();
+    } finally {
+      try {
+        expiredSock.ws.close(1000, "cleanup");
+      } catch {
+        // Ignore already-closed socket
+      }
+      try {
+        freshSock.ws.close(1000, "cleanup");
+      } catch {
+        // Ignore already-closed socket
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
   });
 
   it("migration 0002 deletes every guest-owned list and nothing else", async () => {
