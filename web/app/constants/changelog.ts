@@ -1,8 +1,14 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.0.0";
+export const WEB_VERSION = "v7.1.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.1.0",
+    date: "2026-12-11",
+    title: "What's new?",
+    changes: [],
+  },
   {
     version: "v7.0.0",
     date: "2026-12-10",

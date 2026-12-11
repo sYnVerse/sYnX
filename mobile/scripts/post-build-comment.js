@@ -16,38 +16,30 @@
  *    environments without GitHub App keys.
  *
  * Artifact download lookup:
- * - `EXPO_TOKEN` (or `EXPO_ACCESS_TOKEN`) — provided by EAS Workflows to resolve
- *   direct `.apk` URLs (`artifacts.buildUrl`) via the Expo GraphQL API. Falls
- *   back to the Expo build page URL when unavailable or expired.
+ * - Derives per-build Cloudflare R2 APK URLs (`https://apk.christran.io/synx/...apk`)
+ *   from `BUILD_ID` + `APP_VERSION` (or `R2_APK_PUBLIC_BASE_URL` / `R2_APK_PREFIX`).
  * - Optional `BUILD_ARTIFACT_URL` / `MATCHED_BUILD_ARTIFACT_URL` overrides.
  *
  * Skips (without failing the workflow) when no credentials are configured.
  */
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const { fetchExpoBuildArtifactUrl, isValidHttpUrl } = require("./update-android-download-url");
+const { buildApkObjectKey, buildPublicApkUrl } = require("./r2-apk-storage");
+const { isValidHttpUrl } = require("./update-android-download-url");
 
 const DEFAULT_REPO = "sYnVerse/sYnX";
 const INVALID_PRIVATE_KEY_CODE = "INVALID_GITHUB_APP_PRIVATE_KEY";
-const EXPO_BUILDS = "https://expo.dev/accounts/chris-tran/projects/synx/builds";
 const GITHUB_API_BASE = "https://api.github.com";
 
-async function fetchBuildArtifactUrl(buildId, env = process.env, fetchImpl = globalThis.fetch) {
+function deriveR2ArtifactUrl(buildId, appVersion, env = process.env) {
   const normalizedBuildId = typeof buildId === "string" ? buildId.trim() : "";
-  if (!normalizedBuildId) return null;
-  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
-  if (!token) {
-    console.warn("EXPO_TOKEN not set; skipping direct artifact URL lookup.");
-    return null;
-  }
-  try {
-    return await fetchExpoBuildArtifactUrl(normalizedBuildId, env, fetchImpl);
-  } catch (err) {
-    console.warn(
-      `Could not resolve artifact URL: ${err instanceof Error ? err.message : String(err)}`
-    );
-    return null;
-  }
+  if (!normalizedBuildId) return "";
+  const objectKey = buildApkObjectKey({
+    appVersion: typeof appVersion === "string" ? appVersion.trim() : "",
+    buildId: normalizedBuildId,
+    prefix: env.R2_APK_PREFIX,
+  });
+  return buildPublicApkUrl(objectKey, env.R2_APK_PUBLIC_BASE_URL);
 }
 
 function githubHeaders(token, extra = {}) {
@@ -276,13 +268,12 @@ function parseUpdateRuntimeVersion(updatesJson) {
   return null;
 }
 
-function formatBasePreviewBuildLine(matchedBuildId, matchedBuildArtifactUrl, expoBuilds) {
-  const matchedPageUrl = matchedBuildId ? `${expoBuilds}/${matchedBuildId}` : null;
+function formatBasePreviewBuildLine(matchedBuildId, matchedBuildArtifactUrl) {
   if (matchedBuildId && matchedBuildArtifactUrl) {
-    return `- **Base Preview Build**: [${matchedBuildId.slice(0, 8)}](${matchedPageUrl}) ([Download APK](${matchedBuildArtifactUrl}))`;
+    return `- **Base Preview Build**: \`${matchedBuildId.slice(0, 8)}\` ([Download APK](${matchedBuildArtifactUrl}))`;
   }
   if (matchedBuildId) {
-    return `- **Base Preview Build**: [${matchedBuildId.slice(0, 8)}](${matchedPageUrl})`;
+    return `- **Base Preview Build**: \`${matchedBuildId.slice(0, 8)}\``;
   }
   if (matchedBuildArtifactUrl) {
     return `- **Base Preview Build**: [Download APK](${matchedBuildArtifactUrl})`;
@@ -291,7 +282,6 @@ function formatBasePreviewBuildLine(matchedBuildId, matchedBuildArtifactUrl, exp
 }
 
 function body(env = process.env, overrides = {}) {
-  const expoBuilds = EXPO_BUILDS;
   const {
     BUILD_ID,
     BUILD_STATUS,
@@ -308,6 +298,7 @@ function body(env = process.env, overrides = {}) {
     FINGERPRINT_HASH,
     MATCHED_RUNTIME_VERSION,
     MATCHED_BUILD_ID,
+    MATCHED_APP_VERSION,
     MATCHED_BUILD_ARTIFACT_URL,
   } = env;
 
@@ -318,11 +309,11 @@ function body(env = process.env, overrides = {}) {
   const buildArtifactUrl =
     typeof rawBuildArtifactUrl === "string" && isValidHttpUrl(rawBuildArtifactUrl)
       ? rawBuildArtifactUrl.trim()
-      : "";
+      : deriveR2ArtifactUrl(buildId, APP_VERSION, env);
   const matchedBuildArtifactUrl =
     typeof rawMatchedBuildArtifactUrl === "string" && isValidHttpUrl(rawMatchedBuildArtifactUrl)
       ? rawMatchedBuildArtifactUrl.trim()
-      : "";
+      : deriveR2ArtifactUrl(matchedBuildId, MATCHED_APP_VERSION || APP_VERSION, env);
 
   const publishedRuntime = parseUpdateRuntimeVersion(UPDATES_JSON);
   const expectedRuntime = MATCHED_RUNTIME_VERSION || FINGERPRINT_HASH || RUNTIME_VERSION;
@@ -331,8 +322,7 @@ function body(env = process.env, overrides = {}) {
 
   const basePreviewBuildLine = formatBasePreviewBuildLine(
     matchedBuildId,
-    matchedBuildArtifactUrl,
-    expoBuilds
+    matchedBuildArtifactUrl
   );
 
   // 1. Successful OTA update published
@@ -388,42 +378,30 @@ function body(env = process.env, overrides = {}) {
 
   // 3. Android APK build succeeded or failed
   const ok = BUILD_STATUS === "success" && Boolean(buildId);
-  const buildPageUrl = buildId ? `${expoBuilds}/${buildId}` : null;
-  const downloadUrl = buildArtifactUrl || buildPageUrl;
+  const downloadUrl = buildArtifactUrl || WORKFLOW_URL || null;
   const qrUrl = downloadUrl
     ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(downloadUrl)}`
     : null;
   const version = APP_VERSION ? `v${APP_VERSION}${APP_BUILD_VERSION ? ` (${APP_BUILD_VERSION})` : ""}` : "";
-  const linkLabel = buildArtifactUrl
-    ? "Download APK"
-    : "Open build page to install or download the APK";
 
   const lines = ok
     ? [
         `### 📱 Android preview build ready ${version}`.trim(),
         "",
-        `**[${linkLabel}](${downloadUrl})**`,
+        downloadUrl ? `**[Download APK](${downloadUrl})**` : null,
         "",
-        `![Scan to install APK](${qrUrl})`,
+        qrUrl ? `![Scan to install APK](${qrUrl})` : null,
         "",
         "Scan the QR code above or open the link on your Android device to install the APK.",
       ]
     : [
         `### ❌ Android preview build ${BUILD_STATUS || "failed"}`,
         "",
-        buildPageUrl ? `[Build logs](${buildPageUrl})` : null,
         WORKFLOW_URL ? `[Workflow run](${WORKFLOW_URL})` : null,
       ];
 
-  const hasSecondaryBuildLink = Boolean(ok && buildArtifactUrl && buildPageUrl);
-  if (hasSecondaryBuildLink) {
-    lines.push("", `- **Expo Build**: [${buildId.slice(0, 8)}](${buildPageUrl})`);
-  }
   if (runtimeVersion) {
-    if (!hasSecondaryBuildLink) {
-      lines.push("");
-    }
-    lines.push(`- Native Runtime Fingerprint: \`${runtimeVersion}\``);
+    lines.push("", `- Native Runtime Fingerprint: \`${runtimeVersion}\``);
   }
   if (commitShort) {
     lines.push("", `Commit \`${commitShort}\``);
@@ -451,9 +429,6 @@ async function main(env = process.env, deps = {}) {
     return;
   }
   const token = auth.token;
-  const resolveArtifact =
-    deps.resolveArtifactUrl ||
-    ((id, targetEnv) => fetchBuildArtifactUrl(id, targetEnv, fetchImpl));
   let buildArtifactUrl = env.BUILD_ARTIFACT_URL;
   if (
     env.BUILD_STATUS === "success" &&
@@ -461,7 +436,7 @@ async function main(env = process.env, deps = {}) {
     env.BUILD_ID.trim() &&
     !isValidHttpUrl(buildArtifactUrl)
   ) {
-    buildArtifactUrl = (await resolveArtifact(env.BUILD_ID, env)) || "";
+    buildArtifactUrl = deriveR2ArtifactUrl(env.BUILD_ID, env.APP_VERSION, env);
   }
   let matchedBuildArtifactUrl = env.MATCHED_BUILD_ARTIFACT_URL;
   if (
@@ -470,7 +445,11 @@ async function main(env = process.env, deps = {}) {
     env.MATCHED_BUILD_ID.trim() &&
     !isValidHttpUrl(matchedBuildArtifactUrl)
   ) {
-    matchedBuildArtifactUrl = (await resolveArtifact(env.MATCHED_BUILD_ID, env)) || "";
+    matchedBuildArtifactUrl = deriveR2ArtifactUrl(
+      env.MATCHED_BUILD_ID,
+      env.MATCHED_APP_VERSION || env.APP_VERSION,
+      env
+    );
   }
   const pulls = await gh(`/commits/${commitSha}/pulls`, {}, env, token, fetchImpl);
   const pr = pulls.find((p) => p.merged_at) || pulls[0];
@@ -519,7 +498,7 @@ module.exports = {
   main,
   gh,
   parseUpdateRuntimeVersion,
-  fetchBuildArtifactUrl,
+  deriveR2ArtifactUrl,
   normalizePrivateKey,
   loadPrivateKey,
   createAppJwt,

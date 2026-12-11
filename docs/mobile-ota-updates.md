@@ -421,3 +421,22 @@ flowchart LR
 
 ### Phase 5: First Live Production OTA Release
 - Verify live OTA rollout with staged percentage (`10%` → `100%`) using `eas update --rollout-percentage <N>` or `eas channel:rollout` and `eas update:edit`.
+
+---
+
+## 14. Production Setup: Cloudflare R2 Android APK Hosting
+
+Android preview APKs are mirrored from EAS to Cloudflare R2 so `/download/android`, PR comments, and native-build push notifications serve durable, non-expiring `https://apk.christran.io/synx/...apk` links.
+
+1. **Create the R2 bucket**:
+   - In the Cloudflare dashboard (R2), create bucket **`mobile-apk`** (matches `R2_APK_BUCKET` default).
+2. **Attach the custom domain**:
+   - Under `mobile-apk` → **Settings** → **Public access** → **Custom Domains**, connect **`apk.christran.io`** (matches `R2_APK_PUBLIC_BASE_URL` default) so `synx/<file>.apk` objects resolve at `https://apk.christran.io/synx/<file>.apk`.
+3. **Verify API token permissions**:
+   - Ensure the **`CLOUDFLARE_API_TOKEN`** secret configured in the EAS `preview` environment has **Workers R2 Storage: Edit** (R2 Object Read & Write) permission on the account, in addition to Workers Scripts Edit permission for updating `ANDROID_DOWNLOAD_URL`.
+4. **Run the one-time backfill**:
+   - Populate R2 with the latest unexpired finished Android `preview` APKs (retaining the newest `R2_APK_KEEP_COUNT`, default `2`) and prune older objects:
+     ```bash
+     EXPO_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... node mobile/scripts/r2-apk-storage.js --backfill
+     ```
+
