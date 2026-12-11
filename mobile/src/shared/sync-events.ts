@@ -116,6 +116,10 @@ export function parseLastSeenRevisionParam(raw: string | null | undefined): numb
   return parsed;
 }
 
+function nonEmptyTrimmedString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
 export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
   if (typeof raw !== "string") return null;
   if (raw === "pong") return null;
@@ -137,16 +141,16 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
       if (obj.channel === "user") {
         return { type: "connected", channel: "user" };
       }
+      const listId = nonEmptyTrimmedString(obj.listId);
       if (
-        typeof obj.listId === "string" &&
-        obj.listId.trim().length > 0 &&
+        listId &&
         typeof obj.revision === "number" &&
         Number.isInteger(obj.revision) &&
         obj.revision >= 0
       ) {
         return {
           type: "connected",
-          listId: obj.listId,
+          listId,
           revision: obj.revision,
           ...(typeof obj.catchUpNeeded === "boolean"
             ? { catchUpNeeded: obj.catchUpNeeded }
@@ -156,9 +160,9 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
       return null;
     }
     case "list_updated": {
+      const listId = nonEmptyTrimmedString(obj.listId);
       if (
-        typeof obj.listId !== "string" ||
-        obj.listId.trim().length === 0 ||
+        !listId ||
         typeof obj.revision !== "number" ||
         !Number.isInteger(obj.revision) ||
         obj.revision < 0
@@ -167,7 +171,7 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
       }
       return {
         type: "list_updated",
-        listId: obj.listId,
+        listId,
         revision: obj.revision,
         ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
           ? { actorClientId: obj.actorClientId }
@@ -175,43 +179,49 @@ export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
         ...(typeof obj.reason === "string" ? { reason: obj.reason } : {}),
       };
     }
-    case "list_deleted":
-      return typeof obj.listId === "string"
-        ? { type: "list_deleted", listId: obj.listId }
-        : null;
-    case "access_revoked":
-      return typeof obj.listId === "string"
-        ? { type: "access_revoked", listId: obj.listId }
-        : null;
-    case "lists_changed":
+    case "list_deleted": {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      return listId ? { type: "list_deleted", listId } : null;
+    }
+    case "access_revoked": {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      return listId ? { type: "access_revoked", listId } : null;
+    }
+    case "lists_changed": {
+      const listId = nonEmptyTrimmedString(obj.listId);
       return {
         type: "lists_changed",
-        ...(typeof obj.listId === "string" ? { listId: obj.listId } : {}),
+        ...(listId ? { listId } : {}),
         ...(typeof obj.reason === "string" ? { reason: obj.reason } : {}),
         ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
           ? { actorClientId: obj.actorClientId }
           : {}),
       };
-    case "delete_requests_changed":
+    }
+    case "delete_requests_changed": {
+      const listId = nonEmptyTrimmedString(obj.listId);
       return {
         type: "delete_requests_changed",
-        ...(typeof obj.listId === "string" ? { listId: obj.listId } : {}),
+        ...(listId ? { listId } : {}),
         ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
           ? { actorClientId: obj.actorClientId }
           : {}),
       };
-    case "list_archived":
-      if (typeof obj.listId !== "string" || typeof obj.archived !== "boolean") {
+    }
+    case "list_archived": {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      if (!listId || typeof obj.archived !== "boolean") {
         return null;
       }
       return {
         type: "list_archived",
-        listId: obj.listId,
+        listId,
         archived: obj.archived,
         ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
           ? { actorClientId: obj.actorClientId }
           : {}),
       };
+    }
     case "session_revoked":
       return { type: "session_revoked" };
     default:

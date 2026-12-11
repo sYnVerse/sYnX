@@ -213,7 +213,7 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       ).toBeNull();
       expect(
         parseSyncServerEvent(
-          JSON.stringify({ type: "list_updated", listId, revision: 6, actorClientId: "c1" })
+          JSON.stringify({ type: "list_updated", listId: `  ${listId}  `, revision: 6, actorClientId: "c1" })
         )
       ).toEqual({ type: "list_updated", listId, revision: 6, actorClientId: "c1" });
       expect(
@@ -332,6 +332,36 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         createProvider()
       );
       expect(revokedList?.status).toBe(401);
+
+      // Revoked Bearer token cannot bypass session check by sending an active synx_session_id cookie
+      const activeCookieSid = await createAuthSession(db, {
+        userId: ownerId,
+        source: "web",
+        accessToken: "tok-ws-active-cookie",
+      });
+      const revokedBearerWithCookieSync = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws", {
+          headers: {
+            Upgrade: "websocket",
+            Authorization: "Bearer tok-ws-revoked",
+            Cookie: `${AUTH_SESSION_ID_COOKIE}=${activeCookieSid}`,
+          },
+        }),
+        createProvider()
+      );
+      expect(revokedBearerWithCookieSync?.status).toBe(401);
+
+      const revokedBearerWithCookieList = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
+          headers: {
+            Upgrade: "websocket",
+            Authorization: "Bearer tok-ws-revoked",
+            Cookie: `${AUTH_SESSION_ID_COOKIE}=${activeCookieSid}`,
+          },
+        }),
+        createProvider()
+      );
+      expect(revokedBearerWithCookieList?.status).toBe(401);
 
       // Expired access token in auth_session_tokens also resolves non-active ("revoked") -> 401
       await createAuthSession(db, {

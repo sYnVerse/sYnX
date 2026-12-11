@@ -661,9 +661,11 @@ export async function resolveSyncUpgradeSession(
   token: string,
 ): Promise<{ ok: true; sessionId: string | null } | { ok: false; response: Response }> {
   const cookieSessionId = parseSessionIdCookie(request);
-  if (cookieSessionId || isLocalTestToken(token)) {
+  if (isLocalTestToken(token)) {
     return { ok: true, sessionId: cookieSessionId };
   }
+
+  const hasBearer = (request.headers.get("Authorization") || "").startsWith("Bearer ");
 
   try {
     const tokenSession = await checkAccessTokenSession(db, token);
@@ -672,8 +674,8 @@ export async function resolveSyncUpgradeSession(
     }
     if (tokenSession.status === "untracked") {
       // Legacy / pre-session-tracking tokens stay allowed without a sessionId binding,
-      // matching `verifyAccessToken` in this module.
-      return { ok: true, sessionId: null };
+      // matching `verifyAccessToken` in this module. Never let a cookie bypass Bearer auth.
+      return { ok: true, sessionId: hasBearer ? null : cookieSessionId };
     }
     return {
       ok: false,
