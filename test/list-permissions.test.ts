@@ -1,4 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
+import { env } from "cloudflare:test";
+import { RouterContextProvider } from "react-router";
+import { cloudflareContext } from "../backend/services/context.server";
+import { loader as listByIdLoader } from "../backend/api/v1/lists.$id";
 import {
   canDeleteTaskDirectly,
   canEditList,
@@ -164,5 +168,57 @@ describe("canDeleteTaskDirectly / isOwnTaskTree", () => {
     expect(isOwnTaskTree(tasks, "mine", null)).toBe(false);
     expect(isOwnTaskTree(tasks, "mine", "")).toBe(false);
     expect(isOwnTaskTree(tasks, "missing", me)).toBe(false);
+  });
+});
+
+describe("GET /api/v1/lists/:id private list auth responses (#355)", () => {
+  const privateListId = "priv-list-auth-355";
+
+  function makeContext() {
+    const ctx = new RouterContextProvider();
+    ctx.set(cloudflareContext, {
+      env: env as unknown as Env,
+      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+    });
+    return ctx;
+  }
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM lists WHERE id = ?").bind(privateListId).run();
+    await env.DB.prepare(
+      "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind(privateListId, "Private List", "owner-355", Date.now(), "private")
+      .run();
+  });
+
+  it("returns 401 when an invalid or expired Bearer token is sent for a private list", async () => {
+    const request = new Request(`https://example.com/api/v1/lists/${privateListId}`, {
+      headers: { Authorization: "Bearer expired-or-invalid-token" },
+    });
+    const response = await listByIdLoader({
+      request,
+      params: { id: privateListId },
+      context: makeContext(),
+    });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+  });
+
+  it("still returns 403 with requiresAuth: true when no Authorization header is sent", async () => {
+    const request = new Request(`https://example.com/api/v1/lists/${privateListId}`);
+    const response = await listByIdLoader({
+      request,
+      params: { id: privateListId },
+      context: makeContext(),
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "This list is private",
+      code: "PRIVATE_LIST",
+      requiresAuth: true,
+    });
   });
 });
