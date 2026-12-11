@@ -131,7 +131,7 @@ describe("mobile version API and download routes", () => {
   });
 
   describe("GET /download/android", () => {
-    it("redirects (302) to the Expo builds page by default", async () => {
+    it("returns 503 with Cache-Control: no-store when ANDROID_DOWNLOAD_URL is not configured", async () => {
       const request = new Request("https://synx.christran.io/download/android");
       const response = await downloadLoader({
         request,
@@ -139,14 +139,14 @@ describe("mobile version API and download routes", () => {
         params: {},
       } as any);
 
-      expect(response.status).toBe(302);
-      expect(response.headers.get("Location")).toContain("expo.dev");
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
     });
 
     it("redirects to the configured latest APK URL when ANDROID_DOWNLOAD_URL is set", async () => {
       const request = new Request("https://synx.christran.io/download/android");
       const context = createMockContext({
-        ANDROID_DOWNLOAD_URL: "https://expo.dev/artifacts/eas/latest-preview.apk",
+        ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.1.0-latest.apk",
       });
       const response = await downloadLoader({
         request,
@@ -156,7 +156,7 @@ describe("mobile version API and download routes", () => {
 
       expect(response.status).toBe(302);
       expect(response.headers.get("Location")).toBe(
-        "https://expo.dev/artifacts/eas/latest-preview.apk"
+        "https://apk.christran.io/synx/synx-5.1.0-latest.apk"
       );
     });
   });

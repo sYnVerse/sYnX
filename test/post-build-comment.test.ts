@@ -4,7 +4,7 @@ import {
   body,
   main,
   parseUpdateRuntimeVersion,
-  fetchBuildArtifactUrl,
+  deriveR2ArtifactUrl,
   normalizePrivateKey,
   loadPrivateKey,
   createAppJwt,
@@ -87,7 +87,9 @@ describe("post-build-comment script", () => {
       expect(output).toContain("- **Channel**: `preview`");
       expect(output).toContain("- **Runtime Version**: `96f181b3dda58a5e307683b2593458d40c72a86c`");
       expect(output).toContain("- **Update Group ID**: `grp-456-abc`");
-      expect(output).toContain("- **Base Preview Build**: [build-11](https://expo.dev/accounts/chris-tran/projects/synx/builds/build-111-222)");
+      expect(output).toContain(
+        "- **Base Preview Build**: `build-11` ([Download APK](https://apk.christran.io/synx/synx-build-11.apk))"
+      );
       expect(output).toContain(
         "Devices running the preview build will automatically receive this update on next app launch, or you can check immediately via **Settings > About & Release Notes > Check for updates**."
       );
@@ -138,7 +140,7 @@ describe("post-build-comment script", () => {
   });
 
   describe("body() - Native Android preview APK builds", () => {
-    it("formats successful APK build comment with direct link and embedded QR code", () => {
+    it("formats successful APK build comment with derived R2 link and embedded QR code", () => {
       const output = body({
         BUILD_ID: "bld-555-666",
         BUILD_STATUS: "success",
@@ -147,11 +149,10 @@ describe("post-build-comment script", () => {
         RUNTIME_VERSION: "native-runtime-abc",
         COMMIT_SHA: "fedcba0987654321",
       });
+      const expectedUrl = "https://apk.christran.io/synx/synx-3.7.0-bld-555-.apk";
 
       expect(output).toContain("### 📱 Android preview build ready v3.7.0 (45)");
-      expect(output).toContain(
-        "**[Open build page to install or download the APK](${buildUrl})**".replace("${buildUrl}", "https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-555-666")
-      );
+      expect(output).toContain(`**[Download APK](${expectedUrl})**`);
       expect(output).toContain("https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=");
       expect(output).toContain("![Scan to install APK](");
       expect(output).toContain("Scan the QR code above or open the link on your Android device to install the APK.");
@@ -159,7 +160,7 @@ describe("post-build-comment script", () => {
       expect(output).toContain("Commit `fedcba0`");
     });
 
-    it("formats failed APK build comment with build logs and workflow run URL", () => {
+    it("formats failed APK build comment with workflow run URL", () => {
       const output = body({
         BUILD_ID: "bld-fail-123",
         BUILD_STATUS: "errored",
@@ -169,14 +170,14 @@ describe("post-build-comment script", () => {
       });
 
       expect(output).toContain("### ❌ Android preview build errored");
-      expect(output).toContain("[Build logs](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-fail-123)");
+      expect(output).not.toContain("[Build logs]");
       expect(output).toContain("[Workflow run](https://expo.dev/workflows/wf-fail)");
       expect(output).toContain("- Native Runtime Fingerprint: `fp-fail`");
       expect(output).toContain("Commit `aaaa111`");
     });
 
-    it("uses direct APK artifact URL for link and QR code while keeping the Expo build page link when BUILD_ARTIFACT_URL is set", () => {
-      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
+    it("uses BUILD_ARTIFACT_URL override for link and QR code when set", () => {
+      const apkUrl = "https://apk.christran.io/synx/custom-override.apk";
       const output = body({
         BUILD_ID: "bld-555-666",
         BUILD_STATUS: "success",
@@ -189,12 +190,10 @@ describe("post-build-comment script", () => {
 
       expect(output).toContain(`**[Download APK](${apkUrl})**`);
       expect(output).toContain(encodeURIComponent(apkUrl));
-      expect(output).toContain(
-        "- **Expo Build**: [bld-555-](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-555-666)"
-      );
+      expect(output).not.toContain("Expo Build");
     });
 
-    it("falls back to Expo build page when BUILD_ARTIFACT_URL is whitespace or invalid", () => {
+    it("falls back to derived R2 URL when BUILD_ARTIFACT_URL is whitespace or invalid", () => {
       const output = body({
         BUILD_ID: "bld-555-666",
         BUILD_STATUS: "success",
@@ -202,15 +201,14 @@ describe("post-build-comment script", () => {
         APP_VERSION: "3.9.0",
         APP_BUILD_VERSION: "31",
       });
+      const expectedUrl = "https://apk.christran.io/synx/synx-3.9.0-bld-555-.apk";
 
-      expect(output).toContain(
-        "**[Open build page to install or download the APK](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-555-666)**"
-      );
-      expect(output).not.toContain("**[Download APK]");
+      expect(output).toContain(`**[Download APK](${expectedUrl})**`);
+      expect(output).not.toContain("expo.dev");
     });
 
-    it("includes both build page and direct APK download link for Base Preview Build in OTA comments when MATCHED_BUILD_ARTIFACT_URL is set", () => {
-      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
+    it("includes backticked build ID and direct APK download link for Base Preview Build in OTA comments when MATCHED_BUILD_ARTIFACT_URL is set", () => {
+      const apkUrl = "https://apk.christran.io/synx/synx-5.1.0-build-11.apk";
       const output = body({
         UPDATE_ID: "grp-456-abc",
         UPDATES_JSON: JSON.stringify([{ runtimeVersion: "rt-123" }]),
@@ -220,7 +218,7 @@ describe("post-build-comment script", () => {
       });
 
       expect(output).toContain(
-        `- **Base Preview Build**: [build-11](https://expo.dev/accounts/chris-tran/projects/synx/builds/build-111-222) ([Download APK](${apkUrl}))`
+        `- **Base Preview Build**: \`build-11\` ([Download APK](${apkUrl}))`
       );
     });
 
@@ -239,119 +237,33 @@ describe("post-build-comment script", () => {
     });
   });
 
-  describe("fetchBuildArtifactUrl", () => {
-    it("extracts artifacts.buildUrl from Expo GraphQL API", async () => {
-      const apkUrl = "https://expo.dev/artifacts/eas/SZmfWwdkEbW3qbWvEKQg5tD-bzcRjvpwbkCf9A1qgqM.apk";
-      const fetchMock = vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            data: {
-              builds: {
-                byId: {
-                  id: "bld-1",
-                  status: "FINISHED",
-                  expirationDate: new Date(Date.now() + 86_400_000).toISOString(),
-                  artifacts: { buildUrl: apkUrl },
-                },
-              },
-            },
-          }),
-          { status: 200 }
-        )
-      ) as unknown as typeof fetch;
-
-      await expect(
-        fetchBuildArtifactUrl("bld-1", { EXPO_TOKEN: "expo-tok" }, fetchMock)
-      ).resolves.toBe(apkUrl);
-      expect(fetchMock).toHaveBeenCalledWith(
-        "https://api.expo.dev/graphql",
-        expect.objectContaining({ method: "POST" })
+  describe("deriveR2ArtifactUrl", () => {
+    it("derives the default R2 APK URL from buildId and appVersion", () => {
+      expect(deriveR2ArtifactUrl("bld-1234567890", "5.1.0", {})).toBe(
+        "https://apk.christran.io/synx/synx-5.1.0-bld-1234.apk"
       );
     });
 
-    it("falls back to artifacts.applicationArchiveUrl when buildUrl is absent", async () => {
-      const apkUrl = "https://expo.dev/artifacts/eas/fallback-archive.apk";
-      const fetchMock = vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            data: {
-              builds: {
-                byId: {
-                  id: "bld-2",
-                  status: "FINISHED",
-                  artifacts: { applicationArchiveUrl: apkUrl },
-                },
-              },
-            },
-          }),
-          { status: 200 }
-        )
-      ) as unknown as typeof fetch;
-
-      await expect(
-        fetchBuildArtifactUrl("bld-2", { EXPO_ACCESS_TOKEN: "expo-tok" }, fetchMock)
-      ).resolves.toBe(apkUrl);
+    it("omits version segment when appVersion is empty", () => {
+      expect(deriveR2ArtifactUrl("bld-1234567890", "", {})).toBe(
+        "https://apk.christran.io/synx/synx-bld-1234.apk"
+      );
     });
 
-    it("returns null gracefully when build artifact is expired or not FINISHED", async () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const expiredFetch = vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            data: {
-              builds: {
-                byId: {
-                  id: "bld-old",
-                  status: "FINISHED",
-                  expirationDate: "2025-01-01T00:00:00.000Z",
-                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/expired.apk" },
-                },
-              },
-            },
-          }),
-          { status: 200 }
-        )
-      ) as unknown as typeof fetch;
-
-      await expect(
-        fetchBuildArtifactUrl("bld-old", { EXPO_TOKEN: "expo-tok" }, expiredFetch)
-      ).resolves.toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("expired"));
-
-      const unfinishedFetch = vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            data: {
-              builds: {
-                byId: {
-                  id: "bld-err",
-                  status: "ERRORED",
-                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/errored.apk" },
-                },
-              },
-            },
-          }),
-          { status: 200 }
-        )
-      ) as unknown as typeof fetch;
-
-      await expect(
-        fetchBuildArtifactUrl("bld-err", { EXPO_TOKEN: "expo-tok" }, unfinishedFetch)
-      ).resolves.toBeNull();
+    it("respects R2_APK_PUBLIC_BASE_URL and R2_APK_PREFIX overrides", () => {
+      expect(
+        deriveR2ArtifactUrl("bld-1234567890", "5.1.0", {
+          R2_APK_PUBLIC_BASE_URL: "https://cdn.example.com/",
+          R2_APK_PREFIX: "custom",
+        })
+      ).toBe("https://cdn.example.com/custom/synx-5.1.0-bld-1234.apk");
     });
 
-    it("returns null gracefully when EXPO_TOKEN is missing, buildId is empty, or GraphQL fails", async () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const fetchMock = vi.fn(async () => new Response("Internal Error", { status: 500 })) as unknown as typeof fetch;
-
-      await expect(fetchBuildArtifactUrl("", { EXPO_TOKEN: "expo-tok" }, fetchMock)).resolves.toBeNull();
-      await expect(fetchBuildArtifactUrl("bld-1", {}, fetchMock)).resolves.toBeNull();
-      expect(fetchMock).not.toHaveBeenCalled();
-
-      await expect(
-        fetchBuildArtifactUrl("bld-1", { EXPO_TOKEN: "expo-tok" }, fetchMock)
-      ).resolves.toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Could not resolve artifact URL"));
+    it("returns an empty string when buildId is missing or whitespace", () => {
+      expect(deriveR2ArtifactUrl("", "5.1.0", {})).toBe("");
+      expect(deriveR2ArtifactUrl("   ", "5.1.0", {})).toBe("");
+      expect(deriveR2ArtifactUrl(null as any, "5.1.0", {})).toBe("");
+      expect(deriveR2ArtifactUrl(undefined as any, "5.1.0", {})).toBe("");
     });
   });
 
@@ -704,28 +616,12 @@ describe("post-build-comment script", () => {
       ).rejects.toThrow(/401 Unauthorized/);
     });
 
-    it("resolves direct APK artifact URL via Expo GraphQL when main() comments on an APK build", async () => {
-      const apkUrl = "https://expo.dev/artifacts/eas/direct-preview-build.apk";
+    it("derives R2 APK artifact URL when main() comments on an APK build", async () => {
+      const expectedApkUrl = "https://apk.christran.io/synx/synx-4.1.0-bld-900.apk";
       let postedComment = "";
 
       const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url === "https://api.expo.dev/graphql") {
-          return new Response(
-            JSON.stringify({
-              data: {
-                builds: {
-                  byId: {
-                    id: "bld-900",
-                    status: "FINISHED",
-                    artifacts: { buildUrl: apkUrl },
-                  },
-                },
-              },
-            }),
-            { status: 200 }
-          );
-        }
         if (url === "https://api.github.com/repos/sYnVerse/sYnX/commits/deadbeef1234/pulls") {
           return new Response(JSON.stringify([{ number: 312, merged_at: null }]), { status: 200 });
         }
@@ -742,7 +638,6 @@ describe("post-build-comment script", () => {
       await main(
         {
           SYNX_GITHUB_COMMENT_TOKEN: "ghp_test",
-          EXPO_TOKEN: "expo_tok",
           COMMIT_SHA: "deadbeef1234",
           BUILD_ID: "bld-900",
           BUILD_STATUS: "success",
@@ -752,35 +647,17 @@ describe("post-build-comment script", () => {
         { fetchImpl: fetchMock }
       );
 
-      expect(postedComment).toContain(`**[Download APK](${apkUrl})**`);
-      expect(postedComment).toContain(encodeURIComponent(apkUrl));
-      expect(postedComment).toContain(
-        "- **Expo Build**: [bld-900](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-900)"
-      );
+      expect(postedComment).toContain(`**[Download APK](${expectedApkUrl})**`);
+      expect(postedComment).toContain(encodeURIComponent(expectedApkUrl));
+      expect(postedComment).not.toContain("Expo Build");
     });
 
-    it("resolves MATCHED_BUILD_ID artifact URL via Expo GraphQL when main() comments on an OTA update", async () => {
-      const apkUrl = "https://expo.dev/artifacts/eas/matched-preview-build.apk";
+    it("derives MATCHED_BUILD_ID R2 artifact URL when main() comments on an OTA update", async () => {
+      const expectedApkUrl = "https://apk.christran.io/synx/synx-bld-matc.apk";
       let postedComment = "";
 
       const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url === "https://api.expo.dev/graphql") {
-          return new Response(
-            JSON.stringify({
-              data: {
-                builds: {
-                  byId: {
-                    id: "bld-matched-1",
-                    status: "FINISHED",
-                    artifacts: { buildUrl: apkUrl },
-                  },
-                },
-              },
-            }),
-            { status: 200 }
-          );
-        }
         if (url === "https://api.github.com/repos/sYnVerse/sYnX/commits/deadbeef1234/pulls") {
           return new Response(JSON.stringify([{ number: 312, merged_at: null }]), { status: 200 });
         }
@@ -797,7 +674,6 @@ describe("post-build-comment script", () => {
       await main(
         {
           SYNX_GITHUB_COMMENT_TOKEN: "ghp_test",
-          EXPO_TOKEN: "expo_tok",
           COMMIT_SHA: "deadbeef1234",
           UPDATE_ID: "grp-ota-1",
           UPDATES_JSON: JSON.stringify([{ runtimeVersion: "fp-ota-1" }]),
@@ -808,7 +684,7 @@ describe("post-build-comment script", () => {
       );
 
       expect(postedComment).toContain(
-        `- **Base Preview Build**: [bld-matc](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-matched-1) ([Download APK](${apkUrl}))`
+        `- **Base Preview Build**: \`bld-matc\` ([Download APK](${expectedApkUrl}))`
       );
     });
   });

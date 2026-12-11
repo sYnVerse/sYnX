@@ -1,8 +1,5 @@
 import type { Route } from "./+types/download.android";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { ANDROID_DOWNLOAD_REDIRECT_URL, DEFAULT_NATIVE_UPDATE_CONFIG } from "@synx/shared";
-
-const EXPO_BUILDS_PAGE = "https://expo.dev/accounts/chris-tran/projects/synx/builds";
 
 function tryGetEnv(context: unknown): Record<string, string | undefined> | null {
   try {
@@ -14,24 +11,22 @@ function tryGetEnv(context: unknown): Record<string, string | undefined> | null 
 
 export async function loader({ context }: Route.LoaderArgs) {
   const env = tryGetEnv(context);
-  const targetUrl =
-    env?.ANDROID_DOWNLOAD_URL ||
-    env?.MOBILE_DOWNLOAD_URL ||
-    DEFAULT_NATIVE_UPDATE_CONFIG.android?.downloadUrl ||
-    ANDROID_DOWNLOAD_REDIRECT_URL ||
-    EXPO_BUILDS_PAGE;
+  const targetUrl = (env?.ANDROID_DOWNLOAD_URL || env?.MOBILE_DOWNLOAD_URL || "").trim();
 
-  // If downloadUrl still points at this Worker redirect itself, fall back to the Expo builds list
-  // until the preview workflow has published a concrete latest-APK URL into ANDROID_DOWNLOAD_URL.
-  const destination =
-    targetUrl.includes("/download/android")
-      ? EXPO_BUILDS_PAGE
-      : targetUrl;
+  if (!targetUrl || targetUrl.includes("/download/android")) {
+    return new Response("Android APK download is temporarily unavailable.", {
+      status: 503,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
 
   return new Response(null, {
     status: 302,
     headers: {
-      Location: destination,
+      Location: targetUrl,
       "Cache-Control": "public, max-age=300",
     },
   });

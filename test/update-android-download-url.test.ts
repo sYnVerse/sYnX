@@ -4,6 +4,14 @@ import {
   hasCloudflareCredentials,
   resolveDownloadUrl,
 } from "../mobile/scripts/update-android-download-url.js";
+import {
+  buildApkObjectKey,
+  buildPublicApkUrl,
+  pruneOldApksInR2,
+} from "../mobile/scripts/r2-apk-storage.js";
+import { loader as downloadAndroidLoader } from "../web/app/routes/download.android";
+import { RouterContextProvider } from "react-router";
+import { cloudflareContext } from "../backend/services/context.server";
 
 describe("update-android-download-url script", () => {
   beforeEach(() => {
@@ -36,17 +44,22 @@ describe("update-android-download-url script", () => {
     expect(url).toBe("https://expo.dev/artifacts/eas/preview.apk");
   });
 
-  it("updates the Worker secret when credentials and artifact URL are available", async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+  it("uploads APK to R2, prunes older APKs to last 2, and writes R2 URL to Worker secret", async () => {
+    const calls: { method: string; url: string }[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      const hostname = new URL(url).hostname;
-      if (hostname === "api.expo.dev") {
+      const method = init?.method || "GET";
+      calls.push({ method, url });
+      const parsed = new URL(url);
+
+      if (parsed.hostname === "api.expo.dev") {
         return {
           ok: true,
           json: async () => ({
             data: {
               builds: {
                 byId: {
+                  appVersion: "5.1.0",
                   artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
                 },
               },
@@ -55,19 +68,41 @@ describe("update-android-download-url script", () => {
           text: async () => "",
         } as Response;
       }
-      if (hostname === "api.cloudflare.com") {
+      if (parsed.hostname === "expo.dev") {
+        return {
+          ok: true,
+          arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+        } as unknown as Response;
+      }
+      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/r2/buckets/mobile-apk/objects")) {
+        if (method === "GET") {
+          return {
+            ok: true,
+            json: async () => ({
+              result: [
+                { key: "synx/synx-5.1.0-build-ab.apk", last_modified: "2026-12-11T10:00:00Z" },
+                { key: "synx/synx-5.0.1-old1.apk", last_modified: "2026-12-10T10:00:00Z" },
+                { key: "synx/synx-5.0.0-old2.apk", last_modified: "2026-12-09T10:00:00Z" },
+              ],
+            }),
+            text: async () => "",
+          } as Response;
+        }
+        return { ok: true, json: async () => ({ success: true }), text: async () => "" } as Response;
+      }
+      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
         return {
           ok: true,
           json: async () => ({ success: true }),
           text: async () => "",
         } as Response;
       }
-      throw new Error(`Unexpected fetch: ${url}`);
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
     });
 
     const result = await main(
       {
-        BUILD_ID: "build-abc",
+        BUILD_ID: "build-abc-1234",
         BUILD_STATUS: "success",
         EXPO_TOKEN: "expo-token",
         CLOUDFLARE_API_TOKEN: "cf-token",
@@ -77,21 +112,44 @@ describe("update-android-download-url script", () => {
     );
 
     expect(result.skipped).toBe(false);
-    expect(result.downloadUrl).toBe("https://expo.dev/artifacts/eas/from-graphql.apk");
-    expect(fetchImpl).toHaveBeenCalled();
+    if (!("downloadUrl" in result)) throw new Error("expected downloadUrl");
+    expect(result.downloadUrl).toBe("https://apk.christran.io/synx/synx-5.1.0-build-ab.apk");
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "PUT" &&
+          c.url.includes("/r2/buckets/mobile-apk/objects/synx/synx-5.1.0-build-ab.apk")
+      )
+    ).toBe(true);
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "DELETE" &&
+          c.url.includes("/r2/buckets/mobile-apk/objects/synx/synx-5.0.0-old2.apk")
+      )
+    ).toBe(true);
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "DELETE" &&
+          c.url.includes("/r2/buckets/mobile-apk/objects/synx/synx-5.0.1-old1.apk")
+      )
+    ).toBe(false);
   });
 
-  it("throws when Cloudflare secret write fails so the job can exit non-zero", async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+  it("throws when R2 upload fails without writing Expo URL to Worker secret", async () => {
+    const secretWriteSpy = vi.fn();
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      const hostname = new URL(url).hostname;
-      if (hostname === "api.expo.dev") {
+      const parsed = new URL(url);
+      if (parsed.hostname === "api.expo.dev") {
         return {
           ok: true,
           json: async () => ({
             data: {
               builds: {
                 byId: {
+                  appVersion: "5.1.0",
                   artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
                 },
               },
@@ -100,7 +158,70 @@ describe("update-android-download-url script", () => {
           text: async () => "",
         } as Response;
       }
-      if (hostname === "api.cloudflare.com") {
+      if (parsed.hostname === "expo.dev") {
+        return {
+          ok: true,
+          arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+        } as unknown as Response;
+      }
+      if (parsed.pathname.includes("/r2/buckets/")) {
+        return { ok: false, status: 502, text: async () => "bad gateway" } as Response;
+      }
+      if (parsed.pathname.includes("/workers/scripts/")) {
+        secretWriteSpy();
+      }
+      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
+    });
+
+    await expect(
+      main(
+        {
+          BUILD_ID: "build-abc",
+          BUILD_STATUS: "success",
+          EXPO_TOKEN: "expo-token",
+          CLOUDFLARE_API_TOKEN: "cf-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-1",
+        },
+        fetchImpl as any
+      )
+    ).rejects.toThrow(/Cloudflare R2 upload HTTP 502/);
+    expect(secretWriteSpy).not.toHaveBeenCalled();
+  });
+
+  it("throws when Cloudflare secret write fails so the job can exit non-zero", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsed = new URL(url);
+      const method = init?.method || "GET";
+      if (parsed.hostname === "api.expo.dev") {
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              builds: {
+                byId: {
+                  appVersion: "5.1.0",
+                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
+                },
+              },
+            },
+          }),
+          text: async () => "",
+        } as Response;
+      }
+      if (parsed.hostname === "expo.dev") {
+        return {
+          ok: true,
+          arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+        } as unknown as Response;
+      }
+      if (parsed.pathname.includes("/r2/buckets/")) {
+        if (method === "GET") {
+          return { ok: true, json: async () => ({ result: [] }), text: async () => "" } as Response;
+        }
+        return { ok: true, json: async () => ({ success: true }), text: async () => "" } as Response;
+      }
+      if (parsed.hostname === "api.cloudflare.com") {
         return {
           ok: false,
           status: 500,
@@ -123,6 +244,70 @@ describe("update-android-download-url script", () => {
         fetchImpl as any
       )
     ).rejects.toThrow(/Cloudflare secrets API HTTP 500/);
+  });
+
+  it("builds deterministic R2 object keys and public URLs and prunes beyond keepCount", async () => {
+    const key = buildApkObjectKey({ appVersion: "5.1.0", buildId: "12345678-90ab-cdef" });
+    expect(key).toBe("synx/synx-5.1.0-12345678.apk");
+    expect(buildPublicApkUrl(key)).toBe("https://apk.christran.io/synx/synx-5.1.0-12345678.apk");
+
+    const deletedUrls: string[] = [];
+    const pruneFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((init?.method || "GET") === "GET") {
+        return {
+          ok: true,
+          json: async () => ({
+            result: [
+              { key: "synx/synx-5.0.0-oldest.apk", uploaded: "2026-12-08T00:00:00Z" },
+              { key: "synx/synx-5.1.0-newest.apk", uploaded: "2026-12-11T00:00:00Z" },
+              { key: "synx/synx-5.0.1-middle.apk", uploaded: "2026-12-10T00:00:00Z" },
+            ],
+          }),
+        } as Response;
+      }
+      deletedUrls.push(url);
+      return { ok: true, text: async () => "" } as Response;
+    });
+
+    const res = await pruneOldApksInR2({
+      prefix: "synx/",
+      keepCount: 2,
+      accountId: "acct-1",
+      apiToken: "cf-tok",
+      fetchImpl: pruneFetch as any,
+    });
+    expect(res.kept).toEqual(["synx/synx-5.1.0-newest.apk", "synx/synx-5.0.1-middle.apk"]);
+    expect(res.deleted).toEqual(["synx/synx-5.0.0-oldest.apk"]);
+    expect(deletedUrls).toHaveLength(1);
+    expect(deletedUrls[0]).toContain("synx/synx-5.0.0-oldest.apk");
+  });
+
+  it("redirects /download/android to ANDROID_DOWNLOAD_URL and returns 503 when unset or self-referencing", async () => {
+    const makeCtx = (envVars: Record<string, string | undefined>) => {
+      const ctx = new RouterContextProvider();
+      ctx.set(cloudflareContext, {
+        env: envVars as unknown as Env,
+        ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      });
+      return ctx;
+    };
+
+    const okRes = await downloadAndroidLoader({
+      context: makeCtx({ ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.1.0-12345678.apk" }),
+    } as any);
+    expect(okRes.status).toBe(302);
+    expect(okRes.headers.get("Location")).toBe(
+      "https://apk.christran.io/synx/synx-5.1.0-12345678.apk"
+    );
+
+    const unsetRes = await downloadAndroidLoader({ context: makeCtx({}) } as any);
+    expect(unsetRes.status).toBe(503);
+
+    const selfRefRes = await downloadAndroidLoader({
+      context: makeCtx({ ANDROID_DOWNLOAD_URL: "https://synx.christran.io/download/android" }),
+    } as any);
+    expect(selfRefRes.status).toBe(503);
   });
 
   it("rejects expired or non-FINISHED builds in fetchExpoBuildArtifactUrl", async () => {
