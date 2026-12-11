@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:test";
+import { RouterContextProvider } from "react-router";
+import { handleApiRequest } from "../backend/api/router";
 import { getOptionalUser } from "../backend/services/auth.server";
+import { cloudflareContext } from "../backend/services/context.server";
 import {
   GUEST_REMINDER_DENIAL,
   GUEST_SHARED_LIST_INTENTS,
@@ -9,6 +12,7 @@ import {
   isGuestId,
   isListFull,
 } from "../backend/services/guest-access.server";
+import { SYNC_WS_CLOSE_NOT_FOUND } from "../shared/sync-events";
 import { MAX_TASK_TEXT_LENGTH, MAX_TASKS_PER_LIST, taskTextError } from "../shared/write-limits";
 
 const GUEST = "guest_0b6f3c1e-2d4a-4f5b-9c8d-7e6f5a4b3c2d";
@@ -138,6 +142,169 @@ describe("guest list cleanup", () => {
     expect(todos.results.map((t) => t.id)).toEqual(["user-task"]);
     const access = await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_list_access").first<{ n: number }>();
     expect(access?.n).toBe(0);
+  });
+
+  it("closes open list: ListSyncDO sockets with 4404 when expired guest lists are purged", async () => {
+    const connectGuestSocket = async (listId: string) => {
+      const provider = new RouterContextProvider();
+      provider.set(cloudflareContext, {
+        env: env as unknown as Env,
+        ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      });
+      const res = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
+          headers: { Upgrade: "websocket", Cookie: `guest_session=${GUEST}` },
+        }),
+        provider
+      );
+      expect(res?.status).toBe(101);
+      const ws = res?.webSocket;
+      if (!ws) throw new Error("Expected webSocket on 101 response");
+      const messages: string[] = [];
+      let closed: { code: number; reason: string } | null = null;
+      let resolveClose!: (info: { code: number; reason: string }) => void;
+      const closedPromise = new Promise<{ code: number; reason: string }>((resolve) => {
+        resolveClose = resolve;
+      });
+      ws.addEventListener("message", (ev) => {
+        messages.push(typeof ev.data === "string" ? ev.data : String(ev.data));
+      });
+      ws.addEventListener("close", (ev) => {
+        closed = { code: ev.code, reason: ev.reason };
+        resolveClose(closed);
+      });
+      ws.accept();
+      return { ws, messages, closedPromise, getClosed: () => closed };
+    };
+
+    const expiredSock = await connectGuestSocket("guest-expired");
+    const freshSock = await connectGuestSocket("guest-fresh");
+    try {
+      const waitUntilCalls: Promise<unknown>[] = [];
+      const deleted = await deleteExpiredGuestLists(env.DB, now, {
+        env: env as unknown as Env,
+        ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
+      });
+      expect(deleted).toBe(1);
+      await Promise.all(waitUntilCalls);
+
+      const closeInfo = await expiredSock.closedPromise;
+      expect(closeInfo.code).toBe(SYNC_WS_CLOSE_NOT_FOUND);
+      expect(expiredSock.messages.some((m) => m.includes('"list_deleted"') && m.includes("guest-expired"))).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 20));
+      expect(freshSock.getClosed()).toBeNull();
+    } finally {
+      try {
+        expiredSock.ws.close(1000, "cleanup");
+      } catch {
+        // Ignore already-closed socket
+      }
+      try {
+        freshSock.ws.close(1000, "cleanup");
+      } catch {
+        // Ignore already-closed socket
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  });
+
+  it("does not close DO sockets for claimed guest lists and logs rejected DO RPCs without failing cron", async () => {
+    await insertList("guest-claimed", GUEST, now - 2 * DAY_MS, 86400);
+
+    // Simulate claiming guest-claimed immediately before db.batch runs (no pre-SELECT TOCTOU window)
+    const dbProxy: D1Database = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      batch: async <T = unknown>(statements: D1PreparedStatement[]) => {
+        await env.DB.prepare("UPDATE lists SET owner_id = 'user-owner-123' WHERE id = 'guest-claimed'").run();
+        return env.DB.batch<T>(statements);
+      },
+      dump: () => env.DB.dump(),
+      exec: (sql: string) => env.DB.exec(sql),
+      withSession: (constraint?: string) => env.DB.withSession(constraint),
+    } as D1Database;
+
+    const closeCalls: string[] = [];
+    const doIdToName = new Map<string, string>();
+    const fakeNamespace = {
+      idFromName: (name: string) => {
+        doIdToName.set(name, name);
+        return name as unknown as DurableObjectId;
+      },
+      get: (id: DurableObjectId) => {
+        const name = doIdToName.get(String(id)) ?? String(id);
+        return {
+          closeListDeleted: vi.fn(async (listId: string) => {
+            closeCalls.push(listId);
+            if (name === "list:guest-expired") {
+              throw new Error("DO RPC transient failure");
+            }
+          }),
+        };
+      },
+    } as unknown as Env["LIST_SYNC_DO"];
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const waitUntilCalls: Promise<unknown>[] = [];
+      const deleted = await deleteExpiredGuestLists(dbProxy, now, {
+        env: { LIST_SYNC_DO: fakeNamespace },
+        ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
+      });
+
+      expect(deleted).toBe(1);
+      await Promise.all(waitUntilCalls);
+
+      expect(closeCalls).toEqual(["guest-expired"]);
+      expect(closeCalls).not.toContain("guest-claimed");
+      expect(await listIds()).toEqual(["guest-claimed", "guest-fresh", "lookalike", "user-old"]);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("guest-expired"),
+        expect.any(Error)
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("chunks closeListDeleted DO RPCs across multiple batches when deleting more than 10 expired guest lists", async () => {
+    const extraIds = Array.from({ length: 14 }, (_, idx) => `guest-batch-${idx + 1}`);
+    for (const id of extraIds) {
+      await insertList(id, GUEST, now - 2 * DAY_MS, 86400);
+    }
+
+    const closeCalls: string[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const doIdToName = new Map<string, string>();
+    const fakeNamespace = {
+      idFromName: (name: string) => {
+        doIdToName.set(name, name);
+        return name as unknown as DurableObjectId;
+      },
+      get: () => ({
+        closeListDeleted: vi.fn(async (listId: string) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          closeCalls.push(listId);
+          await Promise.resolve();
+          inFlight -= 1;
+        }),
+      }),
+    } as unknown as Env["LIST_SYNC_DO"];
+
+    const waitUntilCalls: Promise<unknown>[] = [];
+    const deleted = await deleteExpiredGuestLists(env.DB, now, {
+      env: { LIST_SYNC_DO: fakeNamespace },
+      ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
+    });
+
+    // 1 from beforeEach ("guest-expired") + 14 extra = 15 expired guest lists across 2 chunks (10 + 5)
+    expect(deleted).toBe(15);
+    await Promise.all(waitUntilCalls);
+
+    expect(maxInFlight).toBeLessThanOrEqual(10);
+    expect(closeCalls.sort()).toEqual(["guest-expired", ...extraIds].sort());
   });
 
   it("migration 0002 deletes every guest-owned list and nothing else", async () => {

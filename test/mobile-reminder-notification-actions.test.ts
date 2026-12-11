@@ -71,9 +71,9 @@ const mocks = vi.hoisted(() => {
   };
 
   const secureStore = {
-    getItemAsync: vi.fn(async () => null),
-    setItemAsync: vi.fn(async () => {}),
-    deleteItemAsync: vi.fn(async () => {}),
+    getItemAsync: vi.fn<(key: string) => Promise<string | null>>(async () => null),
+    setItemAsync: vi.fn<(key: string, val: string) => Promise<void>>(async () => {}),
+    deleteItemAsync: vi.fn<(key: string) => Promise<void>>(async () => {}),
   };
 
   const client = {
@@ -86,6 +86,56 @@ const mocks = vi.hoisted(() => {
       put: vi.fn(),
       delete: vi.fn(),
     },
+    readMobileAccountStore: vi.fn(async () => {
+      const raw = await secureStore.getItemAsync("synx_accounts_store");
+      if (!raw) return { activeUserId: null, accounts: [] };
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return { activeUserId: null, accounts: [] };
+      }
+    }),
+    resolveAccountRequestAuth: vi.fn(async (accountUserId?: string) => {
+      if (!accountUserId) return { isNonActiveAccount: false };
+      const raw = await secureStore.getItemAsync("synx_accounts_store");
+      if (!raw) return { isNonActiveAccount: false, accountUserId };
+      try {
+        const store = JSON.parse(raw) as {
+          activeUserId?: string | null;
+          accounts?: { userId: string; accessToken?: string }[];
+        };
+        if (!store.activeUserId || store.activeUserId === accountUserId) {
+          return { isNonActiveAccount: false, accountUserId };
+        }
+        const match = store.accounts?.find((a) => a.userId === accountUserId);
+        if (!match?.accessToken) {
+          return { isNonActiveAccount: true, accountUserId };
+        }
+        return {
+          headers: { Authorization: `Bearer ${match.accessToken}` },
+          skipAuthRefresh: true,
+          isNonActiveAccount: true,
+          accountUserId,
+        };
+      } catch {
+        return { isNonActiveAccount: false, accountUserId };
+      }
+    }),
+    executeWithAccountAuth: vi.fn(
+      async (
+        auth: { headers?: { Authorization: string }; skipAuthRefresh?: boolean },
+        fn: (cfg?: { headers?: { Authorization: string }; skipAuthRefresh?: boolean }) => Promise<unknown>
+      ) => {
+        const cfg =
+          auth?.skipAuthRefresh || auth?.headers
+            ? {
+                ...(auth.skipAuthRefresh ? { skipAuthRefresh: true } : {}),
+                ...(auth.headers ? { headers: auth.headers } : {}),
+              }
+            : undefined;
+        return fn(cfg);
+      }
+    ),
   };
 
   const calendar = {
@@ -148,6 +198,7 @@ import {
 } from "../shared";
 import {
   REMINDER_NOTIFICATION_TASK,
+  SYNX_OFFLINE_OUTBOX_KEY,
   SYNX_PENDING_NOTIFICATION_OPS_KEY,
   drainAndReplayPendingNotificationOps,
   ensureAndroidReminderChannel,
@@ -359,10 +410,15 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
     }, qcOffline);
 
     expect(handled).toBe(true);
-    const queuedRaw = mocks.storage.get(SYNX_PENDING_NOTIFICATION_OPS_KEY);
+    const queuedRaw = mocks.storage.get(SYNX_OFFLINE_OUTBOX_KEY);
     expect(queuedRaw).toBeDefined();
     expect(JSON.parse(queuedRaw!)).toMatchObject([
-      { kind: "complete", todoId: "todo-offline", listId: "list-1", completed: true },
+      {
+        kind: "complete",
+        todoId: "todo-offline",
+        listId: "list-1",
+        payload: { completed: true, source: "notification" },
+      },
     ]);
 
     const serverTodo: TodoItem = {
@@ -387,8 +443,12 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
 
     expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(
       "/api/v1/todos/todo-offline/completed",
-      { completed: true }
+      expect.objectContaining({
+        completed: true,
+        source: "notification",
+      })
     );
+    expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(false);
     expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
     expect(mocks.calendar.reconcileTasksWithNativeCalendar).toHaveBeenCalledWith(
       [serverTodo],
@@ -478,7 +538,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
     });
 
     expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(2);
-    expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(true);
+    expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(true);
 
     // Advance time past offlineSnoozeAt when connectivity returns
     nowSpy.mockReturnValue(offlineSnoozeAt + 60_000);
@@ -493,6 +553,9 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
       reminderSent: true,
       recurrence: "none",
     };
+    mocks.client.apiClient.get.mockResolvedValueOnce({
+      data: { todos: [{ ...snoozedServerTodo, reminderSent: false }] },
+    });
     mocks.client.apiClient.put.mockResolvedValueOnce({
       data: { success: true, todo: { ...snoozedServerTodo, reminderSent: false } },
     });
@@ -508,6 +571,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
     expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(
       "/api/v1/todos/todo-snooze-offline/mark-reminder-sent"
     );
+    expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(false);
     expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
   });
 
@@ -1103,7 +1167,7 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
       expect(handled).toBe(true);
       expect(mocks.client.apiClient.get).toHaveBeenCalledTimes(1);
       expect(mocks.client.apiClient.post).toHaveBeenCalledTimes(1);
-      expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(true);
+      expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(true);
     });
 
     it("handles 409 open_subtasks when completing or replaying by dropping any queued op and prompting (#285)", async () => {
@@ -1205,9 +1269,13 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
 
     await drainAndReplayPendingNotificationOps(new QueryClient());
 
-    expect(mocks.client.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/parent-1/completed", {
-      completed: true,
-    });
+    expect(mocks.client.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/parent-1/completed",
+      expect.objectContaining({
+        completed: true,
+        source: "notification",
+      })
+    );
   });
 
   it("routes OTA and native update notification taps through updateNotificationRequests", async () => {

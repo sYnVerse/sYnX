@@ -17,6 +17,49 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
   },
   {
     version: "v5.0.0",
+    date: "2026-12-10",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Tasks, lists, and shared lists now update live while the app is open across your devices and collaborators.",
+      },
+      {
+        type: "NEW",
+        text: "When saving task or subtask edits fails or hits a change from another device, tap \"Reopen\" on the notice to restore your draft and choose Keep mine or Use latest for any conflicting fields.",
+      },
+      {
+        type: "IMPR",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
+      },
+      {
+        type: "IMPR",
+        text: "Reminders and home-screen widgets on your Android devices now sync quietly in the background when tasks or lists change elsewhere.",
+      },
+      {
+        type: "FIX",
+        text: "Completing, deleting, or rescheduling a task on another device no longer leaves stale reminders firing or banners lingering on your phone or tablet.",
+      },
+      {
+        type: "FIX",
+        text: "Task and subtask detail edits are no longer lost if a save fails after the sheet closes — your draft stays saved on your phone across restarts until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
+      },
+      {
+        type: "FIX",
+        text: "Offline reminder snoozes no longer overwrite tasks you already finished or rescheduled on another device, and widgets now stay up to date when an offline action is skipped.",
+      },
+      {
+        type: "FIX",
+        text: "Fixed rare multi-device issues where undoing a repeating task, reordering a list, or starting a timer could conflict with changes made on another device.",
+      },
+      {
+        type: "FIX",
+        text: "Switching accounts no longer jumps back to the previous account, and a message appears if the switch fails.",
+      },
+    ],
+  },
+  {
+    version: "v4.2.0",
     date: "2026-12-06",
     title: "What's new?",
     changes: [

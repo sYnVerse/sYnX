@@ -5,6 +5,8 @@ import {
   type RecurrencePattern,
 } from "./recurrence";
 import { isAllowedUpdateDownloadUrl } from "./native-update";
+import { isValidReminderSnoozeMinutes } from "./reminder-notifications";
+import { isValidTimeZone } from "./time-zone";
 
 // Share mode enum definition
 export type ShareMode = "private" | "public_read" | "public_edit";
@@ -431,11 +433,111 @@ export const ReorderTodosSchema = v.object({
 
 export type ReorderTodosInput = v.InferOutput<typeof ReorderTodosSchema>;
 
+export const DecideDeleteRequestSchema = v.object({
+  decision: v.picklist(["approve", "decline"], 'decision must be "approve" or "decline"'),
+});
+
+export type DecideDeleteRequestInput = v.InferOutput<typeof DecideDeleteRequestSchema>;
+
+export const DisplayNameSuggestionActionSchema = v.object({
+  action: v.picklist(["accept", "dismiss"], "action must be accept or dismiss"),
+});
+
+export type DisplayNameSuggestionActionInput = v.InferOutput<typeof DisplayNameSuggestionActionSchema>;
+
+export const UpdateTimeZoneSchema = v.object({
+  timeZone: v.pipe(
+    v.string("Invalid time zone"),
+    v.check((value) => isValidTimeZone(value), "Invalid time zone")
+  ),
+  onlyIfUnset: v.optional(v.boolean()),
+});
+
+export type UpdateTimeZoneInput = v.InferOutput<typeof UpdateTimeZoneSchema>;
+
+const SettingsBoolSchema = v.union([
+  v.boolean(),
+  v.literal("true"),
+  v.literal("false"),
+  v.literal(1),
+  v.literal(0),
+]);
+
+export const UpdateSettingsSchema = v.object({
+  emailEnabled: v.optional(v.nullable(SettingsBoolSchema)),
+  smsEnabled: v.optional(v.nullable(SettingsBoolSchema)),
+  phoneNumber: v.optional(v.nullable(v.string())),
+  phoneCarrier: v.optional(v.nullable(v.string())),
+  discordWebhookUrl: v.optional(v.nullable(v.string())),
+  displayName: v.optional(v.nullable(v.string())),
+  archiveSuggestionsEnabled: v.optional(v.nullable(SettingsBoolSchema)),
+  snoozeMinutes: v.optional(
+    v.nullable(
+      v.custom<number>(
+        (value) => isValidReminderSnoozeMinutes(value),
+        "Snooze duration must be a whole number of minutes between 1 and 1,440"
+      )
+    )
+  ),
+});
+
+export type UpdateSettingsInput = v.InferOutput<typeof UpdateSettingsSchema>;
+
+export const SessionBodySchema = v.object({
+  sessionId: v.optional(
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.transform((value) => {
+          const trimmed = value.trim();
+          return trimmed.length > 0 ? trimmed : null;
+        })
+      )
+    )
+  ),
+});
+
+export type SessionBodyInput = v.InferOutput<typeof SessionBodySchema>;
+
+export const UnregisterDeviceTokenSchema = v.object({
+  token: v.optional(v.nullable(v.string())),
+  userId: v.optional(v.nullable(v.string())),
+  allAccounts: v.optional(v.nullable(v.boolean())),
+});
+
+export type UnregisterDeviceTokenInput = v.InferOutput<typeof UnregisterDeviceTokenSchema>;
+
+export const DevTestLoginSchema = v.object({
+  userId: v.optional(
+    v.pipe(
+      v.string("Invalid test user ID: ID cannot be empty"),
+      v.trim(),
+      v.minLength(1, "Invalid test user ID: ID cannot be empty"),
+      v.check(
+        (id) => id !== "guest" && !id.startsWith("guest_"),
+        "Invalid test user ID: guest IDs cannot be used for authenticated sessions"
+      )
+    )
+  ),
+  email: v.optional(
+    v.pipe(
+      v.string("Invalid test email: must be a valid email address"),
+      v.trim(),
+      v.check((val) => val.includes("@"), "Invalid test email: must be a valid email address")
+    )
+  ),
+  displayName: v.optional(v.nullable(v.string())),
+});
+
+export type DevTestLoginInput = v.InferOutput<typeof DevTestLoginSchema>;
+
 export * from "./categories";
 
 export * from "./changelog";
 
 export * from "./deep-link";
+
+export * from "./draft-recovery";
 
 export * from "./list-archive";
 
@@ -445,6 +547,8 @@ export * from "./mobile-ux";
 
 export * from "./mobile-version";
 
+export * from "./offline-outbox";
+
 export * from "./phone-carriers";
 
 export * from "./recurrence";
@@ -452,6 +556,8 @@ export * from "./recurrence";
 export * from "./reminder-notifications";
 
 export * from "./reminder-time";
+
+export * from "./sync-events";
 
 export * from "./task-sort";
 

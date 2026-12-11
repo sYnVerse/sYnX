@@ -1,12 +1,13 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import * as v from "valibot";
 import {
   RegisterDeviceTokenSchema,
+  UnregisterDeviceTokenSchema,
   X_SYNX_DEVICE_ID_HEADER,
   parseBuildNumber,
 } from "@synx/shared";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
 /** FCM and APNs tokens are a few hundred characters at most. */
 const MAX_PUSH_TOKEN_LENGTH = 1024;
@@ -25,8 +26,12 @@ interface PushDeleteRequest {
   allAccounts?: boolean;
 }
 
+type ReadPushDeleteResult =
+  | { ok: true; data: PushDeleteRequest | null }
+  | { ok: false; response: Response };
+
 /** Reads push token + optional account scope from query params or JSON body. */
-async function readPushDeleteRequest(request: Request): Promise<PushDeleteRequest | null> {
+async function readPushDeleteRequest(request: Request): Promise<ReadPushDeleteResult> {
   const params = new URL(request.url).searchParams;
   let tokenCandidate: unknown = params.get("token");
   let userIdCandidate: unknown = params.get("userId");
@@ -35,17 +40,16 @@ async function readPushDeleteRequest(request: Request): Promise<PushDeleteReques
       ? true
       : undefined;
 
-  let body: { token?: unknown; userId?: unknown; allAccounts?: unknown } | null = null;
+  let body: { token?: string | null; userId?: string | null; allAccounts?: boolean | null } | null =
+    null;
   if (!tokenCandidate || !userIdCandidate || allAccountsCandidate === undefined) {
-    try {
-      body = (await request.json()) as {
-        token?: unknown;
-        userId?: unknown;
-        allAccounts?: unknown;
-      } | null;
-    } catch {
-      body = null;
+    const parsedBody = await parseJsonBody(request, UnregisterDeviceTokenSchema, {
+      allowEmpty: true,
+    });
+    if (!parsedBody.ok) {
+      return parsedBody;
     }
+    body = parsedBody.data;
   }
 
   if (!tokenCandidate && body) {
@@ -58,9 +62,9 @@ async function readPushDeleteRequest(request: Request): Promise<PushDeleteReques
     allAccountsCandidate = body.allAccounts;
   }
 
-  if (typeof tokenCandidate !== "string") return null;
+  if (typeof tokenCandidate !== "string") return { ok: true, data: null };
   const token = tokenCandidate.trim();
-  if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return null;
+  if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return { ok: true, data: null };
 
   const userId =
     typeof userIdCandidate === "string" && userIdCandidate.trim().length > 0
@@ -68,9 +72,12 @@ async function readPushDeleteRequest(request: Request): Promise<PushDeleteReques
       : undefined;
 
   return {
-    token,
-    ...(userId ? { userId } : {}),
-    ...(allAccountsCandidate ? { allAccounts: true } : {}),
+    ok: true,
+    data: {
+      token,
+      ...(userId ? { userId } : {}),
+      ...(allAccountsCandidate ? { allAccounts: true } : {}),
+    },
   };
 }
 
@@ -82,8 +89,13 @@ export async function action({ request, context }: ApiRouteArgs) {
     // Unregistering must work after the session has expired (sign-out, forced
     // sign-out), so the device's push token is enough on its own. With a valid
     // session (or explicit userId for an expired multi-account slot), delete is
-    // scoped to that user unless allAccounts is true. Always 204.
-    const parsed = await readPushDeleteRequest(request);
+    // scoped to that user unless allAccounts is true. Malformed JSON or invalid
+    // body field types return 400; empty or missing-token requests return 204.
+    const deleteResult = await readPushDeleteRequest(request);
+    if (!deleteResult.ok) {
+      return deleteResult.response;
+    }
+    const parsed = deleteResult.data;
     if (parsed) {
       try {
         if (parsed.allAccounts) {
@@ -113,32 +125,36 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   if (request.method === "POST") {
-    try {
-      const body = await request.json();
-      const parsed = v.parse(RegisterDeviceTokenSchema, body);
-      const id = crypto.randomUUID();
-      const updatedAt = Date.now();
-      const rawChannel =
-        trimNonEmpty(parsed.channel, 64) ??
-        trimNonEmpty(request.headers.get("X-sYnX-Channel"), 64);
-      const channel = rawChannel ? rawChannel.toLowerCase() : null;
-      const runtimeVersion =
-        trimNonEmpty(parsed.runtimeVersion, 128) ??
-        trimNonEmpty(request.headers.get("X-sYnX-Runtime-Version"), 128);
-      const appVersion =
-        trimNonEmpty(parsed.appVersion, 64) ??
-        trimNonEmpty(request.headers.get("X-sYnX-Client-Version"), 64);
-      const buildVersion =
-        parsed.buildVersion ??
-        parseBuildNumber(
-          request.headers.get("X-App-Build") ||
-            request.headers.get("X-sYnX-Build-Number") ||
-            request.headers.get("X-sYnX-Binary-Version")
-        );
-      const deviceId =
-        trimNonEmpty(parsed.deviceId) ??
-        trimNonEmpty(request.headers.get(X_SYNX_DEVICE_ID_HEADER));
+    const bodyResult = await parseJsonBody(request, RegisterDeviceTokenSchema);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const parsed = bodyResult.data;
 
+    const id = crypto.randomUUID();
+    const updatedAt = Date.now();
+    const rawChannel =
+      trimNonEmpty(parsed.channel, 64) ??
+      trimNonEmpty(request.headers.get("X-sYnX-Channel"), 64);
+    const channel = rawChannel ? rawChannel.toLowerCase() : null;
+    const runtimeVersion =
+      trimNonEmpty(parsed.runtimeVersion, 128) ??
+      trimNonEmpty(request.headers.get("X-sYnX-Runtime-Version"), 128);
+    const appVersion =
+      trimNonEmpty(parsed.appVersion, 64) ??
+      trimNonEmpty(request.headers.get("X-sYnX-Client-Version"), 64);
+    const buildVersion =
+      parsed.buildVersion ??
+      parseBuildNumber(
+        request.headers.get("X-App-Build") ||
+          request.headers.get("X-sYnX-Build-Number") ||
+          request.headers.get("X-sYnX-Binary-Version")
+      );
+    const deviceId =
+      trimNonEmpty(parsed.deviceId) ??
+      trimNonEmpty(request.headers.get(X_SYNX_DEVICE_ID_HEADER));
+
+    try {
       await db
         .prepare(
           `INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version, device_id)
@@ -168,17 +184,7 @@ export async function action({ request, context }: ApiRouteArgs) {
 
       return Response.json({ success: true }, { status: 201 });
     } catch (err: unknown) {
-      // request.json() throws a SyntaxError for a malformed body, v.parse
-      // throws a ValiError for a bad payload, and anything else is a server
-      // (database) error.
-      if (err instanceof v.ValiError) {
-        return Response.json({ error: err.message || "Invalid device token payload" }, { status: 400 });
-      }
-      if (err instanceof SyntaxError) {
-        return Response.json({ error: "Invalid device token payload" }, { status: 400 });
-      }
-      console.error("[devices] Failed to register push token:", err);
-      return Response.json({ error: "Failed to register device" }, { status: 500 });
+      return internalServerError("devices", "Failed to register push token", err);
     }
   }
 

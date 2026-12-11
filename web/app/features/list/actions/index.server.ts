@@ -31,6 +31,7 @@ import {
   handleUpdateRecurrence,
   handleUpdateReminder,
   handleUpdateText,
+  handleUpdateTodoFields,
 } from "./task-fields.server";
 import {
   handleArchiveList,
@@ -74,6 +75,7 @@ export const LIST_INTENTS: Record<string, ListActionHandler> = {
   markReminderSent: handleMarkReminderSent,
   updateRecurrence: handleUpdateRecurrence,
   updateDuration: handleUpdateDuration,
+  updateTodo: handleUpdateTodoFields,
   reorderTasks: handleReorderTasks,
   updateShareMode: handleUpdateShareMode,
   createList: handleCreateList,

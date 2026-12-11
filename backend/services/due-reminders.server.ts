@@ -1,3 +1,8 @@
+import {
+  REMINDER_NOTIFICATION_CATEGORY,
+  reminderNotificationIdentifier,
+} from "@synx/shared";
+
 /** A due reminder joined with the settings of the user it goes to. */
 export interface DueReminderRow {
   id: string;
@@ -69,4 +74,27 @@ export async function getDueReminderRecipients(db: D1Database, now: number): Pro
       AND la.list_id IS NULL
   `).bind(now).all<DueReminderRow>();
   return results || [];
+}
+
+/** Builds the FCM notification payload dispatched by the reminder cron. */
+export function buildDueReminderFcmPayload(
+  reminder: Pick<DueReminderRow, "id" | "listId" | "userId" | "text" | "reminderAt" | "recurrence">,
+  listTitle: string,
+  categoryId: string = REMINDER_NOTIFICATION_CATEGORY
+) {
+  return {
+    title: listTitle,
+    body: reminder.text,
+    categoryId,
+    data: {
+      todoId: reminder.id,
+      listId: reminder.listId,
+      accountUserId: reminder.userId,
+      reminderAt: String(reminder.reminderAt),
+      tag: reminderNotificationIdentifier(reminder.id),
+      ...(reminder.recurrence && reminder.recurrence !== "none"
+        ? { recurrence: reminder.recurrence }
+        : {}),
+    },
+  };
 }

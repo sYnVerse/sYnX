@@ -14,6 +14,7 @@ import * as listArchive from "./v1/lists.$id.archive";
 import * as listActivity from "./v1/lists.$id.activity";
 import * as listShareMode from "./v1/lists.$id.share-mode";
 import * as listShared from "./v1/lists.$id.shared";
+import * as listWs from "./v1/lists.$id.ws";
 import * as mobileUpdateNotify from "./v1/mobile.update-notify";
 import * as mobileVersion from "./v1/mobile.version";
 import * as settings from "./v1/settings";
@@ -21,6 +22,7 @@ import * as settingsDisplayNameSuggestion from "./v1/settings.display-name-sugge
 import * as settingsTimeZone from "./v1/settings.time-zone";
 import * as sessions from "./v1/sessions";
 import * as sessionsRevoke from "./v1/sessions.revoke";
+import * as syncWs from "./v1/sync.ws";
 import * as todos from "./v1/todos";
 import * as todosClearCompleted from "./v1/todos.clear-completed";
 import * as todosReorder from "./v1/todos.reorder";
@@ -112,6 +114,7 @@ const API_ROUTES: RegisteredApiRoute[] = [
   idRoute("/api/v1/lists/:id/archive", listArchive),
   idRoute("/api/v1/lists/:id/share-mode", listShareMode),
   idRoute("/api/v1/lists/:id/shared", listShared),
+  idRoute("/api/v1/lists/:id/ws", listWs),
   idRoute("/api/v1/lists/:id", listById),
 
   staticRoute("/api/v1/todos/clear-completed", todosClearCompleted),
@@ -137,6 +140,8 @@ const API_ROUTES: RegisteredApiRoute[] = [
 
   staticRoute("/api/v1/sessions/revoke", sessionsRevoke),
   staticRoute("/api/v1/sessions", sessions),
+
+  staticRoute("/api/v1/sync/ws", syncWs),
 
   staticRoute("/api/v1/devices", devices),
   staticRoute("/api/v1/mobile/update-notify", mobileUpdateNotify),

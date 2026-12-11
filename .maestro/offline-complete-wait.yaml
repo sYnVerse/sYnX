@@ -1,0 +1,12 @@
+appId: io.christran.synx
+---
+# Cold-launches the app while adb reverse tcp:8787 is removed (offline) so no
+# pooled keep-alive socket can bypass the removed port forward, then backgrounds
+# so the widget op stays queued in SharedPreferences until connectivity returns.
+- launchApp:
+    clearState: false
+
+- extendedWaitUntil:
+    visible: "Widget Task Three"
+    timeout: 25000
+- pressKey: Home

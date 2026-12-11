@@ -1,0 +1,14 @@
+appId: io.christran.synx
+---
+# Saves an open Edit Task draft after a simulated second device edited the task
+# title, verifying Stage 1c's "Changed on another device" recovery toast + Reopen.
+- extendedWaitUntil:
+    visible: "Save task"
+    timeout: 15000
+- tapOn: "Save task"
+- extendedWaitUntil:
+    visible: ".*Changed on another device.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Reopen"
+    timeout: 10000

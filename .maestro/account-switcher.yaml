@@ -3,27 +3,7 @@ appId: io.christran.synx
 # Mobile E2E multi-account switcher & sign-out chooser test (#270)
 - launchApp:
     clearState: true
-
-# Fresh installs show the welcome tour on the signed-out screen first.
-- extendedWaitUntil:
-    visible: "Welcome to sYnX"
-    timeout: 30000
-- tapOn: "Skip"
-
-# Sign in Account 1
-- extendedWaitUntil:
-    visible: "Test Sign In"
-    timeout: 30000
-- tapOn: "Test Sign In"
-
-- waitForAnimationToEnd:
-    timeout: 2000
-- tapOn:
-    text: "Not now"
-    optional: true
-- tapOn:
-    text: "Not now"
-    optional: true
+- runFlow: common/sign-in.yaml
 
 # Create a task on Account 1
 - extendedWaitUntil:
@@ -85,6 +65,33 @@ appId: io.christran.synx
     timeout: 45000
     centerElement: true
 - assertVisible: "ACCOUNTS (3/5)"
+- scrollUntilVisible:
+    element: "user_mobile_e2e@e2e.local"
+    direction: DOWN
+    speed: 50
+    timeout: 45000
+    centerElement: true
+- tapOn: "user_mobile_e2e@e2e.local"
+- extendedWaitUntil:
+    visible: "Account One Task"
+    timeout: 15000
+- assertVisible: "Account One Task"
+
+# Switch to Account 2 and back to Account 1, verifying each account's tasks load
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "mobile-e2e-2@e2e.local"
+    direction: DOWN
+    speed: 50
+    timeout: 45000
+    centerElement: true
+- tapOn: "mobile-e2e-2@e2e.local"
+- extendedWaitUntil:
+    visible: "Account Two Task"
+    timeout: 15000
+- assertVisible: "Account Two Task"
+
+- tapOn: "Settings"
 - scrollUntilVisible:
     element: "user_mobile_e2e@e2e.local"
     direction: DOWN

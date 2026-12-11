@@ -1,8 +1,43 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v6.1.0";
+export const WEB_VERSION = "v7.0.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.0.0",
+    date: "2026-12-10",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Tasks, lists, and shared lists now update live across your open devices and collaborators without refreshing.",
+      },
+      {
+        type: "NEW",
+        text: "When a task edit fails or conflicts with a change from another device, tap \"Reopen\" on the notice to restore your draft and choose Keep mine or Use latest for any conflicting fields.",
+      },
+      {
+        type: "IMPR",
+        text: "Completing a parent task on a shared list now counts subtasks waiting for delete approval and mentions them in the confirmation prompt.",
+      },
+      {
+        type: "IMPR",
+        text: "Reminders and home-screen widgets on your Android devices now sync quietly in the background when tasks or lists change elsewhere.",
+      },
+      {
+        type: "FIX",
+        text: "Completing, deleting, or rescheduling a task no longer leaves stale reminders firing on a second phone or tablet.",
+      },
+      {
+        type: "FIX",
+        text: "Task detail edits and inline renames are no longer lost when a save fails after the dialog closes — your draft stays saved on this browser across reloads until it saves or you dismiss it, and signing out warns first before discarding unsaved edits.",
+      },
+      {
+        type: "FIX",
+        text: "Fixed rare multi-device and shared-list issues where undoing a repeating task, reordering a list, or completing subtasks could conflict with changes made on another device.",
+      },
+    ],
+  },
   {
     version: "v6.1.0",
     date: "2026-12-04",

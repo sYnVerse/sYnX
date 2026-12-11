@@ -75,6 +75,7 @@ test.describe("Web guest list import checklist prompt on sign-in (#269)", () => 
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Work");
     await page.locator("aside form[action='/logout'] button").click();
     await expect(page.locator("aside").getByText("Unsaved Guest")).toBeVisible();
+    await expect(page).toHaveURL(/\/guest_/);
 
     // 2. Create guest list also named "Work"
     await page.getByRole("button", { name: "Create new list" }).click();

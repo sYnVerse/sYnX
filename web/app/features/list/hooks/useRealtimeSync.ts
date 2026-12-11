@@ -1,0 +1,822 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRevalidator } from "react-router";
+import {
+  SYNC_HEARTBEAT_INTERVAL_MS,
+  SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE,
+  SYNC_RECONNECTING_STATUS_DELAY_MS,
+  SYNC_REVALIDATE_DEBOUNCE_MS,
+  SYNC_STATUS_OFFLINE_TEXT,
+  SYNC_STATUS_RECONNECTING_TEXT,
+  SYNC_WS_CLOSE_NORMAL,
+  computeSyncReconnectDelayMs,
+  isTerminalSyncCloseCode,
+  isTerminalSyncProbeStatus,
+  parseSyncServerEvent,
+} from "@synx/shared";
+import { getWebSyncClientId } from "../realtime-client-id";
+
+export interface UseRealtimeSyncOptions {
+  enabled: boolean;
+  isLoggedIn: boolean;
+  userId?: string;
+  activeListId?: string;
+  activeListRevision?: number;
+  isSharedServerList: boolean;
+  hasQueuedSaves?: boolean;
+}
+
+export interface UseRealtimeSyncResult {
+  syncStatusText: string | null;
+  isOnline: boolean;
+}
+
+interface ChannelController {
+  ws: WebSocket | null;
+  attempt: number;
+  consecutiveFailures: number;
+  hasProbed: boolean;
+  terminated: boolean;
+  hasConnectedOnce: boolean;
+  reconnectTimer: ReturnType<typeof setTimeout> | null;
+  heartbeatTimer: ReturnType<typeof setInterval> | null;
+  downSinceMs: number | null;
+}
+
+function createChannelController(): ChannelController {
+  return {
+    ws: null,
+    attempt: 0,
+    consecutiveFailures: 0,
+    hasProbed: false,
+    terminated: false,
+    hasConnectedOnce: false,
+    reconnectTimer: null,
+    heartbeatTimer: null,
+    downSinceMs: null,
+  };
+}
+
+function stopChannelTimers(ctrl: ChannelController): void {
+  if (ctrl.reconnectTimer !== null) {
+    clearTimeout(ctrl.reconnectTimer);
+    ctrl.reconnectTimer = null;
+  }
+  if (ctrl.heartbeatTimer !== null) {
+    clearInterval(ctrl.heartbeatTimer);
+    ctrl.heartbeatTimer = null;
+  }
+}
+
+function closeChannel(ctrl: ChannelController, code = SYNC_WS_CLOSE_NORMAL): void {
+  stopChannelTimers(ctrl);
+  const socket = ctrl.ws;
+  ctrl.ws = null;
+  if (
+    socket &&
+    socket.readyState !== WebSocket.CLOSED &&
+    socket.readyState !== WebSocket.CLOSING
+  ) {
+    try {
+      socket.close(code, "Client closing");
+    } catch {
+      // Ignore close failures
+    }
+  }
+}
+
+function resetChannelForResume(ctrl: ChannelController): void {
+  ctrl.attempt = 0;
+  ctrl.consecutiveFailures = 0;
+  ctrl.hasProbed = false;
+  stopChannelTimers(ctrl);
+}
+
+function isVisibleAndOnline(): boolean {
+  return (
+    (typeof document === "undefined" || document.visibilityState === "visible") &&
+    (typeof navigator === "undefined" || navigator.onLine !== false)
+  );
+}
+
+function startHeartbeat(ctrl: ChannelController, ws: WebSocket): void {
+  stopChannelTimers(ctrl);
+  ctrl.heartbeatTimer = setInterval(() => {
+    if (ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send("ping");
+      } catch {
+        // Close handler will reconnect
+      }
+    }
+  }, SYNC_HEARTBEAT_INTERVAL_MS);
+}
+
+function scheduleCtrlReconnect(
+  ctrl: ChannelController,
+  isEffectActive: () => boolean,
+  onStatusSync: () => void,
+  connectFn: () => void
+): void {
+  if (!isEffectActive() || ctrl.terminated || !isVisibleAndOnline()) return;
+  if (ctrl.reconnectTimer !== null) return;
+  if (ctrl.downSinceMs === null) {
+    ctrl.downSinceMs = Date.now();
+    onStatusSync();
+  }
+  const delayMs = computeSyncReconnectDelayMs(ctrl.attempt);
+  ctrl.attempt += 1;
+  ctrl.reconnectTimer = setTimeout(() => {
+    ctrl.reconnectTimer = null;
+    connectFn();
+  }, delayMs);
+}
+
+async function handleNonTerminalChannelClose(params: {
+  ctrl: ChannelController;
+  siblingCtrl: ChannelController;
+  probeUrl: string;
+  isEffectActive: () => boolean;
+  onStatusSync: () => void;
+  onRevalidate: () => void;
+  onReconnect: () => void;
+}): Promise<void> {
+  const { ctrl, siblingCtrl, probeUrl, isEffectActive, onStatusSync, onRevalidate, onReconnect } =
+    params;
+  ctrl.consecutiveFailures += 1;
+  if (
+    ctrl.consecutiveFailures >= SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE &&
+    !ctrl.hasProbed
+  ) {
+    ctrl.hasProbed = true;
+    if (ctrl.downSinceMs === null) {
+      ctrl.downSinceMs = Date.now();
+      onStatusSync();
+    }
+    const status = await probeEndpointStatus(probeUrl);
+    if (!isEffectActive() || ctrl.terminated) return;
+    if (typeof status === "number" && isTerminalSyncProbeStatus(status)) {
+      ctrl.terminated = true;
+      ctrl.downSinceMs = null;
+      if (status === 401) {
+        siblingCtrl.terminated = true;
+        siblingCtrl.downSinceMs = null;
+        closeChannel(siblingCtrl);
+      }
+      onStatusSync();
+      if (status !== 429) {
+        onRevalidate();
+      }
+      return;
+    }
+  }
+  onReconnect();
+}
+
+function computeEarliestDownMs(
+  listEnabled: boolean,
+  userEnabled: boolean,
+  listCtrl: ChannelController,
+  userCtrl: ChannelController
+): number | null {
+  const candidates = [
+    listEnabled && !listCtrl.terminated ? listCtrl.downSinceMs : null,
+    userEnabled && !userCtrl.terminated ? userCtrl.downSinceMs : null,
+  ].filter((v): v is number => v !== null);
+  return candidates.length > 0 ? Math.min(...candidates) : null;
+}
+
+function buildWsBaseOrigin(): string {
+  if (typeof window === "undefined") return "";
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}`;
+}
+
+async function probeEndpointStatus(url: string): Promise<number | null> {
+  if (typeof fetch !== "function") return null;
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      credentials: "same-origin",
+    });
+    return res.status;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveWebSyncStatusText(input: {
+  isOnline: boolean;
+  hasQueuedSaves: boolean;
+  isReconnectingSlow: boolean;
+}): string | null {
+  if (!input.isOnline && input.hasQueuedSaves) {
+    return SYNC_STATUS_OFFLINE_TEXT;
+  }
+  if (input.isReconnectingSlow) {
+    return SYNC_STATUS_RECONNECTING_TEXT;
+  }
+  return null;
+}
+
+/**
+ * Subscribes to `list:{activeListId}` (when signed in or viewing a shared D1 list)
+ * and `user:{userId}` (when signed in) via `ListSyncDO` while the tab is visible.
+ * The `user:{userId}` socket stays open across active list switches.
+ */
+export function useRealtimeSync({
+  enabled,
+  isLoggedIn,
+  userId,
+  activeListId,
+  activeListRevision,
+  isSharedServerList,
+  hasQueuedSaves = false,
+}: UseRealtimeSyncOptions): UseRealtimeSyncResult {
+  const revalidator = useRevalidator();
+  const revalidatorRef = useRef(revalidator);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine !== false : true
+  );
+  const [isReconnectingSlow, setIsReconnectingSlow] = useState(false);
+
+  const listSubscribeEnabled =
+    enabled && Boolean(activeListId) && (isLoggedIn || isSharedServerList);
+  const userSubscribeEnabled = enabled && isLoggedIn && Boolean(userId);
+
+  const lastSeenRevisionRef = useRef<{ listId: string; revision: number } | null>(null);
+  const pendingRevisionRef = useRef<{ listId: string; revision: number } | null>(null);
+  const listCtrlRef = useRef<ChannelController>(createChannelController());
+  const userCtrlRef = useRef<ChannelController>(createChannelController());
+  const activeListIdRef = useRef(activeListId);
+  const listSubscribeEnabledRef = useRef(listSubscribeEnabled);
+  const userSubscribeEnabledRef = useRef(userSubscribeEnabled);
+  const statusDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revalidateRunnerRef = useRef<() => void>(() => {});
+  const syncIndicatorRunnerRef = useRef<() => void>(() => {});
+  const mountedRef = useRef(true);
+  const isUnmountedRef = useRef(false);
+
+  useEffect(() => {
+    revalidatorRef.current = revalidator;
+    activeListIdRef.current = activeListId;
+    listSubscribeEnabledRef.current = listSubscribeEnabled;
+    userSubscribeEnabledRef.current = userSubscribeEnabled;
+  });
+
+  useEffect(() => {
+    if (!activeListId) {
+      lastSeenRevisionRef.current = null;
+      pendingRevisionRef.current = null;
+      return;
+    }
+    if (typeof activeListRevision !== "number") {
+      if (lastSeenRevisionRef.current?.listId !== activeListId) {
+        lastSeenRevisionRef.current = null;
+      }
+      if (pendingRevisionRef.current?.listId !== activeListId) {
+        pendingRevisionRef.current = null;
+      }
+      return;
+    }
+    const prev = lastSeenRevisionRef.current;
+    if (!prev || prev.listId !== activeListId || activeListRevision >= prev.revision) {
+      lastSeenRevisionRef.current = {
+        listId: activeListId,
+        revision: activeListRevision,
+      };
+    }
+    const pending = pendingRevisionRef.current;
+    if (!pending || pending.listId !== activeListId || activeListRevision >= pending.revision) {
+      pendingRevisionRef.current = null;
+    }
+  }, [activeListId, activeListRevision]);
+
+  const clearRevalidateTimer = useCallback(() => {
+    if (revalidateTimerRef.current !== null) {
+      clearTimeout(revalidateTimerRef.current);
+      revalidateTimerRef.current = null;
+    }
+  }, []);
+
+  const syncReconnectingIndicator = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (statusDelayTimerRef.current !== null) {
+      clearTimeout(statusDelayTimerRef.current);
+      statusDelayTimerRef.current = null;
+    }
+    const earliestDown = computeEarliestDownMs(
+      listSubscribeEnabledRef.current,
+      userSubscribeEnabledRef.current,
+      listCtrlRef.current,
+      userCtrlRef.current
+    );
+
+    if (earliestDown === null) {
+      setIsReconnectingSlow(false);
+      return;
+    }
+    const elapsed = Date.now() - earliestDown;
+    if (elapsed >= SYNC_RECONNECTING_STATUS_DELAY_MS) {
+      setIsReconnectingSlow(true);
+      return;
+    }
+    statusDelayTimerRef.current = setTimeout(() => {
+      statusDelayTimerRef.current = null;
+      syncIndicatorRunnerRef.current();
+    }, SYNC_RECONNECTING_STATUS_DELAY_MS - elapsed);
+  }, []);
+
+  const runRevalidate = useCallback(async () => {
+    if (!mountedRef.current) return;
+    if (revalidatorRef.current.state !== "idle") {
+      clearRevalidateTimer();
+      revalidateTimerRef.current = setTimeout(() => {
+        revalidateTimerRef.current = null;
+        revalidateRunnerRef.current();
+      }, SYNC_REVALIDATE_DEBOUNCE_MS);
+      return;
+    }
+    const pendingBefore = pendingRevisionRef.current;
+    try {
+      await Promise.resolve(revalidatorRef.current.revalidate());
+    } catch {
+      return;
+    }
+    if (!mountedRef.current) return;
+    if (pendingBefore && activeListIdRef.current === pendingBefore.listId) {
+      const currentRev =
+        lastSeenRevisionRef.current?.listId === pendingBefore.listId
+          ? lastSeenRevisionRef.current.revision
+          : -1;
+      if (pendingBefore.revision > currentRev) {
+        lastSeenRevisionRef.current = pendingBefore;
+      }
+      const currentPending = pendingRevisionRef.current;
+      if (
+        currentPending &&
+        currentPending.listId === pendingBefore.listId &&
+        currentPending.revision <= pendingBefore.revision
+      ) {
+        pendingRevisionRef.current = null;
+      }
+    }
+  }, [clearRevalidateTimer]);
+
+  const scheduleRevalidate = useCallback(() => {
+    if (!mountedRef.current) return;
+    clearRevalidateTimer();
+    revalidateTimerRef.current = setTimeout(() => {
+      revalidateTimerRef.current = null;
+      void runRevalidate();
+    }, SYNC_REVALIDATE_DEBOUNCE_MS);
+  }, [clearRevalidateTimer, runRevalidate]);
+
+  useEffect(() => {
+    revalidateRunnerRef.current = () => {
+      void runRevalidate();
+    };
+    syncIndicatorRunnerRef.current = syncReconnectingIndicator;
+  }, [runRevalidate, syncReconnectingIndicator]);
+
+  const scheduleSyncIndicator = useCallback(() => {
+    queueMicrotask(() => {
+      if (isUnmountedRef.current) return;
+      syncReconnectingIndicator();
+    });
+  }, [syncReconnectingIndicator]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    isUnmountedRef.current = false;
+    if (typeof window === "undefined") {
+      return () => {
+        mountedRef.current = false;
+        isUnmountedRef.current = true;
+        closeChannel(listCtrlRef.current);
+        closeChannel(userCtrlRef.current);
+      };
+    }
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      mountedRef.current = false;
+      isUnmountedRef.current = true;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      clearRevalidateTimer();
+      if (statusDelayTimerRef.current !== null) {
+        clearTimeout(statusDelayTimerRef.current);
+        statusDelayTimerRef.current = null;
+      }
+      closeChannel(listCtrlRef.current);
+      closeChannel(userCtrlRef.current);
+    };
+  }, [clearRevalidateTimer]);
+
+  // User-channel lifecycle: stays open across list switches unless auth or userId changes.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof WebSocket === "undefined") {
+      return;
+    }
+    if (!userSubscribeEnabled || !userId) {
+      const staleUserCtrl = userCtrlRef.current;
+      closeChannel(staleUserCtrl);
+      staleUserCtrl.downSinceMs = null;
+      staleUserCtrl.terminated = false;
+      scheduleSyncIndicator();
+      return;
+    }
+
+    const clientId = getWebSyncClientId();
+    const userCtrl = createChannelController();
+    userCtrlRef.current = userCtrl;
+    let effectActive = true;
+
+    const scheduleUserReconnect = () =>
+      scheduleCtrlReconnect(
+        userCtrl,
+        () => effectActive,
+        syncReconnectingIndicator,
+        connectUserChannel
+      );
+
+    const connectUserChannel = () => {
+      if (!effectActive || userCtrl.terminated || !isVisibleAndOnline()) return;
+      if (userCtrl.ws && userCtrl.ws.readyState <= WebSocket.OPEN) return;
+
+      const params = new URLSearchParams({ clientId });
+      const url = `${buildWsBaseOrigin()}/api/v1/sync/ws?${params.toString()}`;
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        scheduleUserReconnect();
+        return;
+      }
+      userCtrl.ws = ws;
+
+      ws.addEventListener("open", () => {
+        if (!effectActive || userCtrl.ws !== ws) return;
+        resetChannelForResume(userCtrl);
+        userCtrl.downSinceMs = null;
+        syncReconnectingIndicator();
+        startHeartbeat(userCtrl, ws);
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (!effectActive || userCtrl.ws !== ws) return;
+        const parsed = parseSyncServerEvent(event.data);
+        if (!parsed) return;
+
+        if (parsed.type === "connected" && "channel" in parsed && parsed.channel === "user") {
+          if (userCtrl.hasConnectedOnce) {
+            scheduleRevalidate();
+          }
+          userCtrl.hasConnectedOnce = true;
+          return;
+        }
+
+        if (
+          parsed.type === "lists_changed" ||
+          parsed.type === "delete_requests_changed" ||
+          parsed.type === "list_archived"
+        ) {
+          if (parsed.actorClientId && parsed.actorClientId === clientId) {
+            return;
+          }
+          scheduleRevalidate();
+          return;
+        }
+
+        if (parsed.type === "session_revoked") {
+          userCtrl.terminated = true;
+          listCtrlRef.current.terminated = true;
+          userCtrl.downSinceMs = null;
+          listCtrlRef.current.downSinceMs = null;
+          closeChannel(userCtrl);
+          closeChannel(listCtrlRef.current);
+          syncReconnectingIndicator();
+          clearRevalidateTimer();
+          void runRevalidate();
+        }
+      });
+
+      ws.addEventListener("close", (event) => {
+        if (userCtrl.ws !== ws) return;
+        userCtrl.ws = null;
+        stopChannelTimers(userCtrl);
+        if (!effectActive) return;
+
+        if (isTerminalSyncCloseCode(event.code)) {
+          userCtrl.terminated = true;
+          userCtrl.downSinceMs = null;
+          if (event.code === 4401) {
+            listCtrlRef.current.terminated = true;
+            listCtrlRef.current.downSinceMs = null;
+            closeChannel(listCtrlRef.current);
+          }
+          syncReconnectingIndicator();
+          clearRevalidateTimer();
+          void runRevalidate();
+          return;
+        }
+
+        void handleNonTerminalChannelClose({
+          ctrl: userCtrl,
+          siblingCtrl: listCtrlRef.current,
+          probeUrl: "/api/v1/lists",
+          isEffectActive: () => effectActive,
+          onStatusSync: syncReconnectingIndicator,
+          onRevalidate: () => {
+            clearRevalidateTimer();
+            void runRevalidate();
+          },
+          onReconnect: scheduleUserReconnect,
+        });
+      });
+
+      ws.addEventListener("error", () => {
+        if (!effectActive || userCtrl.ws !== ws) return;
+        if (userCtrl.downSinceMs === null && !userCtrl.terminated) {
+          userCtrl.downSinceMs = Date.now();
+          syncReconnectingIndicator();
+        }
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        closeChannel(userCtrl);
+        userCtrl.downSinceMs = null;
+        syncReconnectingIndicator();
+      } else if (document.visibilityState === "visible" && isVisibleAndOnline()) {
+        resetChannelForResume(userCtrl);
+        connectUserChannel();
+        if (!listSubscribeEnabledRef.current || !userCtrl.hasConnectedOnce) {
+          scheduleRevalidate();
+        }
+      }
+    };
+
+    const handleOnline = () => {
+      if (!isVisibleAndOnline()) return;
+      resetChannelForResume(userCtrl);
+      connectUserChannel();
+      if (!listSubscribeEnabledRef.current) {
+        scheduleRevalidate();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+
+    if (isVisibleAndOnline()) {
+      connectUserChannel();
+    }
+
+    return () => {
+      effectActive = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+      closeChannel(userCtrl);
+      userCtrl.downSinceMs = null;
+      scheduleSyncIndicator();
+    };
+  }, [
+    userSubscribeEnabled,
+    userId,
+    clearRevalidateTimer,
+    runRevalidate,
+    scheduleRevalidate,
+    scheduleSyncIndicator,
+    syncReconnectingIndicator,
+  ]);
+
+  // List-channel lifecycle: reconnects on list switch without disturbing the user socket.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof WebSocket === "undefined") {
+      return;
+    }
+    if (!listSubscribeEnabled || !activeListId) {
+      const staleListCtrl = listCtrlRef.current;
+      closeChannel(staleListCtrl);
+      staleListCtrl.downSinceMs = null;
+      staleListCtrl.terminated = false;
+      scheduleSyncIndicator();
+      return;
+    }
+
+    const clientId = getWebSyncClientId();
+    const listCtrl = createChannelController();
+    listCtrlRef.current = listCtrl;
+    let effectActive = true;
+
+    const scheduleListReconnect = () =>
+      scheduleCtrlReconnect(
+        listCtrl,
+        () => effectActive,
+        syncReconnectingIndicator,
+        connectListChannel
+      );
+
+    const connectListChannel = () => {
+      if (!effectActive || listCtrl.terminated || !isVisibleAndOnline()) return;
+      if (listCtrl.ws && listCtrl.ws.readyState <= WebSocket.OPEN) return;
+
+      const lastSeen =
+        lastSeenRevisionRef.current?.listId === activeListId
+          ? lastSeenRevisionRef.current.revision
+          : undefined;
+      const params = new URLSearchParams({ clientId });
+      if (typeof lastSeen === "number") {
+        params.set("lastSeenRevision", String(lastSeen));
+      }
+      const url = `${buildWsBaseOrigin()}/api/v1/lists/${encodeURIComponent(activeListId)}/ws?${params.toString()}`;
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        scheduleListReconnect();
+        return;
+      }
+      listCtrl.ws = ws;
+
+      ws.addEventListener("open", () => {
+        if (!effectActive || listCtrl.ws !== ws) return;
+        resetChannelForResume(listCtrl);
+        listCtrl.downSinceMs = null;
+        syncReconnectingIndicator();
+        startHeartbeat(listCtrl, ws);
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (!effectActive || listCtrl.ws !== ws) return;
+        const parsed = parseSyncServerEvent(event.data);
+        if (!parsed) return;
+
+        if (parsed.type === "connected" && "listId" in parsed) {
+          const prevSeen =
+            lastSeenRevisionRef.current?.listId === parsed.listId
+              ? lastSeenRevisionRef.current.revision
+              : null;
+          const moved = prevSeen !== null && parsed.revision !== prevSeen;
+          if (parsed.catchUpNeeded || moved) {
+            const existingPending =
+              pendingRevisionRef.current?.listId === parsed.listId
+                ? pendingRevisionRef.current.revision
+                : -1;
+            if (parsed.revision > existingPending) {
+              pendingRevisionRef.current = {
+                listId: parsed.listId,
+                revision: parsed.revision,
+              };
+            }
+            scheduleRevalidate();
+          } else if (prevSeen === null) {
+            lastSeenRevisionRef.current = {
+              listId: parsed.listId,
+              revision: parsed.revision,
+            };
+          }
+          listCtrl.hasConnectedOnce = true;
+          return;
+        }
+
+        if (parsed.type === "list_updated") {
+          if (parsed.actorClientId && parsed.actorClientId === clientId) {
+            const prevSeen =
+              lastSeenRevisionRef.current?.listId === parsed.listId
+                ? lastSeenRevisionRef.current.revision
+                : null;
+            if (prevSeen === null || parsed.revision > prevSeen) {
+              lastSeenRevisionRef.current = {
+                listId: parsed.listId,
+                revision: parsed.revision,
+              };
+            }
+            return;
+          }
+          const existingPending =
+            pendingRevisionRef.current?.listId === parsed.listId
+              ? pendingRevisionRef.current.revision
+              : -1;
+          if (parsed.revision > existingPending) {
+            pendingRevisionRef.current = {
+              listId: parsed.listId,
+              revision: parsed.revision,
+            };
+          }
+          scheduleRevalidate();
+          return;
+        }
+
+        if (parsed.type === "list_deleted" || parsed.type === "access_revoked") {
+          listCtrl.terminated = true;
+          closeChannel(listCtrl);
+          syncReconnectingIndicator();
+          clearRevalidateTimer();
+          void runRevalidate();
+        }
+      });
+
+      ws.addEventListener("close", (event) => {
+        if (listCtrl.ws !== ws) return;
+        listCtrl.ws = null;
+        stopChannelTimers(listCtrl);
+        if (!effectActive) return;
+
+        if (isTerminalSyncCloseCode(event.code)) {
+          listCtrl.terminated = true;
+          listCtrl.downSinceMs = null;
+          if (event.code === 4401) {
+            userCtrlRef.current.terminated = true;
+            userCtrlRef.current.downSinceMs = null;
+            closeChannel(userCtrlRef.current);
+          }
+          syncReconnectingIndicator();
+          clearRevalidateTimer();
+          void runRevalidate();
+          return;
+        }
+
+        void handleNonTerminalChannelClose({
+          ctrl: listCtrl,
+          siblingCtrl: userCtrlRef.current,
+          probeUrl: `/api/v1/lists/${encodeURIComponent(activeListId)}`,
+          isEffectActive: () => effectActive,
+          onStatusSync: syncReconnectingIndicator,
+          onRevalidate: () => {
+            clearRevalidateTimer();
+            void runRevalidate();
+          },
+          onReconnect: scheduleListReconnect,
+        });
+      });
+
+      ws.addEventListener("error", () => {
+        if (!effectActive || listCtrl.ws !== ws) return;
+        if (listCtrl.downSinceMs === null && !listCtrl.terminated) {
+          listCtrl.downSinceMs = Date.now();
+          syncReconnectingIndicator();
+        }
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        closeChannel(listCtrl);
+        listCtrl.downSinceMs = null;
+        syncReconnectingIndicator();
+      } else if (document.visibilityState === "visible" && isVisibleAndOnline()) {
+        resetChannelForResume(listCtrl);
+        connectListChannel();
+      }
+    };
+
+    const handleOnline = () => {
+      if (!isVisibleAndOnline()) return;
+      resetChannelForResume(listCtrl);
+      connectListChannel();
+      scheduleRevalidate();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+
+    if (isVisibleAndOnline()) {
+      connectListChannel();
+    }
+
+    return () => {
+      effectActive = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+      closeChannel(listCtrl);
+      listCtrl.downSinceMs = null;
+      scheduleSyncIndicator();
+    };
+  }, [
+    listSubscribeEnabled,
+    activeListId,
+    userId,
+    clearRevalidateTimer,
+    runRevalidate,
+    scheduleRevalidate,
+    scheduleSyncIndicator,
+    syncReconnectingIndicator,
+  ]);
+
+  const syncStatusText = resolveWebSyncStatusText({
+    isOnline,
+    hasQueuedSaves,
+    isReconnectingSlow:
+      (listSubscribeEnabled || userSubscribeEnabled) && isReconnectingSlow,
+  });
+
+  return { syncStatusText, isOnline };
+}

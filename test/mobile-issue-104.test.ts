@@ -310,9 +310,16 @@ describe("Issue #104 mobile behavior", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/t-repeat/undo-repeat", {
-      completionId: "comp-repeat-1",
-    });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/t-repeat/undo-repeat",
+      expect.objectContaining({
+        completionId: "comp-repeat-1",
+        baseFields: expect.objectContaining({
+          completed: false,
+          reminderAt: nextReminder,
+        }),
+      })
+    );
     const updatedList = mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"]);
     const restored = updatedList?.find((t) => t.id === "t-repeat");
     expect(restored?.reminderAt).toBe(originalReminder);

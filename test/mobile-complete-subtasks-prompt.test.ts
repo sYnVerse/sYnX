@@ -253,9 +253,13 @@ describe("complete subtasks prompt (#204)", () => {
     setCompleted(solo);
     await mocks.lastMutationPromise;
     expect(mocks.alertCalls).toHaveLength(0);
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/solo/completed", {
-      completed: true,
-    });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/solo/completed",
+      expect.objectContaining({
+        completed: true,
+        baseFields: { completed: false },
+      })
+    );
 
     // 2. Parent with incomplete subtask shows prompt; Cancel makes no API call or cache change
     mocks.apiPost.mockClear();
@@ -284,10 +288,14 @@ describe("complete subtasks prompt (#204)", () => {
     const yesBtn = firstAlertButtons.find((b) => b.text === "Yes, complete all");
     yesBtn.onPress();
     await mocks.lastMutationPromise;
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", {
-      completed: true,
-      subtaskAction: "complete",
-    });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/p-1/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "complete",
+        baseFields: { completed: false },
+      })
+    );
     const afterYes = mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
     expect(afterYes.find((t) => t.id === "p-1")?.completed).toBe(true);
     expect(afterYes.find((t) => t.id === "s-1")?.completed).toBe(true);
@@ -307,10 +315,14 @@ describe("complete subtasks prompt (#204)", () => {
     const noBtn = mocks.alertCalls[1].buttons!.find((b) => b.text === "No, keep open");
     noBtn.onPress();
     await mocks.lastMutationPromise;
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", {
-      completed: true,
-      subtaskAction: "promote",
-    });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/p-1/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "promote",
+        baseFields: { completed: false },
+      })
+    );
     const afterNo = mocks.queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
     expect(afterNo.find((t) => t.id === "p-1")?.completed).toBe(true);
     expect(afterNo.find((t) => t.id === "s-1")?.parentId).toBeUndefined();
@@ -416,10 +428,14 @@ describe("check-off requests from widgets and reminders (#225)", () => {
     mocks.alertCalls[0].buttons!.find((b) => b.text === "Yes, complete all").onPress();
     await mocks.lastMutationPromise;
 
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", {
-      completed: true,
-      subtaskAction: "complete",
-    });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/p-1/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "complete",
+        baseFields: { completed: false },
+      })
+    );
     expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(true);
     expect(listInCache().find((t) => t.id === "s-1")?.completed).toBe(true);
   });
@@ -438,10 +454,14 @@ describe("check-off requests from widgets and reminders (#225)", () => {
     mocks.alertCalls[0].buttons!.find((b) => b.text === "No, keep open").onPress();
     await mocks.lastMutationPromise;
 
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", {
-      completed: true,
-      subtaskAction: "promote",
-    });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/p-1/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "promote",
+        baseFields: { completed: false },
+      })
+    );
     const shown = listInCache();
     expect(shown.find((t) => t.id === "p-1")?.completed).toBe(true);
     expect(shown.find((t) => t.id === "s-1")?.completed).toBe(false);
@@ -460,7 +480,13 @@ describe("check-off requests from widgets and reminders (#225)", () => {
 
     expect(outcome).toBe("completed");
     expect(mocks.alertCalls).toHaveLength(0);
-    expect(mocks.apiPost).toHaveBeenCalledWith("/api/v1/todos/p-1/completed", { completed: true });
+    expect(mocks.apiPost).toHaveBeenCalledWith(
+      "/api/v1/todos/p-1/completed",
+      expect.objectContaining({
+        completed: true,
+        baseFields: { completed: false },
+      })
+    );
     expect(listInCache().find((t) => t.id === "p-1")?.completed).toBe(true);
   });
 

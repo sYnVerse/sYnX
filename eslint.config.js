@@ -48,7 +48,7 @@ export default tseslint.config(
 
   // Node scripts and config files
   {
-    files: ["scripts/**/*.{js,mjs}", "*.config.{js,ts}", "web/*.config.{js,ts}", "e2e/*.config.{js,ts}"],
+    files: ["scripts/**/*.{js,mjs}", ".github/scripts/**/*.{js,mjs}", "*.config.{js,ts}", "web/*.config.{js,ts}", "e2e/*.config.{js,ts}"],
     languageOptions: { globals: { ...globals.node } },
   },
 
@@ -94,7 +94,7 @@ export default tseslint.config(
     },
     rules: {
       // ./build/server only exists after `npm run build`.
-      "import/no-unresolved": ["error", { ignore: ["cloudflare:test", "^virtual:react-router/server-build$"] }],
+      "import/no-unresolved": ["error", { ignore: ["cloudflare:test", "cloudflare:workers", "^virtual:react-router/server-build$"] }],
       // Successor of the old no-empty-interface rule (which was off): allow
       // `interface X extends Y {}` for module augmentation.
       "@typescript-eslint/no-empty-object-type": ["error", { allowInterfaces: "with-single-extends" }],

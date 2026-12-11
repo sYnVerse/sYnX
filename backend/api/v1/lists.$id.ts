@@ -1,9 +1,9 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import * as v from "valibot";
 import { UpdateListSchema } from "@synx/shared";
 import { getListAccess, serializeListRow, type ListRow } from "../../services/api-helpers.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import {
   deleteRequestActivitySummary,
   logListActivity,
@@ -11,6 +11,13 @@ import {
 import { recordSharedListAccess } from "../../services/shared-lists.server";
 import { requestOrPerformDelete } from "../../services/pending-deletes.server";
 import { categoryError, listNameError, normalizeOptionalCategory } from "@synx/shared/write-limits";
+import {
+  broadcastListDeleted,
+  broadcastListUpdate,
+  getListCollaboratorUserIds,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function loader({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   const env = getCloudflareContext(context).env;
@@ -71,7 +78,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     return Response.json({ error: "List ID is required" }, { status: 400 });
   }
 
-  const access = await getListAccess(db, listId, user.userId);
+  let access: Awaited<ReturnType<typeof getListAccess>>;
+  try {
+    access = await getListAccess(db, listId, user.userId);
+  } catch (err: unknown) {
+    return internalServerError("lists.$id", "Failed to load list", err);
+  }
   if (!access.list) {
     return Response.json({ error: "List not found" }, { status: 404 });
   }
@@ -80,27 +92,30 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     if (!access.isOwner) {
       return Response.json({ error: "Only the list owner can perform this action" }, { status: 403 });
     }
+    const bodyResult = await parseJsonBody(request, UpdateListSchema);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const parsed = bodyResult.data;
+
+    const newName = parsed.name ?? access.list.name;
+    const categoryExplicitlyProvided = parsed.category !== undefined;
+    const normalizedCategory = categoryExplicitlyProvided
+      ? normalizeOptionalCategory(parsed.category)
+      : (access.list.category ?? null);
+    const limitError =
+      (parsed.name !== undefined ? listNameError(parsed.name) : null) ||
+      (categoryExplicitlyProvided ? categoryError(normalizedCategory) : null);
+    if (limitError) {
+      return Response.json({ error: limitError }, { status: 400 });
+    }
+
+    const nameChanged = parsed.name !== undefined && parsed.name !== access.list.name;
+    const categoryChanged =
+      categoryExplicitlyProvided &&
+      (access.list.category ?? null) !== normalizedCategory;
+
     try {
-      const body = await request.json();
-      const parsed = v.parse(UpdateListSchema, body);
-
-      const newName = parsed.name ?? access.list.name;
-      const categoryExplicitlyProvided = parsed.category !== undefined;
-      const normalizedCategory = categoryExplicitlyProvided
-        ? normalizeOptionalCategory(parsed.category)
-        : (access.list.category ?? null);
-      const limitError =
-        (parsed.name !== undefined ? listNameError(parsed.name) : null) ||
-        (categoryExplicitlyProvided ? categoryError(normalizedCategory) : null);
-      if (limitError) {
-        return Response.json({ error: limitError }, { status: 400 });
-      }
-
-      const nameChanged = parsed.name !== undefined && parsed.name !== access.list.name;
-      const categoryChanged =
-        categoryExplicitlyProvided &&
-        (access.list.category ?? null) !== normalizedCategory;
-
       if (nameChanged || categoryChanged) {
         await db
           .prepare("UPDATE lists SET name = ?, category = ?, revision = revision + 1 WHERE id = ?")
@@ -114,7 +129,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       }
       const list = await serializeListRow(db, updated, { viewerUserId: user.userId });
 
-      const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+      const cfCtx = getCloudflareContext(context).ctx;
+      const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
       const shareMode = access.list.share_mode;
       const logJobs: Promise<void>[] = [];
       if (nameChanged) {
@@ -150,13 +166,24 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         if (waitUntil) waitUntil(logPromise); else await logPromise;
       }
 
+      if (nameChanged || categoryChanged) {
+        broadcastListUpdate(cfCtx, env, {
+          listId,
+          revision: Number(updated.revision ?? 0),
+          ownerId: updated.owner_id,
+          shareMode: updated.share_mode,
+          actorClientId: getRequestClientId(request),
+          actorDeviceId: getRequestDeviceId(request),
+          reason: nameChanged ? "list_renamed" : "list_category_changed",
+        });
+      }
+
       return Response.json({
         success: true,
         list,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "";
-      return Response.json({ error: message || "Invalid payload" }, { status: 400 });
+      return internalServerError("lists.$id", "Failed to update list", err);
     }
   }
 
@@ -167,8 +194,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       return Response.json({ error: "Only the list owner can perform this action" }, { status: 403 });
     }
 
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
     const shareMode = access.list.share_mode;
+    const collaboratorUserIds = access.isOwner
+      ? await getListCollaboratorUserIds(db, listId, shareMode)
+      : [];
     const result = await requestOrPerformDelete(db, {
       listId,
       userId: user.userId,
@@ -193,6 +224,28 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
             : access.list.name,
       });
       if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+      const actorClientId = getRequestClientId(request);
+      const actorDeviceId = getRequestDeviceId(request);
+      if (result.kind === "deleted") {
+        broadcastListDeleted(cfCtx, env, {
+          listId,
+          ownerId: access.list.owner_id,
+          collaboratorUserIds,
+          actorClientId,
+          actorDeviceId,
+        });
+      } else if (!result.alreadyExisted) {
+        broadcastListUpdate(cfCtx, env, {
+          listId,
+          ownerId: access.list.owner_id,
+          shareMode,
+          actorClientId,
+          actorDeviceId,
+          reason: "delete_requested",
+          userEventType: "delete_requests_changed",
+        });
+      }
     }
 
     if (result.kind === "deleted") {

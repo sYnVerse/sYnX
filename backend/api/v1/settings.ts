@@ -9,10 +9,11 @@ import {
   syncUserProfileOnSignIn,
 } from "../../services/user-profile.server";
 import {
-  parseReminderSnoozeMinutesInput,
+  UpdateSettingsSchema,
   resolveReminderSnoozeMinutes,
 } from "@synx/shared";
 import { phoneSettingsError } from "@synx/shared/write-limits";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
 interface UserSettingsRow {
   user_id: string;
@@ -96,40 +97,69 @@ export async function action({  request, context  }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  try {
-    const body = (await request.json()) as Record<string, unknown>;
-    const parseBool = (v: unknown) => v === true || v === "true" || v === 1;
-    const hasNotificationFields = [
-      "emailEnabled",
-      "smsEnabled",
-      "phoneNumber",
-      "phoneCarrier",
-      "discordWebhookUrl",
-    ].some((key) => Object.prototype.hasOwnProperty.call(body, key));
-    const hasDisplayNameField = Object.prototype.hasOwnProperty.call(body, "displayName");
-    const hasArchiveSuggestionsField = Object.prototype.hasOwnProperty.call(
-      body,
-      "archiveSuggestionsEnabled",
-    );
-    const hasSnoozeMinutesField = Object.prototype.hasOwnProperty.call(
-      body,
-      "snoozeMinutes",
-    );
+  const bodyResult = await parseJsonBody(request, UpdateSettingsSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.data;
 
-    let parsedSnoozeMinutes: number | null | undefined;
-    if (hasSnoozeMinutesField) {
-      const snoozeValidation = parseReminderSnoozeMinutesInput(body.snoozeMinutes);
-      if (!snoozeValidation.ok) {
-        return Response.json({ error: snoozeValidation.error }, { status: 400 });
-      }
-      parsedSnoozeMinutes = snoozeValidation.minutes;
+  const parseBool = (v: unknown) => v === true || v === "true" || v === 1;
+  const hasNotificationFields = [
+    "emailEnabled",
+    "smsEnabled",
+    "phoneNumber",
+    "phoneCarrier",
+    "discordWebhookUrl",
+  ].some((key) => Object.prototype.hasOwnProperty.call(body, key));
+  const hasDisplayNameField = Object.prototype.hasOwnProperty.call(body, "displayName");
+  const hasArchiveSuggestionsField = Object.prototype.hasOwnProperty.call(
+    body,
+    "archiveSuggestionsEnabled",
+  );
+  const hasSnoozeMinutesField = Object.prototype.hasOwnProperty.call(
+    body,
+    "snoozeMinutes",
+  );
+  const parsedSnoozeMinutes = hasSnoozeMinutesField ? body.snoozeMinutes : undefined;
+
+  const isPartialPreferencesOnly =
+    !hasNotificationFields &&
+    !hasDisplayNameField &&
+    (hasArchiveSuggestionsField || hasSnoozeMinutesField);
+
+  let emailEnabled = false;
+  let smsEnabled = false;
+  let phoneNumber = "";
+  let phoneCarrier = "";
+  let discordWebhookUrl = "";
+  let displayName: string | null | undefined;
+
+  if (!isPartialPreferencesOnly) {
+    emailEnabled = parseBool(body.emailEnabled);
+    smsEnabled = parseBool(body.smsEnabled);
+    phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
+    phoneCarrier = typeof body.phoneCarrier === "string" ? body.phoneCarrier.trim() : "";
+    discordWebhookUrl =
+      typeof body.discordWebhookUrl === "string" ? body.discordWebhookUrl.trim() : "";
+
+    const phoneError = phoneSettingsError(phoneNumber, phoneCarrier);
+    if (phoneError) {
+      return Response.json({ error: phoneError }, { status: 400 });
     }
 
-    if (
-      !hasNotificationFields &&
-      !hasDisplayNameField &&
-      (hasArchiveSuggestionsField || hasSnoozeMinutesField)
-    ) {
+    if (discordWebhookUrl) {
+      const DISCORD_WEBHOOK_REGEX =
+        /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
+      if (!DISCORD_WEBHOOK_REGEX.test(discordWebhookUrl)) {
+        return Response.json({ error: "Invalid Discord Webhook URL format" }, { status: 400 });
+      }
+    }
+
+    displayName = hasDisplayNameField ? sanitizeDisplayNameInput(body.displayName) : undefined;
+  }
+
+  try {
+    if (isPartialPreferencesOnly) {
       await db
         .prepare("INSERT OR IGNORE INTO user_settings (user_id, email) VALUES (?, ?)")
         .bind(user.userId, user.email || "")
@@ -147,28 +177,6 @@ export async function action({  request, context  }: ApiRouteArgs) {
           .run();
       }
     } else {
-      const emailEnabled = parseBool(body.emailEnabled);
-      const smsEnabled = parseBool(body.smsEnabled);
-      const phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
-      const phoneCarrier = typeof body.phoneCarrier === "string" ? body.phoneCarrier.trim() : "";
-      const discordWebhookUrl =
-        typeof body.discordWebhookUrl === "string" ? body.discordWebhookUrl.trim() : "";
-
-      const phoneError = phoneSettingsError(phoneNumber, phoneCarrier);
-      if (phoneError) {
-        return Response.json({ error: phoneError }, { status: 400 });
-      }
-
-      if (discordWebhookUrl) {
-        const DISCORD_WEBHOOK_REGEX =
-          /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
-        if (!DISCORD_WEBHOOK_REGEX.test(discordWebhookUrl)) {
-          return Response.json({ error: "Invalid Discord Webhook URL format" }, { status: 400 });
-        }
-      }
-
-      const displayName = hasDisplayNameField ? sanitizeDisplayNameInput(body.displayName) : undefined;
-
       if (hasDisplayNameField) {
         await db
           .prepare(
@@ -241,7 +249,6 @@ export async function action({  request, context  }: ApiRouteArgs) {
       settings: serializeSettingsResponse(user, row),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "";
-    return Response.json({ error: message || "Invalid settings payload" }, { status: 400 });
+    return internalServerError("settings", "Failed to update settings", err);
   }
 }

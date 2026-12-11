@@ -2,6 +2,7 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { removeSharedListAccess } from "../../services/shared-lists.server";
+import { broadcastUserEvent, getRequestClientId } from "../../services/list-sync-broadcast.server";
 
 /**
  * DELETE /api/v1/lists/:id/shared — remove a list from the caller's "Shared with me" view.
@@ -25,7 +26,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     return Response.json({ error: "List ID is required" }, { status: 400 });
   }
 
-  await removeSharedListAccess(db, user.userId, listId);
+  const removed = await removeSharedListAccess(db, user.userId, listId);
+  if (removed) {
+    broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
+      type: "lists_changed",
+      listId,
+      reason: "shared_list_removed",
+      actorClientId: getRequestClientId(request),
+    });
+  }
 
   return Response.json({ success: true });
 }

@@ -1030,3 +1030,70 @@ export async function getListIdsWithSyncedEvents(): Promise<string[]> {
   }
   return [...ids];
 }
+
+/**
+ * Removes native calendar events and stored mapping/state entries for tasks in
+ * `listId` that no longer exist on the server (or for all tasks in `listId`
+ * when `liveTaskIds` is null because the list was deleted or access was revoked).
+ */
+export async function purgeDeletedListTasksFromNativeCalendar(
+  listId: string,
+  liveTaskIds: ReadonlySet<string> | null,
+  knownListTaskIds?: ReadonlySet<string>
+): Promise<number> {
+  if (Platform.OS === "web" || !listId) return 0;
+
+  return withCalendarLock(async () => {
+    const [mappings, states] = await Promise.all([getEventMappings(), getEventStates()]);
+    const targetIds = new Set<string>();
+
+    for (const [taskId, state] of Object.entries(states)) {
+      if (state?.listId === listId && (liveTaskIds === null || !liveTaskIds.has(taskId))) {
+        targetIds.add(taskId);
+      }
+    }
+    if (knownListTaskIds) {
+      for (const taskId of knownListTaskIds) {
+        if (liveTaskIds === null || !liveTaskIds.has(taskId)) {
+          if (mappings[taskId] !== undefined || states[taskId] !== undefined) {
+            targetIds.add(taskId);
+          }
+        }
+      }
+    }
+
+    if (targetIds.size === 0) return 0;
+
+    let removed = 0;
+    let mappingsDirty = false;
+    let statesDirty = false;
+
+    for (const taskId of targetIds) {
+      const eventId = mappings[taskId];
+      if (eventId) {
+        try {
+          const event = await Calendar.ExpoCalendarEvent.get(eventId);
+          await event.delete();
+        } catch (error) {
+          console.warn(`Could not delete calendar event for removed task ${taskId}:`, error);
+        }
+        delete mappings[taskId];
+        mappingsDirty = true;
+        removed++;
+      }
+      if (taskId in states) {
+        delete states[taskId];
+        statesDirty = true;
+        if (!eventId) removed++;
+      }
+    }
+
+    if (mappingsDirty) {
+      await saveEventMappings(mappings);
+    }
+    if (statesDirty) {
+      await AsyncStorage.setItem(EVENT_STATE_KEY, JSON.stringify(states));
+    }
+    return removed;
+  });
+}

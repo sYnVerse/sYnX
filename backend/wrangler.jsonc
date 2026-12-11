@@ -37,6 +37,20 @@
       }
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LIST_SYNC_DO",
+        "class_name": "ListSyncDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ListSyncDO"]
+    }
+  ],
   "triggers": {
     "crons": [
       "* * * * *"
@@ -73,6 +87,14 @@
           "period": 60
         }
       }
-    ]
+    ],
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "LIST_SYNC_DO",
+          "class_name": "ListSyncDO"
+        }
+      ]
+    }
   }
 }

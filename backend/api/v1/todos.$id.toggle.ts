@@ -5,6 +5,11 @@ import { TodoManager } from "../../services/to-do-manager";
 import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import { logListActivity } from "../../services/list-activity.server";
 import { getUserTimeZone } from "../../services/user-profile.server";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   if (request.method !== "POST") {
@@ -59,7 +64,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     throw err;
   }
 
-  const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+  const cfCtx = getCloudflareContext(context).ctx;
+  const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
   const logPromise = logListActivity(db, {
     listId: todoRow.list_id,
     taskId: todoId,
@@ -71,6 +77,16 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     summary: updatedTodo.text,
   });
   if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+  broadcastListUpdate(cfCtx, env, {
+    listId: todoRow.list_id,
+    ownerId: access.list?.owner_id,
+    shareMode: access.list?.share_mode,
+    actorClientId: getRequestClientId(request),
+    actorDeviceId: getRequestDeviceId(request),
+    reason: updatedTodo.completed || updatedTodo.rescheduled ? "task_completed" : "task_uncompleted",
+    pushUrgency: updatedTodo.reminderAt != null || updatedTodo.rescheduled ? "high" : "normal",
+  });
 
   return Response.json({ success: true, todo: updatedTodo });
 }

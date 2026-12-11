@@ -33,6 +33,12 @@ import {
   prepareBumpListRevision,
   type Todo,
 } from "@synx/backend/services/to-do-manager";
+import {
+  broadcastListDeleted,
+  broadcastListUpdate,
+  broadcastUserEvent,
+  getListCollaboratorUserIds,
+} from "@synx/backend/services/list-sync-broadcast.server";
 
 export async function handleListActivity(ctx: ListActionContext) {
   const { isLoggedIn, formData, activeListId, db, userId } = ctx;
@@ -56,7 +62,7 @@ export async function handleListActivity(ctx: ListActionContext) {
 }
 
 export async function handleMigrateGuestLists(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId } = ctx;
+  const { isLoggedIn, formData, db, userId, env, waitUntil, actorClientId } = ctx;
   const importedIds: string[] = [];
   if (isLoggedIn) {
     const rawLists = formData.get("guestLists") as string;
@@ -157,6 +163,13 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
         );
       }
     }
+  }
+  if (importedIds.length > 0) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: "lists_changed",
+      reason: "guest_lists_imported",
+      actorClientId,
+    });
   }
   return Response.json({ success: true, importedIds });
 }
@@ -281,7 +294,7 @@ export async function handleUpdateSettings(ctx: ListActionContext) {
 }
 
 export async function handleRemoveSharedList(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, activeListId } = ctx;
+  const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -289,7 +302,15 @@ export async function handleRemoveSharedList(ctx: ListActionContext) {
   if (!listId) {
     return Response.json({ error: "List ID is required" }, { status: 400 });
   }
-  await removeSharedListAccess(db, userId, listId);
+  const removed = await removeSharedListAccess(db, userId, listId);
+  if (removed) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: "lists_changed",
+      listId,
+      reason: "shared_list_removed",
+      actorClientId,
+    });
+  }
   const remainingOwned = await db
     .prepare("SELECT id FROM lists WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1")
     .bind(userId)
@@ -301,7 +322,18 @@ export async function handleRemoveSharedList(ctx: ListActionContext) {
 }
 
 export async function handleApproveDeleteRequest(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, scheduleActivityLog, activeListId } = ctx;
+  const {
+    isLoggedIn,
+    formData,
+    db,
+    userId,
+    env,
+    waitUntil,
+    actorClientId,
+    actorDeviceId,
+    scheduleActivityLog,
+    activeListId,
+  } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -326,6 +358,11 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
       target_label: string | null;
     }>();
 
+  const collaboratorUserIds =
+    pendingMeta?.target_type === "list"
+      ? await getListCollaboratorUserIds(db, pendingMeta.list_id, pendingMeta.share_mode)
+      : [];
+
   const result = await approvePendingDelete(db, requestId, userId);
   if (result.kind === "not_found") {
     return Response.json({ error: result.error }, { status: 404 });
@@ -345,6 +382,29 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
       pendingMeta?.target_label
     ),
   });
+  if (result.targetType === "list") {
+    broadcastListDeleted({ waitUntil }, env, {
+      listId: result.listId,
+      ownerId: userId,
+      collaboratorUserIds,
+      actorClientId,
+      actorDeviceId,
+    });
+  } else {
+    broadcastListUpdate({ waitUntil }, env, {
+      listId: result.listId,
+      ownerId: userId,
+      shareMode: pendingMeta?.share_mode,
+      actorClientId,
+      actorDeviceId,
+      reason: "delete_approved",
+    });
+  }
+  broadcastUserEvent({ waitUntil }, env, userId, {
+    type: "delete_requests_changed",
+    listId: result.listId,
+    actorClientId,
+  });
   if (result.targetType === "list" && activeListId === result.listId) {
     const firstList = await db
       .prepare("SELECT id FROM lists WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1")
@@ -356,7 +416,17 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
 }
 
 export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, scheduleActivityLog } = ctx;
+  const {
+    isLoggedIn,
+    formData,
+    db,
+    userId,
+    env,
+    waitUntil,
+    actorClientId,
+    actorDeviceId,
+    scheduleActivityLog,
+  } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
@@ -398,6 +468,19 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
     summary: pendingMeta
       ? deleteRequestActivitySummary(pendingMeta.target_type, pendingMeta.target_label)
       : undefined,
+  });
+  broadcastListUpdate({ waitUntil }, env, {
+    listId: result.listId,
+    ownerId: userId,
+    shareMode: pendingMeta?.share_mode,
+    actorClientId,
+    actorDeviceId,
+    reason: "delete_declined",
+  });
+  broadcastUserEvent({ waitUntil }, env, userId, {
+    type: "delete_requests_changed",
+    listId: result.listId,
+    actorClientId,
   });
   return Response.json({ success: true, declined: true });
 }

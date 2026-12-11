@@ -1,0 +1,24 @@
+appId: io.christran.synx
+---
+# Shared onboarding skip, Test Sign In, and post-sign-in permission soft-ask dismissal.
+# Fresh installs show the welcome tour on the signed-out screen first.
+- extendedWaitUntil:
+    visible: "Welcome to sYnX"
+    timeout: 30000
+- tapOn: "Skip"
+
+- extendedWaitUntil:
+    visible: "Test Sign In"
+    timeout: 30000
+- tapOn: "Test Sign In"
+
+# Dismiss notification/calendar soft-asks if the emulator triggers them after
+# sign-in; skip immediately when permission state doesn't prompt.
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    text: "Not now"
+    optional: true
+- tapOn:
+    text: "Not now"
+    optional: true

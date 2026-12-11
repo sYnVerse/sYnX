@@ -1,0 +1,8 @@
+appId: io.christran.synx
+---
+# Task CRUD, subtasks, delete, bi-weekly recurrence, and Smart Quick Add smoke flow.
+- launchApp:
+    clearState: true
+- runFlow: common/sign-in.yaml
+- runFlow: common/create-smoke-list.yaml
+- runFlow: common/smoke-tasks-steps.yaml

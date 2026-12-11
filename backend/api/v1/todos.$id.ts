@@ -8,10 +8,15 @@ import {
   logListActivity,
 } from "../../services/list-activity.server";
 import { requestOrPerformDelete } from "../../services/pending-deletes.server";
-import * as v from "valibot";
 import { UpdateTodoSchema } from "@synx/shared";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
+import {
+  broadcastListUpdate,
+  getRequestClientId,
+  getRequestDeviceId,
+} from "../../services/list-sync-broadcast.server";
 
 export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
   const env = getCloudflareContext(context).env;
@@ -27,21 +32,33 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     return Response.json({ error: "Todo ID is required" }, { status: 400 });
   }
 
-  const todoRow = await db
-    .prepare("SELECT list_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?")
-    .bind(todoId)
-    .first<{
-      list_id: string;
-      text: string;
-      reminder_at: number | null;
-      reminder_user_id: string | null;
-      version: number | null;
-    }>();
-  if (!todoRow) {
-    return Response.json({ error: "Todo not found" }, { status: 404 });
-  }
+  let todoRow: {
+    list_id: string;
+    text: string;
+    reminder_at: number | null;
+    reminder_user_id: string | null;
+    version: number | null;
+  } | null;
+  let access: Awaited<ReturnType<typeof getListAccess>>;
+  try {
+    todoRow = await db
+      .prepare("SELECT list_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?")
+      .bind(todoId)
+      .first<{
+        list_id: string;
+        text: string;
+        reminder_at: number | null;
+        reminder_user_id: string | null;
+        version: number | null;
+      }>();
+    if (!todoRow) {
+      return Response.json({ error: "Todo not found" }, { status: 404 });
+    }
 
-  const access = await getListAccess(db, todoRow.list_id, user.userId);
+    access = await getListAccess(db, todoRow.list_id, user.userId);
+  } catch (err: unknown) {
+    return internalServerError("todos.$id", "Failed to load todo", err);
+  }
   if (!access.canEdit) {
     return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
   }
@@ -49,33 +66,37 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   const manager = new TodoManager(db, todoRow.list_id);
 
   if (request.method === "PUT") {
+    const bodyResult = await parseJsonBody(request, UpdateTodoSchema);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const parsed = bodyResult.data;
+
+    const trimmedText = parsed.text !== undefined ? parsed.text.trim() : undefined;
+    if (trimmedText !== undefined && trimmedText.length === 0) {
+      return Response.json({ error: "Text cannot be empty" }, { status: 400 });
+    }
+    const textError = trimmedText !== undefined ? taskTextError(trimmedText) : null;
+    if (textError) {
+      return Response.json({ error: textError }, { status: 400 });
+    }
+    // Check reminder ownership against the pre-read row before attempting an atomic update.
+    const textChanged =
+      trimmedText !== undefined && trimmedText !== todoRow.text.trim();
+    const reminderChanged =
+      parsed.reminderAt !== undefined &&
+      (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
+
+    if (textChanged && todoRow.reminder_at != null) {
+      if (!canEditReminderText(todoRow.reminder_user_id, access.list?.owner_id, user.userId)) {
+        return Response.json(
+          { error: "Only the user who set the reminder can edit this task's text." },
+          { status: 403 }
+        );
+      }
+    }
+
     try {
-      const body = await request.json();
-      const parsed = v.parse(UpdateTodoSchema, body);
-      const trimmedText = parsed.text !== undefined ? parsed.text.trim() : undefined;
-      if (trimmedText !== undefined && trimmedText.length === 0) {
-        return Response.json({ error: "Text cannot be empty" }, { status: 400 });
-      }
-      const textError = trimmedText !== undefined ? taskTextError(trimmedText) : null;
-      if (textError) {
-        return Response.json({ error: textError }, { status: 400 });
-      }
-      // Check reminder ownership against the pre-read row before attempting an atomic update.
-      const textChanged =
-        trimmedText !== undefined && trimmedText !== todoRow.text.trim();
-      const reminderChanged =
-        parsed.reminderAt !== undefined &&
-        (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
-
-      if (textChanged && todoRow.reminder_at != null) {
-        if (!canEditReminderText(todoRow.reminder_user_id, access.list?.owner_id, user.userId)) {
-          return Response.json(
-            { error: "Only the user who set the reminder can edit this task's text." },
-            { status: 403 }
-          );
-        }
-      }
-
       const updatedTodo = await manager.updateFields(
         todoId,
         {
@@ -95,7 +116,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       );
 
       if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
-        const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+        const cfCtx = getCloudflareContext(context).ctx;
+        const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
         const logPromise = logListActivity(db, {
           listId: todoRow.list_id,
           taskId: todoId,
@@ -107,19 +129,35 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           summary: textChanged ? trimmedText : undefined,
         });
         if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+        const reminderAffected =
+          reminderChanged ||
+          Boolean(
+            todoRow.reminder_at != null &&
+              (parsed.recurrence !== undefined || textChanged)
+          );
+        broadcastListUpdate(cfCtx, env, {
+          listId: todoRow.list_id,
+          ownerId: access.list?.owner_id,
+          shareMode: access.list?.share_mode,
+          actorClientId: getRequestClientId(request),
+          actorDeviceId: getRequestDeviceId(request),
+          reason: "task_edited",
+          pushUrgency: reminderAffected ? "high" : "normal",
+        });
       }
 
       return Response.json({ success: true, todo: updatedTodo });
     } catch (err: unknown) {
       const mapped = mapTodoConcurrencyError(err);
       if (mapped) return mapped;
-      const message = err instanceof Error ? err.message : "";
-      return Response.json({ error: message || "Invalid update payload" }, { status: 400 });
+      return internalServerError("todos.$id", "Failed to update todo", err);
     }
   }
 
   if (request.method === "DELETE") {
-    const waitUntil = getCloudflareContext(context).ctx?.waitUntil?.bind(getCloudflareContext(context).ctx);
+    const cfCtx = getCloudflareContext(context).ctx;
+    const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
     const result = await requestOrPerformDelete(db, {
       listId: todoRow.list_id,
       userId: user.userId,
@@ -146,6 +184,20 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
             : todoRow.text,
       });
       if (waitUntil) waitUntil(logPromise); else await logPromise;
+
+      if (result.kind === "deleted" || !result.alreadyExisted) {
+        broadcastListUpdate(cfCtx, env, {
+          listId: todoRow.list_id,
+          ownerId: access.list?.owner_id,
+          shareMode: access.list?.share_mode,
+          actorClientId: getRequestClientId(request),
+          actorDeviceId: getRequestDeviceId(request),
+          reason: result.kind === "requested" ? "delete_requested" : "task_deleted",
+          pushUrgency:
+            result.kind === "deleted" && todoRow.reminder_at != null ? "high" : "normal",
+          ...(result.kind === "requested" ? { userEventType: "delete_requests_changed" } : {}),
+        });
+      }
     }
 
     if (result.kind === "deleted") {

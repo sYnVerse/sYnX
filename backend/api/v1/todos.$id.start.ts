@@ -5,6 +5,12 @@ import { TodoManager } from "../../services/to-do-manager";
 import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import * as v from "valibot";
 import { CancelStartTodoSchema, StartTodoSchema } from "@synx/shared";
+import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import {
+  internalServerError,
+  parseJsonBody,
+  validationErrorResponse,
+} from "../../services/request-body.server";
 
 /**
  * POST /api/v1/todos/:id/start — starts a running timer on a task.
@@ -28,15 +34,21 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     return Response.json({ error: "Todo ID is required" }, { status: 400 });
   }
 
-  const todoRow = await db
-    .prepare("SELECT list_id FROM todos WHERE id = ?")
-    .bind(todoId)
-    .first<{ list_id: string }>();
-  if (!todoRow) {
-    return Response.json({ error: "Todo not found" }, { status: 404 });
-  }
+  let todoRow: { list_id: string } | null;
+  let access: Awaited<ReturnType<typeof getListAccess>>;
+  try {
+    todoRow = await db
+      .prepare("SELECT list_id FROM todos WHERE id = ?")
+      .bind(todoId)
+      .first<{ list_id: string }>();
+    if (!todoRow) {
+      return Response.json({ error: "Todo not found" }, { status: 404 });
+    }
 
-  const access = await getListAccess(db, todoRow.list_id, user.userId);
+    access = await getListAccess(db, todoRow.list_id, user.userId);
+  } catch (err: unknown) {
+    return internalServerError("todos.$id.start", "Failed to load todo", err);
+  }
   if (!access.canEdit) {
     return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
   }
@@ -44,71 +56,76 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const manager = new TodoManager(db, todoRow.list_id);
 
   if (request.method === "DELETE") {
-    let baseStartedAt: number | null | undefined;
-    let expectedReminderAt: number | null | undefined;
-    try {
-      const url = new URL(request.url);
-      const rawStartedAt = url.searchParams.get("baseStartedAt");
-      const rawReminderAt = url.searchParams.get("expectedReminderAt");
-      const queryPayload: Record<string, unknown> = {};
-      if (rawStartedAt !== null) {
-        queryPayload.baseStartedAt =
-          rawStartedAt === "null" || rawStartedAt === "" ? null : Number(rawStartedAt);
-      }
-      if (rawReminderAt !== null) {
-        queryPayload.expectedReminderAt =
-          rawReminderAt === "null" || rawReminderAt === "" ? null : Number(rawReminderAt);
-      }
-      const parsed = v.parse(CancelStartTodoSchema, queryPayload);
-      baseStartedAt = parsed.baseStartedAt;
-      expectedReminderAt = parsed.expectedReminderAt;
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "";
-      return Response.json({ error: message || "Invalid cancel-start payload" }, { status: 400 });
+    const bodyResult = await parseJsonBody(request, CancelStartTodoSchema, { allowEmpty: true });
+    if (!bodyResult.ok) {
+      return bodyResult.response;
     }
+
+    const url = new URL(request.url);
+    const rawStartedAt = url.searchParams.get("baseStartedAt");
+    const rawReminderAt = url.searchParams.get("expectedReminderAt");
+    const queryPayload: Record<string, unknown> = {};
+    if (rawStartedAt !== null) {
+      queryPayload.baseStartedAt =
+        rawStartedAt === "null" || rawStartedAt === "" ? null : Number(rawStartedAt);
+    }
+    if (rawReminderAt !== null) {
+      queryPayload.expectedReminderAt =
+        rawReminderAt === "null" || rawReminderAt === "" ? null : Number(rawReminderAt);
+    }
+    const queryParsed = v.safeParse(CancelStartTodoSchema, queryPayload);
+    if (!queryParsed.success) {
+      return validationErrorResponse(queryParsed.issues);
+    }
+    const { baseStartedAt, expectedReminderAt } = {
+      ...bodyResult.data,
+      ...queryParsed.output,
+    };
 
     try {
       const todo = await manager.cancelStartTodo(todoId, {
         baseStartedAt,
         expectedReminderAt,
       });
+      broadcastListUpdate(getCloudflareContext(context).ctx, env, {
+        listId: todoRow.list_id,
+        ownerId: access.list?.owner_id,
+        shareMode: access.list?.share_mode,
+        actorClientId: getRequestClientId(request),
+        reason: "task_start_canceled",
+        skipUserBroadcast: true,
+      });
       return Response.json({ success: true, todo });
     } catch (err) {
       const mapped = mapTodoConcurrencyError(err);
       if (mapped) return mapped;
-      throw err;
+      return internalServerError("todos.$id.start", "Failed to cancel task timer", err);
     }
   }
 
-  let startedAt: number | undefined;
-  let baseFields: { startedAt?: number | null; reminderAt?: number | null } | undefined;
-  let expectedReminderAt: number | null | undefined;
-  try {
-    const raw = await request.text();
-    if (raw.trim().length > 0) {
-      const body = JSON.parse(raw);
-      const parsed = v.parse(StartTodoSchema, body);
-      startedAt = parsed.startedAt;
-      baseFields = parsed.baseFields;
-      expectedReminderAt = parsed.expectedReminderAt;
-    }
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "";
-    return Response.json(
-      { error: message || "Invalid start payload" },
-      { status: 400 }
-    );
+  const bodyResult = await parseJsonBody(request, StartTodoSchema, { allowEmpty: true });
+  if (!bodyResult.ok) {
+    return bodyResult.response;
   }
+  const { startedAt, baseFields, expectedReminderAt } = bodyResult.data;
 
   try {
     const todo = await manager.startTodo(todoId, user.userId, startedAt, {
       baseFields,
       expectedReminderAt,
     });
+    broadcastListUpdate(getCloudflareContext(context).ctx, env, {
+      listId: todoRow.list_id,
+      ownerId: access.list?.owner_id,
+      shareMode: access.list?.share_mode,
+      actorClientId: getRequestClientId(request),
+      reason: "task_started",
+      skipUserBroadcast: true,
+    });
     return Response.json({ success: true, todo });
   } catch (err) {
     const mapped = mapTodoConcurrencyError(err);
     if (mapped) return mapped;
-    throw err;
+    return internalServerError("todos.$id.start", "Failed to start task timer", err);
   }
 }

@@ -20,10 +20,12 @@
     // types (e.g. FormData) clash with the web DOM types. They are type-checked
     // with the mobile types by test/tsconfig.mobile.json instead.
     "test/mobile-calendar-sync.test.ts",
+    "test/mobile-account-switch-atomic.test.ts",
     "test/mobile-modal-dismiss.test.ts",
     "test/mobile-calendar-soft-ask-context.test.ts",
     "test/mobile-calendar-reconcile.test.ts",
     "test/mobile-dev-test-auth.test.ts",
+    "test/mobile-edit-task-draft-recovery.test.ts",
     "test/mobile-optimistic-mutations.test.ts",
     "test/mobile-optimistic-perf-303.test.ts",
     "test/mobile-sign-out-cleanup.test.ts",
@@ -44,6 +46,10 @@
     "test/mobile-changelog-seen.test.ts",
     "test/mobile-ota-toast-and-badge.test.ts",
     "test/mobile-device-id.test.ts",
+    "test/mobile-realtime-sync.test.ts",
+    "test/mobile-silent-sync-phase3.test.ts",
+    "test/mobile-widget-purge-phase3.test.ts",
+    "test/offline-outbox-stage1b.test.ts",
     "test/widget-pinned-toggle.test.ts"
   ],
   "compilerOptions": {
