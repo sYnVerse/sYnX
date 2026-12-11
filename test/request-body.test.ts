@@ -79,22 +79,31 @@ describe("parseJsonBody", () => {
     }
   });
 
-  it("uses empty string path for root-level validation issues and rejects arrays for object schemas", async () => {
-    for (const payload of ["not-an-object", ["not", "an", "object"]]) {
-      const req = makeJsonRequest(JSON.stringify(payload));
-      const res = await parseJsonBody(req, OptionalSchema);
+  it("uses empty string path for root-level validation issues and rejects arrays for all object schema variants", async () => {
+    const objectSchemas = [
+      OptionalSchema,
+      v.strictObject({ note: v.optional(v.string()) }),
+      v.looseObject({ note: v.optional(v.string()) }),
+      v.objectWithRest({ note: v.optional(v.string()) }, v.string()),
+    ];
 
-      expect(res.ok).toBe(false);
-      if (!res.ok) {
-        expect(res.response.status).toBe(400);
-        const body = (await res.response.json()) as {
-          error: string;
-          issues: Array<{ path: string; message: string }>;
-        };
-        expect(typeof body.error).toBe("string");
-        expect(body.error.length).toBeGreaterThan(0);
-        expect(body.issues).toHaveLength(1);
-        expect(body.issues[0].path).toBe("");
+    for (const schema of objectSchemas) {
+      for (const payload of ["not-an-object", ["not", "an", "object"]]) {
+        const req = makeJsonRequest(JSON.stringify(payload));
+        const res = await parseJsonBody(req, schema);
+
+        expect(res.ok).toBe(false);
+        if (!res.ok) {
+          expect(res.response.status).toBe(400);
+          const body = (await res.response.json()) as {
+            error: string;
+            issues: Array<{ path: string; message: string }>;
+          };
+          expect(typeof body.error).toBe("string");
+          expect(body.error.length).toBeGreaterThan(0);
+          expect(body.issues).toHaveLength(1);
+          expect(body.issues[0].path).toBe("");
+        }
       }
     }
   });

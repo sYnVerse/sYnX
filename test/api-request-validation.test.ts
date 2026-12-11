@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { RouterContextProvider } from "react-router";
 import { env } from "cloudflare:test";
 
-let currentApiUser: { userId: string; email: string } | null = null;
+let currentApiUser: { userId: string; email: string; token: string } | null = null;
 vi.mock("../backend/services/auth-context.server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../backend/services/auth-context.server")>();
   return {
@@ -29,12 +29,19 @@ import { action as displayNameSuggestionAction } from "../backend/api/v1/setting
 import { action as deleteRequestByIdAction } from "../backend/api/v1/delete-requests.$id";
 import { action as devicesAction } from "../backend/api/v1/devices";
 import { action as updateNotifyAction } from "../backend/api/v1/mobile.update-notify";
+import { action as sessionsAction } from "../backend/api/v1/sessions";
+import { action as sessionsRevokeAction } from "../backend/api/v1/sessions.revoke";
+import { action as devTestLoginAction } from "../backend/api/v1/dev.test-login";
 
 const OWNER_ID = "validation-owner";
 const LIST_ID = "validation-list";
 
 function makeContext(dbOverride?: D1Database, envOverrides: Record<string, unknown> = {}) {
-  currentApiUser = { userId: OWNER_ID, email: `${OWNER_ID}@example.com` };
+  currentApiUser = {
+    userId: OWNER_ID,
+    email: `${OWNER_ID}@example.com`,
+    token: "test-bearer-token",
+  };
   const ctx = new RouterContextProvider();
   ctx.set(cloudflareContext, {
     env: {
@@ -145,6 +152,8 @@ describe("API v1 request-body validation and 500 error handling (#318)", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    await db.exec("DELETE FROM auth_session_tokens");
+    await db.exec("DELETE FROM auth_sessions");
     await db.exec("DELETE FROM device_tokens");
     await db.exec("DELETE FROM user_settings");
     await db.exec("DELETE FROM list_activity");
@@ -554,7 +563,7 @@ describe("API v1 request-body validation and 500 error handling (#318)", () => {
       "decision"
     );
 
-    // devices.ts
+    // devices.ts (POST & DELETE)
     await expectMalformedJson400(
       await devicesAction({
         request: jsonReq("https://synx.test/api/v1/devices", "POST", "{bad"),
@@ -574,6 +583,47 @@ describe("API v1 request-body validation and 500 error handling (#318)", () => {
       }),
       "token"
     );
+    await expectMalformedJson400(
+      await devicesAction({
+        request: jsonReq("https://synx.test/api/v1/devices", "DELETE", "{bad"),
+        params: {},
+        context: ctx,
+        url: new URL("https://synx.test/api/v1/devices"),
+        pattern: "/api/v1/devices",
+      })
+    );
+    await expectValidation400(
+      await devicesAction({
+        request: jsonReq("https://synx.test/api/v1/devices", "DELETE", {
+          token: "push-tok",
+          allAccounts: "yes",
+        }),
+        params: {},
+        context: ctx,
+        url: new URL("https://synx.test/api/v1/devices"),
+        pattern: "/api/v1/devices",
+      }),
+      "allAccounts"
+    );
+    await db
+      .prepare("INSERT INTO device_tokens (id, user_id, token, platform, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .bind("dev-q1", OWNER_ID, "push-query-tok", "android", Date.now())
+      .run();
+    const deleteViaQuery = await devicesAction({
+      request: new Request("https://synx.test/api/v1/devices?token=push-query-tok", {
+        method: "DELETE",
+      }),
+      params: {},
+      context: ctx,
+      url: new URL("https://synx.test/api/v1/devices?token=push-query-tok"),
+      pattern: "/api/v1/devices",
+    });
+    expect(deleteViaQuery.status).toBe(204);
+    const remainingDev = await db
+      .prepare("SELECT id FROM device_tokens WHERE token = ?")
+      .bind("push-query-tok")
+      .first();
+    expect(remainingDev).toBeNull();
 
     // mobile.update-notify.ts
     await expectMalformedJson400(
@@ -731,6 +781,191 @@ describe("API v1 request-body validation and 500 error handling (#318)", () => {
         context: writeFailCtx,
         url: new URL("https://synx.test/api/v1/todos/reorder"),
         pattern: "/api/v1/todos/reorder",
+      })
+    );
+
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it("validates sessions, sessions/revoke, and dev/test-login with allowEmpty and 500 D1 failure handling", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ctx = makeContext();
+    const alwaysFailCtx = makeContext(makeAlwaysFailingDb());
+
+    // POST /api/v1/sessions (empty body, valid body, malformed JSON, validation failure, 500 D1 failure)
+    const sessionEmpty = await sessionsAction({
+      request: new Request("https://synx.test/api/v1/sessions", { method: "POST" }),
+      params: {},
+      context: ctx,
+      url: new URL("https://synx.test/api/v1/sessions"),
+      pattern: "/api/v1/sessions",
+    });
+    expect(sessionEmpty.status).toBe(200);
+    const { sessionId } = (await sessionEmpty.json()) as { sessionId: string };
+    expect(typeof sessionId).toBe("string");
+
+    const sessionValid = await sessionsAction({
+      request: jsonReq("https://synx.test/api/v1/sessions", "POST", { sessionId }),
+      params: {},
+      context: ctx,
+      url: new URL("https://synx.test/api/v1/sessions"),
+      pattern: "/api/v1/sessions",
+    });
+    expect(sessionValid.status).toBe(200);
+    expect(await sessionValid.json()).toEqual({ sessionId });
+
+    await expectMalformedJson400(
+      await sessionsAction({
+        request: jsonReq("https://synx.test/api/v1/sessions", "POST", "{bad"),
+        params: {},
+        context: ctx,
+        url: new URL("https://synx.test/api/v1/sessions"),
+        pattern: "/api/v1/sessions",
+      })
+    );
+    await expectValidation400(
+      await sessionsAction({
+        request: jsonReq("https://synx.test/api/v1/sessions", "POST", { sessionId: 123 }),
+        params: {},
+        context: ctx,
+        url: new URL("https://synx.test/api/v1/sessions"),
+        pattern: "/api/v1/sessions",
+      }),
+      "sessionId"
+    );
+    await expectInternal500(
+      await sessionsAction({
+        request: new Request("https://synx.test/api/v1/sessions", { method: "POST" }),
+        params: {},
+        context: alwaysFailCtx,
+        url: new URL("https://synx.test/api/v1/sessions"),
+        pattern: "/api/v1/sessions",
+      })
+    );
+
+    // POST /api/v1/sessions/revoke (valid body, empty body, malformed JSON, validation failure, 500 D1 failure)
+    const revokeValid = await sessionsRevokeAction({
+      request: jsonReq("https://synx.test/api/v1/sessions/revoke", "POST", { sessionId }),
+      params: {},
+      context: ctx,
+      url: new URL("https://synx.test/api/v1/sessions/revoke"),
+      pattern: "/api/v1/sessions/revoke",
+    });
+    expect(revokeValid.status).toBe(200);
+    expect(await revokeValid.json()).toEqual({ revoked: true, sessionId });
+
+    const revokeEmpty = await sessionsRevokeAction({
+      request: new Request("https://synx.test/api/v1/sessions/revoke", { method: "POST" }),
+      params: {},
+      context: ctx,
+      url: new URL("https://synx.test/api/v1/sessions/revoke"),
+      pattern: "/api/v1/sessions/revoke",
+    });
+    expect(revokeEmpty.status).toBe(200);
+
+    await expectMalformedJson400(
+      await sessionsRevokeAction({
+        request: jsonReq("https://synx.test/api/v1/sessions/revoke", "POST", "{bad"),
+        params: {},
+        context: ctx,
+        url: new URL("https://synx.test/api/v1/sessions/revoke"),
+        pattern: "/api/v1/sessions/revoke",
+      })
+    );
+    await expectValidation400(
+      await sessionsRevokeAction({
+        request: jsonReq("https://synx.test/api/v1/sessions/revoke", "POST", { sessionId: 123 }),
+        params: {},
+        context: ctx,
+        url: new URL("https://synx.test/api/v1/sessions/revoke"),
+        pattern: "/api/v1/sessions/revoke",
+      }),
+      "sessionId"
+    );
+    await expectInternal500(
+      await sessionsRevokeAction({
+        request: new Request("https://synx.test/api/v1/sessions/revoke", { method: "POST" }),
+        params: {},
+        context: alwaysFailCtx,
+        url: new URL("https://synx.test/api/v1/sessions/revoke"),
+        pattern: "/api/v1/sessions/revoke",
+      })
+    );
+
+    // POST /api/v1/dev/test-login (empty body, valid body, malformed JSON, validation failure, 500 D1 failure)
+    const devCtx = makeContext(undefined, { ALLOW_DEV_TEST_AUTH: "true" });
+    const devFailCtx = makeContext(makeAlwaysFailingDb(), { ALLOW_DEV_TEST_AUTH: "true" });
+
+    const devEmpty = await devTestLoginAction({
+      request: new Request("http://127.0.0.1:8787/api/v1/dev/test-login", { method: "POST" }),
+      params: {},
+      context: devCtx,
+      url: new URL("http://127.0.0.1:8787/api/v1/dev/test-login"),
+      pattern: "/api/v1/dev/test-login",
+    });
+    expect(devEmpty.status).toBe(200);
+    expect((await devEmpty.json()) as { userId: string; email: string }).toMatchObject({
+      userId: "user_mobile_e2e",
+      email: "user_mobile_e2e@e2e.local",
+    });
+
+    const devValid = await devTestLoginAction({
+      request: jsonReq("http://127.0.0.1:8787/api/v1/dev/test-login", "POST", {
+        userId: "qa_user",
+        email: "qa@example.com",
+        displayName: " QA User ",
+      }),
+      params: {},
+      context: devCtx,
+      url: new URL("http://127.0.0.1:8787/api/v1/dev/test-login"),
+      pattern: "/api/v1/dev/test-login",
+    });
+    expect(devValid.status).toBe(200);
+    expect((await devValid.json()) as { userId: string; email: string }).toMatchObject({
+      userId: "qa_user",
+      email: "qa@example.com",
+    });
+
+    await expectMalformedJson400(
+      await devTestLoginAction({
+        request: jsonReq("http://127.0.0.1:8787/api/v1/dev/test-login", "POST", "{bad"),
+        params: {},
+        context: devCtx,
+        url: new URL("http://127.0.0.1:8787/api/v1/dev/test-login"),
+        pattern: "/api/v1/dev/test-login",
+      })
+    );
+    await expectValidation400(
+      await devTestLoginAction({
+        request: jsonReq("http://127.0.0.1:8787/api/v1/dev/test-login", "POST", {
+          userId: "guest",
+        }),
+        params: {},
+        context: devCtx,
+        url: new URL("http://127.0.0.1:8787/api/v1/dev/test-login"),
+        pattern: "/api/v1/dev/test-login",
+      }),
+      "userId"
+    );
+    await expectValidation400(
+      await devTestLoginAction({
+        request: jsonReq("http://127.0.0.1:8787/api/v1/dev/test-login", "POST", {
+          email: "not-an-email",
+        }),
+        params: {},
+        context: devCtx,
+        url: new URL("http://127.0.0.1:8787/api/v1/dev/test-login"),
+        pattern: "/api/v1/dev/test-login",
+      }),
+      "email"
+    );
+    await expectInternal500(
+      await devTestLoginAction({
+        request: new Request("http://127.0.0.1:8787/api/v1/dev/test-login", { method: "POST" }),
+        params: {},
+        context: devFailCtx,
+        url: new URL("http://127.0.0.1:8787/api/v1/dev/test-login"),
+        pattern: "/api/v1/dev/test-login",
       })
     );
 
