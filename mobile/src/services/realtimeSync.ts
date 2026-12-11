@@ -148,24 +148,47 @@ export function createMobileRealtimeSyncController(
   let statusDelayTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSlowState = false;
   let outboxDrainInFlight: Promise<unknown> | null = null;
+  let outboxDrainStarted = false;
+  let pendingTrailingOutboxDrain = false;
   let lastOutboxDrainAtMs = -Infinity;
   const OUTBOX_DRAIN_COOLDOWN_MS = 1_000;
   const pendingInvalidationTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const triggerOutboxDrain = () => {
-    if (disposed || !options.onDrainOutbox) return;
-    if (outboxDrainInFlight) return;
-    const nowMs = Date.now();
-    if (nowMs - lastOutboxDrainAtMs < OUTBOX_DRAIN_COOLDOWN_MS) return;
-    lastOutboxDrainAtMs = nowMs;
-    const run = Promise.resolve(options.onDrainOutbox())
+  const startOutboxDrain = () => {
+    lastOutboxDrainAtMs = Date.now();
+    outboxDrainStarted = false;
+    const run = Promise.resolve()
+      .then(() => {
+        outboxDrainStarted = true;
+        return options.onDrainOutbox!();
+      })
       .catch(() => undefined)
       .finally(() => {
         if (outboxDrainInFlight === run) {
           outboxDrainInFlight = null;
+          outboxDrainStarted = false;
+          if (pendingTrailingOutboxDrain) {
+            pendingTrailingOutboxDrain = false;
+            if (!disposed && isForeground && isOnline && (currentUserId || currentListId)) {
+              startOutboxDrain();
+            }
+          }
         }
       });
     outboxDrainInFlight = run;
+  };
+
+  const triggerOutboxDrain = (opts?: { scheduleTrailingIfBusy?: boolean }) => {
+    if (disposed || !options.onDrainOutbox) return;
+    if (outboxDrainInFlight) {
+      if (opts?.scheduleTrailingIfBusy && outboxDrainStarted) {
+        pendingTrailingOutboxDrain = true;
+      }
+      return;
+    }
+    const nowMs = Date.now();
+    if (nowMs - lastOutboxDrainAtMs < OUTBOX_DRAIN_COOLDOWN_MS) return;
+    startOutboxDrain();
   };
 
   const handleChannelOpen = (ctrl: MobileChannelState, ws: WebSocket) => {
@@ -192,7 +215,7 @@ export function createMobileRealtimeSyncController(
     }, SYNC_HEARTBEAT_INTERVAL_MS);
     if (wasRecovering) {
       emitMobileNetworkStatus(true);
-      triggerOutboxDrain();
+      triggerOutboxDrain({ scheduleTrailingIfBusy: true });
     }
   };
 
@@ -817,7 +840,9 @@ export function createMobileRealtimeSyncController(
     stopTimers(listCtrl);
     stopTimers(userCtrl);
     connectActiveChannels();
-    triggerOutboxDrain();
+    if (isOnline) {
+      triggerOutboxDrain();
+    }
   };
 
   return {
@@ -826,6 +851,7 @@ export function createMobileRealtimeSyncController(
       const listChanged = next.listId !== currentListId;
 
       if (userChanged) {
+        pendingTrailingOutboxDrain = false;
         resetChannel(userCtrl);
         lastSeenRevisionByListId.clear();
         pendingRevisionByListId.clear();
@@ -837,6 +863,7 @@ export function createMobileRealtimeSyncController(
       }
 
       if (userChanged || listChanged) {
+        pendingTrailingOutboxDrain = false;
         resetChannel(listCtrl);
         currentListId = next.listId;
       }
@@ -850,6 +877,7 @@ export function createMobileRealtimeSyncController(
       if (active === isForeground) return;
       isForeground = active;
       if (!active) {
+        pendingTrailingOutboxDrain = false;
         closeSocket(listCtrl);
         closeSocket(userCtrl);
         listCtrl.downSinceMs = null;
@@ -864,7 +892,10 @@ export function createMobileRealtimeSyncController(
     handleNetworkChange(nextOnline: boolean) {
       const wasOffline = !isOnline;
       isOnline = nextOnline;
-      if (!nextOnline) return;
+      if (!nextOnline) {
+        pendingTrailingOutboxDrain = false;
+        return;
+      }
       if (wasOffline) {
         resumeChannelsAndDrain();
       }
@@ -872,6 +903,7 @@ export function createMobileRealtimeSyncController(
 
     dispose() {
       disposed = true;
+      pendingTrailingOutboxDrain = false;
       if (statusDelayTimer !== null) {
         clearTimeout(statusDelayTimer);
         statusDelayTimer = null;

@@ -928,4 +928,131 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       ctrl.dispose();
     }
   });
+
+  it("catches synchronous onDrainOutbox throws and schedules one trailing drain for reconnects during an in-flight drain", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const createdSockets: MockWebSocket[] = [];
+    let mode: "sync_throw" | "deferred" | "resolved" = "sync_throw";
+    let releaseDeferred!: () => void;
+    const onDrainOutbox = vi.fn(() => {
+      if (mode === "sync_throw") {
+        throw new Error("sync boom");
+      }
+      if (mode === "deferred") {
+        return new Promise<void>((resolve) => {
+          releaseDeferred = resolve;
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-trail",
+      getAccessToken: async () => "bearer-trail",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onDrainOutbox,
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-trail", listId: "list-trail" });
+      await vi.advanceTimersByTimeAsync(0);
+      const list1 = createdSockets.find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      const user1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      list1.triggerOpen();
+      user1.triggerOpen();
+
+      // 1. Synchronous throw inside non-async onDrainOutbox must not escape handleChannelOpen
+      list1.triggerClose(1006, "drop-1");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      expect(() => list2.triggerOpen()).not.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 2. Reconnect triggers arriving while drain #1 is in flight coalesce into ONE trailing drain
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      mode = "deferred";
+
+      ctrl.handleAppStateChange("background");
+      ctrl.handleAppStateChange("active");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      const list3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      const user2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+
+      // Both sockets drop and reconnect while the deferred drain is still in flight
+      list3.triggerClose(1006, "drop-mid-drain");
+      user2.triggerClose(1006, "drop-user-mid-drain");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list4 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      const user3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+
+      mode = "resolved";
+      list4.triggerOpen();
+      user3.triggerOpen();
+      // Trailing drain has not fired yet because drain #1 is still in flight
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      releaseDeferred();
+      await vi.advanceTimersByTimeAsync(0);
+      // Both concurrent reconnect triggers coalesced to a single trailing drain
+      expect(onDrainOutbox).toHaveBeenCalledTimes(2);
+
+      // 3. Trailing drain is cancelled if the client is closed/backgrounded before in-flight drain finishes
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      mode = "deferred";
+
+      list4.triggerClose(1006, "drop-before-bg");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list5 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      list5.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // Another reconnect arrives during in-flight drain, then client goes background before it finishes
+      list5.triggerClose(1006, "drop-again-bg");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list6 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      list6.triggerOpen();
+      ctrl.handleAppStateChange("background");
+
+      mode = "resolved";
+      releaseDeferred();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+    } finally {
+      ctrl.dispose();
+    }
+  });
 });
