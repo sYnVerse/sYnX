@@ -143,6 +143,7 @@ export class ListSyncDO extends DurableObject<Env> {
       if (input.urgency === "high") {
         if (
           entry.lastHighAt !== undefined &&
+          now >= entry.lastHighAt &&
           now - entry.lastHighAt < SILENT_SYNC_HIGH_THROTTLE_MS
         ) {
           continue;
@@ -151,6 +152,7 @@ export class ListSyncDO extends DurableObject<Env> {
       } else {
         if (
           entry.lastAnyAt !== undefined &&
+          now >= entry.lastAnyAt &&
           now - entry.lastAnyAt < SILENT_SYNC_NORMAL_THROTTLE_MS
         ) {
           continue;

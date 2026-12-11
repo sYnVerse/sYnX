@@ -1392,4 +1392,61 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       }
     });
   });
+
+  describe("ListSyncDO silent sync push throttle", () => {
+    it("allows pushes when now moves backwards (non-monotonic clock) without indefinite suppression", async () => {
+      const baseEnv = workerEnv as unknown as Env;
+      const stub = baseEnv.LIST_SYNC_DO.get(
+        baseEnv.LIST_SYNC_DO.idFromName("sync-push-throttle:non-monotonic-test")
+      );
+
+      // High urgency: initial claim at t=1_000_000, then non-monotonic clock jump back to 990_000
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "high",
+          now: 1_000_000,
+        })
+      ).resolves.toEqual(["u-clock"]);
+
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "high",
+          now: 990_000,
+        })
+      ).resolves.toEqual(["u-clock"]);
+
+      // Monotonic 5s after the reset 990_000 is properly throttled within 15s window
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "high",
+          now: 995_000,
+        })
+      ).resolves.toEqual([]);
+
+      // Normal urgency: non-monotonic clock jump back to 900_000 resets lastAnyAt instead of suppressing
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "normal",
+          now: 900_000,
+        })
+      ).resolves.toEqual(["u-clock"]);
+
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "normal",
+          now: 910_000,
+        })
+      ).resolves.toEqual([]);
+    });
+  });
 });
