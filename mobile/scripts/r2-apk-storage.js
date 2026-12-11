@@ -51,6 +51,7 @@ function buildR2ObjectApiUrl(accountId, bucket, objectKey) {
   return `https://api.cloudflare.com/client/v4/accounts/${acct}/r2/buckets/${bkt}/objects/${key}`;
 }
 
+/** @param {{ appVersion?: string | null, buildId?: string | null, prefix?: string }} [options] */
 function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } = {}) {
   const normalizedPrefix = normalizePrefix(prefix);
   const shortBuildId =

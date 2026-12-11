@@ -112,6 +112,7 @@ describe("update-android-download-url script", () => {
     );
 
     expect(result.skipped).toBe(false);
+    if (!("downloadUrl" in result)) throw new Error("expected downloadUrl");
     expect(result.downloadUrl).toBe("https://apk.christran.io/synx/synx-5.1.0-build-ab.apk");
     expect(
       calls.some(
