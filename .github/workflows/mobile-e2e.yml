@@ -443,6 +443,7 @@ jobs:
       - name: Run Maestro shard on Android emulator
         id: emulator_run_1
         continue-on-error: true
+        timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
@@ -454,6 +455,17 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           disable-animations: true
           script: |
+            launch_qemu_teardown_watchdog() {
+              # Guard against SwiftShader/QEMU wedging after `adb emu kill` in Terminate Emulator.
+              setsid bash -c '
+                for _ in $(seq 1 20); do
+                  pgrep -f qemu-system >/dev/null 2>&1 || exit 0
+                  sleep 1
+                done
+                pkill -9 -f qemu-system >/dev/null 2>&1 || true
+              ' >/dev/null 2>&1 </dev/null &
+            }
+            trap launch_qemu_teardown_watchdog EXIT
             rm -f /tmp/emulator-booted
             E2E_BOOT_MARKER=/tmp/emulator-booted bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
@@ -471,6 +483,7 @@ jobs:
 
       - name: Retry Maestro shard once after emulator boot failure
         if: steps.emulator_run_1.outcome == 'failure' && steps.check_boot_failure.outcome == 'success'
+        timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
@@ -482,6 +495,16 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           disable-animations: true
           script: |
+            launch_qemu_teardown_watchdog() {
+              setsid bash -c '
+                for _ in $(seq 1 20); do
+                  pgrep -f qemu-system >/dev/null 2>&1 || exit 0
+                  sleep 1
+                done
+                pkill -9 -f qemu-system >/dev/null 2>&1 || true
+              ' >/dev/null 2>&1 </dev/null &
+            }
+            trap launch_qemu_teardown_watchdog EXIT
             bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
       - name: Upload Maestro & Wrangler debug logs
