@@ -495,6 +495,8 @@ export function useRealtimeSync({
         if (parsed.type === "session_revoked") {
           userCtrl.terminated = true;
           listCtrlRef.current.terminated = true;
+          userCtrl.downSinceMs = null;
+          listCtrlRef.current.downSinceMs = null;
           closeChannel(userCtrl);
           closeChannel(listCtrlRef.current);
           syncReconnectingIndicator();

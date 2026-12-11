@@ -609,4 +609,40 @@ describe("Web useRealtimeSync hook", () => {
     expect(latestUserSock.closedWith.length).toBeGreaterThan(0);
     expect(latestListSock.closedWith.length).toBeGreaterThan(0);
   });
+
+  it("closes both user and list sockets immediately on user-channel session_revoked", async () => {
+    const view = mountWithProps({
+      enabled: true,
+      isLoggedIn: true,
+      userId: "user-rev",
+      activeListId: "public-list-1",
+      activeListRevision: 1,
+      isSharedServerList: true,
+    });
+
+    const userSock = sockets.find((s) => s.url.includes("/api/v1/sync/ws"))!;
+    const listSock = sockets.find((s) => s.url.includes("/lists/public-list-1/ws"))!;
+    userSock.triggerOpen();
+    listSock.triggerOpen();
+
+    const socketsBeforeRevoke = sockets.length;
+    mocks.revalidator.revalidate.mockClear();
+
+    userSock.triggerMessage({ type: "session_revoked" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(userSock.closedWith[0]?.code).toBe(1000);
+    expect(listSock.closedWith[0]?.code).toBe(1000);
+    expect(mocks.revalidator.revalidate).toHaveBeenCalledTimes(1);
+
+    // Neither channel reconnects on timer advances, visibility return, or online event
+    await vi.advanceTimersByTimeAsync(40_000);
+    emitVisibility("hidden");
+    emitVisibility("visible");
+    emitWindow("online");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(socketsBeforeRevoke);
+
+    view.unmount();
+  });
 });

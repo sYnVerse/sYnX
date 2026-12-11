@@ -492,6 +492,16 @@ async function listUserSyncListIds(db: D1Database, userId: string): Promise<stri
   return [...ids];
 }
 
+/**
+ * Revokes WebSocket sessions on `user:<userId>` and known `list:<listId>` channels
+ * (lists owned by `userId` or present in `shared_list_access`).
+ *
+ * Note on public lists without a `shared_list_access` row: an authenticated viewer
+ * whose socket was opened on an unrecorded public list will not be matched by D1
+ * query here, so closing that `list:` socket relies on the `user:` channel's
+ * `session_revoked` frame (handled by both web and mobile clients to tear down
+ * both `user` and `list` channels immediately) plus session checks on reconnect.
+ */
 export function broadcastSessionRevoked(
   ctx: WaitUntilContext,
   env: SyncEnv,
