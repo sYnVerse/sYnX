@@ -731,4 +731,94 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       ctrl.dispose();
     }
   });
+
+  it("ignores stale cached list_meta revision during catchUpNeeded when list_meta has no active observer", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["todos", "list-meta-sym"], []);
+    const unsubTodos = new QueryObserver(queryClient, {
+      queryKey: ["todos", "list-meta-sym"],
+      queryFn: async () => [],
+      staleTime: Infinity,
+    }).subscribe(() => {});
+
+    // Seed stale cached list_meta revision=99 WITHOUT an active observer on ["list_meta", ...]
+    queryClient.setQueryData(["list_meta", "list-meta-sym"], {
+      id: "list-meta-sym",
+      revision: 99,
+    });
+
+    const createdSockets: MockWebSocket[] = [];
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-meta",
+      getAccessToken: async () => "bearer-meta",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-meta", listId: "list-meta-sym" });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const sock1 = createdSockets.find((s) => s.url.includes("/lists/list-meta-sym/ws"))!;
+      sock1.triggerOpen();
+
+      // Server asks for catch-up at revision 12 while cached list_meta (unobserved) holds stale 99
+      sock1.triggerMessage({
+        type: "connected",
+        listId: "list-meta-sym",
+        revision: 12,
+        catchUpNeeded: true,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+
+      sock1.triggerClose(1006, "drop-1");
+      await vi.advanceTimersByTimeAsync(2000);
+      const sock2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-meta-sym/ws"))!;
+      expect(sock2.url).toContain("lastSeenRevision=12");
+      expect(sock2.url).not.toContain("lastSeenRevision=99");
+      sock2.triggerOpen();
+
+      // Now mount an active observer on ["list_meta", "list-meta-sym"] that refetches fresh revision=15
+      const unsubMeta = new QueryObserver(queryClient, {
+        queryKey: ["list_meta", "list-meta-sym"],
+        queryFn: async () => ({ id: "list-meta-sym", revision: 15 }),
+        staleTime: Infinity,
+      }).subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+
+      sock2.triggerMessage({
+        type: "connected",
+        listId: "list-meta-sym",
+        revision: 14,
+        catchUpNeeded: true,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      unsubMeta();
+
+      sock2.triggerClose(1006, "drop-2");
+      await vi.advanceTimersByTimeAsync(2000);
+      const sock3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-meta-sym/ws"))!;
+      expect(sock3.url).toContain("lastSeenRevision=15");
+    } finally {
+      unsubTodos();
+      ctrl.dispose();
+    }
+  });
 });

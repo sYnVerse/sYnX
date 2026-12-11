@@ -252,26 +252,56 @@ export function createMobileRealtimeSyncController(
     void options.queryClient.invalidateQueries({ queryKey: ["active_list_todos_preview", listId] });
   };
 
-  const refetchListQueries = async (listId: string) => {
-    const todosQueryBefore = options.queryClient
-      .getQueryCache()
-      .find({ queryKey: ["todos", listId], exact: true });
-    const hadActiveTodosObserver = Boolean(
-      todosQueryBefore && todosQueryBefore.getObserversCount() > 0 && todosQueryBefore.isActive()
+  const hasActiveObserver = (queryKey: readonly unknown[]): boolean => {
+    const query = options.queryClient.getQueryCache().find({ queryKey, exact: true });
+    return Boolean(query && query.getObserversCount() > 0 && query.isActive());
+  };
+
+  const didQueryFail = (
+    after: ReturnType<QueryClient["getQueryState"]>,
+    prevErrCount: number,
+    prevFailCount: number
+  ): boolean =>
+    Boolean(
+      after?.status === "error" ||
+        (after?.error != null &&
+          ((after.errorUpdateCount ?? 0) > prevErrCount ||
+            (after.fetchFailureCount ?? 0) > prevFailCount))
     );
-    const todosBefore = options.queryClient.getQueryState(["todos", listId]);
-    const metaBefore = options.queryClient.getQueryState(["list_meta", listId]);
+
+  const didQueryRefetch = (
+    after: ReturnType<QueryClient["getQueryState"]>,
+    prevDataUpdateCount: number,
+    prevUpdatedAt: number
+  ): boolean =>
+    Boolean(
+      after &&
+        after.status === "success" &&
+        after.fetchStatus === "idle" &&
+        ((after.dataUpdateCount ?? 0) > prevDataUpdateCount ||
+          (after.dataUpdatedAt ?? 0) > prevUpdatedAt)
+    );
+
+  const refetchListQueries = async (listId: string) => {
+    const todosKey = ["todos", listId] as const;
+    const metaKey = ["list_meta", listId] as const;
+    const hadActiveTodosObserver = hasActiveObserver(todosKey);
+    const hadActiveMetaObserver = hasActiveObserver(metaKey);
+    const todosBefore = options.queryClient.getQueryState(todosKey);
+    const metaBefore = options.queryClient.getQueryState(metaKey);
     const prevTodosErrCount = todosBefore?.errorUpdateCount ?? 0;
     const prevMetaErrCount = metaBefore?.errorUpdateCount ?? 0;
     const prevTodosFailCount = todosBefore?.fetchFailureCount ?? 0;
     const prevMetaFailCount = metaBefore?.fetchFailureCount ?? 0;
     const prevTodosDataUpdateCount = todosBefore?.dataUpdateCount ?? 0;
     const prevTodosUpdatedAt = todosBefore?.dataUpdatedAt ?? 0;
+    const prevMetaDataUpdateCount = metaBefore?.dataUpdateCount ?? 0;
+    const prevMetaUpdatedAt = metaBefore?.dataUpdatedAt ?? 0;
 
     try {
       await Promise.all([
-        options.queryClient.invalidateQueries({ queryKey: ["todos", listId] }),
-        options.queryClient.invalidateQueries({ queryKey: ["list_meta", listId] }),
+        options.queryClient.invalidateQueries({ queryKey: todosKey }),
+        options.queryClient.invalidateQueries({ queryKey: metaKey }),
         options.queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] }),
         options.queryClient.invalidateQueries({ queryKey: ["active_list_todos_preview", listId] }),
       ]);
@@ -280,31 +310,18 @@ export function createMobileRealtimeSyncController(
     }
 
     if (disposed || currentListId !== listId) return;
-    const todosQueryAfter = options.queryClient
-      .getQueryCache()
-      .find({ queryKey: ["todos", listId], exact: true });
-    const hasActiveTodosObserver = Boolean(
-      todosQueryAfter && todosQueryAfter.getObserversCount() > 0 && todosQueryAfter.isActive()
-    );
-    const todosAfter = options.queryClient.getQueryState(["todos", listId]);
-    const metaAfter = options.queryClient.getQueryState(["list_meta", listId]);
-    const todosFailed =
-      todosAfter?.status === "error" ||
-      (todosAfter?.error != null &&
-        ((todosAfter.errorUpdateCount ?? 0) > prevTodosErrCount ||
-          (todosAfter.fetchFailureCount ?? 0) > prevTodosFailCount));
-    const metaFailed =
-      metaAfter?.status === "error" ||
-      (metaAfter?.error != null &&
-        ((metaAfter.errorUpdateCount ?? 0) > prevMetaErrCount ||
-          (metaAfter.fetchFailureCount ?? 0) > prevMetaFailCount));
-    const todosRefetched = Boolean(
-      todosAfter &&
-        todosAfter.status === "success" &&
-        todosAfter.fetchStatus === "idle" &&
-        ((todosAfter.dataUpdateCount ?? 0) > prevTodosDataUpdateCount ||
-          (todosAfter.dataUpdatedAt ?? 0) > prevTodosUpdatedAt)
-    );
+    const hasActiveTodosObserver = hasActiveObserver(todosKey);
+    const hasActiveMetaObserver = hasActiveObserver(metaKey);
+    const todosAfter = options.queryClient.getQueryState(todosKey);
+    const metaAfter = options.queryClient.getQueryState(metaKey);
+    const todosFailed = didQueryFail(todosAfter, prevTodosErrCount, prevTodosFailCount);
+    const metaFailed = didQueryFail(metaAfter, prevMetaErrCount, prevMetaFailCount);
+    const todosRefetched = didQueryRefetch(todosAfter, prevTodosDataUpdateCount, prevTodosUpdatedAt);
+    const metaRefetched =
+      hadActiveMetaObserver &&
+      hasActiveMetaObserver &&
+      didQueryRefetch(metaAfter, prevMetaDataUpdateCount, prevMetaUpdatedAt);
+
     if (
       !hadActiveTodosObserver ||
       !hasActiveTodosObserver ||
@@ -316,7 +333,9 @@ export function createMobileRealtimeSyncController(
     }
 
     const targetRevision = pendingRevisionByListId.get(listId);
-    const freshMetaRev = options.queryClient.getQueryData<TodoList>(["list_meta", listId])?.revision;
+    const freshMetaRev = metaRefetched
+      ? options.queryClient.getQueryData<TodoList>(metaKey)?.revision
+      : undefined;
     const nextRevision = Math.max(
       lastSeenRevisionByListId.get(listId) ?? 0,
       targetRevision ?? 0,
