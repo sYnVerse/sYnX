@@ -821,4 +821,111 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       ctrl.dispose();
     }
   });
+
+  it("emits online status and coalesces outbox drain on WebSocket reconnect recovery without draining on clean initial mount", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { subscribeMobileNetworkStatus } = await import("../mobile/src/api/client");
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const createdSockets: MockWebSocket[] = [];
+    const onDrainOutbox = vi.fn(async () => []);
+    const networkEvents: boolean[] = [];
+    const unsubNet = subscribeMobileNetworkStatus((online) => {
+      networkEvents.push(online);
+    });
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-bridge",
+      getAccessToken: async () => "bearer-bridge",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onDrainOutbox,
+    });
+
+    try {
+      // 1. Clean initial mount connect must NOT trigger a redundant recovery drain
+      ctrl.setSession({ userId: "user-bridge", listId: "list-bridge" });
+      await vi.advanceTimersByTimeAsync(0);
+      const list1 = createdSockets.find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      const user1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      list1.triggerOpen();
+      user1.triggerOpen();
+      expect(onDrainOutbox).not.toHaveBeenCalled();
+      expect(networkEvents).toEqual([]);
+
+      // 2. Simultaneous list + user disconnect and reconnect emits online once and coalesces to 1 drain
+      list1.triggerClose(1006, "drop-list");
+      user1.triggerClose(1006, "drop-user");
+      await vi.advanceTimersByTimeAsync(2000);
+
+      const list2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      const user2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+      expect(list2).not.toBe(list1);
+      expect(user2).not.toBe(user1);
+
+      list2.triggerOpen();
+      user2.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(networkEvents).toContain(true);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 3. Reconnect/network recovery immediately after AppState foreground wake coalesces to 1 drain
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      networkEvents.length = 0;
+
+      ctrl.handleAppStateChange("background");
+      ctrl.handleNetworkChange(false);
+      ctrl.handleAppStateChange("active");
+      ctrl.handleNetworkChange(true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const list3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      const user3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+      list3.triggerOpen();
+      user3.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 4. Subsequent disconnect/reconnect after cooldown drains again
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      networkEvents.length = 0;
+
+      list3.triggerClose(1006, "drop-again");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list4 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      list4.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(networkEvents).toEqual([true]);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubNet();
+      ctrl.dispose();
+    }
+  });
 });

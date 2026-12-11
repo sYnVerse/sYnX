@@ -55,7 +55,7 @@ export function subscribeMobileNetworkStatus(listener: NetworkStatusListener): (
   };
 }
 
-function emitMobileNetworkStatus(isOnline: boolean): void {
+export function emitMobileNetworkStatus(isOnline: boolean): void {
   for (const listener of networkStatusListeners) {
     try {
       listener(isOnline);
