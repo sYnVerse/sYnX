@@ -247,7 +247,7 @@ export function resolveModalSaveBaseValues<T extends TaskDraftValues>(
     } else if (field === "priority" && draft.baseFields.priority != null) {
       next.priority = draft.baseFields.priority;
     } else if (field === "recurrence" && draft.baseFields.recurrence != null) {
-      next.recurrence = draft.baseFields.recurrence;
+      next.recurrence = normalizeRecurrence(draft.baseFields.recurrence || "none") ?? "none";
     } else if (
       field === "reminderAt" &&
       draft.baseFields.reminderAt !== undefined

@@ -16,6 +16,7 @@ import {
   mergeRecoveredTaskDrafts,
   parseRecoveredTaskDraft,
   parseRecoveredTaskDraftMap,
+  resolveModalSaveBaseValues,
   type RecoveredTaskDraft,
   type TodoItem,
 } from "../shared";
@@ -1773,6 +1774,34 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(appliedCleared.reminderAt).toBeNull();
     expect(appliedCleared.durationMinutes).toBeNull();
     expect(appliedCleared.recurrence).toBe("none");
+
+    // resolveModalSaveBaseValues normalizes baseFields.recurrence symmetrically
+    const resolvedBase = resolveModalSaveBaseValues(serverValues, {
+      version: 1,
+      kind: "modal",
+      todoId: "todo-base-rec",
+      listId: "list-1",
+      dirtyFields: ["recurrence"],
+      draftValues: { recurrence: "weekly" },
+      baseFields: { recurrence: "DAILY" as any },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: Date.now(),
+    });
+    expect(resolvedBase.recurrence).toBe("daily");
+    const resolvedEmptyBase = resolveModalSaveBaseValues(serverValues, {
+      version: 1,
+      kind: "modal",
+      todoId: "todo-base-rec-empty",
+      listId: "list-1",
+      dirtyFields: ["recurrence"],
+      draftValues: { recurrence: "weekly" },
+      baseFields: { recurrence: "" as any },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: Date.now(),
+    });
+    expect(resolvedEmptyBase.recurrence).toBe("none");
 
     // parseRecoveredTaskDraft normalizes recurrence and rejects array draftValues / baseFields
     const now = Date.now();
