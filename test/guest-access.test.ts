@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { RouterContextProvider } from "react-router";
 import { handleApiRequest } from "../backend/api/router";
@@ -206,6 +206,64 @@ describe("guest list cleanup", () => {
         // Ignore already-closed socket
       }
       await new Promise((r) => setTimeout(r, 20));
+    }
+  });
+
+  it("does not close DO sockets for claimed guest lists and logs rejected DO RPCs without failing cron", async () => {
+    await insertList("guest-claimed", GUEST, now - 2 * DAY_MS, 86400);
+
+    // Simulate claiming guest-claimed immediately before db.batch runs (no pre-SELECT TOCTOU window)
+    const dbProxy: D1Database = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      batch: async <T = unknown>(statements: D1PreparedStatement[]) => {
+        await env.DB.prepare("UPDATE lists SET owner_id = 'user-owner-123' WHERE id = 'guest-claimed'").run();
+        return env.DB.batch<T>(statements);
+      },
+      dump: () => env.DB.dump(),
+      exec: (sql: string) => env.DB.exec(sql),
+      withSession: (constraint?: string) => env.DB.withSession(constraint),
+    } as D1Database;
+
+    const closeCalls: string[] = [];
+    const doIdToName = new Map<string, string>();
+    const fakeNamespace = {
+      idFromName: (name: string) => {
+        doIdToName.set(name, name);
+        return name as unknown as DurableObjectId;
+      },
+      get: (id: DurableObjectId) => {
+        const name = doIdToName.get(String(id)) ?? String(id);
+        return {
+          closeListDeleted: vi.fn(async (listId: string) => {
+            closeCalls.push(listId);
+            if (name === "list:guest-expired") {
+              throw new Error("DO RPC transient failure");
+            }
+          }),
+        };
+      },
+    } as unknown as Env["LIST_SYNC_DO"];
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const waitUntilCalls: Promise<unknown>[] = [];
+      const deleted = await deleteExpiredGuestLists(dbProxy, now, {
+        env: { LIST_SYNC_DO: fakeNamespace },
+        ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
+      });
+
+      expect(deleted).toBe(1);
+      await Promise.all(waitUntilCalls);
+
+      expect(closeCalls).toEqual(["guest-expired"]);
+      expect(closeCalls).not.toContain("guest-claimed");
+      expect(await listIds()).toEqual(["guest-claimed", "guest-fresh", "lookalike", "user-old"]);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("guest-expired"),
+        expect.any(Error)
+      );
+    } finally {
+      errorSpy.mockRestore();
     }
   });
 

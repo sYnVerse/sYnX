@@ -86,6 +86,7 @@ export async function isListFull(db: D1Database, listId: string): Promise<boolea
 
 /** Guest-created D1 lists were given a 24-hour expiration_ttl (in seconds). */
 const DEFAULT_GUEST_LIST_TTL_SECONDS = 86400;
+const CLOSE_EXPIRED_LIST_DO_BATCH_SIZE = 10;
 
 /**
  * Deletes D1 lists owned by guest ids once their expiration_ttl has passed,
@@ -105,14 +106,6 @@ export async function deleteExpiredGuestLists(
   const expiredGuestLists = `SELECT id FROM lists
     WHERE owner_id GLOB ?
       AND created_at + COALESCE(expiration_ttl, ${DEFAULT_GUEST_LIST_TTL_SECONDS}) * 1000 <= ?`;
-  const { results: expiredRows } = await db
-    .prepare(expiredGuestLists)
-    .bind(GUEST_ID_GLOB, now)
-    .all<{ id: string }>();
-  const expiredIds = (expiredRows ?? []).map((row) => row.id).filter(Boolean);
-  if (expiredIds.length === 0) {
-    return 0;
-  }
 
   const results = await db.batch([
     db
@@ -123,21 +116,38 @@ export async function deleteExpiredGuestLists(
       .prepare(
         `DELETE FROM lists
          WHERE owner_id GLOB ?
-           AND created_at + COALESCE(expiration_ttl, ${DEFAULT_GUEST_LIST_TTL_SECONDS}) * 1000 <= ?`
+           AND created_at + COALESCE(expiration_ttl, ${DEFAULT_GUEST_LIST_TTL_SECONDS}) * 1000 <= ?
+         RETURNING id`
       )
       .bind(GUEST_ID_GLOB, now),
   ]);
-  const deleted = results[2]?.meta?.changes ?? 0;
+  const deletedRows = (results[2]?.results ?? []) as Array<{ id?: string }>;
+  const deletedIds = deletedRows.map((row) => row.id).filter((id): id is string => Boolean(id));
+  const deleted = deletedIds.length || (results[2]?.meta?.changes ?? 0);
 
-  if (deleted > 0 && options?.env?.LIST_SYNC_DO) {
-    const closeTask = Promise.allSettled(
-      expiredIds.map(async (listId) => {
-        const listStub = getListSyncStub(options.env, `list:${listId}`);
-        if (listStub) {
-          await listStub.closeListDeleted(listId);
-        }
-      })
-    );
+  if (deletedIds.length > 0 && options?.env?.LIST_SYNC_DO) {
+    const closeTask = (async () => {
+      for (let i = 0; i < deletedIds.length; i += CLOSE_EXPIRED_LIST_DO_BATCH_SIZE) {
+        const chunk = deletedIds.slice(i, i + CLOSE_EXPIRED_LIST_DO_BATCH_SIZE);
+        const settled = await Promise.allSettled(
+          chunk.map(async (listId) => {
+            const listStub = getListSyncStub(options.env, `list:${listId}`);
+            if (listStub) {
+              await listStub.closeListDeleted(listId);
+            }
+          })
+        );
+        settled.forEach((outcome, idx) => {
+          if (outcome.status === "rejected") {
+            console.error(
+              `[ListSync] Failed to close expired guest list DO sockets for ${chunk[idx]}:`,
+              outcome.reason
+            );
+          }
+        });
+      }
+    })();
+
     if (options.ctx && typeof options.ctx.waitUntil === "function") {
       options.ctx.waitUntil(closeTask);
     } else {
