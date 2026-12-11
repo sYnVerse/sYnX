@@ -518,7 +518,6 @@ describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     expect(qc.getQueryData(["list_meta", "list-auth-403"])).toBeDefined();
     expect(qc.getQueryData(["lists"])).toEqual([{ id: "list-auth-403", name: "Keep" }]);
     expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
-    expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
   });
 
   it("uses non-active account's own refresh token on 401 and skips calendar/widget/query updates for non-active accounts", async () => {
