@@ -2,7 +2,7 @@
   "expo": {
     "name": "sYnX",
     "slug": "synx",
-    "version": "4.2.0",
+    "version": "5.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

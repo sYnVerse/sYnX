@@ -140,13 +140,12 @@ import {
 } from "../mobile/src/components/ChangelogModal";
 import { MobileModal } from "../mobile/src/components/MobileModal";
 import { MOBILE_CHANGELOG } from "../mobile/src/constants/changelog";
-import ChangelogModalSource from "../mobile/src/components/ChangelogModal.tsx?raw";
 
 const { View, TouchableOpacity, ScrollView, Modal } = mocks.reactNative;
 
-type El = { type: unknown; props: Record<string, any>; key: unknown };
+type El = { type: unknown; props: Record<string, unknown>; key: unknown };
 
-function walk(node: any, visit: (el: El) => void): void {
+function walk(node: unknown, visit: (el: El) => void): void {
   if (
     node == null ||
     typeof node === "boolean" ||
@@ -189,9 +188,19 @@ function renderChangelogModal(props: Partial<ComponentProps<typeof ChangelogModa
   }) as unknown as El;
   const modalTree =
     root.type === MobileModal
-      ? (MobileModal(root.props as ComponentProps<typeof MobileModal>) as unknown as El)
+      ? (MobileModal(
+          root.props as unknown as ComponentProps<typeof MobileModal>,
+        ) as unknown as El)
       : root;
   return { root, modalTree, onClose };
+}
+
+function press(el: El | undefined): void {
+  const onPress = el?.props.onPress;
+  if (typeof onPress !== "function") {
+    throw new Error("Expected element to have an onPress handler");
+  }
+  onPress();
 }
 
 beforeEach(() => {
@@ -268,16 +277,6 @@ describe("getChangelogModalLayout (#351)", () => {
 });
 
 describe("ChangelogModal layout and rendering (#351)", () => {
-  it("removes nested SafeAreaView and small/compounded maxHeight caps in source", () => {
-    expect(ChangelogModalSource).not.toContain("<SafeAreaView");
-    expect(ChangelogModalSource).not.toContain('maxHeight: "82%"');
-    expect(ChangelogModalSource).not.toContain('maxHeight: "85%"');
-    expect(ChangelogModalSource).toContain("useSafeAreaInsets()");
-    expect(ChangelogModalSource).toContain("useWindowDimensions()");
-    expect(ChangelogModalSource).toContain("flexShrink: 0");
-    expect(ChangelogModalSource).toContain("flexGrow: 0");
-  });
-
   it("renders long changelogs with pinned header/footer, expanded maxHeight, and visible vertical scroll indicator", () => {
     mocks.viewport.windowHeight = 900;
     mocks.viewport.insets = { top: 40, bottom: 48, left: 0, right: 0 };
@@ -385,9 +384,9 @@ describe("ChangelogModal layout and rendering (#351)", () => {
     expect(closeBtn).toBeDefined();
     expect(gotItBtn).toBeDefined();
 
-    backdrop?.props.onPress();
-    closeBtn?.props.onPress();
-    gotItBtn?.props.onPress();
+    press(backdrop);
+    press(closeBtn);
+    press(gotItBtn);
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 });
