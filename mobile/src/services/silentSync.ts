@@ -168,6 +168,9 @@ async function fetchListAndTodosForSync(
     }
   } catch (err) {
     const status = getErrorStatus(err);
+    if (status === 403 && (err as any)?.response?.data?.requiresAuth === true) {
+      return null;
+    }
     if (status === 404 || status === 403) {
       return { listRemoved: true, listMeta: null, todos: [] };
     }
@@ -190,6 +193,9 @@ async function fetchListAndTodosForSync(
     };
   } catch (err) {
     const status = getErrorStatus(err);
+    if (status === 403 && (err as any)?.response?.data?.requiresAuth === true) {
+      return null;
+    }
     if (status === 404 || status === 403) {
       return { listRemoved: true, listMeta: null, todos: [] };
     }

@@ -12,7 +12,8 @@ export interface PinnedWidgetConfig {
 export type PinnedWidgetConfigState =
   | { status: "pinned"; config: PinnedWidgetConfig }
   | { status: "unpinned" }
-  | { status: "missing" };
+  | { status: "missing" }
+  | { status: "error" };
 
 /**
  * Gets the last viewed active list ID from local device storage.
@@ -66,7 +67,7 @@ export async function getPinnedWidgetConfigState(): Promise<PinnedWidgetConfigSt
     return { status: "missing" };
   } catch (e) {
     console.warn("[widgetPreferences] Failed to read pinned widget config:", e);
-    return { status: "missing" };
+    return { status: "error" };
   }
 }
 

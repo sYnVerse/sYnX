@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
   const asyncStorage = {
     default: {
-      getItem: async (k: string) => storage.get(k) ?? null,
+      getItem: vi.fn(async (k: string) => storage.get(k) ?? null),
       setItem: async (k: string, v: string) => {
         storage.set(k, v);
       },
@@ -147,5 +147,17 @@ describe("mobile sign-out cleanup", () => {
     );
     expect(await getPinnedWidgetConfigState()).toEqual({ status: "unpinned" });
     expect(await getPinnedWidgetConfig()).toBeNull();
+  });
+
+  it("returns { status: 'error' } when AsyncStorage.getItem rejects (#355)", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.asyncStorage.default.getItem.mockRejectedValueOnce(new Error("AsyncStorage read failed"));
+
+    try {
+      expect(await getPinnedWidgetConfigState()).toEqual({ status: "error" });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

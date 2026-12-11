@@ -13,6 +13,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Expanded the What's New modal to fill more of the screen with balanced top and bottom spacing.",
       },
+      {
+        type: "FIX",
+        text: "Fixed the Pinned List home screen widget occasionally unpinning on its own during background syncs.",
+      },
     ],
   },
   {

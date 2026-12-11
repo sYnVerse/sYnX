@@ -345,7 +345,7 @@ async function resolveListMetaWithStatus(
     }
   } catch (err: any) {
     const httpStatus = err?.response?.status;
-    if (httpStatus === 404 || httpStatus === 403) {
+    if (httpStatus === 404 || (httpStatus === 403 && err?.response?.data?.requiresAuth !== true)) {
       return { status: 'removed' };
     }
     console.warn(`[widgetSync] Failed to resolve list meta for ${listId}:`, err?.message);
@@ -580,6 +580,8 @@ export async function syncAllWidgets(
         pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options);
       } else if (pinnedState.status === "unpinned") {
         pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options);
+      } else if (pinnedState.status === "error") {
+        pinnedSync = Promise.resolve();
       } else {
         // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
         pinnedSync = snapListId

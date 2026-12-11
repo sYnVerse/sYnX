@@ -465,6 +465,58 @@ describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     );
     expect(okOffline).toBe(false);
     expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+
+    // 403 with requiresAuth: true is treated as a failed fetch (false) without purging reminders/calendar/cache
+    vi.clearAllMocks();
+    mocks.asyncMap.set("@synx_calendar_sync_enabled", "true");
+    mocks.asyncMap.set(
+      "@synx_calendar_event_mappings",
+      JSON.stringify({ "t-keep-auth": "evt-keep-auth" })
+    );
+    mocks.asyncMap.set(
+      "@synx_calendar_event_state",
+      JSON.stringify({ "t-keep-auth": { listId: "list-auth-403", reminderAt: 3000 } })
+    );
+    const keepEvtDeleteSpy = vi.fn(async () => {});
+    mocks.calendarEvents.set("evt-keep-auth", {
+      id: "evt-keep-auth",
+      delete: keepEvtDeleteSpy,
+      update: vi.fn(),
+    });
+    mocks.presentedNotifications.push({
+      request: {
+        identifier: "tray-keep-auth",
+        content: { data: { todoId: "t-keep-auth", listId: "list-auth-403", accountUserId: "user-active" } },
+      },
+    });
+    mocks.scheduledNotifications.push({
+      identifier: "reminder_t-keep-auth",
+      content: { data: { todoId: "t-keep-auth", listId: "list-auth-403", accountUserId: "user-active" } },
+    });
+    qc.setQueryData(["todos", "list-auth-403"], [{ id: "t-keep-auth", listId: "list-auth-403", text: "Keep" }]);
+    qc.setQueryData(["list_meta", "list-auth-403"], { id: "list-auth-403", name: "Keep" });
+    qc.setQueryData(["lists"], [{ id: "list-auth-403", name: "Keep" }]);
+
+    vi.spyOn(clientModule.apiClient, "get").mockRejectedValue({
+      response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: true } },
+    });
+    const okAuth403 = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-auth-403", revision: "12", accountUserId: "user-active" },
+      qc
+    );
+    expect(okAuth403).toBe(false);
+    expect(mocks.notifications.dismissNotificationAsync).not.toHaveBeenCalled();
+    expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+    expect(keepEvtDeleteSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(mocks.asyncMap.get("@synx_calendar_event_mappings") ?? "{}")).toEqual({
+      "t-keep-auth": "evt-keep-auth",
+    });
+    expect(JSON.parse(mocks.asyncMap.get("@synx_calendar_event_state") ?? "{}")).toEqual({
+      "t-keep-auth": { listId: "list-auth-403", reminderAt: 3000 },
+    });
+    expect(qc.getQueryData(["todos", "list-auth-403"])).toBeDefined();
+    expect(qc.getQueryData(["list_meta", "list-auth-403"])).toBeDefined();
+    expect(qc.getQueryData(["lists"])).toEqual([{ id: "list-auth-403", name: "Keep" }]);
     expect(mocks.widgetSync.syncAllWidgets).not.toHaveBeenCalled();
   });
 

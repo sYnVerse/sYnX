@@ -122,14 +122,19 @@ const mocks = vi.hoisted(() => {
     apiClient,
     notifyOpenSubtasksForTask: vi.fn(async () => undefined),
     getLastActiveListId: vi.fn<() => Promise<string | null>>(async () => "list-pinned"),
+    setLastActiveListId: vi.fn<(listId: string | null) => Promise<void>>(async () => undefined),
     getPinnedWidgetConfig: vi.fn<() => Promise<{ mode: "list" | "reminders"; listId: string } | null>>(
       async () => ({ mode: "list", listId: "list-pinned" })
     ),
+    setPinnedWidgetConfig: vi.fn<
+      (config: { mode: "list" | "reminders"; listId: string } | null) => Promise<void>
+    >(async () => undefined),
     getPinnedWidgetConfigState: vi.fn<
       () => Promise<
         | { status: "pinned"; config: { mode: "list" | "reminders"; listId: string } }
         | { status: "unpinned" }
         | { status: "missing" }
+        | { status: "error" }
       >
     >(async () => ({
       status: "pinned",
@@ -178,7 +183,9 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
 }));
 vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getLastActiveListId: mocks.getLastActiveListId,
+  setLastActiveListId: mocks.setLastActiveListId,
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
+  setPinnedWidgetConfig: mocks.setPinnedWidgetConfig,
   getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
 }));
 vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
@@ -191,6 +198,7 @@ import {
   drainAndReplayPendingWidgetOps,
   startWidgetSyncService,
   syncAllWidgets,
+  syncPinnedList,
 } from "../mobile/src/services/widgetSync";
 
 interface WidgetElementNode {
@@ -601,5 +609,69 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     const snapAfter = getPinnedSnapshot();
     expect(snapAfter.pendingOps).toHaveLength(0);
     expect(snapAfter.tasks.find((t) => t.id === "p-1")?.completed).toBe(false);
+  });
+
+  it("does not unpin or clear widget on 403 requiresAuth: true, while unpinning on 403 requiresAuth: false and 404 (#355)", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const initialSnap = buildListWidgetSnapshot(sampleList, sampleTodos, {
+      now: baseTime,
+      sortMode: "created",
+    });
+
+    try {
+      // 403 with requiresAuth: true -> transient auth failure; preserve pinned config and snapshot
+      mocks.apiClient.get.mockRejectedValueOnce({
+        response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: true } },
+      });
+      await syncPinnedList("list-pinned");
+      expect(mocks.setPinnedWidgetConfig).not.toHaveBeenCalled();
+      expect(getPinnedSnapshot().listId).toBe("list-pinned");
+
+      // syncAllWidgets with 403 requiresAuth: true on both active and pinned list preserves config & lastActiveListId
+      mocks.apiClient.get.mockRejectedValue({
+        response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: true } },
+      });
+      await syncAllWidgets();
+      expect(mocks.setPinnedWidgetConfig).not.toHaveBeenCalled();
+      expect(mocks.setLastActiveListId).not.toHaveBeenCalled();
+      expect(getPinnedSnapshot().listId).toBe("list-pinned");
+
+      // 403 with requiresAuth: false -> genuine access revocation; unpins and clears widget
+      mocks.apiClient.get.mockRejectedValueOnce({
+        response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: false } },
+      });
+      await syncPinnedList("list-pinned");
+      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null);
+      expect(getPinnedSnapshot().listId).toBe("");
+
+      // Restore snapshot, then 404 -> deleted list; unpins and clears widget
+      mocks.setPinnedWidgetConfig.mockClear();
+      pinnedListWidgetHandle.updateSnapshot(initialSnap);
+      mocks.apiClient.get.mockRejectedValueOnce({
+        response: { status: 404 },
+      });
+      await syncPinnedList("list-pinned");
+      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null);
+      expect(getPinnedSnapshot().listId).toBe("");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("leaves pinnedListWidget untouched when getPinnedWidgetConfigState returns error (#355)", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.apiClient.get.mockRejectedValue(new Error("Offline"));
+    const updateSnapshotSpy = vi.spyOn(pinnedListWidgetHandle, "updateSnapshot");
+    updateSnapshotSpy.mockClear();
+
+    try {
+      mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "error" });
+      await syncAllWidgets();
+      expect(updateSnapshotSpy).not.toHaveBeenCalled();
+      expect(mocks.setPinnedWidgetConfig).not.toHaveBeenCalled();
+      expect(getPinnedSnapshot().listId).toBe("list-pinned");
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

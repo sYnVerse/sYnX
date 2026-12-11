@@ -38,6 +38,10 @@ export async function loader({  request, params, context  }: ApiRouteArgs<{ id: 
         { status: 404 }
       );
     }
+    const hasBearerToken = /^Bearer\s+\S+/i.test(request.headers.get("Authorization") ?? "");
+    if (!user && hasBearerToken && !access.hasAccess) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
     return Response.json(
       {
         error: "This list is private",
