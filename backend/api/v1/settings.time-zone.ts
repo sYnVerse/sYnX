@@ -1,7 +1,9 @@
 import type { ApiRouteArgs } from "../types";
+import { UpdateTimeZoneSchema } from "@synx/shared";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { setUserTimeZone } from "../../services/user-profile.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
 /**
  * PUT /api/v1/settings/time-zone
@@ -23,19 +25,22 @@ export async function action({  request, context  }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { timeZone?: unknown; onlyIfUnset?: unknown };
+  const bodyResult = await parseJsonBody(request, UpdateTimeZoneSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const { timeZone, onlyIfUnset } = bodyResult.data;
+
   try {
-    body = ((await request.json()) ?? {}) as typeof body;
-  } catch {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+    const stored = await setUserTimeZone(db, user.userId, user.email, timeZone, {
+      onlyIfUnset: onlyIfUnset === true,
+    });
+    if (!stored) {
+      return Response.json({ error: "Invalid time zone" }, { status: 400 });
+    }
 
-  const stored = await setUserTimeZone(db, user.userId, user.email, body.timeZone, {
-    onlyIfUnset: body.onlyIfUnset === true,
-  });
-  if (!stored) {
-    return Response.json({ error: "Invalid time zone" }, { status: 400 });
+    return Response.json({ success: true, timeZone: stored });
+  } catch (err: unknown) {
+    return internalServerError("settings.time-zone", "Failed to save time zone", err);
   }
-
-  return Response.json({ success: true, timeZone: stored });
 }

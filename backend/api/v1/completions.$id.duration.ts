@@ -2,9 +2,9 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { setCompletionDuration } from "../../services/to-do-manager";
-import * as v from "valibot";
 import { SetCompletionDurationSchema } from "@synx/shared";
 import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
 /**
  * POST /api/v1/completions/:id/duration
@@ -28,20 +28,18 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     return Response.json({ error: "Completion ID is required" }, { status: 400 });
   }
 
-  let durationMinutes: number;
-  try {
-    const body = await request.json();
-    const parsed = v.parse(SetCompletionDurationSchema, body);
-    durationMinutes = parsed.durationMinutes;
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "";
-    return Response.json(
-      { error: message || "Invalid payload: durationMinutes required" },
-      { status: 400 }
-    );
+  const bodyResult = await parseJsonBody(request, SetCompletionDurationSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
   }
+  const { durationMinutes } = bodyResult.data;
 
-  const completion = await setCompletionDuration(db, completionId, user.userId, durationMinutes);
+  let completion: Awaited<ReturnType<typeof setCompletionDuration>>;
+  try {
+    completion = await setCompletionDuration(db, completionId, user.userId, durationMinutes);
+  } catch (err: unknown) {
+    return internalServerError("completions.$id.duration", "Failed to update completion duration", err);
+  }
   if (!completion) {
     return Response.json({ error: "Completion entry not found or already timed" }, { status: 404 });
   }

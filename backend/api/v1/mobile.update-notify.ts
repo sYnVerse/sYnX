@@ -9,6 +9,7 @@ import {
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { sendFCMPushNotification, type FCMMessagePayload } from "../../services/fcm.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
 async function constantTimeSecretMatch(candidate: string, expected: string): Promise<boolean> {
   const encoder = new TextEncoder();
@@ -143,16 +144,11 @@ export async function action({ request, context }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>;
-  try {
-    const rawBody = await request.json();
-    parsed = v.parse(NotifyMobileUpdateSchema, rawBody);
-  } catch (err: unknown) {
-    if (err instanceof v.ValiError) {
-      return Response.json({ error: err.message || "Invalid update notification payload" }, { status: 400 });
-    }
-    return Response.json({ error: "Invalid update notification payload" }, { status: 400 });
+  const bodyResult = await parseJsonBody(request, NotifyMobileUpdateSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
   }
+  const parsed = bodyResult.data;
 
   if (parsed.kind === "ota" && !parsed.runtimeVersion) {
     return Response.json(
@@ -172,18 +168,22 @@ export async function action({ request, context }: ApiRouteArgs) {
     return Response.json({ error: "Database unavailable" }, { status: 500 });
   }
 
-  const channel = parsed.channel.trim().toLowerCase();
-  const tokens = await queryTargetDeviceTokens(db, parsed, channel);
-  if (tokens.length === 0) {
-    return Response.json({ targeted: 0, sent: 0, failed: 0 }, { status: 200 });
+  try {
+    const channel = parsed.channel.trim().toLowerCase();
+    const tokens = await queryTargetDeviceTokens(db, parsed, channel);
+    if (tokens.length === 0) {
+      return Response.json({ targeted: 0, sent: 0, failed: 0 }, { status: 200 });
+    }
+
+    const payload = buildUpdatePushPayload(parsed, channel);
+    const outcomes = await Promise.all(
+      tokens.map((token) => sendFCMPushNotification(token, payload, env))
+    );
+    const sent = outcomes.filter(Boolean).length;
+    const failed = outcomes.length - sent;
+
+    return Response.json({ targeted: tokens.length, sent, failed }, { status: 200 });
+  } catch (err: unknown) {
+    return internalServerError("mobile.update-notify", "Failed to send update notifications", err);
   }
-
-  const payload = buildUpdatePushPayload(parsed, channel);
-  const outcomes = await Promise.all(
-    tokens.map((token) => sendFCMPushNotification(token, payload, env))
-  );
-  const sent = outcomes.filter(Boolean).length;
-  const failed = outcomes.length - sent;
-
-  return Response.json({ targeted: tokens.length, sent, failed }, { status: 200 });
 }
