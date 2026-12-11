@@ -60,6 +60,7 @@ env:
   EMULATOR_CORES: 4
   EMULATOR_RAM_SIZE: 4096M
   EMULATOR_OPTIONS: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+  ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: "15"
 
 jobs:
   changes:
@@ -455,19 +456,8 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           disable-animations: true
           script: |
-            launch_qemu_teardown_watchdog() {
-              # Guard against SwiftShader/QEMU wedging after `adb emu kill` in Terminate Emulator.
-              setsid bash -c '
-                for _ in $(seq 1 20); do
-                  pgrep -f qemu-system >/dev/null 2>&1 || exit 0
-                  sleep 1
-                done
-                pkill -9 -f qemu-system >/dev/null 2>&1 || true
-              ' >/dev/null 2>&1 </dev/null &
-            }
-            trap launch_qemu_teardown_watchdog EXIT
             rm -f /tmp/emulator-booted
-            E2E_BOOT_MARKER=/tmp/emulator-booted bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
+            E2E_BOOT_MARKER=/tmp/emulator-booted E2E_TEARDOWN_WATCHDOG=1 bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
       - name: Verify failure was an emulator boot error before retrying
         id: check_boot_failure
@@ -495,17 +485,7 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           disable-animations: true
           script: |
-            launch_qemu_teardown_watchdog() {
-              setsid bash -c '
-                for _ in $(seq 1 20); do
-                  pgrep -f qemu-system >/dev/null 2>&1 || exit 0
-                  sleep 1
-                done
-                pkill -9 -f qemu-system >/dev/null 2>&1 || true
-              ' >/dev/null 2>&1 </dev/null &
-            }
-            trap launch_qemu_teardown_watchdog EXIT
-            bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
+            E2E_TEARDOWN_WATCHDOG=1 bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
       - name: Upload Maestro & Wrangler debug logs
         if: failure()
