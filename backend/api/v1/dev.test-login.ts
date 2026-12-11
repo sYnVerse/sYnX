@@ -40,10 +40,8 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const email = body.email ?? `${userId}@e2e.local`;
-  const displayName =
-    typeof body.displayName === "string" && body.displayName.trim()
-      ? body.displayName.trim()
-      : undefined;
+  const trimmedDisplayName = body.displayName?.trim();
+  const displayName = trimmedDisplayName ? trimmedDisplayName : undefined;
 
   const db = env.DB;
   if (db) {

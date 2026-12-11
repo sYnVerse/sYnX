@@ -26,8 +26,12 @@ interface PushDeleteRequest {
   allAccounts?: boolean;
 }
 
+type ReadPushDeleteResult =
+  | { ok: true; data: PushDeleteRequest | null }
+  | { ok: false; response: Response };
+
 /** Reads push token + optional account scope from query params or JSON body. */
-async function readPushDeleteRequest(request: Request): Promise<PushDeleteRequest | null> {
+async function readPushDeleteRequest(request: Request): Promise<ReadPushDeleteResult> {
   const params = new URL(request.url).searchParams;
   let tokenCandidate: unknown = params.get("token");
   let userIdCandidate: unknown = params.get("userId");
@@ -42,9 +46,10 @@ async function readPushDeleteRequest(request: Request): Promise<PushDeleteReques
     const parsedBody = await parseJsonBody(request, UnregisterDeviceTokenSchema, {
       allowEmpty: true,
     });
-    if (parsedBody.ok) {
-      body = parsedBody.data;
+    if (!parsedBody.ok) {
+      return parsedBody;
     }
+    body = parsedBody.data;
   }
 
   if (!tokenCandidate && body) {
@@ -57,9 +62,9 @@ async function readPushDeleteRequest(request: Request): Promise<PushDeleteReques
     allAccountsCandidate = body.allAccounts;
   }
 
-  if (typeof tokenCandidate !== "string") return null;
+  if (typeof tokenCandidate !== "string") return { ok: true, data: null };
   const token = tokenCandidate.trim();
-  if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return null;
+  if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return { ok: true, data: null };
 
   const userId =
     typeof userIdCandidate === "string" && userIdCandidate.trim().length > 0
@@ -67,9 +72,12 @@ async function readPushDeleteRequest(request: Request): Promise<PushDeleteReques
       : undefined;
 
   return {
-    token,
-    ...(userId ? { userId } : {}),
-    ...(allAccountsCandidate ? { allAccounts: true } : {}),
+    ok: true,
+    data: {
+      token,
+      ...(userId ? { userId } : {}),
+      ...(allAccountsCandidate ? { allAccounts: true } : {}),
+    },
   };
 }
 
@@ -81,8 +89,13 @@ export async function action({ request, context }: ApiRouteArgs) {
     // Unregistering must work after the session has expired (sign-out, forced
     // sign-out), so the device's push token is enough on its own. With a valid
     // session (or explicit userId for an expired multi-account slot), delete is
-    // scoped to that user unless allAccounts is true. Always 204.
-    const parsed = await readPushDeleteRequest(request);
+    // scoped to that user unless allAccounts is true. Malformed JSON or invalid
+    // body field types return 400; empty or missing-token requests return 204.
+    const deleteResult = await readPushDeleteRequest(request);
+    if (!deleteResult.ok) {
+      return deleteResult.response;
+    }
+    const parsed = deleteResult.data;
     if (parsed) {
       try {
         if (parsed.allAccounts) {

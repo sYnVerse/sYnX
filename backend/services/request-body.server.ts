@@ -13,6 +13,13 @@ export interface ParseJsonBodyOptions {
   allowEmpty?: boolean;
 }
 
+const OBJECT_SCHEMA_TYPES = new Set([
+  "object",
+  "strict_object",
+  "loose_object",
+  "object_with_rest",
+]);
+
 /**
  * Formats Valibot validation issues into a backwards-compatible 400 JSON
  * response containing both a readable `error` string and structured `issues`.
@@ -62,7 +69,12 @@ export async function parseJsonBody<
     };
   }
 
-  if (Array.isArray(rawBody) && "type" in schema && schema.type === "object") {
+  if (
+    Array.isArray(rawBody) &&
+    "type" in schema &&
+    typeof schema.type === "string" &&
+    OBJECT_SCHEMA_TYPES.has(schema.type)
+  ) {
     const message = "Invalid type: Expected Object but received Array";
     return {
       ok: false,
