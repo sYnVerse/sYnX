@@ -634,6 +634,13 @@ export class InvalidSubtaskParentError extends Error {
   }
 }
 
+export class InvalidReorderTaskIdsError extends Error {
+  constructor(message = "Invalid reorder task IDs") {
+    super(message);
+    this.name = "InvalidReorderTaskIdsError";
+  }
+}
+
 /** Ensures a new subtask attaches only to an open, top-level task in the same list. */
 export async function validateSubtaskParent(
   db: D1Database,
@@ -2316,12 +2323,12 @@ export class TodoManager {
   async reorder(orderedIds: string[], parentId: string | null = null): Promise<Todo[]> {
     const normalizedParentId = parentId && parentId.trim() ? parentId.trim() : null;
     if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
-      throw new Error("Invalid reorder task IDs");
+      throw new InvalidReorderTaskIdsError();
     }
     const seenRequested = new Set<string>();
     for (const rawId of orderedIds) {
       if (typeof rawId !== "string" || !rawId.trim() || seenRequested.has(rawId)) {
-        throw new Error("Invalid reorder task IDs");
+        throw new InvalidReorderTaskIdsError();
       }
       seenRequested.add(rawId);
     }
@@ -2338,7 +2345,7 @@ export class TodoManager {
     const scopeIds = new Set(scopeRows.map((r) => r.id));
     const validOrderedIds = orderedIds.filter((id) => scopeIds.has(id));
     if (validOrderedIds.length === 0) {
-      throw new Error("Invalid reorder task IDs");
+      throw new InvalidReorderTaskIdsError();
     }
     const validSet = new Set(validOrderedIds);
 

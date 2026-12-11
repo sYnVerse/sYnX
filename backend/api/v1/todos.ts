@@ -6,10 +6,10 @@ import {
   TodoManager,
   validateSubtaskParent,
 } from "../../services/to-do-manager";
-import * as v from "valibot";
 import { CreateTodoSchema, canDeleteTaskDirectly } from "@synx/shared";
 
 import { getListAccess } from "../../services/api-helpers.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { isListFull } from "../../services/guest-access.server";
 import { unarchiveListIfArchivedOnTaskAdd } from "../../services/list-archives.server";
 import { logListActivity } from "../../services/list-activity.server";
@@ -81,10 +81,13 @@ export async function action({  request, context  }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  try {
-    const body = await request.json();
-    const parsed = v.parse(CreateTodoSchema, body);
+  const bodyResult = await parseJsonBody(request, CreateTodoSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const parsed = bodyResult.data;
 
+  try {
     const access = await getListAccess(db, parsed.listId, user.userId);
     if (!access.canEdit) {
       return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
@@ -166,7 +169,6 @@ export async function action({  request, context  }: ApiRouteArgs) {
         { status: err.statusCode }
       );
     }
-    const message = err instanceof Error ? err.message : "";
-    return Response.json({ error: message || "Invalid request payload" }, { status: 400 });
+    return internalServerError("todos", "Failed to create todo", err);
   }
 }

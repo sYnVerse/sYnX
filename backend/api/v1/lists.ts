@@ -1,9 +1,9 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import * as v from "valibot";
 import { CreateListSchema } from "@synx/shared";
 import { parseListScope, serializeListRows, type ListRow } from "../../services/api-helpers.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { getArchivedListMap } from "../../services/list-archives.server";
 import { listSharedWithMe } from "../../services/shared-lists.server";
 import { ownerPayload, resolveDisplayName } from "../../services/user-profile.server";
@@ -87,17 +87,21 @@ export async function action({  request, context  }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  try {
-    const body = await request.json();
-    const parsed = v.parse(CreateListSchema, body);
-    const id = crypto.randomUUID();
-    const createdAt = Date.now();
-    const category = normalizeOptionalCategory(parsed.category);
-    const limitError = listNameError(parsed.name) || categoryError(category);
-    if (limitError) {
-      return Response.json({ error: limitError }, { status: 400 });
-    }
+  const bodyResult = await parseJsonBody(request, CreateListSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const parsed = bodyResult.data;
 
+  const id = crypto.randomUUID();
+  const createdAt = Date.now();
+  const category = normalizeOptionalCategory(parsed.category);
+  const limitError = listNameError(parsed.name) || categoryError(category);
+  if (limitError) {
+    return Response.json({ error: limitError }, { status: 400 });
+  }
+
+  try {
     await db
       .prepare(
         "INSERT INTO lists (id, name, owner_id, created_at, share_mode, category) VALUES (?, ?, ?, ?, ?, ?)"
@@ -142,7 +146,6 @@ export async function action({  request, context  }: ApiRouteArgs) {
 
     return Response.json({ success: true, list: newList }, { status: 201 });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "";
-    return Response.json({ error: message || "Invalid list creation payload" }, { status: 400 });
+    return internalServerError("lists", "Failed to create list", err);
   }
 }

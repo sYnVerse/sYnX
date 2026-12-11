@@ -1,10 +1,10 @@
-import * as v from "valibot";
 import type { ApiRouteArgs } from "../types";
 import { ReorderTodosSchema } from "@synx/shared";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { getListAccess } from "../../services/api-helpers.server";
-import { TodoManager } from "../../services/to-do-manager";
+import { InvalidReorderTaskIdsError, TodoManager } from "../../services/to-do-manager";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import {
   broadcastListUpdate,
   getRequestClientId,
@@ -23,47 +23,37 @@ export async function action({ request, context }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: unknown;
+  const bodyResult = await parseJsonBody(request, ReorderTodosSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+
+  const { listId, parentId, orderedIds } = bodyResult.data;
   try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  const parsed = v.safeParse(ReorderTodosSchema, body);
-  if (!parsed.success) {
-    return Response.json(
-      { error: parsed.issues[0]?.message || "Invalid reorder payload" },
-      { status: 400 },
-    );
-  }
-
-  const { listId, parentId, orderedIds } = parsed.output;
-  const access = await getListAccess(db, listId, user.userId);
-  if (!access.list) {
-    return Response.json({ error: "List not found" }, { status: 404 });
-  }
-  if (!access.canEdit) {
-    return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
-  }
-
-  const normalizedParentId = parentId ?? null;
-  if (normalizedParentId) {
-    const parentRow = await db
-      .prepare("SELECT id FROM todos WHERE id = ? AND list_id = ?")
-      .bind(normalizedParentId, listId)
-      .first();
-    if (!parentRow) {
-      return Response.json({ error: "Parent task not found" }, { status: 400 });
+    const access = await getListAccess(db, listId, user.userId);
+    if (!access.list) {
+      return Response.json({ error: "List not found" }, { status: 404 });
     }
-  }
+    if (!access.canEdit) {
+      return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
+    }
 
-  const todoManager = new TodoManager(
-    db,
-    listId,
-    access.list.expiration_ttl ?? undefined,
-  );
-  try {
+    const normalizedParentId = parentId ?? null;
+    if (normalizedParentId) {
+      const parentRow = await db
+        .prepare("SELECT id FROM todos WHERE id = ? AND list_id = ?")
+        .bind(normalizedParentId, listId)
+        .first();
+      if (!parentRow) {
+        return Response.json({ error: "Parent task not found" }, { status: 400 });
+      }
+    }
+
+    const todoManager = new TodoManager(
+      db,
+      listId,
+      access.list.expiration_ttl ?? undefined,
+    );
     const todos = await todoManager.reorder(orderedIds, normalizedParentId);
     broadcastListUpdate(cfCtx, env, {
       listId,
@@ -75,10 +65,10 @@ export async function action({ request, context }: ApiRouteArgs) {
       skipUserBroadcast: true,
     });
     return Response.json({ success: true, todos });
-  } catch (e) {
-    return Response.json(
-      { error: e instanceof Error ? e.message : "Invalid reorder task IDs" },
-      { status: 400 },
-    );
+  } catch (err: unknown) {
+    if (err instanceof InvalidReorderTaskIdsError) {
+      return Response.json({ error: err.message }, { status: 400 });
+    }
+    return internalServerError("todos.reorder", "Failed to reorder todos", err);
   }
 }

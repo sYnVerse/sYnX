@@ -1,9 +1,9 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import * as v from "valibot";
 import { UpdateShareModeSchema } from "@synx/shared";
 import { serializeListRow, type ListRow } from "../../services/api-helpers.server";
+import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { logListActivity } from "../../services/list-activity.server";
 import {
   broadcastListShareModeChange,
@@ -29,7 +29,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     return Response.json({ error: "List ID is required" }, { status: 400 });
   }
 
-  const listRow = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
+  let listRow: ListRow | null;
+  try {
+    listRow = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
+  } catch (err: unknown) {
+    return internalServerError("lists.$id.share-mode", "Failed to load list", err);
+  }
   if (!listRow) {
     return Response.json({ error: "List not found" }, { status: 404 });
   }
@@ -38,11 +43,14 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     return Response.json({ error: "Only the list owner can update share mode" }, { status: 403 });
   }
 
-  try {
-    const body = await request.json();
-    const parsed = v.parse(UpdateShareModeSchema, body);
-    const previousShareMode = listRow.share_mode || "private";
+  const bodyResult = await parseJsonBody(request, UpdateShareModeSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const parsed = bodyResult.data;
+  const previousShareMode = listRow.share_mode || "private";
 
+  try {
     if (parsed.shareMode !== previousShareMode) {
       await db
         .prepare("UPDATE lists SET share_mode = ?, revision = revision + 1 WHERE id = ?")
@@ -88,7 +96,6 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       list,
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "";
-    return Response.json({ error: message || "Invalid shareMode payload" }, { status: 400 });
+    return internalServerError("lists.$id.share-mode", "Failed to update share mode", err);
   }
 }
