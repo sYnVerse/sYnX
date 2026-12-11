@@ -240,7 +240,13 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
 
     const queryClient = new QueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    queryClient.setQueryData(["todos", "list-1"], []);
     queryClient.setQueryData(["list_meta", "list-1"], { id: "list-1", revision: 4 });
+    const unsubTodos = new QueryObserver(queryClient, {
+      queryKey: ["todos", "list-1"],
+      queryFn: async () => [],
+      staleTime: Infinity,
+    }).subscribe(() => {});
 
     const createdSockets: MockWebSocket[] = [];
     const onDrainOutbox = vi.fn(async () => []);
@@ -335,6 +341,7 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     expect(createdSockets).toHaveLength(4);
 
     ctrl.dispose();
+    unsubTodos();
   });
 
   it("closes both sockets on account switch and sign-out, verifies token owner, defers lastSeenRevision on failed refetch, and stops after 3-failure probe", async () => {
@@ -558,7 +565,7 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       await vi.advanceTimersByTimeAsync(35_000);
       expect(createdSockets.filter((s) => s.url.includes("/lists/shared-1/ws")).length).toBe(listSocketsBefore);
 
-      // 3 consecutive user failures -> default fetch probe GET /api/v1/lists returns 429 (rate-limited, stops without revoke)
+      // 3 consecutive user failures -> default fetch probe GET /api/v1/lists returns 429 (rate-limited: retries with backoff, no revoke)
       latestUser().triggerClose(1006, "u1");
       await vi.advanceTimersByTimeAsync(2000);
       latestUser().triggerClose(1006, "u2");
@@ -575,7 +582,9 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       expect(onSessionRevoked).not.toHaveBeenCalled();
       const userSocketsBefore = createdSockets.filter((s) => s.url.includes("/sync/ws")).length;
       await vi.advanceTimersByTimeAsync(35_000);
-      expect(createdSockets.filter((s) => s.url.includes("/sync/ws")).length).toBe(userSocketsBefore);
+      expect(createdSockets.filter((s) => s.url.includes("/sync/ws")).length).toBeGreaterThan(
+        userSocketsBefore
+      );
 
       // Sign out and back in so the user socket reconnects fresh, then 3 failures probe 401 -> stops all and triggers onSessionRevoked
       ctrl.setSession({ userId: null, listId: null });
@@ -593,6 +602,456 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       expect(onSessionRevoked).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
+      ctrl.dispose();
+    }
+  });
+
+  it("does not advance lastSeenRevision without an active QueryObserver and closes both sockets on user-channel session_revoked", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["todos", "list-bg"], []);
+    queryClient.setQueryData(["list_meta", "list-bg"], { id: "list-bg", revision: 4 });
+
+    const createdSockets: MockWebSocket[] = [];
+    const onSessionRevoked = vi.fn();
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-obs",
+      getAccessToken: async () => "bearer-obs",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onSessionRevoked,
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-obs", listId: "list-bg" });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const listSock1 = createdSockets.find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      const userSock1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      listSock1.triggerOpen();
+      userSock1.triggerOpen();
+
+      // 1. No QueryObserver mounted -> query becomes invalidated, but lastSeenRevision MUST stay 4
+      listSock1.triggerMessage({ type: "connected", listId: "list-bg", revision: 7, catchUpNeeded: true });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(queryClient.getQueryState(["todos", "list-bg"])?.isInvalidated).toBe(true);
+
+      listSock1.triggerMessage({
+        type: "list_updated",
+        listId: "list-bg",
+        revision: 9,
+        actorClientId: "other-device",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+
+      listSock1.triggerClose(1006, "drop-no-obs");
+      await vi.advanceTimersByTimeAsync(2000);
+      const listSockAfterNoObs = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      expect(listSockAfterNoObs.url).toContain("lastSeenRevision=4");
+      listSockAfterNoObs.triggerOpen();
+
+      // 2. Disabled QueryObserver (enabled: false) -> still inactive, so lastSeenRevision stays 4
+      const disabledUnsub = new QueryObserver(queryClient, {
+        queryKey: ["todos", "list-bg"],
+        queryFn: async () => [],
+        enabled: false,
+      }).subscribe(() => {});
+      listSockAfterNoObs.triggerMessage({
+        type: "list_updated",
+        listId: "list-bg",
+        revision: 10,
+        actorClientId: "other-device",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      disabledUnsub();
+
+      listSockAfterNoObs.triggerClose(1006, "drop-disabled-obs");
+      await vi.advanceTimersByTimeAsync(2000);
+      const listSockAfterDisabled = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      expect(listSockAfterDisabled.url).toContain("lastSeenRevision=4");
+      listSockAfterDisabled.triggerOpen();
+
+      // 3. Active QueryObserver mounted and refetches cleanly -> lastSeenRevision advances to 11
+      const todosFetchSpy = vi.fn(async () => [{ id: "t1", listId: "list-bg", text: "Fresh" }]);
+      const activeUnsub = new QueryObserver(queryClient, {
+        queryKey: ["todos", "list-bg"],
+        queryFn: todosFetchSpy,
+        staleTime: Infinity,
+      }).subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      todosFetchSpy.mockClear();
+
+      listSockAfterDisabled.triggerMessage({
+        type: "list_updated",
+        listId: "list-bg",
+        revision: 11,
+        actorClientId: "other-device",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(todosFetchSpy).toHaveBeenCalledTimes(1);
+
+      listSockAfterDisabled.triggerClose(1006, "drop-active-obs");
+      await vi.advanceTimersByTimeAsync(2000);
+      const listSockAfterActive = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bg/ws"))!;
+      expect(listSockAfterActive.url).toContain("lastSeenRevision=11");
+      listSockAfterActive.triggerOpen();
+      activeUnsub();
+
+      // 4. session_revoked on user channel closes BOTH user and list sockets and stops reconnecting
+      const socketsBeforeRevoke = createdSockets.length;
+      userSock1.triggerMessage({ type: "session_revoked" });
+      expect(userSock1.closedWith[0]?.code).toBe(1000);
+      expect(listSockAfterActive.closedWith[0]?.code).toBe(1000);
+      expect(onSessionRevoked).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(40_000);
+      ctrl.handleAppStateChange("background");
+      ctrl.handleAppStateChange("active");
+      expect(createdSockets).toHaveLength(socketsBeforeRevoke);
+    } finally {
+      ctrl.dispose();
+    }
+  });
+
+  it("ignores stale cached list_meta revision during catchUpNeeded when list_meta has no active observer", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["todos", "list-meta-sym"], []);
+    const unsubTodos = new QueryObserver(queryClient, {
+      queryKey: ["todos", "list-meta-sym"],
+      queryFn: async () => [],
+      staleTime: Infinity,
+    }).subscribe(() => {});
+
+    // Seed stale cached list_meta revision=99 WITHOUT an active observer on ["list_meta", ...]
+    queryClient.setQueryData(["list_meta", "list-meta-sym"], {
+      id: "list-meta-sym",
+      revision: 99,
+    });
+
+    const createdSockets: MockWebSocket[] = [];
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-meta",
+      getAccessToken: async () => "bearer-meta",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-meta", listId: "list-meta-sym" });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const sock1 = createdSockets.find((s) => s.url.includes("/lists/list-meta-sym/ws"))!;
+      sock1.triggerOpen();
+
+      // Server asks for catch-up at revision 12 while cached list_meta (unobserved) holds stale 99
+      sock1.triggerMessage({
+        type: "connected",
+        listId: "list-meta-sym",
+        revision: 12,
+        catchUpNeeded: true,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+
+      sock1.triggerClose(1006, "drop-1");
+      await vi.advanceTimersByTimeAsync(2000);
+      const sock2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-meta-sym/ws"))!;
+      expect(sock2.url).toContain("lastSeenRevision=12");
+      expect(sock2.url).not.toContain("lastSeenRevision=99");
+      sock2.triggerOpen();
+
+      // Now mount an active observer on ["list_meta", "list-meta-sym"] that refetches fresh revision=15
+      const unsubMeta = new QueryObserver(queryClient, {
+        queryKey: ["list_meta", "list-meta-sym"],
+        queryFn: async () => ({ id: "list-meta-sym", revision: 15 }),
+        staleTime: Infinity,
+      }).subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+
+      sock2.triggerMessage({
+        type: "connected",
+        listId: "list-meta-sym",
+        revision: 14,
+        catchUpNeeded: true,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      unsubMeta();
+
+      sock2.triggerClose(1006, "drop-2");
+      await vi.advanceTimersByTimeAsync(2000);
+      const sock3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-meta-sym/ws"))!;
+      expect(sock3.url).toContain("lastSeenRevision=15");
+    } finally {
+      unsubTodos();
+      ctrl.dispose();
+    }
+  });
+
+  it("emits online status and coalesces outbox drain on WebSocket reconnect recovery without draining on clean initial mount", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { subscribeMobileNetworkStatus } = await import("../mobile/src/api/client");
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const createdSockets: MockWebSocket[] = [];
+    const onDrainOutbox = vi.fn(async () => []);
+    const networkEvents: boolean[] = [];
+    const unsubNet = subscribeMobileNetworkStatus((online) => {
+      networkEvents.push(online);
+    });
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-bridge",
+      getAccessToken: async () => "bearer-bridge",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onDrainOutbox,
+    });
+
+    try {
+      // 1. Clean initial mount connect must NOT trigger a redundant recovery drain
+      ctrl.setSession({ userId: "user-bridge", listId: "list-bridge" });
+      await vi.advanceTimersByTimeAsync(0);
+      const list1 = createdSockets.find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      const user1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      list1.triggerOpen();
+      user1.triggerOpen();
+      expect(onDrainOutbox).not.toHaveBeenCalled();
+      expect(networkEvents).toEqual([]);
+
+      // 2. Simultaneous list + user disconnect and reconnect emits online once and coalesces to 1 drain
+      list1.triggerClose(1006, "drop-list");
+      user1.triggerClose(1006, "drop-user");
+      await vi.advanceTimersByTimeAsync(2000);
+
+      const list2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      const user2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+      expect(list2).not.toBe(list1);
+      expect(user2).not.toBe(user1);
+
+      list2.triggerOpen();
+      user2.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(networkEvents).toContain(true);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 3. Reconnect/network recovery immediately after AppState foreground wake coalesces to 1 drain
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      networkEvents.length = 0;
+
+      ctrl.handleAppStateChange("background");
+      ctrl.handleNetworkChange(false);
+      ctrl.handleAppStateChange("active");
+      ctrl.handleNetworkChange(true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const list3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      const user3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+      list3.triggerOpen();
+      user3.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 4. Subsequent disconnect/reconnect after cooldown drains again
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      networkEvents.length = 0;
+
+      list3.triggerClose(1006, "drop-again");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list4 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-bridge/ws"))!;
+      list4.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(networkEvents).toEqual([true]);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubNet();
+      ctrl.dispose();
+    }
+  });
+
+  it("catches synchronous onDrainOutbox throws and schedules one trailing drain for reconnects during an in-flight drain", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { createMobileRealtimeSyncController } = await import(
+      "../mobile/src/services/realtimeSync"
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const createdSockets: MockWebSocket[] = [];
+    let mode: "sync_throw" | "deferred" | "resolved" = "sync_throw";
+    let releaseDeferred!: () => void;
+    const onDrainOutbox = vi.fn(() => {
+      if (mode === "sync_throw") {
+        throw new Error("sync boom");
+      }
+      if (mode === "deferred") {
+        return new Promise<void>((resolve) => {
+          releaseDeferred = resolve;
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-trail",
+      getAccessToken: async () => "bearer-trail",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onDrainOutbox,
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-trail", listId: "list-trail" });
+      await vi.advanceTimersByTimeAsync(0);
+      const list1 = createdSockets.find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      const user1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      list1.triggerOpen();
+      user1.triggerOpen();
+
+      // 1. Synchronous throw inside non-async onDrainOutbox must not escape handleChannelOpen
+      list1.triggerClose(1006, "drop-1");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      expect(() => list2.triggerOpen()).not.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 2. Reconnect triggers arriving while drain #1 is in flight coalesce into ONE trailing drain
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      mode = "deferred";
+
+      ctrl.handleAppStateChange("background");
+      ctrl.handleAppStateChange("active");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      const list3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      const user2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+
+      // Both sockets drop and reconnect while the deferred drain is still in flight
+      list3.triggerClose(1006, "drop-mid-drain");
+      user2.triggerClose(1006, "drop-user-mid-drain");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list4 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      const user3 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+
+      mode = "resolved";
+      list4.triggerOpen();
+      user3.triggerOpen();
+      // Trailing drain has not fired yet because drain #1 is still in flight
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      releaseDeferred();
+      await vi.advanceTimersByTimeAsync(0);
+      // Both concurrent reconnect triggers coalesced to a single trailing drain
+      expect(onDrainOutbox).toHaveBeenCalledTimes(2);
+
+      // 3. Trailing drain is cancelled if the client is closed/backgrounded before in-flight drain finishes
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      mode = "deferred";
+
+      list4.triggerClose(1006, "drop-before-bg");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list5 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      list5.triggerOpen();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // Another reconnect arrives during in-flight drain, then client goes background before it finishes
+      list5.triggerClose(1006, "drop-again-bg");
+      await vi.advanceTimersByTimeAsync(2000);
+      const list6 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-trail/ws"))!;
+      list6.triggerOpen();
+      ctrl.handleAppStateChange("background");
+
+      mode = "resolved";
+      releaseDeferred();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+    } finally {
       ctrl.dispose();
     }
   });

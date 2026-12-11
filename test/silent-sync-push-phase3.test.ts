@@ -21,6 +21,7 @@ import {
   getDueReminderRecipients,
 } from "../backend/services/due-reminders.server";
 import { sendFCMPushNotification } from "../backend/services/fcm.server";
+import { broadcastListDeleted } from "../backend/services/list-sync-broadcast.server";
 import {
   dispatchSilentSyncPush,
   supportsSilentSyncAppVersion,
@@ -1635,6 +1636,61 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         accountUserId: ownerId,
       });
 
+      // Stringified wrapper envelopes ({ data }, { body }, { request }) unwrap recursively
+      expect(
+        extractSilentSyncPushData(
+          JSON.stringify({
+            data: { type: "sync_list", listId: listA, revision: "11", accountUserId: ownerId },
+          })
+        )
+      ).toEqual({
+        type: "sync_list",
+        listId: listA,
+        revision: 11,
+        accountUserId: ownerId,
+      });
+      expect(
+        extractSilentSyncPushData(
+          JSON.stringify({
+            body: JSON.stringify({
+              request: {
+                content: {
+                  dataString: JSON.stringify({
+                    type: "sync_list",
+                    listId: listA,
+                    revision: "12",
+                    accountUserId: ownerId,
+                  }),
+                },
+              },
+            }),
+          })
+        )
+      ).toEqual({
+        type: "sync_list",
+        listId: listA,
+        revision: 12,
+        accountUserId: ownerId,
+      });
+      // Depth guard prevents unbounded recursion on excessively nested wrappers
+      expect(
+        extractSilentSyncPushData(
+          JSON.stringify({
+            body: {
+              body: {
+                body: {
+                  body: {
+                    body: {
+                      body: { type: "sync_list", listId: listA, revision: "13" },
+                    },
+                  },
+                },
+              },
+            },
+          })
+        )
+      ).toBeNull();
+
       // Normal reminder notifications must NOT be suppressed
       expect(
         shouldSuppressNotificationForSilentSync({
@@ -1713,12 +1769,59 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           { listId: listA, accountUserId: ownerId, listRemoved: true, todoById: new Map() }
         )
       ).toBe(true);
-      expect(
+    expect(
         shouldDismissPresentedReminderOnSync(
           { todoId: "t-repeat", listId: listA, accountUserId: collabId, expectedReminderAt: dueTime },
           { listId: listA, accountUserId: ownerId, listRemoved: true, todoById: new Map() }
         )
       ).toBe(false);
+    });
+
+    it("broadcastListDeleted still dispatches silent push when LIST_SYNC_DO is absent", async () => {
+      const saJson = await makeTempServiceAccountJson();
+      const now = Date.now();
+      await db.batch([
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
+          )
+          .bind("dt-del-no-do-owner", ownerId, "tok-del-no-do-owner", now, "dev-other"),
+        db
+          .prepare(
+            "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
+          )
+          .bind("dt-del-no-do-collab", collabId, "tok-del-no-do-collab", now, "dev-collab"),
+      ]);
+
+      const sent: SentFcmMessage[] = [];
+      mockFcmFetch(sent);
+      const waitUntilCalls: Promise<unknown>[] = [];
+
+      broadcastListDeleted(
+        {
+          waitUntil: (p: Promise<unknown>) => {
+            waitUntilCalls.push(p);
+          },
+        },
+        {
+          DB: db,
+          LIST_SYNC_DO: undefined,
+          FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+        },
+        {
+          listId: listA,
+          ownerId,
+          collaboratorUserIds: [collabId],
+          actorDeviceId: "dev-actor",
+        }
+      );
+
+      await Promise.all(waitUntilCalls);
+      expect(sent.map((m) => m.token).sort()).toEqual([
+        "tok-del-no-do-collab",
+        "tok-del-no-do-owner",
+      ]);
+      expect(sent.every((m) => m.android?.priority === "high" && m.data?.type === SILENT_SYNC_PUSH_TYPE)).toBe(true);
     });
   });
 });

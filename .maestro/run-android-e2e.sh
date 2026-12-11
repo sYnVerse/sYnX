@@ -32,6 +32,26 @@ restore_adb_reverse() {
   adb reverse tcp:8787 tcp:8787 >/dev/null 2>&1 || true
 }
 
+RESTORE_ADB_REVERSE_ON_EXIT=0
+
+on_e2e_exit() {
+  if [ "$RESTORE_ADB_REVERSE_ON_EXIT" = "1" ]; then
+    restore_adb_reverse
+  fi
+  if [ "${E2E_TEARDOWN_WATCHDOG:-0}" = "1" ]; then
+    # Guard against SwiftShader/QEMU wedging after `adb emu kill` in Terminate Emulator.
+    setsid bash -c '
+      for _ in $(seq 1 25); do
+        pgrep -f qemu-system >/dev/null 2>&1 || exit 0
+        sleep 1
+      done
+      pkill -9 -f qemu-system >/dev/null 2>&1 || true
+    ' >/dev/null 2>&1 </dev/null &
+  fi
+}
+
+trap on_e2e_exit EXIT
+
 # Run a small inline Node API check with login/fetchJson helpers pre-injected.
 run_api_node() {
   local script="$1"
@@ -147,7 +167,7 @@ run_offline_widget() {
     console.log(t1.id);
   ')"
 
-  trap restore_adb_reverse EXIT
+  RESTORE_ADB_REVERSE_ON_EXIT=1
 
   adb shell input keyevent KEYCODE_HOME
   adb reverse --remove tcp:8787

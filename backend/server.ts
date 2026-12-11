@@ -71,7 +71,7 @@ export default {
     // log rows older than 90 days.
     if (new Date(event.scheduledTime).getUTCMinutes() === 0) {
       try {
-        const deleted = await deleteExpiredGuestLists(db, now);
+        const deleted = await deleteExpiredGuestLists(db, now, { env, ctx });
         if (deleted > 0) console.log(`[Cron] Deleted ${deleted} expired guest list(s).`);
       } catch (e) {
         console.error("[Cron] Failed to delete expired guest lists:", e);

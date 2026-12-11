@@ -60,6 +60,7 @@ env:
   EMULATOR_CORES: 4
   EMULATOR_RAM_SIZE: 4096M
   EMULATOR_OPTIONS: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+  ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: "15"
 
 jobs:
   changes:
@@ -443,6 +444,7 @@ jobs:
       - name: Run Maestro shard on Android emulator
         id: emulator_run_1
         continue-on-error: true
+        timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
@@ -455,7 +457,7 @@ jobs:
           disable-animations: true
           script: |
             rm -f /tmp/emulator-booted
-            E2E_BOOT_MARKER=/tmp/emulator-booted bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
+            E2E_BOOT_MARKER=/tmp/emulator-booted E2E_TEARDOWN_WATCHDOG=1 bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
       - name: Verify failure was an emulator boot error before retrying
         id: check_boot_failure
@@ -471,6 +473,7 @@ jobs:
 
       - name: Retry Maestro shard once after emulator boot failure
         if: steps.emulator_run_1.outcome == 'failure' && steps.check_boot_failure.outcome == 'success'
+        timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
@@ -482,7 +485,7 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           disable-animations: true
           script: |
-            bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
+            E2E_TEARDOWN_WATCHDOG=1 bash .maestro/run-android-e2e.sh "${{ matrix.shard }}"
 
       - name: Upload Maestro & Wrangler debug logs
         if: failure()

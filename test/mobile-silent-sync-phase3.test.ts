@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
   REMINDER_ACTION_SNOOZE,
+  SYNX_OFFLINE_OUTBOX_KEY,
   type TodoItem,
 } from "../mobile/src/shared";
 import {
@@ -939,5 +940,332 @@ describe("Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     });
     expect(staleLegacyOk).toBe(false);
     expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it("upgrades headless in-flight sync with foreground queryClient on same/lower revision coalescing", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["lists", "all"], [{ id: "list-hl", name: "Old Name" }]);
+    qc.setQueryData(["active_list_todos_preview", "list-hl"], []);
+
+    let releaseFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+
+    const syncedTodo: TodoItem = {
+      id: "t-hl-1",
+      listId: "list-hl",
+      text: "Synced from coalesced run",
+      completed: false,
+      priority: "medium",
+      createdAt: 100,
+      reminderSent: false,
+      recurrence: "none",
+    };
+
+    const getSpy = vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-hl")) {
+        await fetchGate;
+        return { data: { list: { id: "list-hl", name: "Updated Name" } } } as any;
+      }
+      return { data: { todos: [syncedTodo] } } as any;
+    });
+
+    // 1. Headless run starts first (queryClient === undefined), then foreground arrives for same/lower rev
+    const headlessPromise = handleSilentSyncPing({
+      type: "sync_list",
+      listId: "list-hl",
+      revision: "10",
+    });
+    await Promise.resolve();
+    const fgSameRevPromise = handleSilentSyncPing(
+      { type: "sync_list", listId: "list-hl", revision: "10" },
+      qc
+    );
+    const fgLowerRevPromise = handleSilentSyncPing(
+      { type: "sync_list", listId: "list-hl", revision: "9" },
+      qc
+    );
+
+    releaseFetch();
+    await expect(Promise.all([headlessPromise, fgSameRevPromise, fgLowerRevPromise])).resolves.toEqual([
+      true,
+      true,
+      true,
+    ]);
+
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    expect(qc.getQueryData(["todos", "list-hl"])).toEqual([syncedTodo]);
+    expect(qc.getQueryData(["active_list_todos_preview", "list-hl"])).toEqual([syncedTodo]);
+    expect(qc.getQueryData(["list_meta", "list-hl"])).toEqual({ id: "list-hl", name: "Updated Name" });
+    expect(qc.getQueryData(["lists", "all"])).toEqual([{ id: "list-hl", name: "Updated Name" }]);
+    expect(mocks.widgetSync.syncAllWidgets).toHaveBeenCalledWith(qc);
+
+    // 2. Late foreground upgrade arriving while syncAllWidgets(undefined) is in-flight still updates qc
+    vi.clearAllMocks();
+    const qcLate = new QueryClient();
+    let releaseWidgetSync!: () => void;
+    const widgetGate = new Promise<void>((resolve) => {
+      releaseWidgetSync = resolve;
+    });
+    let lateUpgradeTriggered = false;
+    mocks.widgetSync.syncAllWidgets.mockImplementationOnce(async (passedQc) => {
+      expect(passedQc).toBeUndefined();
+      lateUpgradeTriggered = true;
+      await widgetGate;
+    });
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-hl-late")) {
+        return { data: { list: { id: "list-hl-late", name: "Late Upgrade" } } } as any;
+      }
+      return { data: { todos: [{ ...syncedTodo, listId: "list-hl-late" }] } } as any;
+    });
+
+    const lateHeadless = handleSilentSyncPing({
+      type: "sync_list",
+      listId: "list-hl-late",
+      revision: "4",
+    });
+    await vi.waitFor(() => expect(lateUpgradeTriggered).toBe(true));
+    const lateFg = handleSilentSyncPing(
+      { type: "sync_list", listId: "list-hl-late", revision: "4" },
+      qcLate
+    );
+    releaseWidgetSync();
+    await expect(Promise.all([lateHeadless, lateFg])).resolves.toEqual([true, true]);
+    expect(qcLate.getQueryData(["todos", "list-hl-late"])).toEqual([
+      { ...syncedTodo, listId: "list-hl-late" },
+    ]);
+    expect(mocks.widgetSync.syncAllWidgets).toHaveBeenLastCalledWith(qcLate);
+  });
+
+  it("preserves higher pending revision over unversioned rev 0 and ignores stale pings when pending is rev 0", async () => {
+    const qc = new QueryClient();
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    let callSeq = 0;
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-rev-order")) {
+        callSeq += 1;
+        if (callSeq === 1) {
+          await firstGate;
+        } else if (callSeq === 2) {
+          await secondGate;
+        }
+        return { data: { list: { id: "list-rev-order", name: `Pass ${callSeq}` } } } as any;
+      }
+      return {
+        data: {
+          todos: [
+            {
+              id: `t-${callSeq}`,
+              listId: "list-rev-order",
+              text: `Pass ${callSeq}`,
+              completed: false,
+              priority: "none",
+              createdAt: 100,
+              reminderSent: false,
+              recurrence: "none",
+            },
+          ],
+        },
+      } as any;
+    });
+
+    // Case A: active=5, pending=6, incoming unversioned=0 -> keeps pending at 6 (so later rev=6 coalesces!)
+    const p5 = handleSilentSyncPing({ type: "sync_list", listId: "list-rev-order", revision: "5" });
+    await Promise.resolve();
+    const p6 = handleSilentSyncPing({ type: "sync_list", listId: "list-rev-order", revision: "6" });
+    const p0Unversioned = handleSilentSyncPing(
+      { type: "sync_list", listId: "list-rev-order", revision: "0" },
+      qc
+    );
+
+    releaseFirst();
+    // Wait until pass 2 (pending rev 6) is in flight at secondGate
+    await vi.waitFor(() => expect(callSeq).toBe(2));
+
+    // If pending retained revision 6 instead of being overwritten to 0, another rev 6 coalesces onto pass 2!
+    const p6Duplicate = handleSilentSyncPing(
+      { type: "sync_list", listId: "list-rev-order", revision: "6" },
+      qc
+    );
+    releaseSecond();
+
+    await expect(Promise.all([p5, p6, p0Unversioned, p6Duplicate])).resolves.toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(callSeq).toBe(2);
+    expect((qc.getQueryData(["todos", "list-rev-order"]) as TodoItem[])[0].text).toBe("Pass 2");
+
+    // Case B: active=5, pending=0 (forced refresh), stale incoming=3 -> ignores stale 3, pending rev 0 still runs!
+    callSeq = 0;
+    let releaseB1!: () => void;
+    const b1Gate = new Promise<void>((resolve) => {
+      releaseB1 = resolve;
+    });
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-rev-stale")) {
+        callSeq += 1;
+        if (callSeq === 1) {
+          await b1Gate;
+        }
+        return { data: { list: { id: "list-rev-stale", name: `B-${callSeq}` } } } as any;
+      }
+      return {
+        data: {
+          todos: [
+            {
+              id: `tb-${callSeq}`,
+              listId: "list-rev-stale",
+              text: callSeq === 1 ? "Initial v5" : "Forced rev 0 refresh",
+              completed: false,
+              priority: "none",
+              createdAt: 100,
+              reminderSent: false,
+              recurrence: "none",
+            },
+          ],
+        },
+      } as any;
+    });
+
+    const pb5 = handleSilentSyncPing({ type: "sync_list", listId: "list-rev-stale", revision: "5" }, qc);
+    await Promise.resolve();
+    const pb0 = handleSilentSyncPing({ type: "sync_list", listId: "list-rev-stale", revision: "0" }, qc);
+    const pbStale3 = handleSilentSyncPing(
+      { type: "sync_list", listId: "list-rev-stale", revision: "3" },
+      qc
+    );
+    releaseB1();
+
+    await expect(Promise.all([pb5, pb0, pbStale3])).resolves.toEqual([true, true, true]);
+    expect(callSeq).toBe(2);
+    expect((qc.getQueryData(["todos", "list-rev-stale"]) as TodoItem[])[0].text).toBe(
+      "Forced rev 0 refresh"
+    );
+  });
+
+  it("preserves pending offline outbox edits when silent push updates React Query todo caches", async () => {
+    const qc = new QueryClient();
+    const origReminderAt = 1_700_000_000_000;
+    const snoozedReminderAt = origReminderAt + 15 * 60_000;
+
+    mocks.asyncMap.set(
+      SYNX_OFFLINE_OUTBOX_KEY,
+      JSON.stringify([
+        {
+          opId: "op-complete-t1",
+          listId: "list-outbox",
+          todoId: "t-local-done",
+          accountUserId: "user-active",
+          kind: "complete",
+          at: 1000,
+          payload: { completed: true, source: "notification" },
+        },
+        {
+          opId: "op-snooze-t2",
+          listId: "list-outbox",
+          todoId: "t-local-snooze",
+          accountUserId: "user-active",
+          expectedReminderAt: origReminderAt,
+          kind: "snooze",
+          at: 1001,
+          payload: { reminderAt: snoozedReminderAt },
+        },
+        // Different account & different list ops must NOT affect this list's cache
+        {
+          opId: "op-other-account",
+          listId: "list-outbox",
+          todoId: "t-remote-edit",
+          accountUserId: "user-other",
+          kind: "complete",
+          at: 1002,
+          payload: { completed: true },
+        },
+        {
+          opId: "op-other-list",
+          listId: "list-other",
+          todoId: "t-remote-edit",
+          accountUserId: "user-active",
+          kind: "complete",
+          at: 1003,
+          payload: { completed: true },
+        },
+      ])
+    );
+
+    const serverTodos: TodoItem[] = [
+      {
+        id: "t-local-done",
+        listId: "list-outbox",
+        text: "Local completed offline",
+        completed: false,
+        priority: "none",
+        createdAt: 100,
+        reminderSent: false,
+        recurrence: "none",
+      },
+      {
+        id: "t-local-snooze",
+        listId: "list-outbox",
+        text: "Local snoozed offline",
+        completed: false,
+        priority: "high",
+        createdAt: 101,
+        reminderAt: origReminderAt,
+        reminderSent: true,
+        recurrence: "none",
+      },
+      {
+        id: "t-remote-edit",
+        listId: "list-outbox",
+        text: "Edited on another device",
+        completed: false,
+        priority: "low",
+        createdAt: 102,
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ];
+
+    qc.setQueryData(["active_list_todos_preview", "list-outbox"], []);
+
+    vi.spyOn(clientModule.apiClient, "get").mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/lists/list-outbox")) {
+        return { data: { list: { id: "list-outbox", name: "Outbox List" } } } as any;
+      }
+      return { data: { todos: serverTodos } } as any;
+    });
+
+    const ok = await handleSilentSyncPing(
+      { type: "sync_list", listId: "list-outbox", revision: "15", accountUserId: "user-active" },
+      qc
+    );
+    expect(ok).toBe(true);
+
+    const cachedTodos = qc.getQueryData<TodoItem[]>(["todos", "list-outbox"]);
+    expect(cachedTodos).toBeDefined();
+    expect(cachedTodos?.find((t) => t.id === "t-local-done")?.completed).toBe(true);
+    expect(cachedTodos?.find((t) => t.id === "t-local-snooze")?.reminderAt).toBe(snoozedReminderAt);
+    expect(cachedTodos?.find((t) => t.id === "t-local-snooze")?.reminderSent).toBe(false);
+    expect(cachedTodos?.find((t) => t.id === "t-remote-edit")).toMatchObject({
+      text: "Edited on another device",
+      completed: false,
+    });
+    expect(qc.getQueryData<TodoItem[]>(["active_list_todos_preview", "list-outbox"])).toEqual(
+      cachedTodos
+    );
   });
 });

@@ -14,6 +14,7 @@ import {
   X_SYNX_CLIENT_ID_HEADER,
   computeSyncReconnectDelayMs,
   isTerminalSyncCloseCode,
+  isTerminalSyncProbeStatus,
   parseSyncServerEvent,
   shouldShowReconnectingStatus,
 } from "../shared/sync-events";
@@ -25,7 +26,10 @@ import {
   AUTH_SESSION_ID_COOKIE,
 } from "../backend/services/auth-cookies.server";
 import { finalizeWorkerResponse } from "../backend/services/worker-response.server";
-import { createAuthSession } from "../backend/services/auth-sessions.server";
+import {
+  createAuthSession,
+  revokeAuthSessionById,
+} from "../backend/services/auth-sessions.server";
 import { MAX_USER_CHANNEL_FANOUT } from "../backend/services/list-sync-broadcast.server";
 import { TodoManager } from "../backend/services/to-do-manager";
 import {
@@ -38,6 +42,7 @@ import { action as logoutAction, loader as logoutLoader } from "../web/app/route
 function createProvider(options?: {
   waitUntilCalls?: Promise<unknown>[];
   guestLimiterAllow?: boolean;
+  db?: D1Database;
 }): RouterContextProvider {
   const provider = new RouterContextProvider();
   const waitUntil = vi.fn((promise: Promise<unknown>) => {
@@ -45,7 +50,7 @@ function createProvider(options?: {
   });
   const baseEnv = workerEnv as unknown as Env;
   const mockEnv: Record<string, unknown> = {
-    DB: baseEnv.DB,
+    DB: options?.db ?? baseEnv.DB,
     LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
     GUEST_WRITE_LIMITER:
       options?.guestLimiterAllow === undefined
@@ -153,16 +158,23 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
   });
 
   describe("shared/sync-events helpers", () => {
-    it("computes full-jitter backoff within [0, min(30s, 1s * 2^attempt)]", () => {
+    it("computes full-jitter backoff with 100ms minimum floor and guards non-finite attempts", () => {
       expect(SYNC_RECONNECT_BASE_MS).toBe(1000);
       expect(SYNC_RECONNECT_MAX_MS).toBe(30_000);
       expect(SYNC_HEARTBEAT_INTERVAL_MS).toBe(30_000);
       expect(SYNC_RECONNECTING_STATUS_DELAY_MS).toBe(5000);
 
-      expect(computeSyncReconnectDelayMs(0, 0)).toBe(0);
+      expect(computeSyncReconnectDelayMs(0, 0)).toBe(100);
+      expect(computeSyncReconnectDelayMs(Number.NaN, 0)).toBe(100);
+      expect(computeSyncReconnectDelayMs(Number.NaN, 0.5)).toBe(500);
       expect(computeSyncReconnectDelayMs(0, 0.5)).toBe(500);
       expect(computeSyncReconnectDelayMs(2, 0.9999)).toBe(3999);
       expect(computeSyncReconnectDelayMs(10, 0.9999)).toBe(29_997);
+
+      expect(isTerminalSyncProbeStatus(401)).toBe(true);
+      expect(isTerminalSyncProbeStatus(403)).toBe(true);
+      expect(isTerminalSyncProbeStatus(404)).toBe(true);
+      expect(isTerminalSyncProbeStatus(429)).toBe(false);
     });
 
     it("gates Reconnecting status on 5s threshold and validates metadata-only frames", () => {
@@ -177,9 +189,31 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
 
       expect(parseSyncServerEvent("pong")).toBeNull();
       expect(parseSyncServerEvent("not-json")).toBeNull();
+      // Reject empty listId and negative or non-integer revisions on connected/list_updated
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId: "", revision: 0 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId: "   ", revision: 0 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId, revision: -1 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "connected", listId, revision: 1.5 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "list_updated", listId: "", revision: 1 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "list_updated", listId, revision: -1 }))
+      ).toBeNull();
+      expect(
+        parseSyncServerEvent(JSON.stringify({ type: "list_updated", listId, revision: 2.5 }))
+      ).toBeNull();
       expect(
         parseSyncServerEvent(
-          JSON.stringify({ type: "list_updated", listId, revision: 6, actorClientId: "c1" })
+          JSON.stringify({ type: "list_updated", listId: `  ${listId}  `, revision: 6, actorClientId: "c1" })
         )
       ).toEqual({ type: "list_updated", listId, revision: 6, actorClientId: "c1" });
       expect(
@@ -267,6 +301,124 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         createProvider()
       );
       expect(missingList?.status).toBe(404);
+    });
+
+    it("rejects revoked or expired token sessions with 401 and fails closed with 503 on D1 errors", async () => {
+      const revokedSid = await createAuthSession(db, {
+        userId: ownerId,
+        source: "mobile",
+        accessToken: "tok-ws-revoked",
+      });
+      await revokeAuthSessionById(db, revokedSid, "logout");
+
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValue({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-ws-revoked",
+      });
+
+      const revokedSync = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws", {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider()
+      );
+      expect(revokedSync?.status).toBe(401);
+
+      const revokedList = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider()
+      );
+      expect(revokedList?.status).toBe(401);
+
+      // Revoked Bearer token cannot bypass session check by sending an active synx_session_id cookie
+      const activeCookieSid = await createAuthSession(db, {
+        userId: ownerId,
+        source: "web",
+        accessToken: "tok-ws-active-cookie",
+      });
+      const revokedBearerWithCookieSync = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws", {
+          headers: {
+            Upgrade: "websocket",
+            Authorization: "Bearer tok-ws-revoked",
+            Cookie: `${AUTH_SESSION_ID_COOKIE}=${activeCookieSid}`,
+          },
+        }),
+        createProvider()
+      );
+      expect(revokedBearerWithCookieSync?.status).toBe(401);
+
+      const revokedBearerWithCookieList = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
+          headers: {
+            Upgrade: "websocket",
+            Authorization: "Bearer tok-ws-revoked",
+            Cookie: `${AUTH_SESSION_ID_COOKIE}=${activeCookieSid}`,
+          },
+        }),
+        createProvider()
+      );
+      expect(revokedBearerWithCookieList?.status).toBe(401);
+
+      // Expired access token in auth_session_tokens also resolves non-active ("revoked") -> 401
+      await createAuthSession(db, {
+        userId: ownerId,
+        source: "mobile",
+        accessToken: "tok-ws-expired",
+        accessExpiresAt: Date.now() - 60_000,
+      });
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValue({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-ws-expired",
+      });
+      const expiredSync = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws", {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider()
+      );
+      expect(expiredSync?.status).toBe(401);
+
+      // Transient D1 error during checkAccessTokenSession fails closed with 503
+      const failingDb = {
+        prepare: vi.fn((sql: string) => {
+          if (sql.includes("auth_session_tokens")) {
+            return {
+              bind: () => ({
+                first: async () => {
+                  throw new Error("D1 transient outage");
+                },
+              }),
+            };
+          }
+          return db.prepare(sql);
+        }),
+      } as unknown as D1Database;
+
+      vi.spyOn(authServer, "verifyBearerToken").mockResolvedValue({
+        userId: ownerId,
+        email: `${ownerId}@example.com`,
+        token: "tok-ws-d1-down",
+      });
+      const outageSync = await handleApiRequest(
+        new Request("https://synx.christran.io/api/v1/sync/ws", {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider({ db: failingDb })
+      );
+      expect(outageSync?.status).toBe(503);
+
+      const outageList = await handleApiRequest(
+        new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
+          headers: { Upgrade: "websocket" },
+        }),
+        createProvider({ db: failingDb })
+      );
+      expect(outageList?.status).toBe(503);
     });
 
     it("gates guest WS upgrades on guest_session + GUEST_WRITE_LIMITER and sends connected catch-up", async () => {
@@ -1268,6 +1420,63 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       } finally {
         (globalThis as { window?: unknown }).window = origWindow;
       }
+    });
+  });
+
+  describe("ListSyncDO silent sync push throttle", () => {
+    it("allows pushes when now moves backwards (non-monotonic clock) without indefinite suppression", async () => {
+      const baseEnv = workerEnv as unknown as Env;
+      const stub = baseEnv.LIST_SYNC_DO.get(
+        baseEnv.LIST_SYNC_DO.idFromName("sync-push-throttle:non-monotonic-test")
+      );
+
+      // High urgency: initial claim at t=1_000_000, then non-monotonic clock jump back to 990_000
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "high",
+          now: 1_000_000,
+        })
+      ).resolves.toEqual(["u-clock"]);
+
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "high",
+          now: 990_000,
+        })
+      ).resolves.toEqual(["u-clock"]);
+
+      // Monotonic 5s after the reset 990_000 is properly throttled within 15s window
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "high",
+          now: 995_000,
+        })
+      ).resolves.toEqual([]);
+
+      // Normal urgency: non-monotonic clock jump back to 900_000 resets lastAnyAt instead of suppressing
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "normal",
+          now: 900_000,
+        })
+      ).resolves.toEqual(["u-clock"]);
+
+      await expect(
+        stub.claimSilentSyncPushUsers({
+          listId: "list-clock-1",
+          userIds: ["u-clock"],
+          urgency: "normal",
+          now: 910_000,
+        })
+      ).resolves.toEqual([]);
     });
   });
 });

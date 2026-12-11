@@ -20,6 +20,7 @@ import { tryDecodeMobileJwtUser } from "../shared/mobile-session";
 import {
   apiClient,
   buildSyncWsBaseUrl,
+  emitMobileNetworkStatus,
   getActiveAccountId,
   getActiveBearerToken,
   getMobileSyncClientId,
@@ -146,7 +147,77 @@ export function createMobileRealtimeSyncController(
   let disposed = false;
   let statusDelayTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSlowState = false;
+  let outboxDrainInFlight: Promise<unknown> | null = null;
+  let outboxDrainStarted = false;
+  let pendingTrailingOutboxDrain = false;
+  let lastOutboxDrainAtMs = -Infinity;
+  const OUTBOX_DRAIN_COOLDOWN_MS = 1_000;
   const pendingInvalidationTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const startOutboxDrain = () => {
+    lastOutboxDrainAtMs = Date.now();
+    outboxDrainStarted = false;
+    const run = Promise.resolve()
+      .then(() => {
+        outboxDrainStarted = true;
+        return options.onDrainOutbox!();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (outboxDrainInFlight === run) {
+          outboxDrainInFlight = null;
+          outboxDrainStarted = false;
+          if (pendingTrailingOutboxDrain) {
+            pendingTrailingOutboxDrain = false;
+            if (!disposed && isForeground && isOnline && (currentUserId || currentListId)) {
+              startOutboxDrain();
+            }
+          }
+        }
+      });
+    outboxDrainInFlight = run;
+  };
+
+  const triggerOutboxDrain = (opts?: { scheduleTrailingIfBusy?: boolean }) => {
+    if (disposed || !options.onDrainOutbox) return;
+    if (outboxDrainInFlight) {
+      if (opts?.scheduleTrailingIfBusy && outboxDrainStarted) {
+        pendingTrailingOutboxDrain = true;
+      }
+      return;
+    }
+    const nowMs = Date.now();
+    if (nowMs - lastOutboxDrainAtMs < OUTBOX_DRAIN_COOLDOWN_MS) return;
+    startOutboxDrain();
+  };
+
+  const handleChannelOpen = (ctrl: MobileChannelState, ws: WebSocket) => {
+    const wasRecovering =
+      !isOnline ||
+      ctrl.attempt > 0 ||
+      ctrl.consecutiveFailures > 0 ||
+      ctrl.downSinceMs !== null;
+    isOnline = true;
+    ctrl.attempt = 0;
+    ctrl.consecutiveFailures = 0;
+    ctrl.hasProbed = false;
+    ctrl.downSinceMs = null;
+    syncReconnectingIndicator();
+    stopTimers(ctrl);
+    ctrl.heartbeatTimer = setInterval(() => {
+      if (ws.readyState === 1) {
+        try {
+          ws.send("ping");
+        } catch {
+          // Close handler will reconnect
+        }
+      }
+    }, SYNC_HEARTBEAT_INTERVAL_MS);
+    if (wasRecovering) {
+      emitMobileNetworkStatus(true);
+      triggerOutboxDrain({ scheduleTrailingIfBusy: true });
+    }
+  };
 
   const emitSlowStatus = (slow: boolean) => {
     if (slow !== lastSlowState) {
@@ -252,18 +323,56 @@ export function createMobileRealtimeSyncController(
     void options.queryClient.invalidateQueries({ queryKey: ["active_list_todos_preview", listId] });
   };
 
+  const hasActiveObserver = (queryKey: readonly unknown[]): boolean => {
+    const query = options.queryClient.getQueryCache().find({ queryKey, exact: true });
+    return Boolean(query && query.getObserversCount() > 0 && query.isActive());
+  };
+
+  const didQueryFail = (
+    after: ReturnType<QueryClient["getQueryState"]>,
+    prevErrCount: number,
+    prevFailCount: number
+  ): boolean =>
+    Boolean(
+      after?.status === "error" ||
+        (after?.error != null &&
+          ((after.errorUpdateCount ?? 0) > prevErrCount ||
+            (after.fetchFailureCount ?? 0) > prevFailCount))
+    );
+
+  const didQueryRefetch = (
+    after: ReturnType<QueryClient["getQueryState"]>,
+    prevDataUpdateCount: number,
+    prevUpdatedAt: number
+  ): boolean =>
+    Boolean(
+      after &&
+        after.status === "success" &&
+        after.fetchStatus === "idle" &&
+        ((after.dataUpdateCount ?? 0) > prevDataUpdateCount ||
+          (after.dataUpdatedAt ?? 0) > prevUpdatedAt)
+    );
+
   const refetchListQueries = async (listId: string) => {
-    const todosBefore = options.queryClient.getQueryState(["todos", listId]);
-    const metaBefore = options.queryClient.getQueryState(["list_meta", listId]);
+    const todosKey = ["todos", listId] as const;
+    const metaKey = ["list_meta", listId] as const;
+    const hadActiveTodosObserver = hasActiveObserver(todosKey);
+    const hadActiveMetaObserver = hasActiveObserver(metaKey);
+    const todosBefore = options.queryClient.getQueryState(todosKey);
+    const metaBefore = options.queryClient.getQueryState(metaKey);
     const prevTodosErrCount = todosBefore?.errorUpdateCount ?? 0;
     const prevMetaErrCount = metaBefore?.errorUpdateCount ?? 0;
     const prevTodosFailCount = todosBefore?.fetchFailureCount ?? 0;
     const prevMetaFailCount = metaBefore?.fetchFailureCount ?? 0;
+    const prevTodosDataUpdateCount = todosBefore?.dataUpdateCount ?? 0;
+    const prevTodosUpdatedAt = todosBefore?.dataUpdatedAt ?? 0;
+    const prevMetaDataUpdateCount = metaBefore?.dataUpdateCount ?? 0;
+    const prevMetaUpdatedAt = metaBefore?.dataUpdatedAt ?? 0;
 
     try {
       await Promise.all([
-        options.queryClient.invalidateQueries({ queryKey: ["todos", listId] }),
-        options.queryClient.invalidateQueries({ queryKey: ["list_meta", listId] }),
+        options.queryClient.invalidateQueries({ queryKey: todosKey }),
+        options.queryClient.invalidateQueries({ queryKey: metaKey }),
         options.queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] }),
         options.queryClient.invalidateQueries({ queryKey: ["active_list_todos_preview", listId] }),
       ]);
@@ -272,24 +381,32 @@ export function createMobileRealtimeSyncController(
     }
 
     if (disposed || currentListId !== listId) return;
-    const todosAfter = options.queryClient.getQueryState(["todos", listId]);
-    const metaAfter = options.queryClient.getQueryState(["list_meta", listId]);
-    const todosFailed =
-      todosAfter?.status === "error" ||
-      (todosAfter?.error != null &&
-        ((todosAfter.errorUpdateCount ?? 0) > prevTodosErrCount ||
-          (todosAfter.fetchFailureCount ?? 0) > prevTodosFailCount));
-    const metaFailed =
-      metaAfter?.status === "error" ||
-      (metaAfter?.error != null &&
-        ((metaAfter.errorUpdateCount ?? 0) > prevMetaErrCount ||
-          (metaAfter.fetchFailureCount ?? 0) > prevMetaFailCount));
-    if (todosFailed || metaFailed) {
+    const hasActiveTodosObserver = hasActiveObserver(todosKey);
+    const hasActiveMetaObserver = hasActiveObserver(metaKey);
+    const todosAfter = options.queryClient.getQueryState(todosKey);
+    const metaAfter = options.queryClient.getQueryState(metaKey);
+    const todosFailed = didQueryFail(todosAfter, prevTodosErrCount, prevTodosFailCount);
+    const metaFailed = didQueryFail(metaAfter, prevMetaErrCount, prevMetaFailCount);
+    const todosRefetched = didQueryRefetch(todosAfter, prevTodosDataUpdateCount, prevTodosUpdatedAt);
+    const metaRefetched =
+      hadActiveMetaObserver &&
+      hasActiveMetaObserver &&
+      didQueryRefetch(metaAfter, prevMetaDataUpdateCount, prevMetaUpdatedAt);
+
+    if (
+      !hadActiveTodosObserver ||
+      !hasActiveTodosObserver ||
+      todosFailed ||
+      metaFailed ||
+      !todosRefetched
+    ) {
       return;
     }
 
     const targetRevision = pendingRevisionByListId.get(listId);
-    const freshMetaRev = options.queryClient.getQueryData<TodoList>(["list_meta", listId])?.revision;
+    const freshMetaRev = metaRefetched
+      ? options.queryClient.getQueryData<TodoList>(metaKey)?.revision
+      : undefined;
     const nextRevision = Math.max(
       lastSeenRevisionByListId.get(listId) ?? 0,
       targetRevision ?? 0,
@@ -480,22 +597,7 @@ export function createMobileRealtimeSyncController(
 
       const onOpen = () => {
         if (disposed || listCtrl.ws !== ws) return;
-        isOnline = true;
-        listCtrl.attempt = 0;
-        listCtrl.consecutiveFailures = 0;
-        listCtrl.hasProbed = false;
-        listCtrl.downSinceMs = null;
-        syncReconnectingIndicator();
-        stopTimers(listCtrl);
-        listCtrl.heartbeatTimer = setInterval(() => {
-          if (ws.readyState === 1) {
-            try {
-              ws.send("ping");
-            } catch {
-              // Close handler will reconnect
-            }
-          }
-        }, SYNC_HEARTBEAT_INTERVAL_MS);
+        handleChannelOpen(listCtrl, ws);
       };
 
       const onMessage = (event: { data: unknown }) => {
@@ -634,22 +736,7 @@ export function createMobileRealtimeSyncController(
 
       const onOpen = () => {
         if (disposed || userCtrl.ws !== ws) return;
-        isOnline = true;
-        userCtrl.attempt = 0;
-        userCtrl.consecutiveFailures = 0;
-        userCtrl.hasProbed = false;
-        userCtrl.downSinceMs = null;
-        syncReconnectingIndicator();
-        stopTimers(userCtrl);
-        userCtrl.heartbeatTimer = setInterval(() => {
-          if (ws.readyState === 1) {
-            try {
-              ws.send("ping");
-            } catch {
-              // Close handler will reconnect
-            }
-          }
-        }, SYNC_HEARTBEAT_INTERVAL_MS);
+        handleChannelOpen(userCtrl, ws);
       };
 
       const onMessage = (event: { data: unknown }) => {
@@ -682,6 +769,8 @@ export function createMobileRealtimeSyncController(
         if (parsed.type === "session_revoked") {
           userCtrl.terminated = true;
           listCtrl.terminated = true;
+          userCtrl.downSinceMs = null;
+          listCtrl.downSinceMs = null;
           closeSocket(userCtrl);
           closeSocket(listCtrl);
           syncReconnectingIndicator();
@@ -741,12 +830,28 @@ export function createMobileRealtimeSyncController(
     if (currentUserId) void connectUserChannel();
   };
 
+  const resumeChannelsAndDrain = () => {
+    listCtrl.attempt = 0;
+    userCtrl.attempt = 0;
+    listCtrl.consecutiveFailures = 0;
+    userCtrl.consecutiveFailures = 0;
+    listCtrl.hasProbed = false;
+    userCtrl.hasProbed = false;
+    stopTimers(listCtrl);
+    stopTimers(userCtrl);
+    connectActiveChannels();
+    if (isOnline) {
+      triggerOutboxDrain();
+    }
+  };
+
   return {
     setSession(next: { userId: string | null; listId: string | null }) {
       const userChanged = next.userId !== currentUserId;
       const listChanged = next.listId !== currentListId;
 
       if (userChanged) {
+        pendingTrailingOutboxDrain = false;
         resetChannel(userCtrl);
         lastSeenRevisionByListId.clear();
         pendingRevisionByListId.clear();
@@ -758,6 +863,7 @@ export function createMobileRealtimeSyncController(
       }
 
       if (userChanged || listChanged) {
+        pendingTrailingOutboxDrain = false;
         resetChannel(listCtrl);
         currentListId = next.listId;
       }
@@ -771,6 +877,7 @@ export function createMobileRealtimeSyncController(
       if (active === isForeground) return;
       isForeground = active;
       if (!active) {
+        pendingTrailingOutboxDrain = false;
         closeSocket(listCtrl);
         closeSocket(userCtrl);
         listCtrl.downSinceMs = null;
@@ -779,38 +886,24 @@ export function createMobileRealtimeSyncController(
         return;
       }
 
-      listCtrl.attempt = 0;
-      userCtrl.attempt = 0;
-      listCtrl.consecutiveFailures = 0;
-      userCtrl.consecutiveFailures = 0;
-      listCtrl.hasProbed = false;
-      userCtrl.hasProbed = false;
-      stopTimers(listCtrl);
-      stopTimers(userCtrl);
-      connectActiveChannels();
-      void options.onDrainOutbox?.();
+      resumeChannelsAndDrain();
     },
 
     handleNetworkChange(nextOnline: boolean) {
       const wasOffline = !isOnline;
       isOnline = nextOnline;
-      if (!nextOnline) return;
+      if (!nextOnline) {
+        pendingTrailingOutboxDrain = false;
+        return;
+      }
       if (wasOffline) {
-        listCtrl.attempt = 0;
-        userCtrl.attempt = 0;
-        listCtrl.consecutiveFailures = 0;
-        userCtrl.consecutiveFailures = 0;
-        listCtrl.hasProbed = false;
-        userCtrl.hasProbed = false;
-        stopTimers(listCtrl);
-        stopTimers(userCtrl);
-        connectActiveChannels();
-        void options.onDrainOutbox?.();
+        resumeChannelsAndDrain();
       }
     },
 
     dispose() {
       disposed = true;
+      pendingTrailingOutboxDrain = false;
       if (statusDelayTimer !== null) {
         clearTimeout(statusDelayTimer);
         statusDelayTimer = null;
