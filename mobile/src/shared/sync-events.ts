@@ -280,18 +280,21 @@ export function parseSilentSyncPushData(raw: unknown): SilentSyncPushData | null
   };
 }
 
-/**
- * Extracts a `sync_list` payload from Expo foreground notification objects,
- * `TaskManager` background payloads, or raw FCM data maps.
- */
-export function extractSilentSyncPushData(rawEvent: unknown): SilentSyncPushData | null {
+const MAX_SILENT_SYNC_EXTRACT_DEPTH = 4;
+
+function extractSilentSyncPushDataWithDepth(
+  rawEvent: unknown,
+  depth: number
+): SilentSyncPushData | null {
+  if (depth > MAX_SILENT_SYNC_EXTRACT_DEPTH) return null;
+
   const direct = parseSilentSyncPushData(rawEvent);
   if (direct) return direct;
 
   const root = asPlainRecord(rawEvent);
   if (!root) {
     const parsedRoot = parseJsonRecord(rawEvent);
-    return parsedRoot ? parseSilentSyncPushData(parsedRoot) : null;
+    return parsedRoot ? extractSilentSyncPushDataWithDepth(parsedRoot, depth + 1) : null;
   }
 
   const candidates: unknown[] = [];
@@ -335,10 +338,18 @@ export function extractSilentSyncPushData(rawEvent: unknown): SilentSyncPushData
   for (const candidate of candidates) {
     const obj = asPlainRecord(candidate) ?? parseJsonRecord(candidate);
     if (!obj) continue;
-    const parsed = parseSilentSyncPushData(obj);
+    const parsed = extractSilentSyncPushDataWithDepth(obj, depth + 1);
     if (parsed) return parsed;
   }
   return null;
+}
+
+/**
+ * Extracts a `sync_list` payload from Expo foreground notification objects,
+ * `TaskManager` background payloads, or raw FCM data maps.
+ */
+export function extractSilentSyncPushData(rawEvent: unknown): SilentSyncPushData | null {
+  return extractSilentSyncPushDataWithDepth(rawEvent, 0);
 }
 
 export function shouldSuppressNotificationForSilentSync(rawNotification: unknown): boolean {

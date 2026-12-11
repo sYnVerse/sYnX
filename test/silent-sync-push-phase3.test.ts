@@ -1636,6 +1636,61 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         accountUserId: ownerId,
       });
 
+      // Stringified wrapper envelopes ({ data }, { body }, { request }) unwrap recursively
+      expect(
+        extractSilentSyncPushData(
+          JSON.stringify({
+            data: { type: "sync_list", listId: listA, revision: "11", accountUserId: ownerId },
+          })
+        )
+      ).toEqual({
+        type: "sync_list",
+        listId: listA,
+        revision: 11,
+        accountUserId: ownerId,
+      });
+      expect(
+        extractSilentSyncPushData(
+          JSON.stringify({
+            body: JSON.stringify({
+              request: {
+                content: {
+                  dataString: JSON.stringify({
+                    type: "sync_list",
+                    listId: listA,
+                    revision: "12",
+                    accountUserId: ownerId,
+                  }),
+                },
+              },
+            }),
+          })
+        )
+      ).toEqual({
+        type: "sync_list",
+        listId: listA,
+        revision: 12,
+        accountUserId: ownerId,
+      });
+      // Depth guard prevents unbounded recursion on excessively nested wrappers
+      expect(
+        extractSilentSyncPushData(
+          JSON.stringify({
+            body: {
+              body: {
+                body: {
+                  body: {
+                    body: {
+                      body: { type: "sync_list", listId: listA, revision: "13" },
+                    },
+                  },
+                },
+              },
+            },
+          })
+        )
+      ).toBeNull();
+
       // Normal reminder notifications must NOT be suppressed
       expect(
         shouldSuppressNotificationForSilentSync({
