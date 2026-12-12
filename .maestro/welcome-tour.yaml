@@ -55,6 +55,7 @@ appId: io.christran.synx
 
 # Reopen the tour from Settings.
 - tapOn: "Settings"
+- tapOn: "About"
 # Center the row so the floating tab bar does not cover it when tapping.
 - scrollUntilVisible:
     element:

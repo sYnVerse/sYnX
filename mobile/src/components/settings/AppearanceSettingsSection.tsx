@@ -1,0 +1,94 @@
+import React from "react";
+import { View, Text, Switch, TouchableOpacity } from "react-native";
+import { Check, Palette, Vibrate } from "lucide-react-native";
+import { useTheme } from "../../context/ThemeContext";
+import type { ThemeMode } from "../../theme/theme";
+import { settingsStyles as styles } from "./settingsStyles";
+
+export interface AppearanceSettingsSectionProps {
+  triggerImpact: () => void;
+}
+
+const THEME_OPTIONS: { mode: ThemeMode; label: string; preview: string; previewBorder?: boolean }[] = [
+  { mode: "system", label: "System", preview: "auto" },
+  { mode: "dark", label: "Modern Glass Dark", preview: "#0F172A" },
+  { mode: "light", label: "Light Pastel", preview: "#FAF7F2", previewBorder: true },
+];
+
+export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps> = ({
+  triggerImpact,
+}) => {
+  const { theme, themeMode, setThemeMode, hapticsEnabled, setHapticsEnabled } = useTheme();
+
+  return (
+    <>
+      <View style={styles.sectionHeader}>
+        <Palette size={16} color={theme.accent} />
+        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Appearance & Haptics</Text>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
+        <Text style={[styles.subLabel, { color: theme.textMuted }]}>THEME PREFERENCE</Text>
+        <View style={styles.themeRow}>
+          {THEME_OPTIONS.map((opt) => {
+            const selected = themeMode === opt.mode;
+            return (
+              <TouchableOpacity
+                key={opt.mode}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`Theme ${opt.label}`}
+                style={[
+                  styles.themeOption,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  selected && { backgroundColor: theme.accentLight, borderColor: theme.accent, borderWidth: 2 },
+                ]}
+                onPress={() => {
+                  triggerImpact();
+                  setThemeMode(opt.mode);
+                }}
+              >
+                {opt.preview === "auto" ? (
+                  <View style={styles.systemPreview}>
+                    <View style={[styles.systemHalf, { backgroundColor: "#0F172A" }]} />
+                    <View style={[styles.systemHalf, { backgroundColor: "#FAF7F2" }]} />
+                  </View>
+                ) : (
+                  <View
+                    style={[
+                      styles.colorPreviewCircle,
+                      {
+                        backgroundColor: opt.preview,
+                        borderColor: opt.previewBorder ? "#CBD5E1" : "transparent",
+                        borderWidth: opt.previewBorder ? 1 : 0,
+                      },
+                    ]}
+                  />
+                )}
+                <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>{opt.label}</Text>
+                {selected && <Check size={14} color={theme.accent} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+            <Vibrate size={18} color={theme.textSecondary} />
+            <Text style={[styles.label, { color: theme.textPrimary }]}>Tactile Haptic Feedback</Text>
+          </View>
+          <Switch
+            value={hapticsEnabled}
+            onValueChange={(val) => {
+              triggerImpact();
+              setHapticsEnabled(val);
+            }}
+            trackColor={{ false: theme.inputBg, true: theme.accentLight }}
+            thumbColor={hapticsEnabled ? theme.accent : theme.textMuted}
+            accessibilityLabel="Tactile haptic feedback"
+          />
+        </View>
+      </View>
+    </>
+  );
+};

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import settingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
+import accountSettingsSectionSource from "../mobile/src/components/settings/AccountSettingsSection.tsx?raw";
 import bottomTabNavigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 
 const harness = vi.hoisted(() => {
@@ -866,8 +867,9 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(formatShortAccountId("user_mobile_e2e_2")).toBe("user_m...2e_2");
 
     expect(settingsScreenSource).toContain('keyboardShouldPersistTaps="handled"');
-    expect(settingsScreenSource).toContain("await switchAccount(acc.userId)");
-    expect(settingsScreenSource).toContain("showError(result.message)");
+    expect(accountSettingsSectionSource).toContain("await switchAccount(acc.userId)");
+    expect(accountSettingsSectionSource).toContain("showError(result.message)");
+    expect(accountSettingsSectionSource).toContain('"settings-active-account-row"');
 
     expect(bottomTabNavigatorSource).toContain("await switchAccount(acc.userId)");
     expect(bottomTabNavigatorSource).toContain("showError(result.message)");
