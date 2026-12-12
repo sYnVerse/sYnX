@@ -285,4 +285,22 @@ describe("Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     expect(mocks.asyncMap.get(keyA)).toBe(PINNED_WIDGET_UNPINNED_SENTINEL);
     expect(mocks.asyncMap.get(keyB)).toBe(pinB);
   });
+
+  it("preserves snapListId when AsyncStorage is missing unless isAccountSwitch is true", async () => {
+    mocks.apiClient.get.mockImplementation(async (url: string) => {
+      if (url === "/api/v1/lists/list-pinned-gone") {
+        return { data: { id: "list-pinned-gone", name: "Pinned Gone" } };
+      }
+      if (url === "/api/v1/lists") {
+        return { data: { lists: [] } };
+      }
+      return { data: { todos: [] } };
+    });
+
+    await syncAllWidgets(undefined, undefined, "user-a");
+    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe("list-pinned-gone");
+
+    await syncAllWidgets(undefined, { isAccountSwitch: true }, "user-b");
+    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe("");
+  });
 });

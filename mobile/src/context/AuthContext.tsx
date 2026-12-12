@@ -327,7 +327,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: outcome.outcome.nextAccount.email,
         });
         if (Platform.OS === "android") {
-          await syncAllWidgets(undefined, undefined, outcome.outcome.nextAccount.userId);
+          await syncAllWidgets(undefined, { isAccountSwitch: true }, outcome.outcome.nextAccount.userId);
         }
         return true;
       }
@@ -740,7 +740,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (committed.result.ok) {
           if (Platform.OS === "android") {
-            await syncAllWidgets(undefined, undefined, committed.result.account.userId);
+            await syncAllWidgets(undefined, { isAccountSwitch: true }, committed.result.account.userId);
           }
           triggerPushRegistrationForStore(committed.store);
           if (refreshedTokens) {
@@ -814,7 +814,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: outcome.nextAccount.email,
         });
         if (Platform.OS === "android") {
-          await syncAllWidgets(undefined, undefined, outcome.nextAccount.userId);
+          await syncAllWidgets(undefined, { isAccountSwitch: true }, outcome.nextAccount.userId);
         }
         if (outcome.nextAccount.refreshToken) {
           void silentRefresh(outcome.nextAccount.userId);

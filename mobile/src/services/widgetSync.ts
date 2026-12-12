@@ -54,6 +54,8 @@ export interface WidgetSyncOptions {
   flushPendingUndo?: boolean;
   /** Wall-clock override (ms), mainly for deterministic tests. */
   now?: number;
+  /** True when syncing immediately after an explicit account switch, bypassing cold-start snapshot fallback. */
+  isAccountSwitch?: boolean;
 }
 
 /**
@@ -567,7 +569,7 @@ export async function syncAllWidgets(
   userId?: string | null
 ): Promise<void> {
   try {
-    const accountWasExplicitlySelected = userId !== undefined;
+    const accountWasExplicitlySelected = Boolean(options?.isAccountSwitch);
     const accountId = userId === undefined ? await getActiveAccountId() : userId;
     const pinnedState =
       typeof getPinnedWidgetConfigState === "function"
