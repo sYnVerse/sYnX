@@ -123,14 +123,16 @@ const mocks = vi.hoisted(() => {
     notifyOpenSubtasksForTask: vi.fn(async () => undefined),
     getLastActiveListId: vi.fn<() => Promise<string | null>>(async () => "list-pinned"),
     setLastActiveListId: vi.fn<(listId: string | null) => Promise<void>>(async () => undefined),
-    getPinnedWidgetConfig: vi.fn<() => Promise<{ mode: "list" | "reminders"; listId: string } | null>>(
+    getPinnedWidgetConfig: vi.fn<
+      (userId?: string) => Promise<{ mode: "list" | "reminders"; listId: string } | null>
+    >(
       async () => ({ mode: "list", listId: "list-pinned" })
     ),
     setPinnedWidgetConfig: vi.fn<
-      (config: { mode: "list" | "reminders"; listId: string } | null) => Promise<void>
+      (config: { mode: "list" | "reminders"; listId: string } | null, userId?: string) => Promise<void>
     >(async () => undefined),
     getPinnedWidgetConfigState: vi.fn<
-      () => Promise<
+      (userId?: string) => Promise<
         | { status: "pinned"; config: { mode: "list" | "reminders"; listId: string } }
         | { status: "unpinned" }
         | { status: "missing" }
@@ -164,6 +166,7 @@ vi.mock(
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
   secureSessionStore: { getAccessToken: mocks.getAccessToken },
+  getActiveAccountId: vi.fn().mockResolvedValue("user-1"),
   readMobileAccountStore: vi.fn(async () => ({ activeUserId: null, accounts: [] })),
   resolveAccountRequestAuth: vi.fn(async () => ({ isNonActiveAccount: false })),
   executeWithAccountAuth: vi.fn(async (_auth: unknown, fn: (cfg?: unknown) => Promise<unknown>) =>
@@ -641,7 +644,7 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
         response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: false } },
       });
       await syncPinnedList("list-pinned");
-      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null);
+      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, "user-1");
       expect(getPinnedSnapshot().listId).toBe("");
 
       // Restore snapshot, then 404 -> deleted list; unpins and clears widget
@@ -651,7 +654,7 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
         response: { status: 404 },
       });
       await syncPinnedList("list-pinned");
-      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null);
+      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, "user-1");
       expect(getPinnedSnapshot().listId).toBe("");
     } finally {
       warnSpy.mockRestore();
