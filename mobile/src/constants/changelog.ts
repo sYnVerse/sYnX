@@ -8,7 +8,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: MOBILE_VERSION,
     date: "2026-12-11",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "IMPR",
+        text: "Settings now opens with a simpler menu hub, with your account easy to reach and each settings section grouped in its own view.",
+      },
+    ],
   },
   {
     version: "v5.0.1",

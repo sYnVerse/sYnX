@@ -136,6 +136,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
 
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
 
+  useEffect(() => { setActiveSection(null); }, [user?.userId]);
+
   const [customSnoozeInput, setCustomSnoozeInput] = useState("");
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [smsEnabled, setSmsEnabled] = useState(false);

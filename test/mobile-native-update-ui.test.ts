@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import settingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
+import aboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
 import bottomTabNavSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 import bannerSource from "../mobile/src/components/NativeUpdateBanner.tsx?raw";
 import gateSource from "../mobile/src/components/NativeUpdateGate.tsx?raw";
@@ -58,24 +58,25 @@ describe("native update prompt UI integration (Issue #256)", () => {
 
   describe("SettingsScreen update section contract", () => {
     it("warns about native update required instead of saying 'sYnX is up to date'", () => {
-      expect(settingsScreenSource).toContain("result.isNativeUpdateRequired");
-      expect(settingsScreenSource).toContain("result.nativeUpdateMessage");
-      expect(settingsScreenSource).toContain("Native app update required");
+      expect(aboutSettingsSectionSource).toContain("result.isNativeUpdateRequired");
+      expect(aboutSettingsSectionSource).toContain("result.nativeUpdateMessage");
+      expect(aboutSettingsSectionSource).toContain("Native app update required");
     });
 
     it("renders warning banner when updateState.nativeUpdate.isUpdateRequired is true", () => {
-      expect(settingsScreenSource).toContain("updateState.nativeUpdate.isUpdateRequired &&");
-      expect(settingsScreenSource).toContain("Over-The-Air updates are no longer supported on this build");
+      expect(aboutSettingsSectionSource).toContain("updateState.nativeUpdate.isUpdateRequired &&");
+      expect(aboutSettingsSectionSource).toContain("Over-The-Air updates are no longer supported on this build");
     });
 
     it("renders an 'Install Native Update' action button pointing to downloadUrl", () => {
-      expect(settingsScreenSource).toContain("Install Native Update");
-      expect(settingsScreenSource).toContain("updateState.nativeUpdate.downloadUrl");
+      expect(aboutSettingsSectionSource).toContain("Install Native Update");
+      expect(aboutSettingsSectionSource).toContain("updateState.nativeUpdate.downloadUrl");
     });
 
     it("displays (Outdated) and (OTA unsupported) diagnostics for obsolete native binaries", () => {
-      expect(settingsScreenSource).toContain("(Outdated)");
-      expect(settingsScreenSource).toContain("(OTA unsupported)");
+      expect(aboutSettingsSectionSource).toContain("(Outdated)");
+      expect(aboutSettingsSectionSource).toContain("(OTA unsupported)");
+      expect(aboutSettingsSectionSource).toContain("Install Native Update");
     });
   });
 });

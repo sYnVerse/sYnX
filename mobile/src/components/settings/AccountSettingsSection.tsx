@@ -22,7 +22,7 @@ export interface AccountSettingsSectionProps {
   suggestionBusy: boolean;
   onHandleSuggestion: (accept: boolean) => void;
   homeTimeZone: string | null | undefined;
-  deviceTimeZone: string;
+  deviceTimeZone: string | undefined;
   homeTimeZoneBusy: boolean;
   onUseDeviceTimeZone: () => void;
   onConfirmLogout: () => void;
