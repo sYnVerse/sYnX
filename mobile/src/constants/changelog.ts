@@ -17,6 +17,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Your Pinned List home screen widget selection is now remembered per account when you switch accounts.",
       },
+      {
+        type: "IMPR",
+        text: "Editing an existing task no longer auto-opens the keyboard, and scrolling lists or task editors now dismisses the keyboard smoothly.",
+      },
     ],
   },
   {

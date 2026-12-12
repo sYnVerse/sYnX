@@ -11,6 +11,7 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Keyboard,
 } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -922,7 +923,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             onPress={() => {
               triggerImpactHaptic();
               setSearchVisible((prev) => {
-                if (prev) setSearch("");
+                if (prev) {
+                  setSearch("");
+                  Keyboard.dismiss();
+                }
                 return !prev;
               });
             }}
@@ -1215,6 +1219,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         <FlatList
           data={taskRows}
           scrollEnabled={!draggingTask}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           keyExtractor={(row) => (row.kind === "task" ? row.task.id : "completed-header")}
           contentContainerStyle={{ paddingBottom: getListBottomPadding(insets.bottom) }}
           refreshControl={

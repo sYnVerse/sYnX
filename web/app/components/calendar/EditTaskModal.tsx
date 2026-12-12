@@ -356,10 +356,6 @@ export function EditTaskModal({
     setConflictChoices({});
   }
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, [todo.id]);
-
   const parsedCustomRecurrenceNum = /^\d+$/.test(customRecurrenceInterval.trim())
     ? Number(customRecurrenceInterval.trim())
     : NaN;

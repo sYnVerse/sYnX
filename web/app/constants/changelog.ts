@@ -7,7 +7,12 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     version: "v7.1.0",
     date: "2026-12-11",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "IMPR",
+        text: "Adding a task now releases field focus after submit (hold Shift+Enter or Ctrl/Cmd+Enter to keep adding), and opening an existing task's edit dialog no longer auto-focuses the title.",
+      },
+    ],
   },
   {
     version: "v7.0.0",

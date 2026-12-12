@@ -14,6 +14,7 @@ interface CreateTaskFormProps {
   activeListMeta?: GuestList;
   createFetcher: FetcherWithComponents<unknown>;
   inputRef: RefObject<HTMLInputElement | null>;
+  keepFocusAfterCreateRef?: RefObject<boolean>;
   isCreating: boolean;
   newPriority: "low" | "medium" | "high" | "none";
   setNewPriority: (priority: "low" | "medium" | "high" | "none") => void;
@@ -42,6 +43,7 @@ export function CreateTaskForm({
   activeListMeta,
   createFetcher,
   inputRef,
+  keepFocusAfterCreateRef,
   isCreating,
   newPriority,
   setNewPriority,
@@ -213,6 +215,17 @@ export function CreateTaskForm({
                 setDismissedTokens((prev) =>
                   prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
                 );
+                return;
+              }
+              if (e.key === "Enter") {
+                const batchAdd = e.shiftKey || e.ctrlKey || e.metaKey;
+                if (keepFocusAfterCreateRef) {
+                  keepFocusAfterCreateRef.current = batchAdd;
+                }
+                if (batchAdd) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
               }
             }}
             maxLength={MAX_TASK_TEXT_LENGTH}
