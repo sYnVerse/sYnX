@@ -102,6 +102,7 @@ const mocks = vi.hoisted(() => {
     post: vi.fn(),
     delete: vi.fn(),
   };
+  const activeUserId = { value: "user-a" };
 
   return {
     asyncMap,
@@ -112,6 +113,7 @@ const mocks = vi.hoisted(() => {
     jetpackCompose,
     modifiers,
     apiClient,
+    activeUserId,
     getAccessToken: vi.fn<() => Promise<string | null>>(async () => "tok-active"),
   };
 });
@@ -136,6 +138,7 @@ vi.mock(
 );
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
+  getActiveAccountId: vi.fn(async () => mocks.activeUserId.value),
   secureSessionStore: { getAccessToken: mocks.getAccessToken },
 }));
 vi.mock("../mobile/src/services/taskSortPreferences", () => ({
@@ -156,6 +159,7 @@ import { syncAllWidgets } from "../mobile/src/services/widgetSync";
 describe("Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservation", () => {
   beforeEach(() => {
     mocks.asyncMap.clear();
+    mocks.activeUserId.value = "user-a";
     vi.clearAllMocks();
     currentListWidgetHandle.updateSnapshot({ listId: "list-gone", listName: "Gone", tasks: [{ id: "t1" }] } as any);
     pinnedListWidgetHandle.updateSnapshot({ listId: "list-pinned-gone", listName: "Pinned Gone", tasks: [{ id: "t2" }] } as any);
@@ -189,9 +193,10 @@ describe("Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     await syncAllWidgets();
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBeUndefined();
-    expect(mocks.asyncMap.get(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(
+    expect(mocks.asyncMap.get(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`)).toBe(
       PINNED_WIDGET_UNPINNED_SENTINEL
     );
+    expect(mocks.asyncMap.has(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(false);
     expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBe("");
     expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe("");
     expect((listProgressWidgetHandle.getSnapshot() as any)?.listId).toBe("");
@@ -243,8 +248,41 @@ describe("Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     await syncAllWidgets();
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBe("list-gone");
-    expect(mocks.asyncMap.get(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(pinnedRaw);
+    expect(mocks.asyncMap.get(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`)).toBe(pinnedRaw);
     expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBe("list-gone");
     expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe("list-pinned-gone");
+  });
+
+  it("does not purge an auth-expired 403 or another account's pin", async () => {
+    const keyA = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`;
+    const keyB = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-b`;
+    const pinA = JSON.stringify({ mode: "list", listId: "needs-auth" });
+    const pinB = JSON.stringify({ mode: "list", listId: "other-account" });
+    mocks.asyncMap.set(keyA, pinA);
+    mocks.asyncMap.set(keyB, pinB);
+    mocks.apiClient.get.mockRejectedValue({ response: { status: 403, data: { requiresAuth: true } } });
+
+    await syncAllWidgets(undefined, undefined, "user-a");
+
+    expect(mocks.asyncMap.get(keyA)).toBe(pinA);
+    expect(mocks.asyncMap.get(keyB)).toBe(pinB);
+  });
+
+  it("purges only the affected account's pin after a genuine 404", async () => {
+    const keyA = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`;
+    const keyB = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-b`;
+    const pinA = JSON.stringify({ mode: "list", listId: "gone-for-a" });
+    const pinB = JSON.stringify({ mode: "list", listId: "valid-for-b" });
+    mocks.asyncMap.set(keyA, pinA);
+    mocks.asyncMap.set(keyB, pinB);
+    mocks.apiClient.get.mockImplementation(async (url: string) => {
+      if (url === "/api/v1/lists/gone-for-a") throw { response: { status: 404 } };
+      return { data: { lists: [] } };
+    });
+
+    await syncAllWidgets(undefined, undefined, "user-a");
+
+    expect(mocks.asyncMap.get(keyA)).toBe(PINNED_WIDGET_UNPINNED_SENTINEL);
+    expect(mocks.asyncMap.get(keyB)).toBe(pinB);
   });
 });

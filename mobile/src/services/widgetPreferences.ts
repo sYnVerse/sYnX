@@ -1,7 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export const STORAGE_KEY_LAST_ACTIVE_LIST_ID = "synx_last_active_list_id";
+/** Legacy global key retained only for one-time migration. */
 export const STORAGE_KEY_PINNED_WIDGET_CONFIG = "synx_pinned_widget_config";
+const STORAGE_KEY_PINNED_WIDGET_CONFIG_PREFIX = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:`;
 export const PINNED_WIDGET_UNPINNED_SENTINEL = JSON.stringify({ unpinned: true });
 
 export interface PinnedWidgetConfig {
@@ -15,9 +17,11 @@ export type PinnedWidgetConfigState =
   | { status: "missing" }
   | { status: "error" };
 
-/**
- * Gets the last viewed active list ID from local device storage.
- */
+function pinnedConfigKey(userId?: string): string | null {
+  return userId ? `${STORAGE_KEY_PINNED_WIDGET_CONFIG_PREFIX}${encodeURIComponent(userId)}` : null;
+}
+
+/** Gets the last viewed active list ID from local device storage. */
 export async function getLastActiveListId(): Promise<string | null> {
   try {
     const val = await AsyncStorage.getItem(STORAGE_KEY_LAST_ACTIVE_LIST_ID);
@@ -28,9 +32,7 @@ export async function getLastActiveListId(): Promise<string | null> {
   }
 }
 
-/**
- * Persists the last viewed active list ID so widgets and app restart open the correct list.
- */
+/** Persists the last viewed active list ID. */
 export async function setLastActiveListId(listId: string | null): Promise<void> {
   try {
     if (listId && listId.trim().length > 0) {
@@ -43,67 +45,89 @@ export async function setLastActiveListId(listId: string | null): Promise<void> 
   }
 }
 
-/**
- * Reads the stored pinned widget state, distinguishing an explicit unpin sentinel
- * from missing or unreadable cold-start storage.
- */
-export async function getPinnedWidgetConfigState(): Promise<PinnedWidgetConfigState> {
+function parsePinnedWidgetConfig(raw: string | null): PinnedWidgetConfigState {
+  if (!raw) return { status: "missing" };
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY_PINNED_WIDGET_CONFIG);
-    if (!raw) return { status: "missing" };
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.unpinned === true) {
-      return { status: "unpinned" };
-    }
-    if (parsed && typeof parsed.listId === "string" && parsed.listId.trim().length > 0) {
+    if (parsed?.unpinned === true) return { status: "unpinned" };
+    if (typeof parsed?.listId === "string" && parsed.listId.trim()) {
       return {
         status: "pinned",
-        config: {
-          mode: parsed.mode === "reminders" ? "reminders" : "list",
-          listId: parsed.listId,
-        },
+        config: { mode: parsed.mode === "reminders" ? "reminders" : "list", listId: parsed.listId },
       };
     }
+  } catch {
     return { status: "missing" };
+  }
+  return { status: "missing" };
+}
+
+/** Reads the pinned state, migrating the legacy global value to this user once. */
+export async function getPinnedWidgetConfigState(userId?: string): Promise<PinnedWidgetConfigState> {
+  const key = pinnedConfigKey(userId);
+  if (!key) return { status: "missing" };
+  try {
+    const stored = await AsyncStorage.getItem(key);
+    if (stored !== null) return parsePinnedWidgetConfig(stored);
+
+    const legacy = await AsyncStorage.getItem(STORAGE_KEY_PINNED_WIDGET_CONFIG);
+    if (legacy === null) return { status: "missing" };
+
+    // Preserve explicit unpin as well as a pin; consume the global key only after
+    // successfully writing it under the active account.
+    await AsyncStorage.setItem(key, legacy);
+    await AsyncStorage.removeItem(STORAGE_KEY_PINNED_WIDGET_CONFIG);
+    return parsePinnedWidgetConfig(legacy);
   } catch (e) {
     console.warn("[widgetPreferences] Failed to read pinned widget config:", e);
     return { status: "error" };
   }
 }
 
-/**
- * Gets the pinned widget configuration (which list is pinned to the PinnedListWidget).
- */
-export async function getPinnedWidgetConfig(): Promise<PinnedWidgetConfig | null> {
-  const state = await getPinnedWidgetConfigState();
+export async function getPinnedWidgetConfig(userId?: string): Promise<PinnedWidgetConfig | null> {
+  const state = await getPinnedWidgetConfigState(userId);
   return state.status === "pinned" ? state.config : null;
 }
 
-/**
- * Saves or updates the pinned widget configuration. Passing null records an
- * explicit unpinned sentinel so intentional unpins aren't mistaken for cold-start storage misses.
- */
-export async function setPinnedWidgetConfig(config: PinnedWidgetConfig | null): Promise<void> {
+/** Passing null stores an explicit unpinned state for the given account. */
+export async function setPinnedWidgetConfig(
+  config: PinnedWidgetConfig | null,
+  userId?: string,
+): Promise<void> {
+  const key = pinnedConfigKey(userId);
+  if (!key) return;
   try {
-    if (config && config.listId) {
-      await AsyncStorage.setItem(STORAGE_KEY_PINNED_WIDGET_CONFIG, JSON.stringify(config));
-    } else {
-      await AsyncStorage.setItem(STORAGE_KEY_PINNED_WIDGET_CONFIG, PINNED_WIDGET_UNPINNED_SENTINEL);
-    }
+    await AsyncStorage.setItem(
+      key,
+      config?.listId ? JSON.stringify(config) : PINNED_WIDGET_UNPINNED_SENTINEL,
+    );
   } catch (e) {
     console.warn("[widgetPreferences] Failed to persist pinned widget config:", e);
   }
 }
 
-/**
- * Clears widget preferences (e.g., on logout).
- */
+export async function clearPinnedWidgetConfigForUser(userId: string): Promise<void> {
+  const key = pinnedConfigKey(userId);
+  if (key) await AsyncStorage.removeItem(key).catch((e) =>
+    console.warn("[widgetPreferences] Failed to clear pinned widget config:", e),
+  );
+}
+
+export async function clearAllPinnedWidgetConfigs(): Promise<void> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    await AsyncStorage.multiRemove(
+      keys.filter((key) => key === STORAGE_KEY_PINNED_WIDGET_CONFIG || key.startsWith(STORAGE_KEY_PINNED_WIDGET_CONFIG_PREFIX)),
+    );
+  } catch (e) {
+    console.warn("[widgetPreferences] Failed to clear pinned widget configs:", e);
+  }
+}
+
+/** Clears non-account widget preferences; pins are explicitly cleared by sign-out policy. */
 export async function clearWidgetPreferences(): Promise<void> {
   try {
-    await AsyncStorage.multiRemove([
-      STORAGE_KEY_LAST_ACTIVE_LIST_ID,
-      STORAGE_KEY_PINNED_WIDGET_CONFIG,
-    ]);
+    await AsyncStorage.removeItem(STORAGE_KEY_LAST_ACTIVE_LIST_ID);
   } catch (e) {
     console.warn("[widgetPreferences] Failed to clear widget preferences:", e);
   }

@@ -59,6 +59,7 @@ import {
   type ListActivityEntry,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
+import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { ListCardSkeleton } from "../components/SkeletonLoader";
 import { ListRow } from "../components/ListRow";
@@ -98,6 +99,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   onPickPinnedListHandled,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
+  const { user } = useAuth();
   const { showError, showSuccess } = useToast();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -115,9 +117,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
 
   useEffect(() => {
-    getPinnedWidgetConfig().then(setPinnedConfig);
+    getPinnedWidgetConfig(user?.userId).then(setPinnedConfig);
     getListsViewMode().then(setViewMode);
-  }, []);
+  }, [user?.userId]);
 
   // Choosing the Pinned List widget's list (from the widget's switch button): tapping a
   // list then shows it on the widget instead of opening it. Started during render
@@ -132,9 +134,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   useEffect(() => {
     if (handledPickRequestId === null) return;
     // Re-read the widget's setting so the PINNED badge and its view are current.
-    getPinnedWidgetConfig().then(setPinnedConfig);
+    getPinnedWidgetConfig(user?.userId).then(setPinnedConfig);
     onPickPinnedListHandled?.();
-  }, [handledPickRequestId, onPickPinnedListHandled]);
+  }, [handledPickRequestId, onPickPinnedListHandled, user?.userId]);
 
   const [newListName, setNewListName] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryOption | null>(null);
@@ -240,7 +242,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   /** Shows a list on the Pinned List widget and updates the widget right away. */
   const pinListToWidget = async (item: TodoList, mode: PinnedWidgetConfig["mode"]) => {
     const newConfig: PinnedWidgetConfig = { mode, listId: item.id };
-    await setPinnedWidgetConfig(newConfig);
+    await setPinnedWidgetConfig(newConfig, user?.userId);
     setPinnedConfig(newConfig);
     await syncPinnedList(item.id, item, undefined, queryClient);
   };
@@ -302,7 +304,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         previousActiveOnArchiveRef.current = null;
       }
       if (pinnedConfig?.listId === archivedId) {
-        setPinnedWidgetConfig(null).catch(() => {});
+        setPinnedWidgetConfig(null, user?.userId).catch(() => {});
         setPinnedConfig(null);
         syncPinnedList(null).catch(() => {});
       }
@@ -335,7 +337,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         return;
       }
       if (pinnedConfig?.listId === result.id) {
-        setPinnedWidgetConfig(null).catch(() => {});
+        setPinnedWidgetConfig(null, user?.userId).catch(() => {});
         setPinnedConfig(null);
         syncPinnedList(null).catch(() => {});
       }
@@ -360,7 +362,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         previousActiveOnRemoveSharedRef.current = null;
       }
       if (pinnedConfig?.listId === removedId) {
-        setPinnedWidgetConfig(null).catch(() => {});
+        setPinnedWidgetConfig(null, user?.userId).catch(() => {});
         setPinnedConfig(null);
         syncPinnedList(null).catch(() => {});
       }
@@ -760,7 +762,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                     triggerImpactHaptic();
                     const isPinned = pinnedConfig?.listId === target.id;
                     if (isPinned) {
-                      await setPinnedWidgetConfig(null);
+                      await setPinnedWidgetConfig(null, user?.userId);
                       setPinnedConfig(null);
                       await syncPinnedList(null);
                       showSuccess("Unpinned from widget");

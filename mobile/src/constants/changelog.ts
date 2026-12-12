@@ -13,6 +13,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Settings now opens with a simpler menu hub, with your account easy to reach and each settings section grouped in its own view.",
       },
+      {
+        type: "IMPR",
+        text: "Your Pinned List home screen widget selection is now remembered per account when you switch accounts.",
+      },
     ],
   },
   {

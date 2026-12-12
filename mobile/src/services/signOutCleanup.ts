@@ -1,7 +1,11 @@
 import { revokeMobileSession, secureSessionStore } from "../api/client";
 import { releasePushTokenForSignOut } from "./notifications";
 import { clearPersistedQueryCache } from "./storage";
-import { clearWidgetPreferences } from "./widgetPreferences";
+import {
+  clearAllPinnedWidgetConfigs,
+  clearPinnedWidgetConfigForUser,
+  clearWidgetPreferences,
+} from "./widgetPreferences";
 import { resetWidgetsLoggedOut } from "./widgetSync";
 import { clearSnoozePreferences } from "./snoozePreferences";
 import { clearRecoveredDraftsForUser } from "./recoveredDraftStorage";
@@ -37,6 +41,11 @@ export async function clearSignedOutDeviceData(
   await secureSessionStore.clearSessionTokens();
   await clearPersistedQueryCache();
   await clearWidgetPreferences();
+  if (options?.allAccountsPush) {
+    await clearAllPinnedWidgetConfigs();
+  } else if (options?.signedOutUserId) {
+    await clearPinnedWidgetConfigForUser(options.signedOutUserId);
+  }
   await clearSnoozePreferences();
   await clearRecoveredDraftsForUser(
     options?.allAccountsPush ? undefined : options?.signedOutUserId

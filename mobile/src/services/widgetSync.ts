@@ -34,7 +34,7 @@ import {
   type TodoItem,
   type TodoList,
 } from '../shared';
-import { apiClient, secureSessionStore } from '../api/client';
+import { apiClient, getActiveAccountId, secureSessionStore } from '../api/client';
 import { reconcileOutboxOutcomes, replayOutboxOp } from './offlineOutbox';
 import {
   getTaskSortPreferences,
@@ -509,15 +509,17 @@ export async function syncPinnedList(
   providedMeta?: TodoList,
   providedTodos?: TodoItem[],
   queryClient?: QueryClient,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
+  userId?: string | null
 ): Promise<void> {
   try {
+    const accountId = userId === undefined ? await getActiveAccountId() : userId;
     if (listId === null) {
       pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
 
-    const pinnedConfig = await getPinnedWidgetConfig();
+    const pinnedConfig = await getPinnedWidgetConfig(accountId ?? undefined);
     const targetId = listId || pinnedConfig?.listId;
     if (!targetId) {
       pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
@@ -530,7 +532,7 @@ export async function syncPinnedList(
     if (metaResult.status === 'error') return;
 
     if (metaResult.status === 'removed' || metaResult.list.isArchived) {
-      await setPinnedWidgetConfig(null);
+      await setPinnedWidgetConfig(null, accountId ?? undefined);
       pinnedListWidget.updateSnapshot(toNativeWidgetProps(await buildEmptyPinnedSnapshot()));
       return;
     }
@@ -561,12 +563,15 @@ export async function syncPinnedList(
  */
 export async function syncAllWidgets(
   queryClient?: QueryClient,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
+  userId?: string | null
 ): Promise<void> {
   try {
+    const accountWasExplicitlySelected = userId !== undefined;
+    const accountId = userId === undefined ? await getActiveAccountId() : userId;
     const pinnedState =
       typeof getPinnedWidgetConfigState === "function"
-        ? await getPinnedWidgetConfigState()
+        ? await getPinnedWidgetConfigState(accountId ?? undefined)
         : null;
     const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
     const snapListId =
@@ -577,24 +582,24 @@ export async function syncAllWidgets(
     let pinnedSync: Promise<void>;
     if (pinnedState) {
       if (pinnedState.status === "pinned") {
-        pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options);
+        pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options, accountId);
       } else if (pinnedState.status === "unpinned") {
-        pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options);
+        pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
       } else if (pinnedState.status === "error") {
         pinnedSync = Promise.resolve();
       } else {
         // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
-        pinnedSync = snapListId
-          ? syncPinnedList(snapListId, undefined, undefined, queryClient, options)
-          : syncPinnedList(null, undefined, undefined, queryClient, options);
+        pinnedSync = !accountWasExplicitlySelected && snapListId
+          ? syncPinnedList(snapListId, undefined, undefined, queryClient, options, accountId)
+          : syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
       }
     } else {
-      const pinnedConfig = await getPinnedWidgetConfig();
-      const pinnedListId = pinnedConfig?.listId ?? snapListId;
+      const pinnedConfig = await getPinnedWidgetConfig(accountId ?? undefined);
+      const pinnedListId = pinnedConfig?.listId ?? (accountWasExplicitlySelected ? null : snapListId);
       pinnedSync = pinnedListId
-        ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options)
-        : pinnedConfig === null && !snapListId
-          ? syncPinnedList(null, undefined, undefined, queryClient, options)
+        ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options, accountId)
+        : pinnedConfig === null && (!snapListId || accountWasExplicitlySelected)
+          ? syncPinnedList(null, undefined, undefined, queryClient, options, accountId)
           : Promise.resolve();
     }
 

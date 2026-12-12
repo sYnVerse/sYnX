@@ -6,7 +6,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState, Platform, type AppStateStatus } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as SecureStore from "expo-secure-store";
 import { useAuthRequest } from "expo-auth-session";
@@ -56,8 +56,8 @@ import {
   requestPushRegistrationForAccounts,
   setAccountSwitchHandler,
 } from "../services/accountSwitchBridge";
-import { clearWidgetPreferences } from "../services/widgetPreferences";
-import { resetWidgetsLoggedOut } from "../services/widgetSync";
+import { clearWidgetPreferences, getPinnedWidgetConfigState } from "../services/widgetPreferences";
+import { resetWidgetsLoggedOut, syncAllWidgets } from "../services/widgetSync";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -326,6 +326,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           userId: outcome.outcome.nextAccount.userId,
           email: outcome.outcome.nextAccount.email,
         });
+        if (Platform.OS === "android") {
+          await syncAllWidgets(undefined, undefined, outcome.outcome.nextAccount.userId);
+        }
         return true;
       }
       if (outcome.type === "removed" && outcome.outcome.outcome === "select_account") {
@@ -342,7 +345,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         return true;
       }
-      await clearSignedOutDeviceData();
+      await clearSignedOutDeviceData({ signedOutUserId: fallbackActiveId ?? undefined });
       resetTimeZoneSync();
       resetDisplayNameSuggestion();
       activeAccountIdRef.current = null;
@@ -531,6 +534,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           activeAccountIdRef.current = tryDecodeJwtUser(storedToken)?.userId ?? null;
         }
 
+        if (activeAccountIdRef.current) {
+          await getPinnedWidgetConfigState(activeAccountIdRef.current);
+        }
+
         const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
         if (refreshToken) {
           const ok = await silentRefresh(activeAccountIdRef.current);
@@ -711,7 +718,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           await clearWidgetPreferences().catch(() => {});
-          resetWidgetsLoggedOut();
           resetTimeZoneSync();
           resetDisplayNameSuggestion();
 
@@ -733,6 +739,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
 
         if (committed.result.ok) {
+          if (Platform.OS === "android") {
+            await syncAllWidgets(undefined, undefined, committed.result.account.userId);
+          }
           triggerPushRegistrationForStore(committed.store);
           if (refreshedTokens) {
             void registerMobileSession(committed.result.account.accessToken, committed.result.account.userId);
@@ -804,6 +813,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           userId: outcome.nextAccount.userId,
           email: outcome.nextAccount.email,
         });
+        if (Platform.OS === "android") {
+          await syncAllWidgets(undefined, undefined, outcome.nextAccount.userId);
+        }
         if (outcome.nextAccount.refreshToken) {
           void silentRefresh(outcome.nextAccount.userId);
         } else {
@@ -827,7 +839,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      await clearSignedOutDeviceData();
+      await clearSignedOutDeviceData({ signedOutUserId: activeId ?? undefined });
 
       if (!DEV_TEST_AUTH_ENABLED) {
         const logoutUrl = `${OPENAUTH_ISSUER}/logout?client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
