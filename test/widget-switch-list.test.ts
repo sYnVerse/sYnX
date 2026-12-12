@@ -50,7 +50,7 @@ describe("switching the Pinned List widget's list (#108)", () => {
     expect(listsScreenSource).toContain('await pinListToWidget(item, pinnedConfig?.mode ?? "list");');
     // Pinning saves the choice and updates the widget right away.
     expect(listsScreenSource).toMatch(
-      /const pinListToWidget = async[\s\S]*?await setPinnedWidgetConfig\(newConfig\);[\s\S]*?await syncPinnedList\(item\.id, item, undefined, queryClient\);/
+      /const pinListToWidget = async[\s\S]*?await setPinnedWidgetConfig\(newConfig(?:,\s*user\?\.userId)?\);[\s\S]*?await syncPinnedList\(item\.id, item, undefined, queryClient\);/
     );
   });
 });

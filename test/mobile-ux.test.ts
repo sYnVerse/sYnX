@@ -789,7 +789,7 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
 
   it("TasksScreen onDeleteList handles collaborative pending approval and unpinning", () => {
     expect(TasksScreenSource).toContain("pendingApproval");
-    expect(TasksScreenSource).toContain("setPinnedWidgetConfig(null)");
+    expect(TasksScreenSource).toContain("setPinnedWidgetConfig(null, user?.userId)");
   });
 
   it("EditListModal and ShareListModal are standalone reusable components", () => {

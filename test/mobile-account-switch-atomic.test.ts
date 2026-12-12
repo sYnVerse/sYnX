@@ -393,9 +393,11 @@ vi.mock("../mobile/src/services/signOutCleanup", () => ({
 }));
 vi.mock("../mobile/src/services/widgetPreferences", () => ({
   clearWidgetPreferences: mocks.clearWidgetPreferences,
+  getPinnedWidgetConfigState: vi.fn(async () => ({ status: "missing" })),
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   resetWidgetsLoggedOut: mocks.resetWidgetsLoggedOut,
+  syncAllWidgets: vi.fn(async () => {}),
 }));
 
 import {
