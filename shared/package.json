@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "chrono-node": "2.10.3",
-    "valibot": "^1.5.0"
+    "valibot": "^1.6.0"
   }
 }
