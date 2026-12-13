@@ -796,5 +796,14 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
     expect(EditListModalSource).toContain("export const EditListModal");
     expect(ShareListModalSource).toContain("export const ShareListModal");
   });
+
+  it("SettingsScreen resets activeSection to null when resetToHubSignal increments and guards dirty return to hub", () => {
+    expect(SettingsScreenSource).toContain("resetToHubSignal?: number;");
+    expect(SettingsScreenSource).toMatch(
+      /prevResetSignal !== resetToHubSignal[\s\S]*?if \(resetToHubSignal\) setActiveSection\(null\);/
+    );
+    expect(SettingsScreenSource).toContain("const requestReturnToHub = useCallback(");
+    expect(SettingsScreenSource).toContain("requestReturnToHub()");
+  });
 });
 

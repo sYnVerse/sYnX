@@ -177,7 +177,12 @@ async function listR2Objects({
     objects.push(...pageObjects);
 
     const nextCursor = payload?.result_info?.cursor;
-    cursor = typeof nextCursor === "string" && nextCursor.length > 0 ? nextCursor : "";
+    cursor =
+      payload?.result_info?.is_truncated !== false &&
+      typeof nextCursor === "string" &&
+      nextCursor.length > 0
+        ? nextCursor
+        : "";
   } while (cursor);
 
   return objects;
