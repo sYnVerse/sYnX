@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
@@ -226,7 +226,6 @@ export function EditTaskModal({
     canEdit &&
     (!todo.reminderAt ||
       (canSetReminders && canEditReminderText(todo.reminderUserId, listOwnerId, currentUserId)));
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Format local string for input datetime-local
   const getDatetimeInputValue = (timestamp?: number) => {
@@ -355,10 +354,6 @@ export function EditTaskModal({
     setDateTime(nextSnap.dateTime);
     setConflictChoices({});
   }
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, [todo.id]);
 
   const parsedCustomRecurrenceNum = /^\d+$/.test(customRecurrenceInterval.trim())
     ? Number(customRecurrenceInterval.trim())
@@ -676,7 +671,6 @@ export function EditTaskModal({
             </label>
             <input
               id="edit-task-text"
-              ref={inputRef}
               type="text"
               required
               value={text}
