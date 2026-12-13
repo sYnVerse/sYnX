@@ -516,7 +516,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
     Alert.alert(
       "Unsaved Settings",
-      "You have unsaved notification setting changes. Would you like to save or discard your changes?",
+      "You have unsaved setting changes. Would you like to save or discard your changes?",
       [
         { text: "Cancel", style: "cancel" },
         {
