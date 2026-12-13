@@ -1,8 +1,19 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.1.0";
+export const WEB_VERSION = "v7.1.1";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.1.1",
+    date: "2026-12-13",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Pressing Enter now submits the Create, Rename, and Edit Category list dialogs, submit buttons stay disabled when a list name is blank, and the chosen category tag is saved when creating a list.",
+      },
+    ],
+  },
   {
     version: "v7.1.0",
     date: "2026-12-12",
@@ -15,10 +26,6 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
       {
         type: "IMPR",
         text: "Adding a task now releases field focus after submit (hold Shift+Enter or Ctrl/Cmd+Enter to keep adding), and opening an existing task's edit dialog no longer auto-focuses the title.",
-      },
-      {
-        type: "FIX",
-        text: "Pressing Enter in the Create List dialog now submits the form, and the chosen category tag is saved when creating a list.",
       },
     ],
   },
