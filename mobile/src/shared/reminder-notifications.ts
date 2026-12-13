@@ -1,6 +1,23 @@
+import type { SubtaskCompletionAction } from "./index";
+
 export const REMINDER_NOTIFICATION_CATEGORY = "task_reminder";
 export const REMINDER_ACTION_COMPLETE = "complete_task";
 export const REMINDER_ACTION_SNOOZE = "snooze_task";
+
+export const SUBTASK_CONFIRM_NOTIFICATION_CATEGORY = "task_reminder_subtask_confirm";
+export const REMINDER_ACTION_COMPLETE_ALL = "complete_task_and_subtasks";
+export const REMINDER_ACTION_COMPLETE_PARENT_ONLY = "complete_task_only";
+export const REMINDER_ACTION_CANCEL_SUBTASK_PROMPT = "cancel_subtask_prompt";
+
+export function isReminderActionIdentifier(actionIdentifier: string): boolean {
+  return (
+    actionIdentifier === REMINDER_ACTION_COMPLETE ||
+    actionIdentifier === REMINDER_ACTION_SNOOZE ||
+    actionIdentifier === REMINDER_ACTION_COMPLETE_ALL ||
+    actionIdentifier === REMINDER_ACTION_COMPLETE_PARENT_ONLY ||
+    actionIdentifier === REMINDER_ACTION_CANCEL_SUBTASK_PROMPT
+  );
+}
 
 export const DEFAULT_REMINDER_SNOOZE_MINUTES = 10;
 export const DEFAULT_REMINDER_SNOOZE_MS = DEFAULT_REMINDER_SNOOZE_MINUTES * 60 * 1000;
@@ -132,10 +149,7 @@ export function extractReminderNotificationActionPayload(
   if (!event) return null;
 
   const actionIdentifier = nonEmptyString(event.actionIdentifier);
-  if (
-    actionIdentifier !== REMINDER_ACTION_COMPLETE &&
-    actionIdentifier !== REMINDER_ACTION_SNOOZE
-  ) {
+  if (!actionIdentifier || !isReminderActionIdentifier(actionIdentifier)) {
     return null;
   }
 
@@ -159,6 +173,8 @@ export function extractReminderNotificationActionPayload(
   let todoId = nonEmptyString(data?.todoId);
   if (!todoId && notificationId.startsWith(REMINDER_NOTIFICATION_ID_PREFIX)) {
     todoId = nonEmptyString(notificationId.slice(REMINDER_NOTIFICATION_ID_PREFIX.length));
+  } else if (!todoId && notificationId.startsWith(SUBTASK_PROMPT_NOTIFICATION_ID_PREFIX)) {
+    todoId = nonEmptyString(notificationId.slice(SUBTASK_PROMPT_NOTIFICATION_ID_PREFIX.length));
   }
   if (!todoId) return null;
 
@@ -196,6 +212,7 @@ export type PendingNotificationOp =
       listId?: string;
       accountUserId?: string;
       completed: true;
+      subtaskAction?: SubtaskCompletionAction;
       at: number;
       expectedReminderAt?: number | null;
     }
@@ -233,6 +250,10 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
         : undefined;
 
     if (item.kind === "complete" && item.completed === true) {
+      const subtaskAction =
+        item.subtaskAction === "complete" || item.subtaskAction === "promote"
+          ? item.subtaskAction
+          : undefined;
       ops.push({
         kind: "complete",
         ...(opId ? { opId } : {}),
@@ -240,6 +261,7 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
         ...(listId ? { listId } : {}),
         ...(accountUserId ? { accountUserId } : {}),
         completed: true,
+        ...(subtaskAction ? { subtaskAction } : {}),
         at,
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       });
@@ -321,7 +343,8 @@ export function extractSubtaskPromptNotificationTap(
   const root = asRecord(rawEvent);
   if (!root) return null;
   const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
-  if (!event || !nonEmptyString(event.actionIdentifier)) return null;
+  const actionIdentifier = event ? nonEmptyString(event.actionIdentifier) : undefined;
+  if (!event || !actionIdentifier || isReminderActionIdentifier(actionIdentifier)) return null;
 
   const notification = asRecord(event.notification);
   const request = asRecord(notification?.request);
@@ -358,11 +381,7 @@ export function extractNotificationTapTarget(rawEvent: unknown): NotificationTap
   const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
   if (!event) return null;
   const actionIdentifier = nonEmptyString(event.actionIdentifier);
-  if (
-    !actionIdentifier ||
-    actionIdentifier === REMINDER_ACTION_COMPLETE ||
-    actionIdentifier === REMINDER_ACTION_SNOOZE
-  ) {
+  if (!actionIdentifier || isReminderActionIdentifier(actionIdentifier)) {
     return null;
   }
 

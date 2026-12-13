@@ -1,5 +1,6 @@
 import { AppState, Platform } from "react-native";
 import {
+  SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
   SUBTASK_PROMPT_NOTIFICATION_KIND,
   buildCompleteTaskDeepLink,
   formatSubtaskPromptNotification,
@@ -44,6 +45,7 @@ export async function notifyOpenSubtasksForTask({
         title: copy.title,
         body: copy.body,
         sound: false,
+        categoryIdentifier: SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
         data: {
           kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
           todoId,

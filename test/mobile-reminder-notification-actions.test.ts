@@ -191,7 +191,12 @@ import {
   REMINDER_ACTION_COMPLETE,
   REMINDER_ACTION_SNOOZE,
   REMINDER_NOTIFICATION_CATEGORY,
+  SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
+  REMINDER_ACTION_COMPLETE_ALL,
+  REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+  REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
   computeSnoozedReminderAt,
+  extractNotificationTapTarget,
   extractReminderNotificationActionPayload,
   reminderNotificationIdentifier,
   type TodoItem,
@@ -257,6 +262,26 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
         {
           identifier: REMINDER_ACTION_SNOOZE,
           buttonTitle: "Snooze",
+          options: { opensAppToForeground: false, isAuthenticationRequired: false },
+        },
+      ]
+    );
+    expect(mocks.notifications.setNotificationCategoryAsync).toHaveBeenCalledWith(
+      SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
+      [
+        {
+          identifier: REMINDER_ACTION_COMPLETE_ALL,
+          buttonTitle: "Complete all",
+          options: { opensAppToForeground: false, isAuthenticationRequired: false },
+        },
+        {
+          identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+          buttonTitle: "Parent only",
+          options: { opensAppToForeground: false, isAuthenticationRequired: false },
+        },
+        {
+          identifier: REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
+          buttonTitle: "Cancel",
           options: { opensAppToForeground: false, isAuthenticationRequired: false },
         },
       ]
@@ -924,8 +949,8 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
       todoId: "parent-1",
       listId: "list-1",
     });
-    // No Complete / Snooze buttons on the follow-up, and it shows right away.
-    expect(scheduled.content.categoryIdentifier).toBeUndefined();
+    // Uses the inline subtask confirm category (Complete all / Parent only / Cancel), and shows right away.
+    expect(scheduled.content.categoryIdentifier).toBe(SUBTASK_CONFIRM_NOTIFICATION_CATEGORY);
     expect(scheduled.trigger).toEqual({ channelId: "task_reminders" });
   });
 
@@ -1345,5 +1370,212 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
 
     unsub();
     resetUpdateNotificationRequestsForTests();
+  });
+
+  describe("inline subtask prompt notification actions (#284)", () => {
+    const parent: TodoItem = {
+      id: "parent-1",
+      listId: "list-1",
+      text: "Pack bags",
+      completed: false,
+      priority: "medium",
+      reminderSent: false,
+      recurrence: "none",
+      createdAt: 1,
+      subtasks: [
+        {
+          id: "sub-1",
+          listId: "list-1",
+          parentId: "parent-1",
+          text: "Passport",
+          completed: false,
+          priority: "medium",
+          reminderSent: false,
+          recurrence: "none",
+          createdAt: 1,
+        },
+      ],
+    };
+
+    const makeSubtaskPromptActionEvent = (actionIdentifier: string, date = 1_700_300_000_000) => ({
+      actionIdentifier,
+      notification: {
+        date,
+        request: {
+          identifier: subtaskPromptNotificationIdentifier("parent-1"),
+          content: {
+            title: 'Finish "Pack bags"?',
+            body: "It still has 1 open subtask. Tap to choose whether to complete them too.",
+            data: {
+              kind: SUBTASK_PROMPT_NOTIFICATION_KIND,
+              todoId: "parent-1",
+              listId: "list-1",
+            },
+          },
+        },
+      },
+    });
+
+    it("attaches SUBTASK_CONFIRM_NOTIFICATION_CATEGORY and sound: false on silent subtask prompt", async () => {
+      const { notifyOpenSubtasksForTask } = await import(
+        "../mobile/src/services/subtaskPromptNotification"
+      );
+      await notifyOpenSubtasksForTask({
+        todoId: "parent-1",
+        listId: "list-1",
+        taskText: "Pack bags",
+        openCount: 1,
+        openInAppIfActive: false,
+      });
+
+      expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          identifier: subtaskPromptNotificationIdentifier("parent-1"),
+          content: expect.objectContaining({
+            sound: false,
+            categoryIdentifier: SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
+          }),
+        })
+      );
+    });
+
+    it("parses inline subtask actions while excluding them from body-tap extractors", () => {
+      for (const actionId of [
+        REMINDER_ACTION_COMPLETE_ALL,
+        REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+        REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
+      ]) {
+        const event = makeSubtaskPromptActionEvent(actionId);
+        expect(extractReminderNotificationActionPayload(event)).toEqual(
+          expect.objectContaining({
+            actionIdentifier: actionId,
+            notificationId: subtaskPromptNotificationIdentifier("parent-1"),
+            todoId: "parent-1",
+            listId: "list-1",
+          })
+        );
+        expect(extractSubtaskPromptNotificationTap(event)).toBeNull();
+        expect(extractNotificationTapTarget(event)).toBeNull();
+      }
+
+      const bodyTap = makeSubtaskPromptActionEvent(mocks.notifications.DEFAULT_ACTION_IDENTIFIER);
+      expect(extractReminderNotificationActionPayload(bodyTap)).toBeNull();
+      expect(extractSubtaskPromptNotificationTap(bodyTap)).toEqual({
+        notificationId: subtaskPromptNotificationIdentifier("parent-1"),
+        todoId: "parent-1",
+        listId: "list-1",
+      });
+    });
+
+    it("dismisses the notification without calling API when Cancel is tapped", async () => {
+      const handled = await handleReminderNotificationAction(
+        makeSubtaskPromptActionEvent(REMINDER_ACTION_CANCEL_SUBTASK_PROMPT, 1_700_300_001_000),
+        new QueryClient()
+      );
+
+      expect(handled).toBe(true);
+      expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith(
+        subtaskPromptNotificationIdentifier("parent-1")
+      );
+      expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
+    });
+
+    it("completes parent and open subtasks in background when Complete all is tapped", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData<TodoItem[]>(["todos", "list-1"], [parent]);
+      mocks.client.apiClient.post.mockResolvedValueOnce({
+        data: {
+          todo: { ...parent, completed: true },
+          updatedSubtasks: [{ ...parent.subtasks![0], completed: true }],
+        },
+      });
+
+      const handled = await handleReminderNotificationAction(
+        makeSubtaskPromptActionEvent(REMINDER_ACTION_COMPLETE_ALL, 1_700_300_002_000),
+        qc
+      );
+
+      expect(handled).toBe(true);
+      expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith(
+        subtaskPromptNotificationIdentifier("parent-1")
+      );
+      expect(mocks.client.apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/todos/parent-1/completed",
+        { completed: true, subtaskAction: "complete" }
+      );
+      expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalled();
+      expect(mocks.widgetSync.syncAllWidgets).toHaveBeenCalled();
+    });
+
+    it("completes only the parent in background when Parent only is tapped", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData<TodoItem[]>(["todos", "list-1"], [parent]);
+      mocks.client.apiClient.post.mockResolvedValueOnce({
+        data: { todo: { ...parent, completed: true } },
+      });
+
+      const handled = await handleReminderNotificationAction(
+        makeSubtaskPromptActionEvent(REMINDER_ACTION_COMPLETE_PARENT_ONLY, 1_700_300_003_000),
+        qc
+      );
+
+      expect(handled).toBe(true);
+      expect(mocks.notifications.dismissNotificationAsync).toHaveBeenCalledWith(
+        subtaskPromptNotificationIdentifier("parent-1")
+      );
+      expect(mocks.client.apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/todos/parent-1/completed",
+        { completed: true, subtaskAction: "promote" }
+      );
+      expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalled();
+      expect(mocks.widgetSync.syncAllWidgets).toHaveBeenCalled();
+    });
+
+    it("queues Complete all offline and replays it with subtaskAction complete", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData<TodoItem[]>(["todos", "list-1"], [parent]);
+      mocks.client.apiClient.post.mockRejectedValueOnce(new Error("Network Error"));
+
+      const handled = await handleReminderNotificationAction(
+        makeSubtaskPromptActionEvent(REMINDER_ACTION_COMPLETE_ALL, 1_700_300_004_000),
+        qc
+      );
+      expect(handled).toBe(true);
+      expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(true);
+
+      mocks.client.apiClient.get.mockResolvedValueOnce({
+        data: { todos: [parent] },
+      });
+      mocks.client.apiClient.post.mockResolvedValueOnce({
+        data: { todo: { ...parent, completed: true } },
+      });
+
+      await drainAndReplayPendingNotificationOps(qc);
+
+      expect(mocks.client.apiClient.post).toHaveBeenLastCalledWith(
+        "/api/v1/todos/parent-1/completed",
+        expect.objectContaining({
+          completed: true,
+          subtaskAction: "complete",
+          source: "notification",
+        })
+      );
+    });
+
+    it("still deep-links to the in-app prompt when the notification body is tapped", async () => {
+      resetTaskCompleteRequestsForTests();
+      const received: string[] = [];
+      const unsub = subscribeToTaskCompleteRequests((url) => received.push(url));
+
+      const handled = await handleReminderNotificationAction(
+        makeSubtaskPromptActionEvent(mocks.notifications.DEFAULT_ACTION_IDENTIFIER, 1_700_300_005_000),
+        new QueryClient()
+      );
+
+      expect(handled).toBe(true);
+      expect(received).toEqual([buildCompleteTaskDeepLink("list-1", "parent-1")]);
+      unsub();
+      resetTaskCompleteRequestsForTests();
+    });
   });
 });

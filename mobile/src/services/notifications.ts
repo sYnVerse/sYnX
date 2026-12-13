@@ -20,16 +20,22 @@ import {
   REMINDER_NOTIFICATION_CATEGORY,
   REMINDER_ACTION_COMPLETE,
   REMINDER_ACTION_SNOOZE,
+  SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
+  REMINDER_ACTION_COMPLETE_ALL,
+  REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+  REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
   SYNX_OFFLINE_OUTBOX_KEY,
   SYNX_PENDING_NOTIFICATION_OPS_KEY,
   computeSnoozedReminderAt,
   reminderSnoozeDurationMs,
   reminderNotificationIdentifier,
+  subtaskPromptNotificationIdentifier,
   extractReminderNotificationActionPayload,
   extractNotificationTapTarget,
   classifyOutboxReplayError,
   fromPendingNotificationOp,
   applySetCompletedLocal,
+  applySetCompletedWithSubtasksLocal,
   isRepeatingTaskRecurrence,
   shouldPromptSubtaskCompletion,
   getIncompleteSubtasks,
@@ -40,6 +46,7 @@ import {
   shouldSuppressNotificationForSilentSync,
   APP_UPDATE_NOTIFICATION_CHANNEL,
   type PushPermissionStatus,
+  type SubtaskCompletionAction,
   type TodoItem,
 } from "../shared";
 import { syncTaskToNativeCalendar } from "./calendar";
@@ -102,6 +109,32 @@ export async function ensureReminderNotificationCategory(): Promise<void> {
     {
       identifier: REMINDER_ACTION_SNOOZE,
       buttonTitle: "Snooze",
+      options: {
+        opensAppToForeground: false,
+        isAuthenticationRequired: false,
+      },
+    },
+  ]);
+  await Notifications.setNotificationCategoryAsync(SUBTASK_CONFIRM_NOTIFICATION_CATEGORY, [
+    {
+      identifier: REMINDER_ACTION_COMPLETE_ALL,
+      buttonTitle: "Complete all",
+      options: {
+        opensAppToForeground: false,
+        isAuthenticationRequired: false,
+      },
+    },
+    {
+      identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+      buttonTitle: "Parent only",
+      options: {
+        opensAppToForeground: false,
+        isAuthenticationRequired: false,
+      },
+    },
+    {
+      identifier: REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
+      buttonTitle: "Cancel",
       options: {
         opensAppToForeground: false,
         isAuthenticationRequired: false,
@@ -855,6 +888,90 @@ export async function handleReminderNotificationAction(
 
   const accountAuth = await resolveAccountRequestAuth(payload.accountUserId);
   const scopedQueryClient = accountAuth.isNonActiveAccount ? undefined : queryClient;
+
+  if (payload.actionIdentifier === REMINDER_ACTION_CANCEL_SUBTASK_PROMPT) {
+    const promptId = payload.notificationId || subtaskPromptNotificationIdentifier(payload.todoId);
+    if (promptId && typeof Notifications.dismissNotificationAsync === "function") {
+      await Notifications.dismissNotificationAsync(promptId).catch(() => {});
+    }
+    return true;
+  }
+
+  if (
+    payload.actionIdentifier === REMINDER_ACTION_COMPLETE_ALL ||
+    payload.actionIdentifier === REMINDER_ACTION_COMPLETE_PARENT_ONLY
+  ) {
+    const subtaskAction: SubtaskCompletionAction =
+      payload.actionIdentifier === REMINDER_ACTION_COMPLETE_ALL ? "complete" : "promote";
+    const promptId = payload.notificationId || subtaskPromptNotificationIdentifier(payload.todoId);
+    await dismissReminderUiAndScheduled(payload.todoId, promptId);
+
+    const cachedLocal = await findTodoLocally(scopedQueryClient, payload.listId, payload.todoId);
+    const effectiveListId = payload.listId ?? cachedLocal?.todo.listId;
+    const isRepeat = Boolean(cachedLocal && isRepeatingTaskRecurrence(cachedLocal.todo.recurrence));
+    const expectedReminderAt = isRepeat
+      ? (cachedLocal?.todo.reminderAt ?? null)
+      : payload.reminderAt !== undefined && isRepeatingTaskRecurrence(payload.recurrence)
+        ? payload.reminderAt
+        : undefined;
+
+    if (!accountAuth.isNonActiveAccount && scopedQueryClient && effectiveListId) {
+      scopedQueryClient.setQueryData<TodoItem[]>(["todos", effectiveListId], (old) =>
+        old ? applySetCompletedWithSubtasksLocal(old, payload.todoId, true, subtaskAction) : old
+      );
+      scopedQueryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", effectiveListId], (old) =>
+        old ? applySetCompletedWithSubtasksLocal(old, payload.todoId, true, subtaskAction) : old
+      );
+    }
+
+    try {
+      const completeBody = {
+        completed: true,
+        subtaskAction,
+        ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+      };
+      const res = await executeWithAccountAuth(accountAuth, (extra) =>
+        extra
+          ? apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody, extra)
+          : apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody)
+      );
+      const updatedTodo = res.data?.todo as TodoItem | undefined;
+      const updatedSubtasks = Array.isArray(res.data?.updatedSubtasks)
+        ? (res.data.updatedSubtasks as TodoItem[])
+        : [];
+      if (!accountAuth.isNonActiveAccount) {
+        for (const sub of updatedSubtasks) {
+          await syncTaskToNativeCalendar(sub, {
+            listName: scopedQueryClient ? getCachedListName(scopedQueryClient, sub.listId) : undefined,
+          }).catch(() => {});
+        }
+        await applySyncedTodoSideEffects(updatedTodo, effectiveListId, scopedQueryClient);
+      }
+    } catch (err: unknown) {
+      const responseData = (
+        err as { response?: { status?: number; data?: { code?: string } } }
+      )?.response;
+      const classification = classifyOutboxReplayError(
+        responseData?.status,
+        responseData?.data?.code
+      );
+      if (classification === "retry") {
+        await enqueueOfflineOutboxOp(
+          fromPendingNotificationOp({
+            kind: "complete",
+            todoId: payload.todoId,
+            ...(effectiveListId ? { listId: effectiveListId } : {}),
+            ...(payload.accountUserId ? { accountUserId: payload.accountUserId } : {}),
+            completed: true,
+            subtaskAction,
+            at: now,
+            ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
+          })
+        );
+      }
+    }
+    return true;
+  }
 
   if (payload.actionIdentifier === REMINDER_ACTION_COMPLETE) {
     // Always check the server when online so stale local caches cannot miss open

@@ -234,7 +234,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
           if (!isRecurring(serverTask.recurrence) && serverTask.completed) {
             return { op, status: "applied", todo: serverTask };
           }
-          if (shouldPromptSubtaskCompletion(serverTask, true, serverTodos)) {
+          if (!op.payload.subtaskAction && shouldPromptSubtaskCompletion(serverTask, true, serverTodos)) {
             return {
               op,
               status: "open_subtasks",
@@ -248,6 +248,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
       const body = {
         completed: op.payload.completed,
         completedAt: op.at,
+        ...(op.payload.subtaskAction ? { subtaskAction: op.payload.subtaskAction } : {}),
         ...(op.payload.source ? { source: op.payload.source } : {}),
         ...(op.opId ? { opId: op.opId } : {}),
         ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),

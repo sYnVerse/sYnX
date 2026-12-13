@@ -1,4 +1,4 @@
-import type { TodoItem } from "./index";
+import type { SubtaskCompletionAction, TodoItem } from "./index";
 import type { PendingNotificationOp } from "./reminder-notifications";
 import type { WidgetPendingOp } from "./widget-snapshot";
 
@@ -7,6 +7,7 @@ export const SYNX_PENDING_NOTIFICATION_OPS_KEY = "SYNX_PENDING_NOTIFICATION_OPS"
 
 export type OutboxCompletePayload = {
   completed: boolean;
+  subtaskAction?: SubtaskCompletionAction;
   source?: "widget" | "notification" | "app";
 };
 
@@ -216,6 +217,10 @@ export function extractOutboxOps(raw: unknown): OutboxOp[] {
         payload.source === "widget" || payload.source === "notification" || payload.source === "app"
           ? payload.source
           : undefined;
+      const subtaskAction =
+        payload.subtaskAction === "complete" || payload.subtaskAction === "promote"
+          ? payload.subtaskAction
+          : undefined;
       ops.push({
         opId,
         todoId,
@@ -227,6 +232,7 @@ export function extractOutboxOps(raw: unknown): OutboxOp[] {
         at,
         payload: {
           completed: payload.completed,
+          ...(subtaskAction ? { subtaskAction } : {}),
           ...(source ? { source } : {}),
         },
       });
@@ -293,6 +299,7 @@ export function fromPendingNotificationOp(op: PendingNotificationOp): OutboxOp {
       at: op.at,
       payload: {
         completed: true,
+        ...(op.subtaskAction ? { subtaskAction: op.subtaskAction } : {}),
         source: "notification",
       },
     };
