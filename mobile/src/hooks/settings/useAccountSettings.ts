@@ -1,0 +1,313 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Alert } from "react-native";
+import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
+import { MAX_MOBILE_ACCOUNTS } from "../../shared/mobile-session";
+import { getLocalTimeZone } from "../../shared";
+import { confirmSignOutWithDraftWarning } from "../../services/signOutConfirmation";
+import {
+  getKnownHomeTimeZone,
+  setHomeTimeZone,
+  subscribeHomeTimeZone,
+} from "../../services/timeZoneSync";
+import {
+  acceptDisplayNameSuggestion,
+  dismissDisplayNameSuggestion,
+  subscribeDisplayNameSuggestion,
+} from "../../services/displayNameSuggestion";
+import { getErrorMessage } from "../../utils/feedback";
+import type { SettingsSectionActions } from "./useNotificationsSettings";
+
+export interface InitialAccountSettings {
+  displayName: string;
+  avatarUrl: string | null;
+  suggestedName: string | null;
+  homeTimeZone: string | null | undefined;
+}
+
+export interface UseAccountSettingsOptions {
+  initialAccount: InitialAccountSettings;
+  accountLoaded: boolean;
+  onSaveDisplayName: (displayName: string) => Promise<boolean>;
+  onDirtyChange?: (isDirty: boolean) => void;
+  onRegisterActions?: (actions: SettingsSectionActions | null) => void;
+  onDisplayNameChange?: (displayName: string) => void;
+  triggerImpact: () => void;
+}
+
+export function computeAccountInitials(displayName: string, email?: string | null): string {
+  const nameForInitials = displayName.trim();
+  return (
+    nameForInitials
+      ? nameForInitials
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => Array.from(w)[0] ?? "")
+          .join("")
+      : (email || "").split("@")[0].slice(0, 2)
+  ).toUpperCase();
+}
+
+export function useAccountSettings({
+  initialAccount,
+  accountLoaded,
+  onSaveDisplayName,
+  onDirtyChange,
+  onRegisterActions,
+  onDisplayNameChange,
+  triggerImpact,
+}: UseAccountSettingsOptions) {
+  const { user, accounts, logout, logoutAll, switchAccount, addAccount, addTestAccount } =
+    useAuth();
+  const { showError, showSuccess } = useToast();
+
+  const [displayName, setDisplayName] = useState(initialAccount.displayName);
+  // Provider photo from sYnID (Google, GitHub, Microsoft work/school); initials show when unset or it fails to load.
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAccount.avatarUrl);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  // Provider name offered as the display name until accepted or dismissed (server flags).
+  const [suggestedName, setSuggestedName] = useState<string | null>(initialAccount.suggestedName);
+  const [suggestionBusy, setSuggestionBusy] = useState(false);
+
+  const [homeTimeZone, setHomeTimeZoneState] = useState<string | null | undefined>(
+    initialAccount.homeTimeZone ?? getKnownHomeTimeZone()
+  );
+  const [homeTimeZoneBusy, setHomeTimeZoneBusy] = useState(false);
+  const deviceTimeZone = getLocalTimeZone();
+
+  const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
+
+  const hydrated = useRef(accountLoaded);
+  const latestSavedDisplayName = useRef(initialAccount.displayName);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!accountLoaded) return;
+    if (!hydrated.current) {
+      hydrated.current = true;
+      latestSavedDisplayName.current = initialAccount.displayName;
+      setDisplayName(initialAccount.displayName);
+      setAvatarUrl(initialAccount.avatarUrl);
+      setSuggestedName(initialAccount.suggestedName);
+      setHomeTimeZoneState(initialAccount.homeTimeZone ?? getKnownHomeTimeZone());
+      onDirtyChange?.(false);
+    }
+  }, [accountLoaded, initialAccount, onDirtyChange]);
+
+  useEffect(() => subscribeHomeTimeZone(setHomeTimeZoneState), []);
+
+  // Answered here or in the one-time prompt: hide the offer and show a saved name.
+  useEffect(
+    () =>
+      subscribeDisplayNameSuggestion((outcome) => {
+        setSuggestedName(null);
+        if (outcome.kind === "accepted") {
+          // Already saved on the server, so it isn't an unsaved edit.
+          latestSavedDisplayName.current = outcome.displayName;
+          setDisplayName(outcome.displayName);
+          onDisplayNameChange?.(outcome.displayName);
+        }
+      }),
+    [onDisplayNameChange]
+  );
+
+  const persistDisplayName = useCallback(async (): Promise<boolean> => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const trimmed = displayName.trim();
+    const ok = await onSaveDisplayName(trimmed);
+    if (ok) {
+      latestSavedDisplayName.current = trimmed;
+      onDirtyChange?.(false);
+      onDisplayNameChange?.(trimmed);
+    }
+    return ok;
+  }, [displayName, onDirtyChange, onDisplayNameChange, onSaveDisplayName]);
+
+  const resetDisplayName = useCallback(() => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const saved = latestSavedDisplayName.current;
+    setDisplayName(saved);
+    onDirtyChange?.(false);
+    onDisplayNameChange?.(saved);
+  }, [onDirtyChange, onDisplayNameChange]);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
+    const dirty = displayName.trim() !== latestSavedDisplayName.current;
+    onDirtyChange?.(dirty);
+    if (!dirty) return;
+
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      void persistDisplayName();
+    }, 700);
+
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [displayName, onDirtyChange, persistDisplayName]);
+
+  useEffect(() => {
+    onRegisterActions?.({ save: persistDisplayName, reset: resetDisplayName });
+    return () => {
+      onRegisterActions?.(null);
+    };
+  }, [onRegisterActions, persistDisplayName, resetDisplayName]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
+
+  const handleChangeDisplayName = useCallback((value: string) => {
+    const next = value.slice(0, 64);
+    setDisplayName(next);
+  }, []);
+
+  const handleSuggestion = useCallback(
+    async (accept: boolean) => {
+      if (suggestionBusy) return;
+      triggerImpact();
+      setSuggestionBusy(true);
+      try {
+        if (accept) {
+          const saved = await acceptDisplayNameSuggestion();
+          if (saved) showSuccess("Display name saved");
+        } else {
+          await dismissDisplayNameSuggestion();
+        }
+      } catch (e: unknown) {
+        showError(getErrorMessage(e, "Couldn't update display name"));
+      } finally {
+        setSuggestionBusy(false);
+      }
+    },
+    [showError, showSuccess, suggestionBusy, triggerImpact]
+  );
+
+  const handleUseDeviceTimeZone = useCallback(async () => {
+    if (!deviceTimeZone || homeTimeZoneBusy) return;
+    triggerImpact();
+    setHomeTimeZoneBusy(true);
+    try {
+      await setHomeTimeZone(deviceTimeZone);
+    } catch (e: unknown) {
+      showError(getErrorMessage(e, "Couldn't update home time zone"));
+    } finally {
+      setHomeTimeZoneBusy(false);
+    }
+  }, [deviceTimeZone, homeTimeZoneBusy, showError, triggerImpact]);
+
+  const handleSwitchAccount = useCallback(
+    async (userId: string) => {
+      if (switchingUserId !== null) return;
+      triggerImpact();
+      setSwitchingUserId(userId);
+      try {
+        const result = await switchAccount(userId);
+        if (!result.ok) {
+          showError(result.message);
+        }
+      } catch (e) {
+        showError(getErrorMessage(e, "Failed to switch accounts."));
+      } finally {
+        setSwitchingUserId(null);
+      }
+    },
+    [showError, switchAccount, switchingUserId, triggerImpact]
+  );
+
+  const handleAddAccountPress = useCallback(() => {
+    triggerImpact();
+    if (accounts.length >= MAX_MOBILE_ACCOUNTS) {
+      showError(`You can sign in to up to ${MAX_MOBILE_ACCOUNTS} accounts at once.`);
+      return;
+    }
+    addAccount().catch((e) => {
+      showError(getErrorMessage(e, "Failed to add account."));
+    });
+  }, [accounts.length, addAccount, showError, triggerImpact]);
+
+  const handleAddTestAccountPress = useCallback(() => {
+    triggerImpact();
+    if (accounts.length >= MAX_MOBILE_ACCOUNTS) {
+      showError(`You can sign in to up to ${MAX_MOBILE_ACCOUNTS} accounts at once.`);
+      return;
+    }
+    addTestAccount().catch((e) => {
+      showError(getErrorMessage(e, "Failed to add test account."));
+    });
+  }, [accounts.length, addTestAccount, showError, triggerImpact]);
+
+  const confirmLogout = useCallback(() => {
+    triggerImpact();
+    void confirmSignOutWithDraftWarning({
+      userId: user?.userId,
+      onConfirm: () => logout(),
+      onNoDrafts: () => {
+        Alert.alert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Log Out",
+            style: "destructive",
+            onPress: () => logout(),
+          },
+        ]);
+      },
+    });
+  }, [logout, triggerImpact, user?.userId]);
+
+  const confirmLogoutAll = useCallback(() => {
+    triggerImpact();
+    void confirmSignOutWithDraftWarning({
+      all: true,
+      onConfirm: () => logoutAll(),
+      onNoDrafts: () => {
+        Alert.alert(
+          "Sign out of all accounts?",
+          "All signed-in accounts on this device will be removed.",
+          [
+            { text: "Cancel", style: "cancel" },
+            {
+              text: "Sign Out All",
+              style: "destructive",
+              onPress: () => logoutAll(),
+            },
+          ]
+        );
+      },
+    });
+  }, [logoutAll, triggerImpact]);
+
+  const accountInitials = computeAccountInitials(displayName, user?.email);
+
+  return {
+    user,
+    accounts,
+    displayName,
+    handleChangeDisplayName,
+    avatarUrl,
+    failedAvatarUrl,
+    setFailedAvatarUrl,
+    accountInitials,
+    suggestedName,
+    suggestionBusy,
+    handleSuggestion,
+    homeTimeZone,
+    deviceTimeZone,
+    homeTimeZoneBusy,
+    handleUseDeviceTimeZone,
+    switchingUserId,
+    handleSwitchAccount,
+    handleAddAccountPress,
+    handleAddTestAccountPress,
+    confirmLogout,
+    confirmLogoutAll,
+  };
+}

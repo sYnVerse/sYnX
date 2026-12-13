@@ -3,6 +3,8 @@ import SettingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
 import AccountSettingsSectionSource from "../mobile/src/components/settings/AccountSettingsSection.tsx?raw";
 import AboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
 import IntegrationsSettingsSectionSource from "../mobile/src/components/settings/IntegrationsSettingsSection.tsx?raw";
+import useNotificationsSettingsSource from "../mobile/src/hooks/settings/useNotificationsSettings.ts?raw";
+import useIntegrationsSettingsSource from "../mobile/src/hooks/settings/useIntegrationsSettings.ts?raw";
 import TaskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
 import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
@@ -490,22 +492,22 @@ describe("deriveCalendarSettingsState (#133)", () => {
 
 describe("SettingsScreen permission synchronization source guards (#133)", () => {
   it("guards user push opt-out persistence and permission reconciliation", () => {
-    expect(SettingsScreenSource).toContain("setPushDisabledByUser(true)");
-    expect(SettingsScreenSource).toContain("setPushDisabledByUser(false)");
-    expect(SettingsScreenSource).toContain("isPushDisabledByUser()");
-    expect(SettingsScreenSource).toContain("derivePushSettingsState");
-    expect(SettingsScreenSource).toContain("deriveCalendarSettingsState");
+    expect(useNotificationsSettingsSource).toContain("setPushDisabledByUser(true)");
+    expect(useNotificationsSettingsSource).toContain("setPushDisabledByUser(false)");
+    expect(useNotificationsSettingsSource).toContain("isPushDisabledByUser()");
+    expect(useNotificationsSettingsSource).toContain("derivePushSettingsState");
+    expect(useIntegrationsSettingsSource).toContain("deriveCalendarSettingsState");
   });
 
   it("re-checks push state in the foreground AppState listener", () => {
-    expect(SettingsScreenSource).toMatch(/AppState\.addEventListener\("change",[^}]*refreshPushState/);
+    expect(useNotificationsSettingsSource).toMatch(/AppState\.addEventListener\("change",[^}]*refreshPushState/);
   });
 
   it("renders a clear warning and action when calendar sync is on without permission", () => {
     expect(IntegrationsSettingsSectionSource).toContain("Calendar access is off in system settings");
     expect(IntegrationsSettingsSectionSource).toContain("Linking.openSettings()");
-    expect(SettingsScreenSource).toContain("onToggleCalendarSync={handleToggleCalendarSync}");
-    expect(IntegrationsSettingsSectionSource).toContain("onValueChange={onToggleCalendarSync}");
+    expect(useIntegrationsSettingsSource).toContain("handleToggleCalendarSync");
+    expect(IntegrationsSettingsSectionSource).toContain("onValueChange={handleToggleCalendarSync}");
   });
 });
 
