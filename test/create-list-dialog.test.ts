@@ -185,6 +185,7 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
     expect(submitButtons).toHaveLength(1);
     expect(nodeText(submitButtons[0]).trim()).toBe("Create List");
     expect(submitButtons[0].props.disabled).toBe(false);
+    expect(submitButtons[0].props.className).toContain("enabled:hover:bg-themeAccentTo");
     expect(submitButtons[0].props.className).toContain("disabled:opacity-50");
     expect(submitButtons[0].props.className).toContain("disabled:cursor-not-allowed");
     expect(nonSubmitButtons.length).toBeGreaterThan(1);
@@ -265,6 +266,7 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
     expect(saveButtons).toHaveLength(1);
     expect(nodeText(saveButtons[0]).trim()).toBe("Save Changes");
     expect(saveButtons[0].props.disabled).toBe(true);
+    expect(saveButtons[0].props.className).toContain("enabled:hover:bg-themeAccentTo");
     expect(saveButtons[0].props.className).toContain("disabled:opacity-50");
     expect(saveButtons[0].props.className).toContain("disabled:cursor-not-allowed");
     expect(cancelButtons).toHaveLength(1);
@@ -309,6 +311,23 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
       { method: "post" }
     );
     expect(signedInProps.setListToRename).toHaveBeenCalledWith(null);
+
+    const sharedGuestProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      isLoggedIn: false,
+      isSharedServerList: true,
+      listToRename: { id: "list-shared", name: "Old Shared Name" },
+      renameInput: "  New Shared Name  ",
+    });
+    const sharedGuestTree = ListDialogs(sharedGuestProps);
+    const [sharedGuestForm] = findNodes(sharedGuestTree, (n) => n.type === "form");
+    sharedGuestForm.props.onSubmit({ preventDefault: vi.fn() });
+    expect(sharedGuestProps.listFetcher.submit).toHaveBeenCalledWith(
+      { intent: "renameList", listId: "list-shared", newName: "New Shared Name" },
+      { method: "post" }
+    );
+    expect(sharedGuestProps.handleGuestAction).not.toHaveBeenCalled();
+    expect(sharedGuestProps.setListToRename).toHaveBeenCalledWith(null);
   });
 
   it("Edit List Category dialog uses <form onSubmit> with type='submit' on Save Category and submits preset, custom, or empty", () => {
