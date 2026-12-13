@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import notificationsSettingsSource from "../mobile/src/components/settings/NotificationsSettingsSection.tsx?raw";
+import useNotificationsSettingsSource from "../mobile/src/hooks/settings/useNotificationsSettings.ts?raw";
 import authContextSource from "../mobile/src/context/AuthContext.tsx?raw";
 import notificationsSource from "../mobile/src/services/notifications.ts?raw";
 
@@ -119,7 +120,7 @@ describe("mobile snoozePreferences service & wiring (#211)", () => {
   });
 
   it("wires SettingsScreen preset/custom controls, AuthContext sync, and notification handler", () => {
-    expect(notificationsSettingsSource).toContain("useSnoozePreferences");
+    expect(useNotificationsSettingsSource).toContain("useSnoozePreferences");
     expect(notificationsSettingsSource).toContain("settings-snooze-preset-");
     expect(notificationsSettingsSource).toContain("settings-snooze-custom-input");
     expect(notificationsSettingsSource).toContain("settings-snooze-custom-apply");

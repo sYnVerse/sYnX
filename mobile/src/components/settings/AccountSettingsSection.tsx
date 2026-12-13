@@ -1,79 +1,69 @@
-import React, { useState } from "react";
+import React from "react";
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Image } from "react-native";
 import { Globe, LogOut, User } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { useAuth } from "../../context/AuthContext";
-import { useToast } from "../../context/ToastContext";
 import { DEV_TEST_AUTH_ENABLED } from "../../api/client";
 import { MAX_MOBILE_ACCOUNTS } from "../../shared/mobile-session";
 import { describeTimeZone } from "../../shared";
 import { suggestionMessage } from "../../services/displayNameSuggestion";
-import { getErrorMessage } from "../../utils/feedback";
+import {
+  useAccountSettings,
+  type InitialAccountSettings,
+} from "../../hooks/settings/useAccountSettings";
+import type { SettingsSectionActions } from "../../hooks/settings/useNotificationsSettings";
 import { settingsStyles as styles } from "./settingsStyles";
 
 export interface AccountSettingsSectionProps {
-  displayName: string;
-  onChangeDisplayName: (value: string) => void;
-  avatarUrl: string | null;
-  failedAvatarUrl: string | null;
-  onAvatarError: (url: string) => void;
-  accountInitials: string;
-  suggestedName: string | null;
-  suggestionBusy: boolean;
-  onHandleSuggestion: (accept: boolean) => void;
-  homeTimeZone: string | null | undefined;
-  deviceTimeZone: string | undefined;
-  homeTimeZoneBusy: boolean;
-  onUseDeviceTimeZone: () => void;
-  onConfirmLogout: () => void;
-  onConfirmLogoutAll: () => void;
+  initialAccount: InitialAccountSettings;
+  accountLoaded: boolean;
+  onSaveDisplayName: (displayName: string) => Promise<boolean>;
+  onDirtyChange?: (isDirty: boolean) => void;
+  onRegisterActions?: (actions: SettingsSectionActions | null) => void;
+  onDisplayNameChange?: (displayName: string) => void;
   triggerImpact: () => void;
 }
 
 export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
-  displayName,
-  onChangeDisplayName,
-  avatarUrl,
-  failedAvatarUrl,
-  onAvatarError,
-  accountInitials,
-  suggestedName,
-  suggestionBusy,
-  onHandleSuggestion,
-  homeTimeZone,
-  deviceTimeZone,
-  homeTimeZoneBusy,
-  onUseDeviceTimeZone,
-  onConfirmLogout,
-  onConfirmLogoutAll,
+  initialAccount,
+  accountLoaded,
+  onSaveDisplayName,
+  onDirtyChange,
+  onRegisterActions,
+  onDisplayNameChange,
   triggerImpact,
 }) => {
   const { theme } = useTheme();
-  const { user, accounts, switchAccount, addAccount, addTestAccount } = useAuth();
-  const { showError } = useToast();
-  const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
-
-  const handleAddAccountPress = () => {
-    triggerImpact();
-    if (accounts.length >= MAX_MOBILE_ACCOUNTS) {
-      showError(`You can sign in to up to ${MAX_MOBILE_ACCOUNTS} accounts at once.`);
-      return;
-    }
-    addAccount().catch((e) => {
-      showError(getErrorMessage(e, "Failed to add account."));
-    });
-  };
-
-  const handleAddTestAccountPress = () => {
-    triggerImpact();
-    if (accounts.length >= MAX_MOBILE_ACCOUNTS) {
-      showError(`You can sign in to up to ${MAX_MOBILE_ACCOUNTS} accounts at once.`);
-      return;
-    }
-    addTestAccount().catch((e) => {
-      showError(getErrorMessage(e, "Failed to add test account."));
-    });
-  };
+  const {
+    user,
+    accounts,
+    displayName,
+    handleChangeDisplayName,
+    avatarUrl,
+    failedAvatarUrl,
+    setFailedAvatarUrl,
+    accountInitials,
+    suggestedName,
+    suggestionBusy,
+    handleSuggestion,
+    homeTimeZone,
+    deviceTimeZone,
+    homeTimeZoneBusy,
+    handleUseDeviceTimeZone,
+    switchingUserId,
+    handleSwitchAccount,
+    handleAddAccountPress,
+    handleAddTestAccountPress,
+    confirmLogout,
+    confirmLogoutAll,
+  } = useAccountSettings({
+    initialAccount,
+    accountLoaded,
+    onSaveDisplayName,
+    onDirtyChange,
+    onRegisterActions,
+    onDisplayNameChange,
+    triggerImpact,
+  });
 
   return (
     <>
@@ -93,7 +83,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
               <Image
                 source={{ uri: avatarUrl }}
                 style={styles.avatarImage}
-                onError={() => onAvatarError(avatarUrl)}
+                onError={() => setFailedAvatarUrl(avatarUrl)}
               />
             ) : (
               <Text style={[styles.avatarInitials, { color: theme.accent }]}>{accountInitials}</Text>
@@ -123,7 +113,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
             <View style={styles.suggestionActions}>
               <TouchableOpacity
                 style={[styles.suggestionBtn, { backgroundColor: theme.accent, borderColor: theme.accent }]}
-                onPress={() => onHandleSuggestion(true)}
+                onPress={() => handleSuggestion(true)}
                 disabled={suggestionBusy}
                 accessibilityRole="button"
               >
@@ -131,7 +121,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.suggestionBtn, { borderColor: theme.inputBorder }]}
-                onPress={() => onHandleSuggestion(false)}
+                onPress={() => handleSuggestion(false)}
                 disabled={suggestionBusy}
                 accessibilityRole="button"
               >
@@ -150,7 +140,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
             },
           ]}
           value={displayName}
-          onChangeText={(t) => onChangeDisplayName(t.slice(0, 64))}
+          onChangeText={handleChangeDisplayName}
           placeholder="sYnX user"
           placeholderTextColor={theme.inputPlaceholder}
           maxLength={64}
@@ -193,20 +183,8 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
                     : `settings-switch-account-${acc.userId}`
                 }
                 disabled={isActive || switchingUserId !== null}
-                onPress={async () => {
-                  if (switchingUserId !== null) return;
-                  triggerImpact();
-                  setSwitchingUserId(acc.userId);
-                  try {
-                    const result = await switchAccount(acc.userId);
-                    if (!result.ok) {
-                      showError(result.message);
-                    }
-                  } catch (e) {
-                    showError(getErrorMessage(e, "Failed to switch accounts."));
-                  } finally {
-                    setSwitchingUserId(null);
-                  }
+                onPress={() => {
+                  void handleSwitchAccount(acc.userId);
                 }}
                 style={[
                   styles.switcherRow,
@@ -293,7 +271,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
         {deviceTimeZone && homeTimeZone !== undefined && deviceTimeZone !== homeTimeZone ? (
           <TouchableOpacity
             style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg, marginTop: 8 }]}
-            onPress={onUseDeviceTimeZone}
+            onPress={handleUseDeviceTimeZone}
             disabled={homeTimeZoneBusy}
             accessibilityRole="button"
             accessibilityLabel={`Use this phone's time zone, ${deviceTimeZone}`}
@@ -312,7 +290,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
 
       <TouchableOpacity
         style={[styles.logoutBtn, { backgroundColor: theme.danger }]}
-        onPress={onConfirmLogout}
+        onPress={confirmLogout}
         accessibilityRole="button"
         accessibilityLabel="Log out of sYnID"
       >
@@ -327,7 +305,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
             styles.logoutAllBtn,
             { borderColor: theme.danger, backgroundColor: "transparent" },
           ]}
-          onPress={onConfirmLogoutAll}
+          onPress={confirmLogoutAll}
           accessibilityRole="button"
           accessibilityLabel="Sign out of all accounts"
         >

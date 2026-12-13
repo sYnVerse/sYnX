@@ -4,10 +4,10 @@ import { Calendar as CalendarIcon, Check, ChevronRight, ExternalLink, Info } fro
 import { useTheme } from "../../context/ThemeContext";
 import {
   openCalendarApp,
-  type AvailableCalendar,
   type CompletedEventBehavior,
 } from "../../services/calendar";
 import { CalendarPickerModal } from "../CalendarPickerModal";
+import { useIntegrationsSettings } from "../../hooks/settings/useIntegrationsSettings";
 import { settingsStyles as styles } from "./settingsStyles";
 
 const COMPLETED_BEHAVIOR_OPTIONS: { value: CompletedEventBehavior; label: string; description: string }[] = [
@@ -24,37 +24,33 @@ const COMPLETED_BEHAVIOR_OPTIONS: { value: CompletedEventBehavior; label: string
 ];
 
 export interface IntegrationsSettingsSectionProps {
-  calendarSync: boolean;
-  calendarPermission: string;
-  calendarWarningVisible: boolean;
-  targetCalendar: AvailableCalendar | null;
-  completedBehavior: CompletedEventBehavior;
-  availableCalendars: AvailableCalendar[];
-  showCalendarPicker: boolean;
-  onCloseCalendarPicker: () => void;
-  onToggleCalendarSync: (val: boolean) => void;
-  onOpenCalendarPicker: () => void;
-  onSelectCalendar: (cal: AvailableCalendar) => void;
-  onCreateDedicatedCalendar: () => void;
-  onSelectCompletedBehavior: (behavior: CompletedEventBehavior) => void;
+  onSummaryChange?: (summary: string, warningVisible: boolean) => void;
+  triggerImpact: () => void;
 }
 
 export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionProps> = ({
-  calendarSync,
-  calendarPermission,
-  calendarWarningVisible,
-  targetCalendar,
-  completedBehavior,
-  availableCalendars,
-  showCalendarPicker,
-  onCloseCalendarPicker,
-  onToggleCalendarSync,
-  onOpenCalendarPicker,
-  onSelectCalendar,
-  onCreateDedicatedCalendar,
-  onSelectCompletedBehavior,
+  onSummaryChange,
+  triggerImpact,
 }) => {
   const { theme } = useTheme();
+  const {
+    calendarSync,
+    calendarPermission,
+    calendarWarningVisible,
+    targetCalendar,
+    completedBehavior,
+    availableCalendars,
+    showCalendarPicker,
+    handleCloseCalendarPicker,
+    handleToggleCalendarSync,
+    handleOpenCalendarPicker,
+    handleSelectCalendar,
+    handleCreateDedicatedCalendar,
+    handleSelectCompletedBehavior,
+  } = useIntegrationsSettings({
+    onSummaryChange,
+    triggerImpact,
+  });
 
   return (
     <>
@@ -70,7 +66,7 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
           </Text>
           <Switch
             value={calendarSync}
-            onValueChange={onToggleCalendarSync}
+            onValueChange={handleToggleCalendarSync}
             trackColor={{ false: theme.inputBg, true: theme.accentLight }}
             thumbColor={calendarSync ? theme.accent : theme.textMuted}
             accessibilityLabel="Sync tasks to device calendar"
@@ -99,7 +95,7 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.linkBtn, { flex: 1, borderColor: theme.inputBorder, backgroundColor: theme.cardBg }]}
-                onPress={() => onToggleCalendarSync(false)}
+                onPress={() => handleToggleCalendarSync(false)}
                 accessibilityRole="button"
                 accessibilityLabel="Turn sync off"
               >
@@ -115,7 +111,7 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
                 styles.calendarTargetRow,
                 { borderTopColor: theme.cardBorder, backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
               ]}
-              onPress={onOpenCalendarPicker}
+              onPress={handleOpenCalendarPicker}
               accessibilityRole="button"
               accessibilityLabel="Change target calendar"
             >
@@ -153,7 +149,7 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
                       { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
                       selected && { backgroundColor: theme.accentLight, borderColor: theme.accent, borderWidth: 2 },
                     ]}
-                    onPress={() => onSelectCompletedBehavior(opt.value)}
+                    onPress={() => handleSelectCompletedBehavior(opt.value)}
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>{opt.label}</Text>
@@ -224,11 +220,11 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
 
       <CalendarPickerModal
         visible={showCalendarPicker}
-        onClose={onCloseCalendarPicker}
+        onClose={handleCloseCalendarPicker}
         calendars={availableCalendars}
         selectedCalendarId={targetCalendar?.id}
-        onSelectCalendar={onSelectCalendar}
-        onCreateDedicatedCalendar={onCreateDedicatedCalendar}
+        onSelectCalendar={handleSelectCalendar}
+        onCreateDedicatedCalendar={handleCreateDedicatedCalendar}
       />
     </>
   );
