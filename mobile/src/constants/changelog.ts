@@ -11,7 +11,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [],
   },
   {
-    version: MOBILE_VERSION,
+    version: "v5.1.0",
     date: "2026-12-12",
     title: "What's new?",
     changes: [
