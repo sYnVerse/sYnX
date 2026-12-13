@@ -226,7 +226,6 @@ export function EditTaskModal({
     canEdit &&
     (!todo.reminderAt ||
       (canSetReminders && canEditReminderText(todo.reminderUserId, listOwnerId, currentUserId)));
-  const inputRef = useRef<HTMLInputElement>(null);
 
   // Format local string for input datetime-local
   const getDatetimeInputValue = (timestamp?: number) => {
@@ -672,7 +671,6 @@ export function EditTaskModal({
             </label>
             <input
               id="edit-task-text"
-              ref={inputRef}
               type="text"
               required
               value={text}

@@ -218,7 +218,9 @@ export function CreateTaskForm({
                 return;
               }
               if (e.key === "Enter") {
-                const batchAdd = e.shiftKey || e.ctrlKey || e.metaKey;
+                const batchAdd =
+                  (e.shiftKey || e.ctrlKey || e.metaKey) &&
+                  e.currentTarget.value.trim().length > 0;
                 if (keepFocusAfterCreateRef) {
                   keepFocusAfterCreateRef.current = batchAdd;
                 }
@@ -302,7 +304,12 @@ export function CreateTaskForm({
             type="submit"
             name="intent"
             value="create"
-            onClick={() => setNow(Date.now())}
+            onClick={() => {
+              if (keepFocusAfterCreateRef) {
+                keepFocusAfterCreateRef.current = false;
+              }
+              setNow(Date.now());
+            }}
             disabled={isCreating}
             className="rounded-xl bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:from-themeAccentFrom hover:to-themeAccentTo text-white font-semibold px-5 py-3 text-sm shadow-lg shadow-themeAccentFrom/10 hover:shadow-themeAccentFrom/25 transition-all duration-200 disabled:opacity-50 cursor-pointer active:scale-98 flex items-center justify-center min-w-[70px] grow sm:grow-0"
           >

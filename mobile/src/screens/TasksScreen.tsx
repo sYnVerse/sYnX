@@ -922,13 +922,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             ]}
             onPress={() => {
               triggerImpactHaptic();
-              setSearchVisible((prev) => {
-                if (prev) {
-                  setSearch("");
-                  Keyboard.dismiss();
-                }
-                return !prev;
-              });
+              if (searchVisible) {
+                setSearch("");
+                Keyboard.dismiss();
+              }
+              setSearchVisible(!searchVisible);
             }}
             accessibilityRole="button"
             accessibilityLabel="Search tasks"

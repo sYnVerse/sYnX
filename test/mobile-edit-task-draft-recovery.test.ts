@@ -86,6 +86,7 @@ const mocks = vi.hoisted(() => {
     ScrollView: "ScrollView",
     ActivityIndicator: "ActivityIndicator",
     Alert: { alert: vi.fn() },
+    Keyboard: { dismiss: vi.fn() },
   };
 
   return {

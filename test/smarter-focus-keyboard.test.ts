@@ -8,6 +8,7 @@ import tasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 describe("Issue #308 smarter field focus & keyboard dismissal", () => {
   it("web: EditTaskModal does not auto-focus the title input on open", () => {
     expect(editTaskModalSource).not.toMatch(/useEffect\(\s*\(\)\s*=>\s*\{\s*inputRef\.current\?\.focus\(\);\s*\},\s*\[todo\.id\]\s*\)/);
+    expect(editTaskModalSource).not.toContain("inputRef");
   });
 
   it("web: TodoPage blurs after plain submit and refocuses on Shift+Enter or Ctrl/Cmd+Enter", () => {
@@ -17,7 +18,7 @@ describe("Issue #308 smarter field focus & keyboard dismissal", () => {
     );
     expect(todoPageSource).toContain("keepFocusAfterCreateRef={keepFocusAfterCreateRef}");
     expect(createTaskFormSource).toMatch(
-      /e\.key === "Enter"[\s\S]*?const batchAdd = e\.shiftKey \|\| e\.ctrlKey \|\| e\.metaKey;[\s\S]*?keepFocusAfterCreateRef\.current = batchAdd;[\s\S]*?if \(batchAdd\)[\s\S]*?requestSubmit\(\)/
+      /e\.key === "Enter"[\s\S]*?const batchAdd =[\s\S]*?e\.shiftKey \|\| e\.ctrlKey \|\| e\.metaKey[\s\S]*?e\.currentTarget\.value\.trim\(\)\.length > 0;[\s\S]*?keepFocusAfterCreateRef\.current = batchAdd;[\s\S]*?if \(batchAdd\)[\s\S]*?requestSubmit\(\)/
     );
   });
 
@@ -31,6 +32,6 @@ describe("Issue #308 smarter field focus & keyboard dismissal", () => {
     expect(tasksScreenSource).toMatch(/placeholder="Search tasks\.\.\."[\s\S]*?autoFocus/);
     expect(tasksScreenSource).toContain('keyboardDismissMode="on-drag"');
     expect(tasksScreenSource).toContain('keyboardShouldPersistTaps="handled"');
-    expect(tasksScreenSource).toMatch(/setSearchVisible\(\(prev\)\s*=>\s*\{[\s\S]*?Keyboard\.dismiss\(\)/);
+    expect(tasksScreenSource).toMatch(/if \(searchVisible\)\s*\{\s*setSearch\(""\);\s*Keyboard\.dismiss\(\);\s*\}\s*setSearchVisible\(!searchVisible\);/);
   });
 });
