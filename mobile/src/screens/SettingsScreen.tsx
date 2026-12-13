@@ -189,6 +189,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
     return () => subscription.remove();
   }, [activeSection]);
 
+  // Reset any open section sub-view when leaving the Settings tab so returning opens on the hub.
+  useEffect(() => {
+    return () => setActiveSection(null);
+  }, []);
+
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydrated = useRef(false);
   const latestRemote = useRef({

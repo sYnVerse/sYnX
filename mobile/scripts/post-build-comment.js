@@ -384,6 +384,13 @@ function body(env = process.env, overrides = {}) {
     : null;
   const version = APP_VERSION ? `v${APP_VERSION}${APP_BUILD_VERSION ? ` (${APP_BUILD_VERSION})` : ""}` : "";
 
+  const failedLinks = [
+    buildId
+      ? `[Build logs](https://expo.dev/accounts/chris-tran/projects/synx/builds/${buildId})`
+      : null,
+    WORKFLOW_URL ? `[Workflow run](${WORKFLOW_URL})` : null,
+  ].filter(Boolean);
+
   const lines = ok
     ? [
         `### 📱 Android preview build ready ${version}`.trim(),
@@ -397,7 +404,7 @@ function body(env = process.env, overrides = {}) {
     : [
         `### ❌ Android preview build ${BUILD_STATUS || "failed"}`,
         "",
-        WORKFLOW_URL ? `[Workflow run](${WORKFLOW_URL})` : null,
+        failedLinks.length > 0 ? failedLinks.join(" · ") : null,
       ];
 
   if (runtimeVersion) {

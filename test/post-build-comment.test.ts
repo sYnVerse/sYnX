@@ -160,7 +160,7 @@ describe("post-build-comment script", () => {
       expect(output).toContain("Commit `fedcba0`");
     });
 
-    it("formats failed APK build comment with workflow run URL", () => {
+    it("formats failed APK build comment with build logs and workflow run URL", () => {
       const output = body({
         BUILD_ID: "bld-fail-123",
         BUILD_STATUS: "errored",
@@ -170,7 +170,7 @@ describe("post-build-comment script", () => {
       });
 
       expect(output).toContain("### ❌ Android preview build errored");
-      expect(output).not.toContain("[Build logs]");
+      expect(output).toContain("[Build logs](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-fail-123)");
       expect(output).toContain("[Workflow run](https://expo.dev/workflows/wf-fail)");
       expect(output).toContain("- Native Runtime Fingerprint: `fp-fail`");
       expect(output).toContain("Commit `aaaa111`");

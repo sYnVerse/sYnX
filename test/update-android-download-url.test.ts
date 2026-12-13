@@ -350,4 +350,26 @@ describe("update-android-download-url script", () => {
       resolveDownloadUrl({ BUILD_ID: "build-running", EXPO_TOKEN: "expo-token" }, unfinishedFetch as any)
     ).rejects.toThrow(/IN_PROGRESS/);
   });
+
+  it("stops R2 pagination when is_truncated is false even if a trailing cursor is present", async () => {
+    const listFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        result: [{ key: "synx/synx-5.1.0-build-1.apk", last_modified: "2026-12-12T00:00:00Z" }],
+        result_info: { is_truncated: false, cursor: "stale-trailing-cursor" },
+      }),
+      text: async () => "",
+    }));
+
+    const res = await pruneOldApksInR2({
+      accountId: "acct-1",
+      apiToken: "cf-token",
+      keepCount: 2,
+      fetchImpl: listFetch as any,
+    });
+
+    expect(listFetch).toHaveBeenCalledTimes(1);
+    expect(res.kept).toEqual(["synx/synx-5.1.0-build-1.apk"]);
+    expect(res.deleted).toEqual([]);
+  });
 });

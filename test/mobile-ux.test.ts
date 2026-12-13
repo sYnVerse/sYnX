@@ -796,5 +796,11 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
     expect(EditListModalSource).toContain("export const EditListModal");
     expect(ShareListModalSource).toContain("export const ShareListModal");
   });
+
+  it("SettingsScreen resets activeSection to null on unmount/tab blur", () => {
+    expect(SettingsScreenSource).toMatch(
+      /useEffect\(\(\)\s*=>\s*\{\s*return \(\)\s*=>\s*setActiveSection\(null\);\s*\},\s*\[\]\)/
+    );
+  });
 });
 
