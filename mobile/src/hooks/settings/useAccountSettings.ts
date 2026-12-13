@@ -158,9 +158,12 @@ export function useAccountSettings({
     onRegisterActions?.({ save: persistDisplayName, reset: resetDisplayName });
     return () => {
       onRegisterActions?.(null);
-      onDirtyChange?.(false);
     };
-  }, [onDirtyChange, onRegisterActions, persistDisplayName, resetDisplayName]);
+  }, [onRegisterActions, persistDisplayName, resetDisplayName]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const handleChangeDisplayName = useCallback((value: string) => {
     const next = value.slice(0, 64);

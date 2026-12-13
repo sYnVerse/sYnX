@@ -347,9 +347,12 @@ export function useNotificationsSettings({
     onRegisterActions?.({ save: persistChannels, reset: resetChannels });
     return () => {
       onRegisterActions?.(null);
-      onDirtyChange?.(false);
     };
-  }, [onDirtyChange, onRegisterActions, persistChannels, resetChannels]);
+  }, [onRegisterActions, persistChannels, resetChannels]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const pushStatusLabel = derivePushSettingsState({
     permission: pushStatus,
