@@ -184,16 +184,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     return subscribeUpdateState(setUpdateState);
   }, []);
 
-  // Android hardware back returns from any section sub-view to the Settings menu hub.
-  useEffect(() => {
-    if (activeSection === null) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      setActiveSection(null);
-      return true;
-    });
-    return () => subscription.remove();
-  }, [activeSection]);
-
   // Reset to the top-level Settings hub when the user re-taps the Settings tab.
   const [prevResetSignal, setPrevResetSignal] = useState(resetToHubSignal);
   if (prevResetSignal !== resetToHubSignal) {
@@ -508,6 +498,66 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       );
     }
   };
+
+  const requestReturnToHub = useCallback(() => {
+    const isDirty =
+      hydrated.current &&
+      (emailEnabled !== latestRemote.current.emailEnabled ||
+        smsEnabled !== latestRemote.current.smsEnabled ||
+        phoneNumber !== latestRemote.current.phoneNumber ||
+        phoneCarrier !== latestRemote.current.phoneCarrier ||
+        discordWebhookUrl !== latestRemote.current.discordWebhookUrl ||
+        displayName !== latestRemote.current.displayName);
+
+    if (!isDirty) {
+      setActiveSection(null);
+      return;
+    }
+
+    Alert.alert(
+      "Unsaved Settings",
+      "You have unsaved notification setting changes. Would you like to save or discard your changes?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: () => {
+            resetSettings();
+            setActiveSection(null);
+          },
+        },
+        {
+          text: "Save",
+          onPress: async () => {
+            const saved = await persistRemoteSettings();
+            if (saved) {
+              setActiveSection(null);
+            }
+          },
+        },
+      ]
+    );
+  }, [
+    emailEnabled,
+    smsEnabled,
+    phoneNumber,
+    phoneCarrier,
+    discordWebhookUrl,
+    displayName,
+    resetSettings,
+    persistRemoteSettings,
+  ]);
+
+  // Android hardware back returns from any section sub-view to the Settings menu hub.
+  useEffect(() => {
+    if (activeSection === null) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      requestReturnToHub();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [activeSection, requestReturnToHub]);
 
   useEffect(() => {
     if (onRegisterActions) {
@@ -862,7 +912,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             ]}
             onPress={() => {
               triggerImpact();
-              setActiveSection(null);
+              requestReturnToHub();
             }}
             accessibilityRole="button"
             accessibilityLabel="Back to Settings"

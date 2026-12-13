@@ -435,13 +435,7 @@ const MainAppContent: React.FC = () => {
     }
   };
 
-  const handleTabSwitch = (targetTab: TabType) => {
-    if (activeTab === targetTab) {
-      if (targetTab === "settings") {
-        setSettingsResetCount((c) => c + 1);
-      }
-      return;
-    }
+  const confirmUnsavedSettingsIfNeeded = (proceed: () => void) => {
     if (activeTab === "settings" && settingsDirty && settingsActions) {
       Alert.alert(
         "Unsaved Settings",
@@ -456,7 +450,7 @@ const MainAppContent: React.FC = () => {
             style: "destructive",
             onPress: () => {
               settingsActions.reset();
-              switchTabWithRefresh(targetTab);
+              proceed();
             },
           },
           {
@@ -464,15 +458,25 @@ const MainAppContent: React.FC = () => {
             onPress: async () => {
               const saved = await settingsActions.save();
               if (saved) {
-                switchTabWithRefresh(targetTab);
+                proceed();
               }
             },
           },
         ]
       );
     } else {
-      switchTabWithRefresh(targetTab);
+      proceed();
     }
+  };
+
+  const handleTabSwitch = (targetTab: TabType) => {
+    if (activeTab === targetTab) {
+      if (targetTab === "settings") {
+        confirmUnsavedSettingsIfNeeded(() => setSettingsResetCount((c) => c + 1));
+      }
+      return;
+    }
+    confirmUnsavedSettingsIfNeeded(() => switchTabWithRefresh(targetTab));
   };
 
   const recoverFromRemovedList = useCallback(
