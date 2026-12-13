@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
