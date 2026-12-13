@@ -1,8 +1,19 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.1.0";
+export const WEB_VERSION = "v7.1.1";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.1.1",
+    date: "2026-12-13",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Pressing Enter now submits the Create, Rename, and Edit Category list dialogs, submit buttons stay disabled when a list name is blank, and the chosen category tag is saved when creating a list.",
+      },
+    ],
+  },
   {
     version: "v7.1.0",
     date: "2026-12-12",
