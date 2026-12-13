@@ -17,6 +17,7 @@ export interface ListRowProps {
   viewMode: ListsViewMode;
   pickingPinnedList: boolean;
   showCompletedHint?: boolean;
+  unsavedDraftCount?: number;
   previewData?: ListPreviewTasksResult<TodoItem> | null;
   onPress: (item: TodoList) => void;
   onOpenActions: (item: TodoList) => void;
@@ -36,6 +37,7 @@ export const ListRow: React.FC<ListRowProps> = ({
   viewMode,
   pickingPinnedList,
   showCompletedHint = false,
+  unsavedDraftCount = 0,
   previewData,
   onPress,
   onOpenActions,
@@ -110,6 +112,30 @@ export const ListRow: React.FC<ListRowProps> = ({
             >
               {title}
             </Text>
+
+            {unsavedDraftCount > 0 && (
+              <View
+                style={[
+                  styles.doneBadge,
+                  {
+                    backgroundColor: "rgba(245, 158, 11, 0.18)",
+                    borderColor: "rgba(245, 158, 11, 0.35)",
+                  },
+                ]}
+                accessibilityLabel={
+                  unsavedDraftCount === 1
+                    ? "1 unsaved edit"
+                    : `${unsavedDraftCount} unsaved edits`
+                }
+              >
+                <Text
+                  style={[styles.doneBadgeText, { color: "#F59E0B" }]}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {unsavedDraftCount}
+                </Text>
+              </View>
+            )}
 
             {showCompletedHint && !item.isArchived && (
               <View

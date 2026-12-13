@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   RECOVERED_DRAFT_SCOPES_KEY,
   RECOVERED_DRAFT_TTL_MS,
+  countRecoveredDraftsByList,
   getRecoveredDraftScope,
   getRecoveredDraftStorageKey,
   isRecoveredDraftExpired,
@@ -117,6 +118,15 @@ export function loadRecoveredDrafts(
 ): Promise<Record<string, RecoveredTaskDraft>> {
   const scope = getRecoveredDraftScope({ isGuest: false, userId });
   return enqueueScopeOp(scope, () => readScopeMapUnsafe(scope, now));
+}
+
+export async function loadRecoveredDraftCountsByList(options?: {
+  userId?: string;
+  now?: number;
+}): Promise<Record<string, number>> {
+  const now = options?.now ?? Date.now();
+  const drafts = await loadRecoveredDrafts(options?.userId, now);
+  return countRecoveredDraftsByList(drafts, now);
 }
 
 export async function countNonExpiredRecoveredDrafts(options?: {

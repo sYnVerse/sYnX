@@ -34,6 +34,7 @@ interface SidebarProps {
   archiveSuggestionsEnabled?: boolean;
   onArchiveList?: (listId: string) => void;
   onUnarchiveList?: (listId: string) => void;
+  draftCountsByList?: Record<string, number>;
 }
 
 export function Sidebar({
@@ -58,6 +59,7 @@ export function Sidebar({
   archiveSuggestionsEnabled = true,
   onArchiveList,
   onUnarchiveList,
+  draftCountsByList,
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
@@ -89,6 +91,11 @@ export function Sidebar({
     const pendingForList = (pendingDeleteRequests as PendingDeleteRequest[]).filter(
       (r) => r.listId === list.id
     ).length;
+    const unsavedDraftCount = draftCountsByList?.[list.id] ?? 0;
+    const unsavedDraftLabel =
+      unsavedDraftCount === 1
+        ? "1 unsaved edit"
+        : `${unsavedDraftCount} unsaved edits`;
     const listPendingDelete = (pendingDeleteRequests as PendingDeleteRequest[]).some(
       (r) => r.listId === list.id && r.targetType === "list"
     );
@@ -124,6 +131,16 @@ export function Sidebar({
         </Link>
 
         <div className="flex items-center gap-1.5">
+          {unsavedDraftCount > 0 && (
+            <span
+              data-testid={`unsaved-draft-count-${list.id}`}
+              className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-300 shrink-0"
+              title={unsavedDraftLabel}
+              aria-label={unsavedDraftLabel}
+            >
+              {unsavedDraftCount}
+            </span>
+          )}
           {!isRowShared && (
             ownedPendingDeleteRequests ? (
               <Suspense fallback={null}>

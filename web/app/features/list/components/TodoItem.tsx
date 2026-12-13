@@ -6,11 +6,14 @@ import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   DEFAULT_TASK_SORT_MODE,
+  UNSAVED_EDIT_BADGE_LABEL,
   canMoveTaskInDirection,
   formatElapsedTimerLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
+  hasNonExpiredRecoveredDraftForTodo,
   splitCompletedTasks,
+  type RecoveredTaskDraft,
   type TaskCompletionStats,
   type TaskSortMode,
 } from "@synx/shared";
@@ -91,6 +94,8 @@ export interface TodoItemProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onReorderSubtasks?: (parentId: string, orderedIds: string[]) => void;
+  hasUnsavedDraft?: boolean;
+  recoveredDrafts?: Record<string, RecoveredTaskDraft>;
 }
 
 export function TodoItem({
@@ -118,6 +123,8 @@ export function TodoItem({
   onMoveUp,
   onMoveDown,
   onReorderSubtasks,
+  hasUnsavedDraft = false,
+  recoveredDrafts,
 }: TodoItemProps) {
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } = useContext(GuestContext);
   // A task's reminder text goes to the user who set the reminder, so guests or
@@ -601,6 +608,15 @@ export function TodoItem({
             isSubtask ? "pl-6 sm:pl-7" : "pl-7 sm:pl-8"
           }`}
         >
+        {hasUnsavedDraft && (
+          <span
+            data-testid={`unsaved-draft-badge-${todo.id}`}
+            className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-300 shrink-0"
+            title={UNSAVED_EDIT_BADGE_LABEL}
+          >
+            {UNSAVED_EDIT_BADGE_LABEL}
+          </span>
+        )}
         {rowBadges.map((badge) => {
           const badgeClassName =
             badge.kind === "priority" && badge.priority
@@ -855,6 +871,11 @@ export function TodoItem({
                 isSubtask={true}
                 parentCompleted={optimisticCompleted}
                 canEdit={canEdit}
+                hasUnsavedDraft={
+                  recoveredDrafts
+                    ? hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, sub.id)
+                    : false
+                }
                 onNotify={onNotify}
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
@@ -902,6 +923,11 @@ export function TodoItem({
                 isSubtask={true}
                 parentCompleted={optimisticCompleted}
                 canEdit={canEdit}
+                hasUnsavedDraft={
+                  recoveredDrafts
+                    ? hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, sub.id)
+                    : false
+                }
                 onNotify={onNotify}
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}

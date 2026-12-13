@@ -15,6 +15,7 @@ import {
   describeDeleteTarget,
   formatRescheduledToast,
   getCategoryTagEmoji,
+  hasNonExpiredRecoveredDraftForTodo,
   isListCompleted,
   isPresetCategory,
   getLocalTimeZone,
@@ -774,6 +775,7 @@ export default function TodoPage({
     handleSubmissionSettled,
     recoveredDraft,
     recoveredDrafts,
+    draftCountsByList,
     submitBatchSave,
     clearRecoveredDraft,
     notifyReopenedEditorClosed,
@@ -1131,6 +1133,7 @@ export default function TodoPage({
           archiveSuggestionsEnabled={archiveSuggestionsEnabled}
           onArchiveList={handleArchiveList}
           onUnarchiveList={handleUnarchiveList}
+          draftCountsByList={draftCountsByList}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -1500,6 +1503,8 @@ export default function TodoPage({
                       todo={todo}
                       subtasks={subtasksMap[todo.id] || []}
                       canEdit={canEdit}
+                      hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
+                      recoveredDrafts={recoveredDrafts}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onOpenSubtasksError={promptForOpenSubtasks}
@@ -1543,6 +1548,8 @@ export default function TodoPage({
                       todo={todo}
                       subtasks={subtasksMap[todo.id] || []}
                       canEdit={canEdit}
+                      hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
+                      recoveredDrafts={recoveredDrafts}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onOpenSubtasksError={promptForOpenSubtasks}

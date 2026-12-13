@@ -10,6 +10,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
+        text: "Tasks with unsaved edits now show an \"Unsaved edit\" marker, and sidebar lists show unsaved draft counts.",
+      },
+      {
+        type: "IMPR",
         text: "Adding a task now releases field focus after submit (hold Shift+Enter or Ctrl/Cmd+Enter to keep adding), and opening an existing task's edit dialog no longer auto-focuses the title.",
       },
     ],
