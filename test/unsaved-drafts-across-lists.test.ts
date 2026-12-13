@@ -10,6 +10,7 @@ import todoItemSource from "../web/app/features/list/components/TodoItem.tsx?raw
 import sidebarSource from "../web/app/features/list/components/Sidebar.tsx?raw";
 import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
 import listRowSource from "../mobile/src/components/ListRow.tsx?raw";
+import taskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 
 function makeDraft(
   overrides: Partial<RecoveredTaskDraft> & { todoId: string; listId: string }
@@ -72,14 +73,18 @@ describe("unsaved drafts across lists (#340)", () => {
     expect(UNSAVED_EDIT_BADGE_LABEL).toBe("Unsaved edit");
     expect(todoItemSource).toContain("hasUnsavedDraft");
     expect(todoItemSource).toContain("UNSAVED_EDIT_BADGE_LABEL");
+    expect(todoItemSource).toContain("text-amber-800 dark:text-amber-300");
+    expect(todoItemSource).toContain("onOpenDetails(todo)");
     expect(sidebarSource).toContain("draftCountsByList");
+    expect(sidebarSource).toContain("text-amber-800 dark:text-amber-300");
     expect(sidebarSource).toContain("unsaved edit");
   });
 
-  it("wires unsaved draft indicators into mobile TaskRow and ListRow", () => {
+  it("wires unsaved draft indicators into mobile TaskRow, ListRow, and TaskBreakdownModal", () => {
     expect(taskRowSource).toContain("hasUnsavedDraft");
     expect(taskRowSource).toContain("UNSAVED_EDIT_BADGE_LABEL");
     expect(listRowSource).toContain("unsavedDraftCount");
     expect(listRowSource).toContain("unsaved edit");
+    expect(taskBreakdownModalSource).toContain("UNSAVED_EDIT_BADGE_LABEL");
   });
 });

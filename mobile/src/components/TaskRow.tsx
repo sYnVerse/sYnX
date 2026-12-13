@@ -81,7 +81,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onOpenSubtasks,
   hasUnsavedDraft = false,
 }) => {
-  const { theme } = useTheme();
+  const { theme, resolvedMode } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
   const isOptimisticPending = isTempTodoId(item.id);
   const isDragEnabled = !isOptimisticPending && (canDragReorder || canDragPriority);
@@ -259,7 +259,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               ]}
               accessibilityLabel={UNSAVED_EDIT_BADGE_LABEL}
             >
-              <Text style={[styles.pillBadgeText, { color: "#F59E0B" }]}>
+              <Text
+                style={[
+                  styles.pillBadgeText,
+                  { color: resolvedMode === "dark" ? "#F59E0B" : "#B45309" },
+                ]}
+              >
                 {UNSAVED_EDIT_BADGE_LABEL}
               </Text>
             </View>

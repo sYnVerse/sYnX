@@ -42,7 +42,7 @@ export const ListRow: React.FC<ListRowProps> = ({
   onPress,
   onOpenActions,
 }) => {
-  const { theme } = useTheme();
+  const { theme, resolvedMode } = useTheme();
 
   const { emoji, title } = formatListRowTitleAndEmoji({
     name: item.name,
@@ -129,7 +129,10 @@ export const ListRow: React.FC<ListRowProps> = ({
                 }
               >
                 <Text
-                  style={[styles.doneBadgeText, { color: "#F59E0B" }]}
+                  style={[
+                    styles.doneBadgeText,
+                    { color: resolvedMode === "dark" ? "#F59E0B" : "#B45309" },
+                  ]}
                   maxFontSizeMultiplier={1.2}
                 >
                   {unsavedDraftCount}

@@ -134,7 +134,7 @@ export function Sidebar({
           {unsavedDraftCount > 0 && (
             <span
               data-testid={`unsaved-draft-count-${list.id}`}
-              className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-300 shrink-0"
+              className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0"
               title={unsavedDraftLabel}
               aria-label={unsavedDraftLabel}
             >

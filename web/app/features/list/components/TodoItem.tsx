@@ -609,13 +609,25 @@ export function TodoItem({
           }`}
         >
         {hasUnsavedDraft && (
-          <span
-            data-testid={`unsaved-draft-badge-${todo.id}`}
-            className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-300 shrink-0"
-            title={UNSAVED_EDIT_BADGE_LABEL}
-          >
-            {UNSAVED_EDIT_BADGE_LABEL}
-          </span>
+          onOpenDetails ? (
+            <button
+              type="button"
+              data-testid={`unsaved-draft-badge-${todo.id}`}
+              onClick={() => onOpenDetails(todo)}
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0 cursor-pointer hover:bg-amber-500/30 transition-colors"
+              title={UNSAVED_EDIT_BADGE_LABEL}
+            >
+              {UNSAVED_EDIT_BADGE_LABEL}
+            </button>
+          ) : (
+            <span
+              data-testid={`unsaved-draft-badge-${todo.id}`}
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0"
+              title={UNSAVED_EDIT_BADGE_LABEL}
+            >
+              {UNSAVED_EDIT_BADGE_LABEL}
+            </span>
+          )
         )}
         {rowBadges.map((badge) => {
           const badgeClassName =
