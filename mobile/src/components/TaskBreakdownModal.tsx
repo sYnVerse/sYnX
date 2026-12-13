@@ -16,7 +16,9 @@ import * as Haptics from "expo-haptics";
 import { X, Plus, Minus, Clock, Check, Pencil, GripVertical } from "lucide-react-native";
 import {
   TodoItem,
+  UNSAVED_EDIT_BADGE_LABEL,
   canDragTaskToReorder,
+  hasNonExpiredRecoveredDraftForTodo,
   isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
   sortTasks,
@@ -47,6 +49,7 @@ interface DraggableSubtaskRowProps {
   isDragging: boolean;
   isPending: boolean;
   isSlowPending: boolean;
+  hasUnsavedDraft?: boolean;
   onToggleCompleted: (subtask: TodoItem) => void;
   onEdit: () => void;
   onRemove: (id: string) => void;
@@ -64,6 +67,7 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
   isDragging,
   isPending,
   isSlowPending,
+  hasUnsavedDraft = false,
   onToggleCompleted,
   onEdit,
   onRemove,
@@ -177,6 +181,28 @@ const DraggableSubtaskRow: React.FC<DraggableSubtaskRowProps> = ({
               <Clock size={10} color={theme.accent} />
               <Text style={[styles.durationBadgeText, { color: theme.accent }]}>
                 {st.durationMinutes}m
+              </Text>
+            </View>
+          ) : null}
+          {hasUnsavedDraft ? (
+            <View
+              style={[
+                styles.durationBadge,
+                {
+                  backgroundColor: "rgba(245, 158, 11, 0.18)",
+                  borderColor: "rgba(245, 158, 11, 0.35)",
+                  borderWidth: 1,
+                },
+              ]}
+              accessibilityLabel={UNSAVED_EDIT_BADGE_LABEL}
+            >
+              <Text
+                style={[
+                  styles.durationBadgeText,
+                  { color: resolvedMode === "dark" ? "#F59E0B" : "#B45309" },
+                ]}
+              >
+                {UNSAVED_EDIT_BADGE_LABEL}
               </Text>
             </View>
           ) : null}
@@ -429,6 +455,9 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
         isDragging={draggingSubtaskId === st.id}
         isPending={isPendingId(st.id)}
         isSlowPending={isSlowPendingId(st.id)}
+        hasUnsavedDraft={
+          recoveredDrafts ? hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, st.id) : false
+        }
         onToggleCompleted={(target) => {
           if (!canEdit || isTempTodoId(target.id)) return;
           if (isParentCompleted && target.completed) {

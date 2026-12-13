@@ -16,6 +16,7 @@ export const USE_LATEST_LABEL = "Use latest";
 export const SIGN_OUT_CONFIRM_LABEL = "Sign out";
 export const SIGN_OUT_CANCEL_LABEL = "Cancel";
 export const SIGN_OUT_UNSAVED_TITLE = "Unsaved edits";
+export const UNSAVED_EDIT_BADGE_LABEL = "Unsaved edit";
 
 export function formatSignOutDraftWarning(count: number): string {
   const safeCount = Math.max(1, Math.floor(count));
@@ -567,4 +568,28 @@ export function isNotFoundErrorPayload(
   const obj = data as Record<string, unknown>;
   if (obj.status === 404) return true;
   return obj.code === "not_found" || obj.code === "NOT_FOUND";
+}
+
+export function countRecoveredDraftsByList(
+  drafts: Record<string, RecoveredTaskDraft>,
+  now: number = Date.now()
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const draft of Object.values(drafts)) {
+    if (!draft || !draft.listId || isRecoveredDraftExpired(draft, now, RECOVERED_DRAFT_TTL_MS)) {
+      continue;
+    }
+    counts[draft.listId] = (counts[draft.listId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function hasNonExpiredRecoveredDraftForTodo(
+  drafts: Record<string, RecoveredTaskDraft>,
+  todoId: string,
+  now: number = Date.now()
+): boolean {
+  const draft = drafts[todoId];
+  if (!draft) return false;
+  return !isRecoveredDraftExpired(draft, now, RECOVERED_DRAFT_TTL_MS);
 }

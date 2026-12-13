@@ -11,6 +11,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
+        text: "Tasks with unsaved edits now show an \"Unsaved edit\" badge, and the Lists screen shows per-list unsaved draft counts.",
+      },
+      {
+        type: "IMPR",
         text: "Settings now opens with a simpler menu hub, with your account easy to reach and each settings section grouped in its own view.",
       },
       {

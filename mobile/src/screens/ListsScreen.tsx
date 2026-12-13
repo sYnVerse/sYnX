@@ -44,6 +44,7 @@ import {
   clearDismissedArchivePromptForList,
   useArchivePreferences,
 } from "../services/archivePreferences";
+import { loadRecoveredDraftCountsByList } from "../services/recoveredDraftStorage";
 import { syncPinnedList } from "../services/widgetSync";
 import { useListMutations } from "../hooks/useListMutations";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
@@ -162,6 +163,26 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       return res.data.lists as TodoList[];
     },
   });
+
+  const [draftCountsByList, setDraftCountsByList] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    loadRecoveredDraftCountsByList({ userId: user?.userId })
+      .then((counts) => {
+        if (!cancelled) {
+          setDraftCountsByList(counts);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDraftCountsByList({});
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.userId, lists, archivedListsData]);
 
   const ownedLists = useMemo(
     () => (lists || []).filter((l) => l.isOwner !== false),
@@ -708,6 +729,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                   !section.archived &&
                   isListSummaryCompleted(effectiveItem)
                 }
+                unsavedDraftCount={draftCountsByList[item.id] ?? 0}
                 previewData={isActive ? activeListPreview : null}
                 onPress={(item) => {
                   if (pickingPinnedList) {

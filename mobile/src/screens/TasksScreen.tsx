@@ -27,6 +27,7 @@ import {
   canDragTaskToReorder,
   applyOptimisticTaskPriority,
   describeListActivityAction,
+  hasNonExpiredRecoveredDraftForTodo,
   isListCompleted,
   isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
@@ -1276,6 +1277,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 item={row.task}
                 canEdit={canEdit}
                 isOwner={isOwner}
+                hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, row.task.id)}
                 isPending={isPendingId(row.task.id) || isStartPendingId(row.task.id)}
                 isSlowPending={
                   isSlowPendingId(row.task.id) ||
