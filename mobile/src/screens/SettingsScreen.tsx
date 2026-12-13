@@ -6,6 +6,7 @@ import {
   ScrollView,
   Platform,
   Alert,
+  AppState,
   BackHandler,
   Image,
 } from "react-native";
@@ -202,9 +203,51 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     onDirtyChange?.(false);
   });
 
+  const refreshHubPermissionSummaries = useCallback(async () => {
+    try {
+      const status = await getPushPermissionStatus();
+      const stored = await hasStoredPushToken();
+      const userDisabled = await isPushDisabledByUser();
+      const derived = derivePushSettingsState({
+        permission: status,
+        hasStoredToken: stored,
+        userDisabled,
+      });
+      const channels = latestRemote.current;
+      setNotificationsSummary(
+        formatNotificationsSummary({
+          pushEnabled: derived.pushEnabled,
+          pushStatusLabel: derived.statusLabel,
+          emailEnabled: channels.emailEnabled,
+          smsEnabled: channels.smsEnabled,
+          discordWebhookUrl: channels.discordWebhookUrl,
+        })
+      );
+    } catch (e) {
+      console.error("Failed to read push state", e);
+    }
+
+    try {
+      const syncEnabled = await isCalendarSyncEnabled();
+      const permission = await checkCalendarPermissions();
+      const { isWarningVisible } = deriveCalendarSettingsState({
+        syncEnabled,
+        permissionGranted: permission.granted,
+      });
+      setCalendarWarningVisible(isWarningVisible);
+      if (syncEnabled && permission.granted) {
+        const target = await getTargetCalendar();
+        setIntegrationsSummary(`On · ${target?.title || "sYnX Tasks"}`);
+      } else {
+        setIntegrationsSummary(syncEnabled ? "On · sYnX Tasks" : "Off");
+      }
+    } catch (e) {
+      console.error("Failed to read calendar settings", e);
+    }
+  }, []);
+
   useEffect(() => {
     async function loadHubSettings() {
-      let loadedChannels: NotificationChannelsState = EMPTY_REMOTE_SETTINGS;
       try {
         const res = await apiClient.get("/api/v1/settings");
         if (res.data.settings) {
@@ -219,7 +262,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               : "",
           };
           latestRemote.current = loaded;
-          loadedChannels = {
+          const loadedChannels: NotificationChannelsState = {
             emailEnabled: loaded.emailEnabled,
             smsEnabled: loaded.smsEnabled,
             phoneNumber: loaded.phoneNumber,
@@ -264,48 +307,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         console.error("Failed to load settings", e);
       }
 
-      try {
-        const status = await getPushPermissionStatus();
-        const stored = await hasStoredPushToken();
-        const userDisabled = await isPushDisabledByUser();
-        const derived = derivePushSettingsState({
-          permission: status,
-          hasStoredToken: stored,
-          userDisabled,
-        });
-        setNotificationsSummary(
-          formatNotificationsSummary({
-            pushEnabled: derived.pushEnabled,
-            pushStatusLabel: derived.statusLabel,
-            emailEnabled: loadedChannels.emailEnabled,
-            smsEnabled: loadedChannels.smsEnabled,
-            discordWebhookUrl: loadedChannels.discordWebhookUrl,
-          })
-        );
-      } catch (e) {
-        console.error("Failed to read push state", e);
-      }
-
-      try {
-        const syncEnabled = await isCalendarSyncEnabled();
-        const permission = await checkCalendarPermissions();
-        const { isWarningVisible } = deriveCalendarSettingsState({
-          syncEnabled,
-          permissionGranted: permission.granted,
-        });
-        setCalendarWarningVisible(isWarningVisible);
-        if (syncEnabled && permission.granted) {
-          const target = await getTargetCalendar();
-          setIntegrationsSummary(`On · ${target?.title || "sYnX Tasks"}`);
-        } else {
-          setIntegrationsSummary(syncEnabled ? "On · sYnX Tasks" : "Off");
-        }
-      } catch (e) {
-        console.error("Failed to read calendar settings", e);
-      }
+      await refreshHubPermissionSummaries();
     }
     void loadHubSettings();
-  }, [user?.userId]);
+  }, [refreshHubPermissionSummaries, user?.userId]);
+
+  useEffect(() => {
+    if (activeSection !== null) return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void refreshHubPermissionSummaries();
+      }
+    });
+    return () => subscription.remove();
+  }, [activeSection, refreshHubPermissionSummaries]);
 
   useEffect(() => {
     return subscribeCalendarSyncEnabled((enabled) => {

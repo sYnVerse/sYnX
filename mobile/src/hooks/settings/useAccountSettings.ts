@@ -140,7 +140,7 @@ export function useAccountSettings({
 
   useEffect(() => {
     if (!hydrated.current) return;
-    const dirty = displayName !== latestSavedDisplayName.current;
+    const dirty = displayName.trim() !== latestSavedDisplayName.current;
     onDirtyChange?.(dirty);
     if (!dirty) return;
 
@@ -158,17 +158,14 @@ export function useAccountSettings({
     onRegisterActions?.({ save: persistDisplayName, reset: resetDisplayName });
     return () => {
       onRegisterActions?.(null);
+      onDirtyChange?.(false);
     };
-  }, [onRegisterActions, persistDisplayName, resetDisplayName]);
+  }, [onDirtyChange, onRegisterActions, persistDisplayName, resetDisplayName]);
 
-  const handleChangeDisplayName = useCallback(
-    (value: string) => {
-      const next = value.slice(0, 64);
-      setDisplayName(next);
-      onDisplayNameChange?.(next);
-    },
-    [onDisplayNameChange]
-  );
+  const handleChangeDisplayName = useCallback((value: string) => {
+    const next = value.slice(0, 64);
+    setDisplayName(next);
+  }, []);
 
   const handleSuggestion = useCallback(
     async (accept: boolean) => {

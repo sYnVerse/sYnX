@@ -80,6 +80,7 @@ export function useNotificationsSettings({
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushPermissionStatus>("undetermined");
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushHydrated, setPushHydrated] = useState(false);
 
   const [customSnoozeInput, setCustomSnoozeInput] = useState(() =>
     (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(snoozeMinutes)
@@ -146,6 +147,10 @@ export function useNotificationsSettings({
       } catch (e) {
         if (!cancelled) {
           console.error("Failed to read push state", e);
+        }
+      } finally {
+        if (!cancelled) {
+          setPushHydrated(true);
         }
       }
     }
@@ -342,8 +347,9 @@ export function useNotificationsSettings({
     onRegisterActions?.({ save: persistChannels, reset: resetChannels });
     return () => {
       onRegisterActions?.(null);
+      onDirtyChange?.(false);
     };
-  }, [onRegisterActions, persistChannels, resetChannels]);
+  }, [onDirtyChange, onRegisterActions, persistChannels, resetChannels]);
 
   const pushStatusLabel = derivePushSettingsState({
     permission: pushStatus,
@@ -352,6 +358,7 @@ export function useNotificationsSettings({
   }).statusLabel;
 
   useEffect(() => {
+    if (!pushHydrated) return;
     onSummaryChange?.(
       formatNotificationsSummary({
         pushEnabled,
@@ -366,6 +373,7 @@ export function useNotificationsSettings({
     emailEnabled,
     onSummaryChange,
     pushEnabled,
+    pushHydrated,
     pushStatusLabel,
     smsEnabled,
   ]);

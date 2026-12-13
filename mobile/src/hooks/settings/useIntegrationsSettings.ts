@@ -49,7 +49,7 @@ export function useIntegrationsSettings({
   // Set when the user leaves for system settings to grant calendar access, so sync turns on
   // automatically once they come back with access granted.
   const pendingCalendarEnable = useRef(false);
-  const hydrated = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,7 +75,7 @@ export function useIntegrationsSettings({
         console.error("Failed to read calendar settings", e);
       } finally {
         if (!cancelled) {
-          hydrated.current = true;
+          setHydrated(true);
         }
       }
     }
@@ -288,10 +288,10 @@ export function useIntegrationsSettings({
   });
 
   useEffect(() => {
-    if (!hydrated.current) return;
+    if (!hydrated) return;
     const summary = calendarSync ? `On · ${targetCalendar?.title || "sYnX Tasks"}` : "Off";
     onSummaryChange?.(summary, calendarWarningVisible);
-  }, [calendarSync, calendarWarningVisible, onSummaryChange, targetCalendar]);
+  }, [calendarSync, calendarWarningVisible, hydrated, onSummaryChange, targetCalendar]);
 
   return {
     calendarSync,
