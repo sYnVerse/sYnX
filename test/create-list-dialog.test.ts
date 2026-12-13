@@ -69,6 +69,8 @@ import { ListDialogs } from "../web/app/features/list/components/ListDialogs";
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
 import { handleCreateList } from "../web/app/features/list/actions/lists.server";
 
+import { WebModal } from "~/components/WebModal";
+
 function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
   const results: VNode[] = [];
   if (!node || typeof node !== "object") return results;
@@ -77,6 +79,9 @@ function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
     return results;
   }
   const vnode = node as VNode;
+  if (vnode.type === WebModal && !vnode.props.open) {
+    return results;
+  }
   if (predicate(vnode)) results.push(vnode);
   if (vnode.props && "children" in vnode.props) {
     results.push(...findNodes(vnode.props.children, predicate));
@@ -179,10 +184,17 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
 
     expect(submitButtons).toHaveLength(1);
     expect(nodeText(submitButtons[0]).trim()).toBe("Create List");
+    expect(submitButtons[0].props.disabled).toBe(false);
+    expect(submitButtons[0].props.className).toContain("disabled:opacity-50");
+    expect(submitButtons[0].props.className).toContain("disabled:cursor-not-allowed");
     expect(nonSubmitButtons.length).toBeGreaterThan(1);
     for (const btn of nonSubmitButtons) {
       expect(btn.props.type).toBe("button");
     }
+
+    const blankTree = ListDialogs(makeListDialogsProps({ newListInput: "   " }));
+    const [blankSubmit] = findNodes(blankTree, (n) => n.type === "button" && n.props.type === "submit");
+    expect(blankSubmit.props.disabled).toBe(true);
   });
 
   it("submits via form onSubmit with preset or custom category and ignores blank list names", () => {
@@ -234,6 +246,138 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
       { method: "post" }
     );
     expect(signedInProps.setIsCreateListOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("Rename List dialog uses <form onSubmit>, disables Save Changes when blank, and submits trimmed name", () => {
+    const blankProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      listToRename: { id: "list-1", name: "Old Name" },
+      renameInput: "   ",
+    });
+    const blankTree = ListDialogs(blankProps);
+    const blankForms = findNodes(blankTree, (n) => n.type === "form");
+    expect(blankForms).toHaveLength(1);
+
+    const blankForm = blankForms[0];
+    const renameButtons = findNodes(blankForm, (n) => n.type === "button");
+    const saveButtons = renameButtons.filter((b) => b.props.type === "submit");
+    const cancelButtons = renameButtons.filter((b) => b.props.type === "button");
+    expect(saveButtons).toHaveLength(1);
+    expect(nodeText(saveButtons[0]).trim()).toBe("Save Changes");
+    expect(saveButtons[0].props.disabled).toBe(true);
+    expect(saveButtons[0].props.className).toContain("disabled:opacity-50");
+    expect(saveButtons[0].props.className).toContain("disabled:cursor-not-allowed");
+    expect(cancelButtons).toHaveLength(1);
+
+    const preventDefault = vi.fn();
+    blankForm.props.onSubmit({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(blankProps.handleGuestAction).not.toHaveBeenCalled();
+    expect(blankProps.listFetcher.submit).not.toHaveBeenCalled();
+    expect(blankProps.setListToRename).not.toHaveBeenCalled();
+
+    const guestProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      isLoggedIn: false,
+      isSharedServerList: false,
+      listToRename: { id: "list-1", name: "Old Name" },
+      renameInput: "  New Guest Name  ",
+    });
+    const guestTree = ListDialogs(guestProps);
+    const [guestForm] = findNodes(guestTree, (n) => n.type === "form");
+    const [guestSaveBtn] = findNodes(guestForm, (n) => n.type === "button" && n.props.type === "submit");
+    expect(guestSaveBtn.props.disabled).toBe(false);
+
+    guestForm.props.onSubmit({ preventDefault: vi.fn() });
+    expect(guestProps.handleGuestAction).toHaveBeenCalledWith("renameList", {
+      listId: "list-1",
+      newName: "New Guest Name",
+    });
+    expect(guestProps.setListToRename).toHaveBeenCalledWith(null);
+
+    const signedInProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      isLoggedIn: true,
+      listToRename: { id: "list-2", name: "Old Name" },
+      renameInput: "  New Server Name  ",
+    });
+    const signedInTree = ListDialogs(signedInProps);
+    const [signedInForm] = findNodes(signedInTree, (n) => n.type === "form");
+    signedInForm.props.onSubmit({ preventDefault: vi.fn() });
+    expect(signedInProps.listFetcher.submit).toHaveBeenCalledWith(
+      { intent: "renameList", listId: "list-2", newName: "New Server Name" },
+      { method: "post" }
+    );
+    expect(signedInProps.setListToRename).toHaveBeenCalledWith(null);
+  });
+
+  it("Edit List Category dialog uses <form onSubmit> with type='submit' on Save Category and submits preset, custom, or empty", () => {
+    const emptyProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      isLoggedIn: false,
+      listToEditCategory: { id: "list-1", name: "Tasks", category: "Work" },
+      editCategorySelection: "",
+      editCustomCategoryInput: "",
+    });
+    const emptyTree = ListDialogs(emptyProps);
+    const forms = findNodes(emptyTree, (n) => n.type === "form");
+    expect(forms).toHaveLength(1);
+
+    const form = forms[0];
+    const buttons = findNodes(form, (n) => n.type === "button");
+    const submitButtons = buttons.filter((b) => b.props.type === "submit");
+    const nonSubmitButtons = buttons.filter((b) => b.props.type !== "submit");
+    expect(submitButtons).toHaveLength(1);
+    expect(nodeText(submitButtons[0]).trim()).toBe("Save Category");
+    expect(submitButtons[0].props.disabled).toBeUndefined();
+    expect(nonSubmitButtons.length).toBeGreaterThan(1);
+    for (const btn of nonSubmitButtons) {
+      expect(btn.props.type).toBe("button");
+    }
+
+    const preventDefault = vi.fn();
+    form.props.onSubmit({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(emptyProps.handleGuestAction).toHaveBeenCalledWith("updateListCategory", {
+      id: "list-1",
+      category: "",
+    });
+    expect(emptyProps.setListToEditCategory).toHaveBeenCalledWith(null);
+
+    const customProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      isLoggedIn: false,
+      listToEditCategory: { id: "list-1", name: "Tasks", category: null },
+      editCategorySelection: "Custom",
+      editCustomCategoryInput: "  Special Project  ",
+    });
+    const customTree = ListDialogs(customProps);
+    const [customForm] = findNodes(customTree, (n) => n.type === "form");
+    expect(
+      findNodes(customForm, (n) => n.type === "input" && n.props.id === "edit-list-custom-category")
+    ).toHaveLength(1);
+    customForm.props.onSubmit({ preventDefault: vi.fn() });
+    expect(customProps.handleGuestAction).toHaveBeenCalledWith("updateListCategory", {
+      id: "list-1",
+      category: "Special Project",
+    });
+    expect(customProps.setListToEditCategory).toHaveBeenCalledWith(null);
+
+    const signedInProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      isLoggedIn: true,
+      listToEditCategory: { id: "list-2", name: "Tasks", category: null },
+      editCategorySelection: "Work",
+      editCustomCategoryInput: "",
+    });
+    const signedInTree = ListDialogs(signedInProps);
+    const [signedInForm] = findNodes(signedInTree, (n) => n.type === "form");
+    signedInForm.props.onSubmit({ preventDefault: vi.fn() });
+    expect(signedInProps.listFetcher.submit).toHaveBeenCalledWith(
+      { intent: "updateListCategory", listId: "list-2", category: "Work" },
+      { method: "post" }
+    );
+    expect(signedInProps.setListToEditCategory).toHaveBeenCalledWith(null);
   });
 
   it("guest createList preserves preset and custom category and omits empty category", () => {

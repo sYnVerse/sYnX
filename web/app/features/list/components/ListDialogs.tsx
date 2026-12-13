@@ -174,6 +174,43 @@ export function ListDialogs({
     }
   };
 
+  const handleRenameListSubmit = () => {
+    const trimmedName = renameInput.trim();
+    if (!listToRename || !trimmedName) return;
+
+    if (!isLoggedIn && !isSharedServerList) {
+      handleGuestAction("renameList", { listId: listToRename.id, newName: trimmedName });
+    } else {
+      listFetcher.submit(
+        { intent: "renameList", listId: listToRename.id, newName: trimmedName },
+        { method: "post" }
+      );
+    }
+    setListToRename(null);
+  };
+
+  const handleEditCategorySubmit = () => {
+    if (!listToEditCategory) return;
+
+    const finalCategory = resolveCategoryValue(editCategorySelection, editCustomCategoryInput);
+    if (!isLoggedIn) {
+      handleGuestAction("updateListCategory", {
+        id: listToEditCategory.id,
+        category: finalCategory,
+      });
+    } else {
+      listFetcher.submit(
+        {
+          intent: "updateListCategory",
+          listId: listToEditCategory.id,
+          category: finalCategory,
+        },
+        { method: "post" }
+      );
+    }
+    setListToEditCategory(null);
+  };
+
   return (
     <>
       {/* ── Unsaved Settings Prompt Modal (explicit choice) ── */}
@@ -234,58 +271,38 @@ export function ListDialogs({
         panelClassName="max-w-sm w-full p-6"
       >
         <h3 className="text-base font-bold text-slate-200 mb-3 font-display">Rename List</h3>
-        <input
-          ref={renameListInputRef}
-          type="text"
-          value={renameInput}
-          maxLength={MAX_LIST_NAME_LENGTH}
-          onChange={(e) => setRenameInput(e.target.value)}
-          className="w-full text-sm rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-3.5 py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition-all duration-200 mb-5"
-          placeholder="Enter new list name..."
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              if (renameInput.trim()) {
-                if (!isLoggedIn && !isSharedServerList) {
-                  handleGuestAction("renameList", { listId: listToRename!.id, newName: renameInput.trim() });
-                } else {
-                  listFetcher.submit(
-                    { intent: "renameList", listId: listToRename!.id, newName: renameInput.trim() },
-                    { method: "post" }
-                  );
-                }
-              }
-              setListToRename(null);
-            }
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleRenameListSubmit();
           }}
-        />
-        <div className="flex gap-2.5 justify-end">
-          <button
-            type="button"
-            onClick={requestCloseRename}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.05] rounded-xl transition-all duration-200"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (renameInput.trim() && listToRename) {
-                if (!isLoggedIn && !isSharedServerList) {
-                  handleGuestAction("renameList", { listId: listToRename.id, newName: renameInput.trim() });
-                } else {
-                  listFetcher.submit(
-                    { intent: "renameList", listId: listToRename.id, newName: renameInput.trim() },
-                    { method: "post" }
-                  );
-                }
-              }
-              setListToRename(null);
-            }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl shadow-lg transition-all duration-200"
-          >
-            Save Changes
-          </button>
-        </div>
+        >
+          <input
+            ref={renameListInputRef}
+            type="text"
+            value={renameInput}
+            maxLength={MAX_LIST_NAME_LENGTH}
+            onChange={(e) => setRenameInput(e.target.value)}
+            className="w-full text-sm rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-3.5 py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition-all duration-200 mb-5"
+            placeholder="Enter new list name..."
+          />
+          <div className="flex gap-2.5 justify-end">
+            <button
+              type="button"
+              onClick={requestCloseRename}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.05] rounded-xl transition-all duration-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!renameInput.trim()}
+              className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl shadow-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Save Changes
+            </button>
+          </div>
+        </form>
       </WebModal>
 
       <UnsavedChangesModal
@@ -445,7 +462,8 @@ export function ListDialogs({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl shadow-lg transition-all duration-200"
+              disabled={!newListInput.trim()}
+              className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl shadow-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Create List
             </button>
@@ -476,88 +494,72 @@ export function ListDialogs({
           Set or update the category tag for &quot;{listToEditCategory?.name}&quot;
         </p>
 
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          <button
-            type="button"
-            onClick={() => setEditCategorySelection("")}
-            className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
-              !editCategorySelection
-                ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
-                : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            🚫 None
-          </button>
-          {PRESET_CATEGORIES.map(({ name, emoji }) => (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleEditCategorySubmit();
+          }}
+        >
+          <div className="flex flex-wrap gap-1.5 mb-4">
             <button
-              key={name}
               type="button"
-              onClick={() => setEditCategorySelection((curr) => (curr === name ? "" : name))}
+              onClick={() => setEditCategorySelection("")}
               className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
-                editCategorySelection === name
+                !editCategorySelection
                   ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
                   : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
               }`}
             >
-              {emoji} {name}
+              🚫 None
             </button>
-          ))}
-        </div>
-
-        {editCategorySelection === "Custom" && (
-          <div className="mb-4">
-            <label htmlFor="edit-list-custom-category" className="block text-xs font-semibold text-slate-400 mb-1">Custom Category Name</label>
-            <input
-              id="edit-list-custom-category"
-              ref={editCategoryInputRef}
-              type="text"
-              value={editCustomCategoryInput}
-              maxLength={MAX_CATEGORY_LENGTH}
-              onChange={(e) => setEditCustomCategoryInput(e.target.value)}
-              className="w-full text-sm rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-3.5 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
-              placeholder="e.g. Special Project..."
-            />
+            {PRESET_CATEGORIES.map(({ name, emoji }) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setEditCategorySelection((curr) => (curr === name ? "" : name))}
+                className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
+                  editCategorySelection === name
+                    ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
+                    : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {emoji} {name}
+              </button>
+            ))}
           </div>
-        )}
 
-        <div className="flex gap-2.5 justify-end mt-2">
-          <button
-            type="button"
-            onClick={requestCloseEditCategory}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.05] rounded-xl transition-all duration-200"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!listToEditCategory) return;
-              const finalCategory = resolveCategoryValue(
-                editCategorySelection,
-                editCustomCategoryInput
-              );
-              if (!isLoggedIn) {
-                handleGuestAction("updateListCategory", {
-                  id: listToEditCategory.id,
-                  category: finalCategory,
-                });
-              } else {
-                listFetcher.submit(
-                  {
-                    intent: "updateListCategory",
-                    listId: listToEditCategory.id,
-                    category: finalCategory,
-                  },
-                  { method: "post" }
-                );
-              }
-              setListToEditCategory(null);
-            }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl shadow-lg transition-all duration-200"
-          >
-            Save Category
-          </button>
-        </div>
+          {editCategorySelection === "Custom" && (
+            <div className="mb-4">
+              <label htmlFor="edit-list-custom-category" className="block text-xs font-semibold text-slate-400 mb-1">Custom Category Name</label>
+              <input
+                id="edit-list-custom-category"
+                ref={editCategoryInputRef}
+                type="text"
+                value={editCustomCategoryInput}
+                maxLength={MAX_CATEGORY_LENGTH}
+                onChange={(e) => setEditCustomCategoryInput(e.target.value)}
+                className="w-full text-sm rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-3.5 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+                placeholder="e.g. Special Project..."
+              />
+            </div>
+          )}
+
+          <div className="flex gap-2.5 justify-end mt-2">
+            <button
+              type="button"
+              onClick={requestCloseEditCategory}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.05] rounded-xl transition-all duration-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl shadow-lg transition-all duration-200"
+            >
+              Save Category
+            </button>
+          </div>
+        </form>
       </WebModal>
 
       <UnsavedChangesModal
