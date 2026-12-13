@@ -27,7 +27,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       },
       {
         type: "IMPR",
-        text: "Completing a reminder with open subtasks now lets you choose Complete all, Parent only, or Cancel directly from the notification without opening the app.",
+        text: "Completing a reminder with open subtasks now lets you choose Complete all, Keep subtasks, or Cancel directly from the notification without opening the app.",
       },
     ],
   },

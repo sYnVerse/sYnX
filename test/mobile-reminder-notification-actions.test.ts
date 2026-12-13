@@ -276,7 +276,7 @@ describe("mobile reminder notification Complete & Snooze actions (#110)", () => 
         },
         {
           identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
-          buttonTitle: "Parent only",
+          buttonTitle: "Keep subtasks",
           options: { opensAppToForeground: false, isAuthenticationRequired: false },
         },
         {
@@ -1559,6 +1559,27 @@ describe("reminder Complete on a task with open subtasks asks in the app first (
           subtaskAction: "complete",
           source: "notification",
         })
+      );
+    });
+
+    it("invalidates cached todos without queueing an outbox op on non-retry errors (e.g. 403)", async () => {
+      const qc = new QueryClient();
+      qc.setQueryData<TodoItem[]>(["todos", "list-1"], [parent]);
+      const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+      mocks.client.apiClient.post.mockRejectedValueOnce({ response: { status: 403 } });
+
+      const handled = await handleReminderNotificationAction(
+        makeSubtaskPromptActionEvent(REMINDER_ACTION_COMPLETE_ALL, 1_700_300_006_000),
+        qc
+      );
+
+      expect(handled).toBe(true);
+      expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(false);
+      expect(invalidateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ["todos", "list-1"] })
+      );
+      expect(invalidateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ["active_list_todos_preview", "list-1"] })
       );
     });
 

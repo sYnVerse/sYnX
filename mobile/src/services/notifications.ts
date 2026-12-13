@@ -126,7 +126,7 @@ export async function ensureReminderNotificationCategory(): Promise<void> {
     },
     {
       identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
-      buttonTitle: "Parent only",
+      buttonTitle: "Keep subtasks",
       options: {
         opensAppToForeground: false,
         isAuthenticationRequired: false,
@@ -968,6 +968,15 @@ export async function handleReminderNotificationAction(
             ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
           })
         );
+      } else if (!accountAuth.isNonActiveAccount && scopedQueryClient && effectiveListId) {
+        scopedQueryClient.invalidateQueries({
+          queryKey: ["todos", effectiveListId],
+          refetchType: "all",
+        });
+        scopedQueryClient.invalidateQueries({
+          queryKey: ["active_list_todos_preview", effectiveListId],
+          refetchType: "all",
+        });
       }
     }
     return true;
