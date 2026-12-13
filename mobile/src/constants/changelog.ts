@@ -25,6 +25,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Editing an existing task no longer auto-opens the keyboard, and scrolling lists or task editors now dismisses the keyboard smoothly.",
       },
+      {
+        type: "IMPR",
+        text: "Completing a reminder with open subtasks now lets you choose Complete all, Keep subtasks, or Cancel directly from the notification without opening the app.",
+      },
     ],
   },
   {
