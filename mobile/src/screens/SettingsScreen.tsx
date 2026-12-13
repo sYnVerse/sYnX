@@ -124,9 +124,14 @@ const THEME_SUMMARY_LABELS: Record<ThemeMode, string> = {
 interface SettingsScreenProps {
   onDirtyChange?: (isDirty: boolean) => void;
   onRegisterActions?: (actions: { save: () => Promise<boolean>; reset: () => void } | null) => void;
+  resetToHubSignal?: number;
 }
 
-export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, onRegisterActions }) => {
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({
+  onDirtyChange,
+  onRegisterActions,
+  resetToHubSignal,
+}) => {
   const { logout, logoutAll, user } = useAuth();
   const { theme, themeMode, hapticsEnabled } = useTheme();
   const { appDefault: taskSortMode } = useTaskSortPreferences();
@@ -189,10 +194,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onDirtyChange, o
     return () => subscription.remove();
   }, [activeSection]);
 
-  // Reset any open section sub-view when leaving the Settings tab so returning opens on the hub.
-  useEffect(() => {
-    return () => setActiveSection(null);
-  }, []);
+  // Reset to the top-level Settings hub when the user re-taps the Settings tab.
+  const [prevResetSignal, setPrevResetSignal] = useState(resetToHubSignal);
+  if (prevResetSignal !== resetToHubSignal) {
+    setPrevResetSignal(resetToHubSignal);
+    if (resetToHubSignal) setActiveSection(null);
+  }
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydrated = useRef(false);

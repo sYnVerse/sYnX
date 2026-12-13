@@ -797,9 +797,10 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
     expect(ShareListModalSource).toContain("export const ShareListModal");
   });
 
-  it("SettingsScreen resets activeSection to null on unmount/tab blur", () => {
+  it("SettingsScreen resets activeSection to null when resetToHubSignal increments", () => {
+    expect(SettingsScreenSource).toContain("resetToHubSignal?: number;");
     expect(SettingsScreenSource).toMatch(
-      /useEffect\(\(\)\s*=>\s*\{\s*return \(\)\s*=>\s*setActiveSection\(null\);\s*\},\s*\[\]\)/
+      /prevResetSignal !== resetToHubSignal[\s\S]*?if \(resetToHubSignal\) setActiveSection\(null\);/
     );
   });
 });

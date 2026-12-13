@@ -97,6 +97,7 @@ const MainAppContent: React.FC = () => {
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
+  const [settingsResetCount, setSettingsResetCount] = useState(0);
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState);
   const [appOpenSeq, setAppOpenSeq] = useState(1);
@@ -435,7 +436,12 @@ const MainAppContent: React.FC = () => {
   };
 
   const handleTabSwitch = (targetTab: TabType) => {
-    if (activeTab === targetTab) return;
+    if (activeTab === targetTab) {
+      if (targetTab === "settings") {
+        setSettingsResetCount((c) => c + 1);
+      }
+      return;
+    }
     if (activeTab === "settings" && settingsDirty && settingsActions) {
       Alert.alert(
         "Unsaved Settings",
@@ -1003,6 +1009,7 @@ const MainAppContent: React.FC = () => {
             <SettingsScreen
               onDirtyChange={setSettingsDirty}
               onRegisterActions={setSettingsActions}
+              resetToHubSignal={settingsResetCount}
             />
           )}
         </ScreenContainer>
