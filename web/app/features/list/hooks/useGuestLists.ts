@@ -326,12 +326,14 @@ export function useGuestLists({
         break;
       }
       case "createList": {
+        const trimmedCategory = payload.category?.trim();
         const newList: GuestList = {
           id: payload.id || crypto.randomUUID(),
           name: payload.name || "My Tasks",
           owner_id: userId,
           created_at: Date.now(),
           share_mode: "private",
+          ...(trimmedCategory ? { category: trimmedCategory } : {}),
           todos: [],
         };
         updatedLists = [...prevLists, newList];

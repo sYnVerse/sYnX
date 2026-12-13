@@ -16,6 +16,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Adding a task now releases field focus after submit (hold Shift+Enter or Ctrl/Cmd+Enter to keep adding), and opening an existing task's edit dialog no longer auto-focuses the title.",
       },
+      {
+        type: "FIX",
+        text: "Pressing Enter in the Create List dialog now submits the form, and the chosen category tag is saved when creating a list.",
+      },
     ],
   },
   {
