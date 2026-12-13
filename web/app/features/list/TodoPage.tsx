@@ -15,6 +15,7 @@ import {
   describeDeleteTarget,
   formatRescheduledToast,
   getCategoryTagEmoji,
+  hasNonExpiredRecoveredDraftForTodo,
   isListCompleted,
   isPresetCategory,
   getLocalTimeZone,
@@ -543,19 +544,26 @@ export default function TodoPage({
   // Sync to-do create fetcher
   const isCreating = createFetcher.state !== "idle";
   const prevIsCreating = useRef(isCreating);
+  const keepFocusAfterCreateRef = useRef(false);
   useEffect(() => {
     if (prevIsCreating.current && !isCreating) {
       if (inputRef.current) inputRef.current.value = "";
-      // Only return focus to the main create input if the user hasn't moved
-      // focus elsewhere (e.g., into an inline subtask composer while creating).
-      const activeEl = document.activeElement;
-      const shouldRefocus =
-        !activeEl ||
-        activeEl === document.body ||
-        activeEl === inputRef.current ||
-        Boolean(inputRef.current?.form?.contains(activeEl));
-      if (shouldRefocus) {
-        inputRef.current?.focus();
+      const shouldKeepFocus = keepFocusAfterCreateRef.current;
+      keepFocusAfterCreateRef.current = false;
+      if (shouldKeepFocus) {
+        // Only return focus to the main create input if the user hasn't moved
+        // focus elsewhere (e.g., into an inline subtask composer while creating).
+        const activeEl = document.activeElement;
+        const shouldRefocus =
+          !activeEl ||
+          activeEl === document.body ||
+          activeEl === inputRef.current ||
+          Boolean(inputRef.current?.form?.contains(activeEl));
+        if (shouldRefocus) {
+          inputRef.current?.focus();
+        }
+      } else {
+        inputRef.current?.blur();
       }
       // Reset reminder & duration states
       setReminderMode("none");
@@ -767,6 +775,7 @@ export default function TodoPage({
     handleSubmissionSettled,
     recoveredDraft,
     recoveredDrafts,
+    draftCountsByList,
     submitBatchSave,
     clearRecoveredDraft,
     notifyReopenedEditorClosed,
@@ -1124,6 +1133,7 @@ export default function TodoPage({
           archiveSuggestionsEnabled={archiveSuggestionsEnabled}
           onArchiveList={handleArchiveList}
           onUnarchiveList={handleUnarchiveList}
+          draftCountsByList={draftCountsByList}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -1400,6 +1410,7 @@ export default function TodoPage({
             activeListMeta={activeListMeta}
             createFetcher={createFetcher}
             inputRef={inputRef}
+            keepFocusAfterCreateRef={keepFocusAfterCreateRef}
             isCreating={isCreating}
             newPriority={newPriority}
             setNewPriority={setNewPriority}
@@ -1492,6 +1503,8 @@ export default function TodoPage({
                       todo={todo}
                       subtasks={subtasksMap[todo.id] || []}
                       canEdit={canEdit}
+                      hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
+                      recoveredDrafts={recoveredDrafts}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onOpenSubtasksError={promptForOpenSubtasks}
@@ -1535,6 +1548,8 @@ export default function TodoPage({
                       todo={todo}
                       subtasks={subtasksMap[todo.id] || []}
                       canEdit={canEdit}
+                      hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
+                      recoveredDrafts={recoveredDrafts}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onOpenSubtasksError={promptForOpenSubtasks}

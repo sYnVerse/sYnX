@@ -11,6 +11,7 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Keyboard,
 } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +27,7 @@ import {
   canDragTaskToReorder,
   applyOptimisticTaskPriority,
   describeListActivityAction,
+  hasNonExpiredRecoveredDraftForTodo,
   isListCompleted,
   isTaskOrderFixedBySort,
   resolveListReorderDragOutcome,
@@ -165,8 +167,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const lastReorderTargetRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
-    getPinnedWidgetConfig().then(setPinnedConfig).catch(() => {});
-  }, [listId]);
+    getPinnedWidgetConfig(user?.userId).then(setPinnedConfig).catch(() => {});
+  }, [listId, user?.userId]);
   // The Completed section starts collapsed and isn't remembered; opening another list collapses it.
   const [completedOpenListId, setCompletedOpenListId] = useState<string | null>(null);
   const completedOpen = completedOpenListId === listId;
@@ -325,7 +327,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   React.useEffect(() => {
     if (listMeta && rawTodos) {
       syncActiveList(listId, listMeta, rawTodos, queryClient).catch(() => {});
-      getPinnedWidgetConfig()
+      getPinnedWidgetConfig(user?.userId)
         .then((cfg) => {
           if (cfg?.listId === listId) {
             syncPinnedList(listId, listMeta, rawTodos, queryClient).catch(() => {});
@@ -333,7 +335,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         })
         .catch(() => {});
     }
-  }, [listId, listMeta, rawTodos, queryClient]);
+  }, [listId, listMeta, rawTodos, queryClient, user?.userId]);
 
   const showingCachedWhileOffline = Boolean(
     (todosIsError || accessError?.kind === "NETWORK") && (rawTodos || listMeta)
@@ -383,7 +385,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     onArchiveSuccess: async (archivedId) => {
       await clearDismissedArchivePromptForList(archivedId);
       if (pinnedConfig?.listId === archivedId) {
-        await setPinnedWidgetConfig(null);
+        await setPinnedWidgetConfig(null, user?.userId);
         if (isMountedRef.current) {
           setPinnedConfig(null);
         }
@@ -406,7 +408,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return;
       }
       if (pinnedConfig?.listId === result.id) {
-        await setPinnedWidgetConfig(null);
+        await setPinnedWidgetConfig(null, user?.userId);
         if (isMountedRef.current) {
           setPinnedConfig(null);
         }
@@ -921,10 +923,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             ]}
             onPress={() => {
               triggerImpactHaptic();
-              setSearchVisible((prev) => {
-                if (prev) setSearch("");
-                return !prev;
-              });
+              if (searchVisible) {
+                setSearch("");
+                Keyboard.dismiss();
+              }
+              setSearchVisible(!searchVisible);
             }}
             accessibilityRole="button"
             accessibilityLabel="Search tasks"
@@ -1215,6 +1218,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         <FlatList
           data={taskRows}
           scrollEnabled={!draggingTask}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           keyExtractor={(row) => (row.kind === "task" ? row.task.id : "completed-header")}
           contentContainerStyle={{ paddingBottom: getListBottomPadding(insets.bottom) }}
           refreshControl={
@@ -1272,6 +1277,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 item={row.task}
                 canEdit={canEdit}
                 isOwner={isOwner}
+                hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, row.task.id)}
                 isPending={isPendingId(row.task.id) || isStartPendingId(row.task.id)}
                 isSlowPending={
                   isSlowPendingId(row.task.id) ||
@@ -1425,13 +1431,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           triggerImpactHaptic();
           const isPinned = pinnedConfig?.listId === listMeta.id;
           if (isPinned) {
-            await setPinnedWidgetConfig(null);
+            await setPinnedWidgetConfig(null, user?.userId);
             setPinnedConfig(null);
             await syncPinnedList(null);
             showToast("Unpinned from widget", "info");
           } else {
             const newConfig: PinnedWidgetConfig = { mode: "list", listId: listMeta.id };
-            await setPinnedWidgetConfig(newConfig);
+            await setPinnedWidgetConfig(newConfig, user?.userId);
             setPinnedConfig(newConfig);
             await syncPinnedList(listMeta.id, listMeta, rawTodos, queryClient);
             showToast(`Pinned "${listMeta.name}" to widget`, "success");

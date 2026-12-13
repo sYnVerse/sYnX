@@ -10,7 +10,8 @@ import { PHONE_CARRIERS as SHARED_INDEX_CARRIERS } from "../shared";
 import { PHONE_CARRIERS as MOBILE_INDEX_CARRIERS } from "../mobile/src/shared";
 import webSettingsSource from "../web/app/features/list/components/ProfileModal.tsx?raw";
 import serverSource from "../backend/server.ts?raw";
-import mobileSettingsSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
+import mobileNotificationsSettingsSource from "../mobile/src/components/settings/NotificationsSettingsSection.tsx?raw";
+import mobilePhoneCarrierPickerSource from "../mobile/src/components/PhoneCarrierPickerModal.tsx?raw";
 import mobileThemeSource from "../mobile/src/theme/theme.ts?raw";
 
 // The values people already have saved in user_settings.phone_carrier, and the
@@ -89,7 +90,7 @@ describe("carrier list is not duplicated", () => {
 
   it("mobile settings use the shared picker instead of a local list", () => {
     expect(mobileThemeSource).not.toContain("PHONE_CARRIERS");
-    expect(mobileSettingsSource).toContain("PhoneCarrierPickerModal");
-    expect(mobileSettingsSource).not.toContain("carrierChip");
+    expect(mobileNotificationsSettingsSource).toContain("PhoneCarrierPickerModal");
+    expect(mobilePhoneCarrierPickerSource).not.toContain("carrierChip");
   });
 });

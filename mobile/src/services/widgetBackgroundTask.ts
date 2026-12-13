@@ -2,6 +2,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as BackgroundTask from 'expo-background-task';
 import { BackgroundTaskResult } from 'expo-background-task';
 import { Platform } from 'react-native';
+import { getActiveAccountId } from '../api/client';
 import { drainAndReplayPendingNotificationOps } from './notifications';
 import { drainAndReplayPendingWidgetOps, syncAllWidgets } from './widgetSync';
 
@@ -17,7 +18,8 @@ TaskManager.defineTask(WIDGET_BACKGROUND_SYNC_TASK, async () => {
     // 2. Refresh the active list (Current + Progress widgets) and the pinned list,
     //    including when the pinned list is the active list. Rebuilds keep any
     //    still-queued taps.
-    await syncAllWidgets();
+    const userId = await getActiveAccountId();
+    await syncAllWidgets(undefined, undefined, userId);
 
     return BackgroundTaskResult.Success;
   } catch (error) {

@@ -60,20 +60,23 @@ jobs:
         - run: node scripts/sync-shared.js && node scripts/sync-version.js && node scripts/decode-google-services.js
 
   update_android_download_url:
-    name: Point /download/android at the newest preview APK
+    name: Upload preview APK to R2 and update /download/android
     after: [build_android_preview]
-    # Updates the Worker ANDROID_DOWNLOAD_URL secret so /download/android redirects
-    # to the concrete latest preview APK (not the Expo builds list). Requires
-    # CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the EAS `preview` environment.
-    # EXPO_TOKEN is provided by EAS for artifact lookup.
+    # Uploads the finished preview APK to Cloudflare R2 (pruning older APKs),
+    # writes the public R2 URL into the Worker ANDROID_DOWNLOAD_URL secret, and
+    # exports download_url for downstream notification and PR comment jobs.
     if: ${{ after.build_android_preview.status == 'success' && after.build_android_preview.outputs.build_id }}
     environment: preview
+    outputs:
+      download_url: ${{ steps.upload_and_update.outputs.download_url }}
     env:
       BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
       BUILD_STATUS: ${{ after.build_android_preview.status || '' }}
+      APP_VERSION: ${{ after.build_android_preview.outputs.app_version || '' }}
     steps:
       - uses: eas/checkout
-      - name: Update Worker ANDROID_DOWNLOAD_URL secret
+      - id: upload_and_update
+        name: Upload APK to R2 and update Worker ANDROID_DOWNLOAD_URL secret
         run: node scripts/update-android-download-url.js
 
   comment_on_github:
@@ -88,10 +91,12 @@ jobs:
     env:
       BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
       BUILD_STATUS: ${{ after.build_android_preview.status || '' }}
+      BUILD_ARTIFACT_URL: ${{ after.update_android_download_url.outputs.download_url || '' }}
       APP_VERSION: ${{ after.build_android_preview.outputs.app_version || after.get_android_build.outputs.app_version || '' }}
       APP_BUILD_VERSION: ${{ after.build_android_preview.outputs.app_build_version || after.get_android_build.outputs.app_build_version || '' }}
       RUNTIME_VERSION: ${{ after.build_android_preview.outputs.runtime_version || '' }}
       MATCHED_BUILD_ID: ${{ after.get_android_build.outputs.build_id || '' }}
+      MATCHED_APP_VERSION: ${{ after.get_android_build.outputs.app_version || '' }}
       MATCHED_RUNTIME_VERSION: ${{ after.get_android_build.outputs.runtime_version || '' }}
       FINGERPRINT_HASH: ${{ after.fingerprint.outputs.android_fingerprint_hash || '' }}
       UPDATE_ID: ${{ after.publish_android_preview.outputs.first_update_group_id || '' }}
@@ -113,6 +118,7 @@ jobs:
     env:
       BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
       BUILD_STATUS: ${{ after.build_android_preview.status || '' }}
+      BUILD_ARTIFACT_URL: ${{ after.update_android_download_url.outputs.download_url || '' }}
       APP_VERSION: ${{ after.build_android_preview.outputs.app_version || after.get_android_build.outputs.app_version || '' }}
       APP_BUILD_VERSION: ${{ after.build_android_preview.outputs.app_build_version || after.get_android_build.outputs.app_build_version || '' }}
       RUNTIME_VERSION: ${{ after.build_android_preview.outputs.runtime_version || '' }}

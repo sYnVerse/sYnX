@@ -345,7 +345,7 @@ describe("OTA and native build push notifications", () => {
           runtimeVersion: "fp-new",
           appVersion: "4.2.0",
           buildVersion: 32,
-          downloadUrl: "https://expo.dev/artifacts/eas/new.apk",
+          downloadUrl: "https://apk.christran.io/synx/synx-4.2.0-bld32.apk",
         }),
       }),
       context: {
@@ -366,7 +366,7 @@ describe("OTA and native build push notifications", () => {
     expect(sentPayloads[0].message.data).toEqual({
       kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
       channel: "preview",
-      downloadUrl: "https://expo.dev/artifacts/eas/new.apk",
+      downloadUrl: "https://apk.christran.io/synx/synx-4.2.0-bld32.apk",
       runtimeVersion: "fp-new",
       appVersion: "4.2.0",
       buildVersion: "32",
@@ -404,7 +404,7 @@ describe("OTA and native build push notifications", () => {
         channel: "preview",
         runtimeVersion: "fp-new",
         buildVersion: 40,
-        downloadUrl: "https://expo.dev/artifacts/eas/build-40.apk",
+        downloadUrl: "https://apk.christran.io/synx/synx-4.2.0-bld40.apk",
       },
       { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson }
     );
@@ -445,7 +445,7 @@ describe("OTA and native build push notifications", () => {
         runtimeVersion: "fp-new",
         buildVersion: 40,
         excludeRuntimeVersions: ["fp-ota"],
-        downloadUrl: "https://expo.dev/artifacts/eas/build-40.apk",
+        downloadUrl: "https://apk.christran.io/synx/synx-4.2.0-bld40.apk",
       },
       fcmEnv
     );
@@ -465,25 +465,26 @@ describe("OTA and native build push notifications", () => {
 
   it("restricts update downloadUrl to the central host allowlist", async () => {
     expect(UPDATE_DOWNLOAD_ALLOWED_HOSTS).toEqual(
-      expect.arrayContaining(["synx.christran.io", "expo.dev"])
+      expect.arrayContaining(["synx.christran.io", "apk.christran.io"])
     );
     for (const ok of [
       "https://synx.christran.io/download/android",
-      "https://expo.dev/artifacts/eas/build.apk",
-      "https://EXPO.dev/artifacts/eas/build.apk",
-      "https://artifacts.expo.dev/build.apk",
+      "https://apk.christran.io/synx/synx-5.1.0-12345678.apk",
+      "https://APK.christran.io/synx/synx-5.1.0-12345678.apk",
     ]) {
       expect(isAllowedUpdateDownloadUrl(ok), ok).toBe(true);
     }
     for (const bad of [
-      "http://expo.dev/artifacts/eas/build.apk",
+      "https://expo.dev/artifacts/eas/build.apk",
+      "https://artifacts.expo.dev/build.apk",
+      "http://apk.christran.io/synx/build.apk",
       "https://evil.example/build.apk",
-      "https://expo.dev.evil.example/build.apk",
-      "https://evilexpo.dev/build.apk",
-      "https://user:pw@expo.dev/build.apk",
-      "https://expo.dev:8443/build.apk",
+      "https://apk.christran.io.evil.example/build.apk",
+      "https://evilapk.christran.io/build.apk",
+      "https://user:pw@apk.christran.io/build.apk",
+      "https://apk.christran.io:8443/build.apk",
       "https://synx.christran.io.evil.example/download/android",
-      "intent://expo.dev/#Intent;end",
+      "intent://apk.christran.io/#Intent;end",
       "javascript:alert(1)",
       "",
       null,
@@ -499,14 +500,15 @@ describe("OTA and native build push notifications", () => {
     const nativeBody = { kind: "native_build", platform: "android", channel: "preview", buildVersion: 40 };
     for (const downloadUrl of [
       "https://evil.example/build.apk",
-      "https://expo.dev.evil.example/build.apk",
-      "http://expo.dev/artifacts/eas/build.apk",
+      "https://expo.dev/artifacts/eas/build.apk",
+      "https://apk.christran.io.evil.example/build.apk",
+      "http://apk.christran.io/synx/build.apk",
     ]) {
       const rejected = await postNotify({ ...nativeBody, downloadUrl });
       expect(rejected.status, downloadUrl).toBe(400);
     }
     for (const downloadUrl of [
-      "https://expo.dev/artifacts/eas/build.apk",
+      "https://apk.christran.io/synx/synx-5.1.0-12345678.apk",
       "https://synx.christran.io/download/android",
     ]) {
       const accepted = await postNotify({ ...nativeBody, downloadUrl });
@@ -631,7 +633,7 @@ describe("OTA and native build push notifications", () => {
       appVersion: "4.2.0",
       buildVersion: 50,
       excludeRuntimeVersions: ["fp-ota"],
-      downloadUrl: "https://synx.christran.io/download/android",
+      downloadUrl: "https://apk.christran.io/synx/synx-4.2.0-bld-50.apk",
     };
     expect(await buildNotifyRequestPayloads(runEnv)).toEqual([expectedOta, expectedNative]);
     // The single-payload helper still reports the OTA payload first.
@@ -666,20 +668,7 @@ describe("OTA and native build push notifications", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const bodies: any[] = [];
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === "https://api.expo.dev/graphql") {
-        return new Response(
-          JSON.stringify({
-            data: {
-              builds: {
-                byId: { status: "FINISHED", artifacts: { buildUrl: "https://cdn.other.example/app.apk" } },
-              },
-            },
-          }),
-          { status: 200 }
-        );
-      }
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
       bodies.push(body);
       if (new URL(body.downloadUrl).hostname !== "synx.christran.io") {
@@ -691,9 +680,9 @@ describe("OTA and native build push notifications", () => {
     const res = await notifyMain(
       {
         MOBILE_UPDATE_NOTIFY_SECRET: "sec-3",
-        EXPO_TOKEN: "expo-tok",
         BUILD_ID: "bld-60",
         BUILD_STATUS: "success",
+        BUILD_ARTIFACT_URL: "https://cdn.other.example/app.apk",
         APP_VERSION: "4.2.0",
         APP_BUILD_VERSION: "60",
         RUNTIME_VERSION: "fp-new",
@@ -813,21 +802,6 @@ describe("OTA and native build push notifications", () => {
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "https://api.expo.dev/graphql") {
-        return new Response(
-          JSON.stringify({
-            data: {
-              builds: {
-                byId: {
-                  status: "FINISHED",
-                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/apk-32.apk" },
-                },
-              },
-            },
-          }),
-          { status: 200 }
-        );
-      }
       if (url === "https://synx.christran.io/api/v1/mobile/update-notify") {
         return new Response(JSON.stringify({ targeted: 2, sent: 2, failed: 0 }), { status: 200 });
       }
@@ -837,7 +811,6 @@ describe("OTA and native build push notifications", () => {
     const nativeRes = await notifyMain(
       {
         MOBILE_UPDATE_NOTIFY_SECRET: "sec-1",
-        EXPO_TOKEN: "expo-tok",
         BUILD_ID: "bld-32",
         BUILD_STATUS: "success",
         APP_VERSION: "4.2.0",
@@ -856,7 +829,7 @@ describe("OTA and native build push notifications", () => {
       runtimeVersion: "fp-new",
       appVersion: "4.2.0",
       buildVersion: 32,
-      downloadUrl: "https://expo.dev/artifacts/eas/apk-32.apk",
+      downloadUrl: "https://apk.christran.io/synx/synx-4.2.0-bld-32.apk",
     });
   });
 });

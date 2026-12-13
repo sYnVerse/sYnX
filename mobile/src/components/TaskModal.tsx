@@ -8,6 +8,7 @@ import {
   ScrollView,
   Platform,
   ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -346,6 +347,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   const openDateTimePicker = () => {
     if (saving) return;
+    Keyboard.dismiss();
     triggerHaptic();
     const current = resolveReminderAt({
       selection: reminder,
@@ -534,6 +536,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   const handleSave = (saveNow: number) => {
     if (saveDisabled) return;
+    Keyboard.dismiss();
     const reminderAt = quickState.resolveEffectiveReminderAt(saveNow);
     const cleanDur = durationMinutes.trim();
     const parsedDur = cleanDur ? parseInt(cleanDur.replace(/\D/g, ""), 10) : NaN;
@@ -651,7 +654,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           <Text style={[styles.modalTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
             {isEditing ? "Edit Task" : "New Task"}
           </Text>
-          <ScrollView keyboardShouldPersistTaps="handled">
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             {hasConflictUI && (
               <View
                 testID="task-modal-conflict-banner"
@@ -697,7 +700,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     setConflictChoices((prev) => ({ ...prev, text: "mine" }));
                   }
                 }}
-                autoFocus
+                autoFocus={!isEditing}
                 editable={!saving}
                 accessibilityLabel="Task description"
               />
@@ -806,6 +809,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                       priority === p && { backgroundColor: theme.accent, borderColor: theme.accent },
                     ]}
                     onPress={() => {
+                      Keyboard.dismiss();
                       triggerHaptic();
                       setManualPriority(p);
                       if (conflictChoices.priority === "latest") {
@@ -854,6 +858,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                       selected && { backgroundColor: theme.accent, borderColor: theme.accent },
                     ]}
                     onPress={() => {
+                      Keyboard.dismiss();
                       triggerHaptic();
                       setShowCustomRecurrence(false);
                       setManualRecurrence(r);
@@ -888,6 +893,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   },
                 ]}
                 onPress={() => {
+                  Keyboard.dismiss();
                   triggerHaptic();
                   const parts = extractCustomRecurrenceParts(recurrence);
                   setCustomIntervalText(String(parts.interval));
@@ -963,6 +969,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                             },
                           ]}
                           onPress={() => {
+                            Keyboard.dismiss();
                             triggerHaptic();
                             setCustomUnit(unit);
                             const n = /^\d+$/.test(customIntervalText.trim())
@@ -1019,6 +1026,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   },
                 ]}
                 onPress={() => {
+                  Keyboard.dismiss();
                   triggerHaptic();
                   chooseReminder({ kind: "none" });
                 }}
@@ -1053,6 +1061,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                       selected && { backgroundColor: theme.accent, borderColor: theme.accent },
                     ]}
                     onPress={() => {
+                      Keyboard.dismiss();
                       triggerHaptic();
                       // Tapping the selected pill again goes back to what the sheet opened with.
                       chooseReminder(

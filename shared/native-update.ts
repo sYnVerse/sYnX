@@ -531,14 +531,14 @@ export function isHttpsUpdateUrl(value: unknown): value is string {
 
 /**
  * Hosts a native update `downloadUrl` may point at: the Worker's own
- * `/download/android` redirect and Expo/EAS artifact hosts. This is the single
- * place to add a host; both the push notify endpoint and the mobile tap handler
- * read it. An entry starting with `*.` matches subdomains only (not the apex).
+ * `/download/android` redirect and the Cloudflare R2 APK custom domain. This is
+ * the single place to add a host; both the push notify endpoint and the mobile
+ * tap handler read it. An entry starting with `*.` matches subdomains only (not
+ * the apex).
  */
 export const UPDATE_DOWNLOAD_ALLOWED_HOSTS: readonly string[] = [
   "synx.christran.io",
-  "expo.dev",
-  "*.expo.dev",
+  "apk.christran.io",
 ];
 
 /** Returns true when `hostname` matches an entry of the update download host allowlist. */

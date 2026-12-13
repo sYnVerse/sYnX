@@ -14,6 +14,7 @@ interface CreateTaskFormProps {
   activeListMeta?: GuestList;
   createFetcher: FetcherWithComponents<unknown>;
   inputRef: RefObject<HTMLInputElement | null>;
+  keepFocusAfterCreateRef?: RefObject<boolean>;
   isCreating: boolean;
   newPriority: "low" | "medium" | "high" | "none";
   setNewPriority: (priority: "low" | "medium" | "high" | "none") => void;
@@ -42,6 +43,7 @@ export function CreateTaskForm({
   activeListMeta,
   createFetcher,
   inputRef,
+  keepFocusAfterCreateRef,
   isCreating,
   newPriority,
   setNewPriority,
@@ -213,6 +215,19 @@ export function CreateTaskForm({
                 setDismissedTokens((prev) =>
                   prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
                 );
+                return;
+              }
+              if (e.key === "Enter") {
+                const batchAdd =
+                  (e.shiftKey || e.ctrlKey || e.metaKey) &&
+                  e.currentTarget.value.trim().length > 0;
+                if (keepFocusAfterCreateRef) {
+                  keepFocusAfterCreateRef.current = batchAdd;
+                }
+                if (batchAdd) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
               }
             }}
             maxLength={MAX_TASK_TEXT_LENGTH}
@@ -289,7 +304,12 @@ export function CreateTaskForm({
             type="submit"
             name="intent"
             value="create"
-            onClick={() => setNow(Date.now())}
+            onClick={() => {
+              if (keepFocusAfterCreateRef) {
+                keepFocusAfterCreateRef.current = false;
+              }
+              setNow(Date.now());
+            }}
             disabled={isCreating}
             className="rounded-xl bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:from-themeAccentFrom hover:to-themeAccentTo text-white font-semibold px-5 py-3 text-sm shadow-lg shadow-themeAccentFrom/10 hover:shadow-themeAccentFrom/25 transition-all duration-200 disabled:opacity-50 cursor-pointer active:scale-98 flex items-center justify-center min-w-[70px] grow sm:grow-0"
           >

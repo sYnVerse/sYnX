@@ -11,6 +11,9 @@ import {
   NATIVE_UPDATE_DISMISS_BACKOFF_MS,
   NATIVE_UPDATE_FLOOR_VERSION,
   NATIVE_UPDATE_FLOOR_BUILD_VERSION,
+  UPDATE_DOWNLOAD_ALLOWED_HOSTS,
+  isAllowedUpdateDownloadHost,
+  isAllowedUpdateDownloadUrl,
   type NativePlatformConfig,
 } from "../shared/native-update";
 
@@ -351,6 +354,23 @@ describe("shared/native-update", () => {
       expect(ios.latestVersion).toBe("4.0.0");
       expect(ios.minVersion).toBe("4.0.0");
       expect(ios.isBlocking).toBe(false);
+    });
+  });
+
+  describe("UPDATE_DOWNLOAD_ALLOWED_HOSTS", () => {
+    it("allows apk.christran.io and synx.christran.io while rejecting expo.dev", () => {
+      expect(UPDATE_DOWNLOAD_ALLOWED_HOSTS).toEqual([
+        "synx.christran.io",
+        "apk.christran.io",
+      ]);
+      expect(isAllowedUpdateDownloadHost("apk.christran.io")).toBe(true);
+      expect(isAllowedUpdateDownloadHost("synx.christran.io")).toBe(true);
+      expect(isAllowedUpdateDownloadHost("expo.dev")).toBe(false);
+      expect(isAllowedUpdateDownloadHost("artifacts.expo.dev")).toBe(false);
+
+      expect(isAllowedUpdateDownloadUrl("https://apk.christran.io/synx/synx-5.1.0-12345678.apk")).toBe(true);
+      expect(isAllowedUpdateDownloadUrl("https://synx.christran.io/download/android")).toBe(true);
+      expect(isAllowedUpdateDownloadUrl("https://expo.dev/artifacts/eas/preview.apk")).toBe(false);
     });
   });
 });

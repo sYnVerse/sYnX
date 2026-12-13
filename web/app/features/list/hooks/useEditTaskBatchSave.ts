@@ -6,6 +6,7 @@ import {
   RECOVERED_DRAFT_TTL_MS,
   REOPEN_ACTION_LABEL,
   TASK_DELETED_TOAST,
+  countRecoveredDraftsByList,
   filterRecoveredDraftFields,
   getRecoveredDraftScope,
   getRecoveredDraftStorageKey,
@@ -359,7 +360,7 @@ export function useEditTaskBatchSave({
     );
   }, [hydrated, parsedStoredResult, storageKey]);
 
-  const draftsByTodoId = useMemo(() => {
+  const scopeDraftsByTodoId = useMemo(() => {
     const inMemForScope = inMemoryDraftsByScope[storageKey] ?? {};
     const merged: Record<string, RecoveredTaskDraft> = {
       ...parsedStoredResult.drafts,
@@ -368,7 +369,6 @@ export function useEditTaskBatchSave({
     const filtered: Record<string, RecoveredTaskDraft> = {};
     for (const [id, candidate] of Object.entries(merged)) {
       if (isRecoveredDraftExpired(candidate, referenceNow, RECOVERED_DRAFT_TTL_MS)) continue;
-      if (activeListId && candidate.listId !== activeListId) continue;
       if (Boolean(candidate.isGuest) !== isPersonalGuest) continue;
       if (isLoggedIn && candidate.userId && candidate.userId !== userId) continue;
       filtered[id] = candidate;
@@ -379,11 +379,25 @@ export function useEditTaskBatchSave({
     storageKey,
     parsedStoredResult.drafts,
     referenceNow,
-    activeListId,
     isPersonalGuest,
     isLoggedIn,
     userId,
   ]);
+
+  const draftsByTodoId = useMemo(() => {
+    if (!activeListId) return scopeDraftsByTodoId;
+    const filtered: Record<string, RecoveredTaskDraft> = {};
+    for (const [id, candidate] of Object.entries(scopeDraftsByTodoId)) {
+      if (candidate.listId !== activeListId) continue;
+      filtered[id] = candidate;
+    }
+    return filtered;
+  }, [scopeDraftsByTodoId, activeListId]);
+
+  const draftCountsByList = useMemo(
+    () => countRecoveredDraftsByList(scopeDraftsByTodoId, referenceNow),
+    [scopeDraftsByTodoId, referenceNow]
+  );
 
   const activeDraft = useMemo(() => {
     let latest: RecoveredTaskDraft | null = null;
@@ -1013,6 +1027,7 @@ export function useEditTaskBatchSave({
     handleSubmissionSettled,
     recoveredDraft: activeDraft,
     recoveredDrafts: draftsByTodoId,
+    draftCountsByList,
     submitBatchSave,
     clearRecoveredDraft,
     notifyReopenedEditorClosed,

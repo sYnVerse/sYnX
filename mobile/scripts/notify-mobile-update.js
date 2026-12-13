@@ -9,9 +9,12 @@
  *
  * Optional:
  *   - MOBILE_UPDATE_NOTIFY_URL (default: https://synx.christran.io/api/v1/mobile/update-notify)
- *   - EXPO_TOKEN (for resolving direct APK URL on native_build runs)
+ *   - R2_APK_PUBLIC_BASE_URL (default: https://apk.christran.io)
+ *   - R2_APK_PREFIX (default: synx/)
+ *   - BUILD_ARTIFACT_URL / R2_DOWNLOAD_URL (override derived per-build R2 URL)
  */
-const { fetchExpoBuildArtifactUrl } = require("./update-android-download-url");
+const { buildApkObjectKey, buildPublicApkUrl } = require("./r2-apk-storage");
+const { isValidHttpUrl } = require("./update-android-download-url");
 
 const DEFAULT_NOTIFY_URL = "https://synx.christran.io/api/v1/mobile/update-notify";
 const DEFAULT_ANDROID_DOWNLOAD_URL = "https://synx.christran.io/download/android";
@@ -87,16 +90,17 @@ async function buildNotifyRequestPayloads(env = process.env, fetchImpl = globalT
     const appVersion = (env.APP_VERSION || "").trim() || null;
     const buildVersion = parsePositiveInt(env.APP_BUILD_VERSION);
     if (buildVersion != null || runtimeVersion) {
-      let downloadUrl = DEFAULT_ANDROID_DOWNLOAD_URL;
-      if ((env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim()) {
-        try {
-          downloadUrl = await fetchExpoBuildArtifactUrl(buildId, env, fetchImpl);
-        } catch (err) {
-          console.warn(
-            `Could not resolve direct APK URL, falling back to ${DEFAULT_ANDROID_DOWNLOAD_URL}: ${err instanceof Error ? err.message : "unknown error"}`
+      const explicitUrl = (env.BUILD_ARTIFACT_URL || env.R2_DOWNLOAD_URL || "").trim();
+      const downloadUrl = isValidHttpUrl(explicitUrl)
+        ? explicitUrl
+        : buildPublicApkUrl(
+            buildApkObjectKey({
+              appVersion,
+              buildId,
+              prefix: env.R2_APK_PREFIX,
+            }),
+            env.R2_APK_PUBLIC_BASE_URL
           );
-        }
-      }
 
       payloads.push({
         kind: "native_build",

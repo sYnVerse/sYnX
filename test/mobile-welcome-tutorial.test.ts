@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 import settingsSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
+import aboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
 import tasksSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import modalSource from "../mobile/src/components/WelcomeTutorialModal.tsx?raw";
 import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
@@ -187,10 +188,10 @@ describe("welcome tour placement", () => {
   });
 
   it("can be reopened from Settings without resetting What's New or soft-asks", () => {
-    expect(settingsSource).toContain("Welcome tour");
-    expect(settingsSource).toContain('accessibilityLabel="Open welcome tour"');
-    expect(settingsSource).toContain("setShowWelcomeTour(true)");
-    expect(settingsSource).toContain(
+    expect(aboutSettingsSectionSource).toContain("Welcome tour");
+    expect(aboutSettingsSectionSource).toContain('accessibilityLabel="Open welcome tour"');
+    expect(aboutSettingsSectionSource).toContain("setShowWelcomeTour(true)");
+    expect(aboutSettingsSectionSource).toContain(
       "<WelcomeTutorialModal visible={showWelcomeTour} onComplete={() => setShowWelcomeTour(false)} />",
     );
     // Reopening only toggles local state; it must not clear any stored first-run flags.

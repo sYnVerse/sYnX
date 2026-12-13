@@ -6,6 +6,33 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-12",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Tasks with unsaved edits now show an \"Unsaved edit\" badge, and the Lists screen shows per-list unsaved draft counts.",
+      },
+      {
+        type: "IMPR",
+        text: "Settings now opens with a simpler menu hub, with your account easy to reach and each settings section grouped in its own view.",
+      },
+      {
+        type: "IMPR",
+        text: "Your Pinned List home screen widget selection is now remembered per account when you switch accounts.",
+      },
+      {
+        type: "IMPR",
+        text: "Editing an existing task no longer auto-opens the keyboard, and scrolling lists or task editors now dismisses the keyboard smoothly.",
+      },
+      {
+        type: "IMPR",
+        text: "Completing a reminder with open subtasks now lets you choose Complete all, Keep subtasks, or Cancel directly from the notification without opening the app.",
+      },
+    ],
+  },
+  {
+    version: "v5.0.1",
     date: "2026-12-11",
     title: "What's new?",
     changes: [

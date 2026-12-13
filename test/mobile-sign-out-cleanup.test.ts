@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => {
       multiRemove: async (keys: string[]) => {
         for (const k of keys) storage.delete(k);
       },
+      getAllKeys: async () => Array.from(storage.keys()),
     },
   };
   return {
@@ -47,6 +48,8 @@ import {
   PINNED_WIDGET_UNPINNED_SENTINEL,
   STORAGE_KEY_LAST_ACTIVE_LIST_ID,
   STORAGE_KEY_PINNED_WIDGET_CONFIG,
+  clearAllPinnedWidgetConfigs,
+  clearPinnedWidgetConfigForUser,
   getPinnedWidgetConfig,
   getPinnedWidgetConfigState,
   setPinnedWidgetConfig,
@@ -58,7 +61,12 @@ import { STORAGE_KEY_SNOOZE_MINUTES } from "../mobile/src/services/snoozePrefere
 // not this test config, so load the module through a non-literal specifier
 // that tsc doesn't follow. Vitest still resolves it with the mocks above.
 const SIGN_OUT_CLEANUP_MODULE = "../mobile/src/services/signOutCleanup";
-type SignOutCleanupModule = { clearSignedOutDeviceData: () => Promise<void> };
+type SignOutCleanupModule = {
+  clearSignedOutDeviceData: (options?: {
+    signedOutUserId?: string;
+    allAccountsPush?: boolean;
+  }) => Promise<void>;
+};
 function loadSignOutCleanup(): Promise<SignOutCleanupModule> {
   return import(/* @vite-ignore */ SIGN_OUT_CLEANUP_MODULE) as Promise<SignOutCleanupModule>;
 }
@@ -76,18 +84,27 @@ describe("mobile sign-out cleanup", () => {
     queryClient.setQueryData(["todos", "list-1"], [{ id: "t1", text: "Private task" }]);
     mocks.storage.set(QUERY_CACHE_KEY, "{\"clientState\":{}}");
     mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, "list-1");
-    mocks.storage.set(STORAGE_KEY_PINNED_WIDGET_CONFIG, "{\"listId\":\"list-1\"}");
+    mocks.storage.set(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-1`, "{\"listId\":\"list-1\"}");
+    mocks.storage.set(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-2`, "{\"listId\":\"list-2\"}");
     mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "30");
     mocks.storage.set("unrelated_key", "kept");
 
     const { clearSignedOutDeviceData } = await loadSignOutCleanup();
-    await clearSignedOutDeviceData();
+    await clearSignedOutDeviceData({ signedOutUserId: "user-1" });
 
     expect(queryClient.getQueryData(["todos", "list-1"])).toBeUndefined();
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     expect(mocks.storage.has(QUERY_CACHE_KEY)).toBe(false);
     expect(mocks.storage.has(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBe(false);
+    expect(mocks.storage.has(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-1`)).toBe(false);
+    expect(mocks.storage.has(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-2`)).toBe(true);
+    await clearPinnedWidgetConfigForUser("user-2");
+    expect(mocks.storage.has(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-2`)).toBe(false);
+    mocks.storage.set(STORAGE_KEY_PINNED_WIDGET_CONFIG, "{\"listId\":\"list-legacy\"}");
+    mocks.storage.set(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-3`, "{\"listId\":\"list-3\"}");
+    await clearAllPinnedWidgetConfigs();
     expect(mocks.storage.has(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(false);
+    expect(mocks.storage.has(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-3`)).toBe(false);
     expect(mocks.storage.has(STORAGE_KEY_SNOOZE_MINUTES)).toBe(false);
     expect(mocks.storage.get("unrelated_key")).toBe("kept");
     expect(mocks.widgetSync.resetWidgetsLoggedOut).toHaveBeenCalledTimes(1);
@@ -127,26 +144,26 @@ describe("mobile sign-out cleanup", () => {
       const end = authContextSource.indexOf("}, [", start);
       return authContextSource.slice(start, end);
     };
-    expect(body("logout")).toContain("await clearSignedOutDeviceData();");
-    expect(body("clearLocalSessionState")).toContain("await clearSignedOutDeviceData();");
+    expect(body("logout")).toContain("await clearSignedOutDeviceData({ signedOutUserId:");
+    expect(body("clearLocalSessionState")).toContain("await clearSignedOutDeviceData({ signedOutUserId:");
   });
 
   it("persists an explicit unpinned sentinel on setPinnedWidgetConfig(null) while keeping cold-start misses distinct", async () => {
-    expect(await getPinnedWidgetConfigState()).toEqual({ status: "missing" });
-    expect(await getPinnedWidgetConfig()).toBeNull();
+    expect(await getPinnedWidgetConfigState("user-1")).toEqual({ status: "missing" });
+    expect(await getPinnedWidgetConfig("user-1")).toBeNull();
 
-    await setPinnedWidgetConfig({ mode: "list", listId: "list-1" });
-    expect(await getPinnedWidgetConfigState()).toEqual({
+    await setPinnedWidgetConfig({ mode: "list", listId: "list-1" }, "user-1");
+    expect(await getPinnedWidgetConfigState("user-1")).toEqual({
       status: "pinned",
       config: { mode: "list", listId: "list-1" },
     });
 
-    await setPinnedWidgetConfig(null);
-    expect(mocks.storage.get(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(
+    await setPinnedWidgetConfig(null, "user-1");
+    expect(mocks.storage.get(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-1`)).toBe(
       PINNED_WIDGET_UNPINNED_SENTINEL
     );
-    expect(await getPinnedWidgetConfigState()).toEqual({ status: "unpinned" });
-    expect(await getPinnedWidgetConfig()).toBeNull();
+    expect(await getPinnedWidgetConfigState("user-1")).toEqual({ status: "unpinned" });
+    expect(await getPinnedWidgetConfig("user-1")).toBeNull();
   });
 
   it("returns { status: 'error' } when AsyncStorage.getItem rejects (#355)", async () => {
@@ -154,7 +171,7 @@ describe("mobile sign-out cleanup", () => {
     mocks.asyncStorage.default.getItem.mockRejectedValueOnce(new Error("AsyncStorage read failed"));
 
     try {
-      expect(await getPinnedWidgetConfigState()).toEqual({ status: "error" });
+      expect(await getPinnedWidgetConfigState("user-1")).toEqual({ status: "error" });
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
       warnSpy.mockRestore();

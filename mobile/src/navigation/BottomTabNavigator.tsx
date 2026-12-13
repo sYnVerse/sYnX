@@ -97,6 +97,7 @@ const MainAppContent: React.FC = () => {
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
+  const [settingsResetCount, setSettingsResetCount] = useState(0);
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState);
   const [appOpenSeq, setAppOpenSeq] = useState(1);
@@ -434,12 +435,11 @@ const MainAppContent: React.FC = () => {
     }
   };
 
-  const handleTabSwitch = (targetTab: TabType) => {
-    if (activeTab === targetTab) return;
+  const confirmUnsavedSettingsIfNeeded = (proceed: () => void) => {
     if (activeTab === "settings" && settingsDirty && settingsActions) {
       Alert.alert(
         "Unsaved Settings",
-        "You have unsaved notification setting changes. Would you like to save or discard your changes?",
+        "You have unsaved setting changes. Would you like to save or discard your changes?",
         [
           {
             text: "Cancel",
@@ -450,7 +450,7 @@ const MainAppContent: React.FC = () => {
             style: "destructive",
             onPress: () => {
               settingsActions.reset();
-              switchTabWithRefresh(targetTab);
+              proceed();
             },
           },
           {
@@ -458,15 +458,25 @@ const MainAppContent: React.FC = () => {
             onPress: async () => {
               const saved = await settingsActions.save();
               if (saved) {
-                switchTabWithRefresh(targetTab);
+                proceed();
               }
             },
           },
         ]
       );
     } else {
-      switchTabWithRefresh(targetTab);
+      proceed();
     }
+  };
+
+  const handleTabSwitch = (targetTab: TabType) => {
+    if (activeTab === targetTab) {
+      if (targetTab === "settings") {
+        confirmUnsavedSettingsIfNeeded(() => setSettingsResetCount((c) => c + 1));
+      }
+      return;
+    }
+    confirmUnsavedSettingsIfNeeded(() => switchTabWithRefresh(targetTab));
   };
 
   const recoverFromRemovedList = useCallback(
@@ -1003,6 +1013,7 @@ const MainAppContent: React.FC = () => {
             <SettingsScreen
               onDirtyChange={setSettingsDirty}
               onRegisterActions={setSettingsActions}
+              resetToHubSignal={settingsResetCount}
             />
           )}
         </ScreenContainer>

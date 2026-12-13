@@ -1,8 +1,23 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.0.0";
+export const WEB_VERSION = "v7.1.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.1.0",
+    date: "2026-12-12",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Tasks with unsaved edits now show an \"Unsaved edit\" marker, and sidebar lists show unsaved draft counts.",
+      },
+      {
+        type: "IMPR",
+        text: "Adding a task now releases field focus after submit (hold Shift+Enter or Ctrl/Cmd+Enter to keep adding), and opening an existing task's edit dialog no longer auto-focuses the title.",
+      },
+    ],
+  },
   {
     version: "v7.0.0",
     date: "2026-12-10",

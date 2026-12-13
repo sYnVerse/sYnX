@@ -16,6 +16,20 @@
  * Skips without failing when credentials are missing.
  */
 
+const fs = require("node:fs");
+const {
+  DEFAULT_R2_BUCKET,
+  DEFAULT_R2_PREFIX,
+  DEFAULT_R2_PUBLIC_BASE_URL,
+  DEFAULT_R2_KEEP_COUNT,
+  buildApkObjectKey,
+  buildPublicApkUrl,
+  uploadApkFromUrlToR2,
+  pruneOldApksInR2,
+  normalizePrefix,
+  normalizeKeepCount,
+} = require("./r2-apk-storage");
+
 const EXPO_GRAPHQL = "https://api.expo.dev/graphql";
 const DEFAULT_WORKER_NAME = "synx";
 
@@ -29,7 +43,7 @@ function isValidHttpUrl(value) {
   }
 }
 
-async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl = globalThis.fetch) {
+async function fetchExpoBuildInfo(buildId, env = process.env, fetchImpl = globalThis.fetch) {
   const normalizedBuildId = typeof buildId === "string" ? buildId.trim() : "";
   if (!normalizedBuildId) {
     throw new Error("buildId is required to resolve the APK URL");
@@ -46,6 +60,7 @@ async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl =
           id
           platform
           status
+          appVersion
           expirationDate
           artifacts {
             buildUrl
@@ -93,7 +108,15 @@ async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl =
   if (!isValidHttpUrl(buildUrl)) {
     throw new Error(`No artifacts.buildUrl for build ${normalizedBuildId}`);
   }
-  return buildUrl;
+  return {
+    buildUrl,
+    appVersion: typeof build.appVersion === "string" ? build.appVersion.trim() : "",
+  };
+}
+
+async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl = globalThis.fetch) {
+  const info = await fetchExpoBuildInfo(buildId, env, fetchImpl);
+  return info.buildUrl;
 }
 
 async function updateCloudflareAndroidDownloadUrl(
@@ -148,6 +171,12 @@ async function resolveDownloadUrl(env = process.env, fetchImpl = globalThis.fetc
   return fetchExpoBuildArtifactUrl(buildId, env, fetchImpl);
 }
 
+function exportWorkflowOutput(downloadUrl, env = process.env) {
+  const outputPath = (env.EAS_OUTPUT || env.GITHUB_OUTPUT || "").trim();
+  if (!outputPath) return;
+  fs.appendFileSync(outputPath, `download_url=${downloadUrl}\n`, "utf8");
+}
+
 async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const buildStatus = (env.BUILD_STATUS || "").trim();
   const buildId = (env.BUILD_ID || "").trim();
@@ -157,7 +186,8 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
     return { skipped: true, reason: "build_not_success" };
   }
 
-  if (!buildId && !(env.ANDROID_DOWNLOAD_URL || "").trim()) {
+  const direct = (env.ANDROID_DOWNLOAD_URL || "").trim();
+  if (!buildId && !direct) {
     console.warn("No BUILD_ID / ANDROID_DOWNLOAD_URL; skipping Worker download URL update.");
     return { skipped: true, reason: "missing_build_id" };
   }
@@ -169,10 +199,51 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
     return { skipped: true, reason: "missing_cloudflare_credentials" };
   }
 
-  const downloadUrl = await resolveDownloadUrl(env, fetchImpl);
+  let downloadUrl;
+  let objectKey = null;
+
+  if (direct && !direct.includes("/download/android")) {
+    downloadUrl = direct;
+  } else {
+    const { buildUrl: expoArtifactUrl, appVersion } = await fetchExpoBuildInfo(buildId, env, fetchImpl);
+    const accountId = (env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+    const apiToken = (env.CLOUDFLARE_API_TOKEN || "").trim();
+    const bucket = (env.R2_APK_BUCKET || DEFAULT_R2_BUCKET).trim();
+    const prefix = normalizePrefix(env.R2_APK_PREFIX || DEFAULT_R2_PREFIX);
+    const baseUrl = (env.R2_APK_PUBLIC_BASE_URL || DEFAULT_R2_PUBLIC_BASE_URL).trim();
+    const keepCount = normalizeKeepCount(env.R2_APK_KEEP_COUNT || DEFAULT_R2_KEEP_COUNT);
+
+    objectKey = buildApkObjectKey({
+      appVersion: (env.APP_VERSION || "").trim() || appVersion,
+      buildId,
+      prefix,
+    });
+
+    await uploadApkFromUrlToR2({
+      sourceUrl: expoArtifactUrl,
+      objectKey,
+      accountId,
+      apiToken,
+      bucket,
+      fetchImpl,
+    });
+
+    await pruneOldApksInR2({
+      prefix,
+      keepCount,
+      accountId,
+      apiToken,
+      bucket,
+      fetchImpl,
+    });
+
+    downloadUrl = buildPublicApkUrl(objectKey, baseUrl);
+  }
+
   await updateCloudflareAndroidDownloadUrl(downloadUrl, env, fetchImpl);
+  exportWorkflowOutput(downloadUrl, env);
   console.log(`Updated ANDROID_DOWNLOAD_URL for Worker to ${downloadUrl}`);
-  return { skipped: false, downloadUrl };
+  return { skipped: false, downloadUrl, ...(objectKey ? { objectKey } : {}) };
 }
 
 if (require.main === module) {
@@ -195,6 +266,7 @@ if (require.main === module) {
 
 module.exports = {
   main,
+  fetchExpoBuildInfo,
   fetchExpoBuildArtifactUrl,
   updateCloudflareAndroidDownloadUrl,
   resolveDownloadUrl,

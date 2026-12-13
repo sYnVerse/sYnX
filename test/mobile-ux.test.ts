@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import SettingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
+import AccountSettingsSectionSource from "../mobile/src/components/settings/AccountSettingsSection.tsx?raw";
+import AboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
+import IntegrationsSettingsSectionSource from "../mobile/src/components/settings/IntegrationsSettingsSection.tsx?raw";
 import TaskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
 import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
@@ -232,7 +235,7 @@ describe("mobile version single source of truth", () => {
     expect(MOBILE_APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(MOBILE_VERSION).toBe(`v${MOBILE_APP_VERSION}`);
     // Current release for this PR
-    expect(MOBILE_APP_VERSION).toBe("5.0.1");
+    expect(MOBILE_APP_VERSION).toBe("5.1.0");
   });
 });
 
@@ -294,8 +297,8 @@ describe("floating action button and tab bar layout math", () => {
   });
 
   it("ensures SettingsScreen uses dynamic MOBILE_APP_VERSION fallback for native binary version instead of hardcoded 3.6.0", () => {
-    expect(SettingsScreenSource).toContain("updateState.nativeAppVersion || MOBILE_APP_VERSION");
-    expect(SettingsScreenSource).not.toContain('updateState.nativeAppVersion || "3.6.0"');
+    expect(AboutSettingsSectionSource).toContain("updateState.nativeAppVersion || MOBILE_APP_VERSION");
+    expect(AboutSettingsSectionSource).not.toContain('updateState.nativeAppVersion || "3.6.0"');
   });
 
   it("calculates bottom sheet padding to keep buttons above the system navigation bar", () => {
@@ -499,9 +502,22 @@ describe("SettingsScreen permission synchronization source guards (#133)", () =>
   });
 
   it("renders a clear warning and action when calendar sync is on without permission", () => {
-    expect(SettingsScreenSource).toContain("Calendar access is off in system settings");
-    expect(SettingsScreenSource).toContain("Linking.openSettings()");
-    expect(SettingsScreenSource).toContain("handleToggleCalendarSync(false)");
+    expect(IntegrationsSettingsSectionSource).toContain("Calendar access is off in system settings");
+    expect(IntegrationsSettingsSectionSource).toContain("Linking.openSettings()");
+    expect(SettingsScreenSource).toContain("onToggleCalendarSync={handleToggleCalendarSync}");
+    expect(IntegrationsSettingsSectionSource).toContain("onValueChange={onToggleCalendarSync}");
+  });
+});
+
+describe("Settings menu hub source contract", () => {
+  it("shows the five section rows, pinned Account card, and Android back handling", () => {
+    for (const title of ["Appearance", "Tasks", "Notifications", "Integrations", "About"]) {
+      expect(SettingsScreenSource).toContain(`title: "${title}"`);
+    }
+    expect(SettingsScreenSource).toContain('testID="settings-menu-account"');
+    expect(SettingsScreenSource).toContain('BackHandler.addEventListener("hardwareBackPress"');
+    expect(SettingsScreenSource).toContain("subscription.remove()");
+    expect(AccountSettingsSectionSource).toContain(">Account</Text>");
   });
 });
 
@@ -773,12 +789,21 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
 
   it("TasksScreen onDeleteList handles collaborative pending approval and unpinning", () => {
     expect(TasksScreenSource).toContain("pendingApproval");
-    expect(TasksScreenSource).toContain("setPinnedWidgetConfig(null)");
+    expect(TasksScreenSource).toContain("setPinnedWidgetConfig(null, user?.userId)");
   });
 
   it("EditListModal and ShareListModal are standalone reusable components", () => {
     expect(EditListModalSource).toContain("export const EditListModal");
     expect(ShareListModalSource).toContain("export const ShareListModal");
+  });
+
+  it("SettingsScreen resets activeSection to null when resetToHubSignal increments and guards dirty return to hub", () => {
+    expect(SettingsScreenSource).toContain("resetToHubSignal?: number;");
+    expect(SettingsScreenSource).toMatch(
+      /prevResetSignal !== resetToHubSignal[\s\S]*?if \(resetToHubSignal\) setActiveSection\(null\);/
+    );
+    expect(SettingsScreenSource).toContain("const requestReturnToHub = useCallback(");
+    expect(SettingsScreenSource).toContain("requestReturnToHub()");
   });
 });
 

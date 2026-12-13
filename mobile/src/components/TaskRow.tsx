@@ -11,6 +11,7 @@ import {
 import { Check, Clock, ListTree, Play, Repeat, Bell, Plus, GripVertical } from "lucide-react-native";
 import {
   PRIORITY_DROP_LABELS,
+  UNSAVED_EDIT_BADGE_LABEL,
   formatElapsedTimerLabel,
   formatRecurrenceLabel,
   resolvePriorityFromVerticalOffset,
@@ -50,6 +51,7 @@ export interface TaskRowProps {
   now?: number;
   onEdit: (item: TodoItem) => void;
   onOpenSubtasks: (item: TodoItem) => void;
+  hasUnsavedDraft?: boolean;
 }
 
 /** One top-level task card in a list: checkbox, text, badges, priority edge stripe, and '+' subtask action. */
@@ -77,8 +79,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   now,
   onEdit,
   onOpenSubtasks,
+  hasUnsavedDraft = false,
 }) => {
-  const { theme } = useTheme();
+  const { theme, resolvedMode } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
   const isOptimisticPending = isTempTodoId(item.id);
   const isDragEnabled = !isOptimisticPending && (canDragReorder || canDragPriority);
@@ -240,6 +243,29 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               <Clock size={11} color={theme.accent} />
               <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
                 {item.durationMinutes}m
+              </Text>
+            </View>
+          ) : null}
+
+          {hasUnsavedDraft ? (
+            <View
+              style={[
+                styles.pillBadge,
+                {
+                  backgroundColor: "rgba(245, 158, 11, 0.18)",
+                  borderColor: "rgba(245, 158, 11, 0.35)",
+                  borderWidth: 1,
+                },
+              ]}
+              accessibilityLabel={UNSAVED_EDIT_BADGE_LABEL}
+            >
+              <Text
+                style={[
+                  styles.pillBadgeText,
+                  { color: resolvedMode === "dark" ? "#F59E0B" : "#B45309" },
+                ]}
+              >
+                {UNSAVED_EDIT_BADGE_LABEL}
               </Text>
             </View>
           ) : null}

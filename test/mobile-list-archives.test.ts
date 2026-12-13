@@ -116,6 +116,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
   secureSessionStore: { getAccessToken: mocks.getAccessToken },
+  getActiveAccountId: vi.fn().mockResolvedValue("user-1"),
 }));
 vi.mock("../mobile/src/services/calendar", () => ({
   reconcileTasksWithNativeCalendar: vi.fn(async () => 0),
@@ -165,7 +166,7 @@ describe("Issue #230 mobile widgetSync & archivePreferences", () => {
 
     await syncPinnedList("list-pinned", archivedPinnedList, []);
 
-    expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null);
+    expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, "user-1");
     const snap = mocks.widgetSnapshots.get("PinnedListWidget");
     expect(snap?.isLoggedIn).toBe(true);
     expect(snap?.listId).toBe("");
