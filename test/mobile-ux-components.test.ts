@@ -340,6 +340,7 @@ describe("mobile UX rendered component checks", () => {
         const style = flattenStyle(card!.props.style);
         expect(style.borderLeftWidth).toBe(4);
         expect(style.borderLeftColor).toBe(priorityColor(prio, mocks.theme));
+        expect(collectText(tree)).not.toMatch(/\b(High|Medium|Low)\b/);
       }
 
       mocks.beginRender();
@@ -360,6 +361,7 @@ describe("mobile UX rendered component checks", () => {
       );
       expect(flattenStyle(noneCard!.props.style).borderLeftWidth).toBe(1);
       expect(flattenStyle(noneCard!.props.style).borderLeftColor).toBe(mocks.theme.cardBorder);
+      expect(collectText(noneTree)).not.toContain("subtasks");
     });
 
     it("triggers onEdit when card body is tapped, renders '+' subtask action without inline pencil/trash, and wires subtask count chip", () => {
@@ -488,6 +490,28 @@ describe("mobile UX rendered component checks", () => {
       expect(deleteBtn).not.toBeNull();
       expect(collectText(deleteBtn)).toContain("Delete Task");
       expect(findFirst(deleteBtn, (el) => el.type === mocks.Trash2)).not.toBeNull();
+      (deleteBtn!.props.onPress as () => void)();
+      expect(onDelete).toHaveBeenCalledTimes(1);
+
+      mocks.resetHooks();
+      mocks.beginRender();
+      const editNoDeleteTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: "task-1",
+        initialText: "Buy groceries",
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+        onDelete: undefined,
+      });
+      expect(
+        findFirst(
+          editNoDeleteTree,
+          (el) =>
+            el.type === mocks.TouchableOpacity &&
+            el.props.accessibilityLabel === "Delete task"
+        )
+      ).toBeNull();
 
       mocks.resetHooks();
       mocks.beginRender();
@@ -608,7 +632,31 @@ describe("mobile UX rendered component checks", () => {
           !collectText(el).includes("Book flights")
       );
       expect(untimedRow).not.toBeNull();
-      expect(collectText(untimedRow)).not.toContain("25 m");
+      expect(collectText(untimedRow)).not.toMatch(/\b\d+\s*m\b/);
+
+      // Only 1 TextInput exists in TaskBreakdownModal (no inline duration inputs on rows)
+      expect(findAll(tree, (el) => el.type === mocks.TextInput)).toHaveLength(1);
+
+      // Pencil edit button on subtask row opens SubtaskEditModal
+      const pencilBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity &&
+          findFirst(el, (child) => child.type === mocks.Pencil) !== null
+      );
+      expect(pencilBtn).not.toBeNull();
+      (pencilBtn!.props.onPress as () => void)();
+      mocks.beginRender();
+      const withEditModalTree = expandTree(
+        TaskBreakdownModal({
+          visible: true,
+          task: parentTask,
+          canEdit: true,
+          sortMode: "manual",
+          onClose: vi.fn(),
+        })
+      );
+      expect(collectText(withEditModalTree)).toContain("Edit Subtask");
 
       // Submit a new subtask via input + add button and verify durationMinutes defaults to null
       const addInput = findFirst(
@@ -689,6 +737,35 @@ describe("mobile UX rendered component checks", () => {
         }),
         expect.any(Object)
       );
+
+      // Updating duration input parses via parseSubtaskDurationMinutes
+      const durationInput = findFirst(
+        tree,
+        (el) => el.type === mocks.TextInput && el.props.placeholder !== "Subtask title"
+      );
+      expect(durationInput).not.toBeNull();
+      (durationInput!.props.onChangeText as (t: string) => void)("15");
+      mocks.beginRender();
+      const updatedEditTree = SubtaskEditModal({
+        visible: true,
+        subtask: { id: "st-1", text: "Pack passport", durationMinutes: 10 },
+        onClose,
+        onSave,
+      });
+      const updatedSaveBtn = findFirst(
+        updatedEditTree,
+        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes("Save")
+      );
+      expect(updatedSaveBtn).not.toBeNull();
+      (updatedSaveBtn!.props.onPress as () => void)();
+      expect(onSave).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          id: "st-1",
+          text: "Pack passport",
+          durationMinutes: 15,
+        }),
+        expect.any(Object)
+      );
     });
   });
 
@@ -731,6 +808,12 @@ describe("mobile UX rendered component checks", () => {
       expect(text).toContain("Edit list details");
       expect(text).toContain("Delete list");
 
+      const pinBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity &&
+          el.props.accessibilityLabel === "Pin Work to widget"
+      );
       const shareBtn = findFirst(
         tree,
         (el) =>
@@ -749,16 +832,24 @@ describe("mobile UX rendered component checks", () => {
           el.type === mocks.TouchableOpacity &&
           el.props.accessibilityLabel === "Delete Work"
       );
+      expect(pinBtn).not.toBeNull();
       expect(shareBtn).not.toBeNull();
       expect(editBtn).not.toBeNull();
       expect(deleteBtn).not.toBeNull();
 
+      (pinBtn!.props.onPress as () => void)();
       (shareBtn!.props.onPress as () => void)();
       (editBtn!.props.onPress as () => void)();
       (deleteBtn!.props.onPress as () => void)();
-      expect(onClose).toHaveBeenCalledTimes(3);
+      expect(onClose).toHaveBeenCalledTimes(4);
+
+      expect(onTogglePin).not.toHaveBeenCalled();
+      expect(onShareAccess).not.toHaveBeenCalled();
+      expect(onEditDetails).not.toHaveBeenCalled();
+      expect(onDeleteList).not.toHaveBeenCalled();
 
       vi.runAllTimers();
+      expect(onTogglePin).toHaveBeenCalledTimes(1);
       expect(onShareAccess).toHaveBeenCalledTimes(1);
       expect(onEditDetails).toHaveBeenCalledTimes(1);
       expect(onDeleteList).toHaveBeenCalledTimes(1);
@@ -869,6 +960,26 @@ describe("mobile UX rendered component checks", () => {
       expect(style.elevation).toBeUndefined();
       expect(style.shadowOffset).toBeUndefined();
       expect(style.shadowOpacity).toBeUndefined();
+
+      const activeTree = ListRow({
+        item: sampleList,
+        isActive: true,
+        isPinned: false,
+        isShared: false,
+        viewMode: "simple",
+        pickingPinnedList: false,
+        onPress: vi.fn(),
+        onOpenActions: vi.fn(),
+      });
+      const activeCard = findFirst(
+        activeTree,
+        (el) =>
+          el.type === mocks.TouchableOpacity &&
+          typeof el.props.accessibilityLabel === "string" &&
+          el.props.accessibilityLabel.includes("Personal")
+      );
+      expect(activeCard).not.toBeNull();
+      expect(flattenStyle(activeCard!.props.style).backgroundColor).toBe(mocks.theme.cardActiveBg);
     });
 
     it("SkeletonLoader uses resolvedMode (light vs dark palette) rather than raw themeMode", () => {
