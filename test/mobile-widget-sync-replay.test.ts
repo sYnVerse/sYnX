@@ -198,6 +198,7 @@ vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
 
 import pinnedListWidgetHandle, { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
 import currentListWidgetHandle from "../mobile/src/widgets/CurrentListWidget";
+import agendaWidgetHandle, { initialAgendaSnapshot } from "../mobile/src/widgets/AgendaWidget";
 import {
   drainAndReplayPendingWidgetOps,
   startWidgetSyncService,
@@ -360,6 +361,7 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       isLoggedIn: false,
       tasks: [],
     });
+    agendaWidgetHandle.updateSnapshot(initialAgendaSnapshot);
   });
 
   afterEach(() => {

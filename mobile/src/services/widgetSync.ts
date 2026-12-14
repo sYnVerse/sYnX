@@ -743,7 +743,7 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
           const pinned = readWidgetSnapshot(pinnedListWidget);
           const current = readWidgetSnapshot(currentListWidget);
           const agenda = readWidgetSnapshot(agendaWidget);
-          if ((pinned != null && current != null) || agenda != null) break;
+          if (pinned != null && current != null && agenda != null) break;
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
       } finally {

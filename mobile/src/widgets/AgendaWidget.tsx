@@ -35,7 +35,10 @@ export function AgendaWidget(
         : `${props.totalCount} due`
       : '0';
   const countWidth = countLabel.length * 7 + 14;
-  const titleWidth = Math.max(48, widgetWidth - 24 - countWidth - 12);
+  const overdueLabel =
+    props?.overdueCount > 0 && !isNarrowHeader ? `${props.overdueCount} overdue` : '';
+  const overdueWidth = overdueLabel ? overdueLabel.length * 7 + 14 + 4 : 0;
+  const titleWidth = Math.max(48, widgetWidth - 24 - countWidth - overdueWidth - 12);
 
   // Task rows: fixed text width so long task names truncate cleanly without
   // squeezing the checkbox or undo button.
@@ -321,7 +324,7 @@ export function AgendaWidget(
                   <Button
                     target={
                       opensAppToComplete
-                        ? `open:synx://list/${taskListId}?task=${task.id}&action=completeTask`
+                        ? `open:synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}&action=completeTask`
                         : `complete:${task.id}`
                     }
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
@@ -395,7 +398,7 @@ export function AgendaWidget(
                     </Box>
                   </Button>
                   <Button
-                    target={`open:synx://list/${taskListId}?task=${task.id}`}
+                    target={`open:synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`}
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
                     modifiers={[fillMaxWidth()]}
                   >
@@ -460,7 +463,7 @@ export function AgendaWidget(
             return (
               <Button
                 key={task.id}
-                target={`open:synx://list/${taskListId}?task=${task.id}`}
+                target={`open:synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`}
                 colors={{ containerColor: 'transparent', contentColor: textPrimary }}
               >
                 <Row
@@ -493,7 +496,7 @@ export function AgendaWidget(
                       <Row verticalAlignment="center">
                         {task.isRunning ? (
                           <Text style={{ fontSize: 10, fontWeight: 'bold' }} color={accent} maxLines={1}>
-                            {'⏱ · '}
+                            {task.reminderLabel || task.subtaskProgress || listContextLabel ? '⏱ · ' : '⏱'}
                           </Text>
                         ) : null}
                         {task.reminderLabel ? (
