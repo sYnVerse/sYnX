@@ -174,7 +174,7 @@ vi.mock("../mobile/src/services/recoveredDraftStorage", () => ({
   clearRecoveredDraftsForUser: vi.fn(async () => {}),
 }));
 vi.mock("../mobile/src/services/calendar", () => ({
-  reconcileTasksWithNativeCalendar: vi.fn(),
+  reconcileTasksWithNativeCalendar: vi.fn(async () => 0),
 }));
 vi.mock("../mobile/src/services/listNames", () => ({
   getCachedListName: vi.fn(),
