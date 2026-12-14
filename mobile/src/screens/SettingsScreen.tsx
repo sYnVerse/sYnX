@@ -781,22 +781,27 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     const sidebarWidth = Math.min(320, Math.max(280, width * 0.34));
     return (
       <View style={[styles.twoPaneContainer, { backgroundColor: theme.bg }]}>
-        <ScrollView
+        <View
           testID="settings-two-pane-sidebar"
           style={[
             styles.twoPaneSidebar,
             {
               width: sidebarWidth,
-              paddingRight: paneGap / 2,
               marginRight: paneGap / 2,
               borderRightColor: theme.cardBorder,
             },
           ]}
-          contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
-          keyboardShouldPersistTaps="handled"
         >
-          {renderHubMenu()}
-        </ScrollView>
+          <ScrollView
+            contentContainerStyle={{
+              paddingRight: paneGap / 2,
+              paddingBottom: getTabScreenBottomPadding(insets.bottom),
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {renderHubMenu()}
+          </ScrollView>
+        </View>
         <ScrollView
           testID="settings-two-pane-detail"
           style={styles.twoPaneDetail}

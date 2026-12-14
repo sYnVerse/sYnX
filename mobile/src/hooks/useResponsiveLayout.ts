@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
+import type * as ExpoHinge from "expo-hinge";
 
-export type HingeStatus = "closed" | "partiallyOpen" | "fullyOpen" | "unknown";
-
-export interface HingeState {
-  angle: number;
-  status: HingeStatus;
-}
+export type HingeStatus = ExpoHinge.HingeStatus;
+export type HingeState = ExpoHinge.Hinge;
 
 export interface ComputeResponsiveLayoutInput {
   width: number;
@@ -29,11 +26,30 @@ export interface UseResponsiveLayoutResult extends ResponsiveLayout {
   insets: EdgeInsets;
 }
 
-interface ExpoHingeModule {
-  getHinge?: () => HingeState | null;
-  addHingeListener?: (listener: (event: { hinge: HingeState | null }) => void) => {
-    remove: () => void;
-  };
+type ExpoHingeModule = Partial<Pick<typeof ExpoHinge, "getHinge" | "addHingeListener">>;
+
+const VALID_HINGE_STATUSES = new Set<string>(["closed", "partiallyOpen", "fullyOpen", "unknown"]);
+
+/**
+ * Normalizes both `{ hinge: { angle, status } }` (HingeChangeEvent) and
+ * `{ angle, status }` (Hinge) payloads, returning `null` when unavailable or invalid.
+ */
+export function normalizeHingePayload(payload: unknown): HingeState | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+  const candidate = "hinge" in payload ? (payload as { hinge?: unknown }).hinge : payload;
+  if (!candidate || typeof candidate !== "object") {
+    return null;
+  }
+  const { angle, status } = candidate as { angle?: unknown; status?: unknown };
+  if (typeof angle !== "number" || !Number.isFinite(angle) || typeof status !== "string") {
+    return null;
+  }
+  if (!VALID_HINGE_STATUSES.has(status)) {
+    return null;
+  }
+  return { angle, status: status as HingeStatus };
 }
 
 function loadExpoHinge(): ExpoHingeModule | null {
@@ -48,10 +64,10 @@ function loadExpoHinge(): ExpoHingeModule | null {
   }
 }
 
-function readInitialHinge(): HingeState | null {
+function readInitialHinge(injected?: ExpoHingeModule | null): HingeState | null {
   try {
-    const mod = loadExpoHinge();
-    return mod?.getHinge?.() ?? null;
+    const mod = injected !== undefined ? injected : loadExpoHinge();
+    return normalizeHingePayload(mod?.getHinge?.());
   } catch {
     return null;
   }
@@ -85,13 +101,16 @@ export function computeResponsiveLayout({
  * Returns responsive breakpoints, safe-area insets, and live foldable hinge posture
  * (safely falling back to `hinge: null` on non-foldables, web, and older native binaries).
  */
-export function useResponsiveLayout(): UseResponsiveLayoutResult {
+export function useResponsiveLayout(deps?: {
+  expoHinge?: ExpoHingeModule | null;
+}): UseResponsiveLayoutResult {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [hinge, setHinge] = useState<HingeState | null>(readInitialHinge);
+  const injectedHinge = deps?.expoHinge;
+  const [hinge, setHinge] = useState<HingeState | null>(() => readInitialHinge(injectedHinge));
 
   useEffect(() => {
-    const mod = loadExpoHinge();
+    const mod = injectedHinge !== undefined ? injectedHinge : loadExpoHinge();
     if (!mod?.addHingeListener) {
       return;
     }
@@ -99,7 +118,7 @@ export function useResponsiveLayout(): UseResponsiveLayoutResult {
     let subscription: { remove: () => void } | undefined;
     try {
       subscription = mod.addHingeListener((event) => {
-        setHinge(event?.hinge ?? null);
+        setHinge(normalizeHingePayload(event));
       });
     } catch {
       // Ignore listener errors on non-foldables or older native binaries.
@@ -112,7 +131,7 @@ export function useResponsiveLayout(): UseResponsiveLayoutResult {
         // Ignore cleanup errors on older native binaries.
       }
     };
-  }, []);
+  }, [injectedHinge]);
 
   const layout = useMemo(
     () => computeResponsiveLayout({ width, height, hinge }),

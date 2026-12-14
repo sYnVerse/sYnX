@@ -60,6 +60,34 @@ const mocks = vi.hoisted(() => {
     useSafeAreaInsets: () => viewport.insets,
   };
 
+  type HingeMock = { angle: number; status: "closed" | "partiallyOpen" | "fullyOpen" | "unknown" };
+  let hingeListener: ((event: { hinge: HingeMock | null }) => void) | null = null;
+  const hingeRemoveSpy = vi.fn();
+  const expoHinge = {
+    getHinge: vi.fn<() => HingeMock | null>(() => null),
+    addHingeListener: vi.fn((listener: (event: { hinge: HingeMock | null }) => void) => {
+      hingeListener = listener;
+      return {
+        remove: () => {
+          hingeRemoveSpy();
+          hingeListener = null;
+        },
+      };
+    }),
+  };
+
+  let stateSlot: unknown = undefined;
+  let stateInitialized = false;
+  let lastCleanup: (() => void) | void = undefined;
+  const resetHookState = () => {
+    stateSlot = undefined;
+    stateInitialized = false;
+    if (typeof lastCleanup === "function") {
+      lastCleanup();
+    }
+    lastCleanup = undefined;
+  };
+
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -69,11 +97,21 @@ const mocks = vi.hoisted(() => {
   const react = {
     default: {},
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => [
-      typeof initial === "function" ? (initial as () => T)() : initial,
-      vi.fn(),
-    ],
-    useEffect: () => {},
+    useState: <T>(initial: T | (() => T)) => {
+      if (!stateInitialized) {
+        stateSlot = typeof initial === "function" ? (initial as () => T)() : initial;
+        stateInitialized = true;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        stateSlot = typeof next === "function" ? (next as (p: T) => T)(stateSlot as T) : next;
+      };
+      return [stateSlot as T, setState] as const;
+    },
+    useEffect: (effect: () => void | (() => void)) => {
+      if (!lastCleanup) {
+        lastCleanup = effect();
+      }
+    },
     useMemo: <T>(factory: () => T) => factory(),
   };
 
@@ -82,6 +120,12 @@ const mocks = vi.hoisted(() => {
     flattenStyle,
     reactNative,
     safeAreaContext,
+    expoHinge,
+    hingeRemoveSpy,
+    emitHingeChange: (event: { hinge: HingeMock | null }) => {
+      hingeListener?.(event);
+    },
+    resetHookState,
     jsxRuntime,
     react,
     removeSpy,
@@ -111,8 +155,14 @@ vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
 vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
+vi.mock("expo-hinge", () => mocks.expoHinge);
+vi.mock("../node_modules/expo-hinge", () => mocks.expoHinge);
 
-import { computeResponsiveLayout } from "../mobile/src/hooks/useResponsiveLayout";
+import {
+  computeResponsiveLayout,
+  normalizeHingePayload,
+  useResponsiveLayout,
+} from "../mobile/src/hooks/useResponsiveLayout";
 import { subscribeAppOrientation } from "../mobile/src/services/screenOrientation";
 import { ScreenContainer } from "../mobile/src/components/ScreenContainer";
 
@@ -281,8 +331,80 @@ describe("subscribeAppOrientation", () => {
   });
 });
 
+describe("useResponsiveLayout and normalizeHingePayload", () => {
+  beforeEach(() => {
+    mocks.resetHookState();
+    mocks.reactNative.Platform.OS = "android";
+    mocks.viewport.width = 841;
+    mocks.viewport.height = 673;
+    mocks.expoHinge.getHinge.mockReset();
+    mocks.expoHinge.getHinge.mockReturnValue(null);
+    mocks.expoHinge.addHingeListener.mockClear();
+    mocks.hingeRemoveSpy.mockClear();
+  });
+
+  it("normalizes both HingeChangeEvent and direct Hinge payloads and rejects invalid values", () => {
+    expect(normalizeHingePayload({ hinge: { angle: 115, status: "partiallyOpen" } })).toEqual({
+      angle: 115,
+      status: "partiallyOpen",
+    });
+    expect(normalizeHingePayload({ angle: 180, status: "fullyOpen" })).toEqual({
+      angle: 180,
+      status: "fullyOpen",
+    });
+    expect(normalizeHingePayload({ hinge: null })).toBeNull();
+    expect(normalizeHingePayload(null)).toBeNull();
+    expect(normalizeHingePayload({ hinge: { angle: NaN, status: "partiallyOpen" } })).toBeNull();
+    expect(normalizeHingePayload({ angle: 90, status: "bogus" })).toBeNull();
+  });
+
+  it("handles real expo-hinge listener payload shape and updates tabletop state", () => {
+    mocks.expoHinge.getHinge.mockReturnValue({ angle: 180, status: "fullyOpen" });
+
+    const initial = useResponsiveLayout({ expoHinge: mocks.expoHinge });
+    expect(initial.hinge).toEqual({ angle: 180, status: "fullyOpen" });
+    expect(initial.isTabletop).toBe(false);
+    expect(mocks.expoHinge.addHingeListener).toHaveBeenCalledTimes(1);
+
+    // Emit real expo-hinge HingeChangeEvent shape: { hinge: { angle, status } }
+    mocks.emitHingeChange({ hinge: { angle: 110, status: "partiallyOpen" } });
+    const updated = useResponsiveLayout({ expoHinge: mocks.expoHinge });
+    expect(updated.hinge).toEqual({ angle: 110, status: "partiallyOpen" });
+    expect(updated.isTabletop).toBe(true);
+
+    // Emit null hinge when window stops providing updates
+    mocks.emitHingeChange({ hinge: null });
+    const cleared = useResponsiveLayout({ expoHinge: mocks.expoHinge });
+    expect(cleared.hinge).toBeNull();
+    expect(cleared.isTabletop).toBe(false);
+  });
+
+  it("safely falls back to hinge: null on web or when expo-hinge throws", () => {
+    mocks.reactNative.Platform.OS = "web";
+    const webLayout = useResponsiveLayout();
+    expect(webLayout.hinge).toBeNull();
+    expect(webLayout.isTabletop).toBe(false);
+
+    mocks.resetHookState();
+    mocks.reactNative.Platform.OS = "android";
+    mocks.expoHinge.getHinge.mockImplementation(() => {
+      throw new Error("Native module missing");
+    });
+    mocks.expoHinge.addHingeListener.mockImplementation(() => {
+      throw new Error("Native module missing");
+    });
+
+    const fallbackLayout = useResponsiveLayout({ expoHinge: mocks.expoHinge });
+    expect(fallbackLayout.hinge).toBeNull();
+    expect(fallbackLayout.isTabletop).toBe(false);
+  });
+});
+
 describe("ScreenContainer", () => {
   beforeEach(() => {
+    mocks.resetHookState();
+    mocks.reactNative.Platform.OS = "android";
+    mocks.expoHinge.getHinge.mockReturnValue(null);
     mocks.viewport.width = 390;
     mocks.viewport.height = 844;
     mocks.viewport.insets = { top: 24, bottom: 20, left: 0, right: 0 };

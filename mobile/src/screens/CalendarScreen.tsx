@@ -312,7 +312,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
         {
           backgroundColor: theme.accent,
           bottom: fabBottom,
-          right: Math.max(20, insets.right + 12),
+          right: isTwoPane ? 20 : Math.max(20, insets.right + 12),
         },
       ]}
       onPress={() => {
@@ -360,7 +360,10 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   }
 
   if (isTwoPane) {
-    const calendarPaneWidth = Math.min(400, Math.max(340, width * 0.42));
+    const calendarPaneWidth = Math.min(
+      400,
+      Math.max(260, Math.floor((width - spacing.md * 2 - paneGap) * 0.48))
+    );
     return (
       <View style={[styles.container, { backgroundColor: theme.bg }]}>
         {bannerNode}
