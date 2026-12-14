@@ -142,11 +142,15 @@ test.describe("v7.1.0 / v7.1.1 UX improvements and sign-out draft warning (#391)
       .locator('[data-testid="task-title"]')
       .click();
 
-    // Owner saves first
+    // Owner saves first and wait for server persistence before collaborator submits stale modal
     const ownerDialog = ownerPage.getByRole("dialog");
     await ownerDialog.locator("#edit-task-text").fill("Owner saved first");
-    await ownerDialog.getByRole("button", { name: "Save Changes" }).click();
+    await Promise.all([
+      ownerPage.waitForResponse((resp) => resp.request().method() === "POST" && resp.ok()),
+      ownerDialog.getByRole("button", { name: "Save Changes" }).click(),
+    ]);
     await expect(ownerDialog).not.toBeVisible();
+    await expect(ownerPage.locator("li", { hasText: "Owner saved first" })).toBeVisible();
 
     // Collaborator saves stale modal -> 409 conflict creates recovered draft
     const collabDialog = collabPage.getByRole("dialog");
@@ -168,8 +172,12 @@ test.describe("v7.1.0 / v7.1.1 UX improvements and sign-out draft warning (#391)
     const recoveryDialog = collabPage.getByRole("dialog");
     await expect(recoveryDialog).toBeVisible();
     await expect(recoveryDialog.getByTestId("conflict-field-text")).toBeVisible();
-    await recoveryDialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(recoveryDialog).not.toBeVisible();
+
+    // Reloading dismisses the modal without discarding the persisted draft from localStorage
+    await collabPage.reload();
+    await waitForHydration(collabPage);
+    await expect(draftBadge).toBeVisible();
+    await expect(sidebarDraftCount).toHaveText("1");
 
     // Sign-out warning modal: Cancel keeps user signed in with drafts intact
     await collabPage.locator("aside").getByTitle("Sign Out").click();
@@ -184,8 +192,9 @@ test.describe("v7.1.0 / v7.1.1 UX improvements and sign-out draft warning (#391)
     await collabPage.locator("aside").getByTitle("Sign Out").click();
     await expect(collabPage.locator("#sign-out-unsaved-title")).toBeVisible();
     await collabPage.getByTestId("sign-out-confirm-btn").click();
-    await collabPage.waitForURL((url) => !url.pathname.endsWith(`/${listId}`), { timeout: 15000 });
-    await waitForHydration(collabPage);
+    await expect(collabPage.locator("aside").getByText("Unsaved Guest")).toBeVisible({
+      timeout: 15000,
+    });
 
     // Sign back in as the same user and confirm drafts were purged
     await signInAs(collabPage, collabUser, { redirectTo: `/${listId}` });
