@@ -4,6 +4,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   RefreshControl,
@@ -23,6 +24,7 @@ import { getErrorMessage, triggerImpactHaptic } from "../utils/feedback";
 import { isTempTodoId } from "../utils/optimisticIds";
 import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useTaskMutations } from "../hooks/useTaskMutations";
+import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 
 const getLocalDateString = (dateInput: Date | number = new Date()) => {
   const d = typeof dateInput === "number" ? new Date(dateInput) : dateInput;
@@ -35,6 +37,7 @@ const getLocalDateString = (dateInput: Date | number = new Date()) => {
 export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { theme, resolvedMode, hapticsEnabled } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width, isTwoPane, isTabletop, paneGap } = useResponsiveLayout();
   const fabBottom = getFabBottomOffset(insets.bottom);
   const today = getLocalDateString();
   const [selectedDate, setSelectedDate] = useState(today);
@@ -109,53 +112,55 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
     return Number.isNaN(time) ? undefined : time;
   }, [selectedDate]);
 
-  return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      {listMeta ? (
-        <ListPermissionBanner
-          shareMode={shareMode}
-          isOwner={isOwner}
-          canEdit={canEdit}
-          ownerDisplayName={ownerDisplayName}
-        />
-      ) : null}
+  const bannerNode = listMeta ? (
+    <ListPermissionBanner
+      shareMode={shareMode}
+      isOwner={isOwner}
+      canEdit={canEdit}
+      ownerDisplayName={ownerDisplayName}
+    />
+  ) : null;
 
-      <View style={styles.calendarCard}>
-        <Calendar
-          key={resolvedMode}
-          current={selectedDate}
-          onDayPress={(day: DateData) => {
-            triggerImpactHaptic(hapticsEnabled);
-            setSelectedDate(day.dateString);
-          }}
-          markedDates={markedDates}
-          theme={{
-            calendarBackground: theme.surface,
-            textSectionTitleColor: theme.textMuted,
-            selectedDayBackgroundColor: theme.accent,
-            selectedDayTextColor: "#FFFFFF",
-            todayTextColor: theme.accent,
-            dayTextColor: theme.textPrimary,
-            textDisabledColor: theme.textMuted + "50",
-            dotColor: theme.accent,
-            selectedDotColor: "#FFFFFF",
-            arrowColor: theme.accent,
-            monthTextColor: theme.textPrimary,
-            indicatorColor: theme.accent,
-            textDayFontWeight: "600",
-            textMonthFontWeight: "700",
-            textDayHeaderFontWeight: "600",
-            textDayFontSize: 14,
-            textMonthFontSize: 16,
-            textDayHeaderFontSize: 12,
-          }}
-          style={{
-            borderRadius: 20,
-            overflow: "hidden",
-          }}
-        />
-      </View>
+  const calendarNode = (
+    <View style={styles.calendarCard}>
+      <Calendar
+        key={resolvedMode}
+        current={selectedDate}
+        onDayPress={(day: DateData) => {
+          triggerImpactHaptic(hapticsEnabled);
+          setSelectedDate(day.dateString);
+        }}
+        markedDates={markedDates}
+        theme={{
+          calendarBackground: theme.surface,
+          textSectionTitleColor: theme.textMuted,
+          selectedDayBackgroundColor: theme.accent,
+          selectedDayTextColor: "#FFFFFF",
+          todayTextColor: theme.accent,
+          dayTextColor: theme.textPrimary,
+          textDisabledColor: theme.textMuted + "50",
+          dotColor: theme.accent,
+          selectedDotColor: "#FFFFFF",
+          arrowColor: theme.accent,
+          monthTextColor: theme.textPrimary,
+          indicatorColor: theme.accent,
+          textDayFontWeight: "600",
+          textMonthFontWeight: "700",
+          textDayHeaderFontWeight: "600",
+          textDayFontSize: 14,
+          textMonthFontSize: 16,
+          textDayHeaderFontSize: 12,
+        }}
+        style={{
+          borderRadius: 20,
+          overflow: "hidden",
+        }}
+      />
+    </View>
+  );
 
+  const scheduleNode = (
+    <>
       <View style={styles.scheduleHeader}>
         <CalendarIcon size={16} color={theme.accent} />
         <Text style={[styles.scheduleTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
@@ -297,31 +302,100 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
           }}
         />
       )}
+    </>
+  );
 
-      {canEdit && (
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: theme.accent, bottom: fabBottom }]}
-          onPress={() => {
-            triggerImpactHaptic(hapticsEnabled);
-            setModalVisible(true);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Add task for selected date"
+  const fabNode = canEdit ? (
+    <TouchableOpacity
+      style={[
+        styles.fab,
+        {
+          backgroundColor: theme.accent,
+          bottom: fabBottom,
+          right: Math.max(20, insets.right + 12),
+        },
+      ]}
+      onPress={() => {
+        triggerImpactHaptic(hapticsEnabled);
+        setModalVisible(true);
+      }}
+      accessibilityRole="button"
+      accessibilityLabel="Add task for selected date"
+    >
+      <Plus size={24} color="#FFFFFF" />
+    </TouchableOpacity>
+  ) : null;
+
+  const modalNode = (
+    <TaskModal
+      visible={modalVisible}
+      onClose={() => setModalVisible(false)}
+      baseDay={selectedDate}
+      initialReminderAt={selectedDate9AMTimestamp}
+      onSave={(newTodo) => {
+        if (!canEdit) return;
+        createMutation.mutate(newTodo);
+      }}
+    />
+  );
+
+  if (isTabletop) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.bg }]}>
+        {bannerNode}
+        <ScrollView
+          testID="calendar-tabletop-top"
+          style={styles.tabletopTopPane}
+          showsVerticalScrollIndicator={false}
         >
-          <Plus size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-      )}
+          {calendarNode}
+        </ScrollView>
+        <View testID="calendar-tabletop-bottom" style={styles.tabletopBottomPane}>
+          {scheduleNode}
+          {fabNode}
+        </View>
+        {modalNode}
+      </View>
+    );
+  }
 
-      <TaskModal
-        visible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        baseDay={selectedDate}
-        initialReminderAt={selectedDate9AMTimestamp}
-        onSave={(newTodo) => {
-          if (!canEdit) return;
-          createMutation.mutate(newTodo);
-        }}
-      />
+  if (isTwoPane) {
+    const calendarPaneWidth = Math.min(400, Math.max(340, width * 0.42));
+    return (
+      <View style={[styles.container, { backgroundColor: theme.bg }]}>
+        {bannerNode}
+        <View style={styles.twoPaneRow}>
+          <ScrollView
+            testID="calendar-two-pane-left"
+            style={[
+              styles.twoPaneCalendarPane,
+              {
+                width: calendarPaneWidth,
+                marginRight: paneGap,
+              },
+            ]}
+            contentContainerStyle={{ paddingBottom: getListBottomPadding(insets.bottom) }}
+            showsVerticalScrollIndicator={false}
+          >
+            {calendarNode}
+          </ScrollView>
+          <View testID="calendar-two-pane-right" style={styles.twoPaneSchedulePane}>
+            {scheduleNode}
+          </View>
+        </View>
+        {fabNode}
+        {modalNode}
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      {bannerNode}
+      {calendarNode}
+      {scheduleNode}
+      {fabNode}
+      {modalNode}
     </View>
   );
 };
@@ -330,6 +404,24 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  twoPaneRow: {
+    flex: 1,
+    flexDirection: "row",
+  },
+  twoPaneCalendarPane: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  twoPaneSchedulePane: {
+    flex: 1,
+  },
+  tabletopTopPane: {
+    flex: 1,
+  },
+  tabletopBottomPane: {
+    flex: 1,
     paddingTop: spacing.sm,
   },
   calendarCard: {

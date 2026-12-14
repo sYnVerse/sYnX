@@ -22,6 +22,7 @@ import { apiClient } from "../api/client";
 import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import { useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
+import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { PushPromptProvider } from "../context/PushPromptContext";
@@ -96,6 +97,7 @@ const MainAppContent: React.FC = () => {
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
+  const { width, isTwoPane, paneGap } = useResponsiveLayout();
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
   const [settingsResetCount, setSettingsResetCount] = useState(0);
   const [activeListId, setActiveListId] = useState<string | null>(null);
@@ -974,38 +976,71 @@ const MainAppContent: React.FC = () => {
     );
   }
 
+  const showTasksOrTwoPane = activeTab === "tasks" || (isTwoPane && activeTab === "lists");
+  const listsSidebarWidth = Math.min(340, Math.max(260, width * 0.34));
+
   // Soft-ask / silent token refresh only once the authenticated main shell is up
   // (not over login or list-loading). PushPromptProvider waits for welcome + What's New.
   return (
     <PushPromptProvider enabled>
       <View style={[styles.container, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
         <NativeUpdateBanner />
-        <ScreenContainer style={styles.content} maxWidth={840}>
-          {activeTab === "tasks" && (
-            <TasksScreen
-              listId={activeListId}
-              newTaskRequestId={
-                newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
-                  ? newTaskRequest.id
-                  : undefined
-              }
-              onNewTaskRequestHandled={clearNewTaskRequest}
-              openTaskRequest={
-                openTaskRequest && openTaskRequest.listId === activeListId
-                  ? {
-                      id: openTaskRequest.id,
-                      taskId: openTaskRequest.taskId,
-                      ...(openTaskRequest.complete ? { complete: true } : {}),
+        <ScreenContainer style={styles.content} maxWidth={840} expandForTwoPane={isTwoPane}>
+          {showTasksOrTwoPane && (
+            <View style={[styles.twoPaneShell, isTwoPane && styles.twoPaneShellRow]}>
+              {isTwoPane ? (
+                <View
+                  testID="two-pane-lists-sidebar"
+                  style={[
+                    styles.listsSidebarPane,
+                    {
+                      width: listsSidebarWidth,
+                      paddingRight: paneGap / 2,
+                      marginRight: paneGap / 2,
+                      borderRightColor: theme.cardBorder,
+                    },
+                  ]}
+                >
+                  <ListsScreen
+                    activeListId={activeListId}
+                    onSelectList={(id, opts) =>
+                      selectOwnedOrOtherList(id, {
+                        ...opts,
+                        stayOnListsTab: opts?.stayOnListsTab ?? true,
+                      })
                     }
-                  : undefined
-              }
-              onOpenTaskRequestHandled={clearOpenTaskRequest}
-              onGoToMyLists={goToMyLists}
-              onSwitchLists={() => handleTabSwitch("lists")}
-            />
+                    pickPinnedListRequestId={pickPinnedListRequest}
+                    onPickPinnedListHandled={clearPickPinnedListRequest}
+                  />
+                </View>
+              ) : null}
+              <View key="tasks-pane" style={styles.tasksMainPane}>
+                <TasksScreen
+                  listId={activeListId}
+                  newTaskRequestId={
+                    newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
+                      ? newTaskRequest.id
+                      : undefined
+                  }
+                  onNewTaskRequestHandled={clearNewTaskRequest}
+                  openTaskRequest={
+                    openTaskRequest && openTaskRequest.listId === activeListId
+                      ? {
+                          id: openTaskRequest.id,
+                          taskId: openTaskRequest.taskId,
+                          ...(openTaskRequest.complete ? { complete: true } : {}),
+                        }
+                      : undefined
+                  }
+                  onOpenTaskRequestHandled={clearOpenTaskRequest}
+                  onGoToMyLists={goToMyLists}
+                  onSwitchLists={() => handleTabSwitch("lists")}
+                />
+              </View>
+            </View>
           )}
           {activeTab === "calendar" && <CalendarScreen listId={activeListId} />}
-          {activeTab === "lists" && (
+          {!isTwoPane && activeTab === "lists" && (
             <ListsScreen
               activeListId={activeListId}
               onSelectList={selectOwnedOrOtherList}
@@ -1064,6 +1099,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    flex: 1,
+  },
+  twoPaneShell: {
+    flex: 1,
+  },
+  twoPaneShellRow: {
+    flexDirection: "row",
+  },
+  listsSidebarPane: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  tasksMainPane: {
     flex: 1,
   },
   centered: {
