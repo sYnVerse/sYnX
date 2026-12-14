@@ -193,6 +193,7 @@ describe("Issue #308 smarter field focus & keyboard dismissal (web)", () => {
 
     // Shift+Enter / Ctrl+Enter / Cmd+Enter with non-empty input
     for (const mod of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }] as const) {
+      keepFocusAfterCreateRef.current = false;
       const requestSubmit = vi.fn();
       const preventDefault = vi.fn();
       onKeyDown({
