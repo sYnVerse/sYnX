@@ -59,6 +59,8 @@
         "Lock Expo SDK 58-managed packages in mobile/. Update these only during a manual SDK upgrade with `npx expo install`. Includes packages from this SDK's bundledNativeModules list plus expo / @expo / eslint-config-expo / jest-expo patterns. react-native-calendars and other non-bundled JS libraries stay eligible.",
       matchFileNames: ["mobile/**"],
       matchPackageNames: [
+        "@babel/core",
+        "eslint",
         "expo",
         "expo-*",
         "@expo/**",
@@ -214,6 +216,25 @@
       groupName: "GitHub Actions majors",
       semanticCommitScope: "ci",
       addLabels: ["dependencies"],
+      automerge: false,
+    },
+
+    // --- Manual approval gates (Dependency Dashboard) -----------------------
+    {
+      description:
+        "Gate major updates behind Dependency Dashboard approval so breaking updates wait for explicit opt-in.",
+      matchUpdateTypes: ["major"],
+      dependencyDashboardApproval: true,
+      automerge: false,
+    },
+    {
+      description:
+        "Gate npm 0.x minor updates behind Dependency Dashboard approval and ungroup them so pre-1.0 breaking minors are reviewed individually.",
+      matchManagers: ["npm"],
+      matchCurrentVersion: "/^0\\./",
+      matchUpdateTypes: ["minor"],
+      groupName: null,
+      dependencyDashboardApproval: true,
       automerge: false,
     },
   ],
