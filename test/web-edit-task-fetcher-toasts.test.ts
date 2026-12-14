@@ -1,20 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import editTaskModalSource from "../web/app/components/calendar/EditTaskModal.tsx?raw";
-import useEditTaskBatchSaveSource from "../web/app/features/list/hooks/useEditTaskBatchSave.ts?raw";
-import todoPageSource from "../web/app/features/list/TodoPage.tsx?raw";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { findFirst, collectText } from "./helpers/jsxTree";
 
 type MockFetcherState = {
   state: "idle" | "submitting" | "loading";
-  data: any;
+  data: unknown;
 };
 
 const harness = vi.hoisted(() => {
   const fetcherStates = new Map<string, MockFetcherState>();
-  const refs: { current: any }[] = [];
-  const effects: { deps?: any[]; fn: () => void | (() => void) }[] = [];
+  const fetcherSubmits = new Map<string, ReturnType<typeof vi.fn>>();
+  const hookStates: unknown[] = [];
+  const effects: { deps?: unknown[]; fn: () => void | (() => void) }[] = [];
   let hookIdx = 0;
 
-  function isSameDeps(a?: any[], b?: any[]) {
+  function isSameDeps(a?: unknown[], b?: unknown[]) {
     if (!a || !b || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
       if (!Object.is(a[i], b[i])) return false;
@@ -22,11 +21,63 @@ const harness = vi.hoisted(() => {
     return true;
   }
 
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+
+  const useState = <T>(initial: T | (() => T)) => {
+    const idx = hookIdx++;
+    if (!(idx in hookStates)) {
+      hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+    }
+    const setState = (next: T | ((prev: T) => T)) => {
+      hookStates[idx] =
+        typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+    };
+    return [hookStates[idx] as T, setState] as const;
+  };
+
+  const useRef = <T>(initial: T) => {
+    const idx = hookIdx++;
+    if (!(idx in hookStates)) {
+      hookStates[idx] = { current: initial };
+    }
+    return hookStates[idx] as { current: T };
+  };
+
+  const useEffect = (fn: () => void | (() => void), deps?: unknown[]) => {
+    const idx = hookIdx++;
+    const prev = effects[idx];
+    if (!prev || !deps || !isSameDeps(prev.deps, deps)) {
+      effects[idx] = { deps, fn };
+      fn();
+    }
+  };
+
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState,
+    useRef,
+    useEffect,
+    useMemo: <T>(factory: () => T) => factory(),
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
+  };
+  react.default = react;
+
   return {
     fetcherStates,
+    fetcherSubmits,
+    jsxRuntime,
+    react,
     reset() {
       fetcherStates.clear();
-      refs.length = 0;
+      fetcherSubmits.clear();
+      hookStates.length = 0;
       effects.length = 0;
       hookIdx = 0;
     },
@@ -41,28 +92,26 @@ const harness = vi.hoisted(() => {
       }
       return existing;
     },
-    useRef<T>(initial: T) {
-      const idx = hookIdx++;
-      if (!refs[idx]) {
-        refs[idx] = { current: initial };
+    getSubmit(key: string) {
+      let fn = fetcherSubmits.get(key);
+      if (!fn) {
+        fn = vi.fn();
+        fetcherSubmits.set(key, fn);
       }
-      return refs[idx];
-    },
-    useEffect(fn: () => void | (() => void), deps?: any[]) {
-      const idx = hookIdx++;
-      const prev = effects[idx];
-      if (!prev || !deps || !isSameDeps(prev.deps, deps)) {
-        effects[idx] = { deps, fn };
-        fn();
-      }
+      return fn;
     },
   };
 });
 
-vi.mock("react", () => ({
-  useRef: harness.useRef,
-  useEffect: harness.useEffect,
-}));
+vi.mock("react", () => harness.react);
+vi.mock("../node_modules/react", () => harness.react);
+vi.mock("../node_modules/react/index.js", () => harness.react);
+vi.mock("react/jsx-runtime", () => harness.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => harness.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => harness.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => harness.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => harness.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntime);
 
 vi.mock("react-router", () => ({
   useFetcher: vi.fn((opts?: { key?: string }) => {
@@ -72,20 +121,56 @@ vi.mock("react-router", () => ({
       key,
       state: entry.state,
       data: entry.data,
-      submit: vi.fn(),
+      Form: "form",
+      submit: harness.getSubmit(key),
     };
   }),
+  href: (path: string) => path,
+}));
+
+vi.mock("../web/app/guest-context", () => ({
+  GUEST_REMINDER_HINT: "Sign in to enable reminders",
+  GuestContext: {
+    _currentValue: {
+      isLoggedIn: true,
+      canSetReminders: true,
+      onGuestAction: vi.fn(),
+    },
+  },
 }));
 
 import {
   EDIT_TASK_FETCHER_KEYS,
   useEditTaskFetcherToasts,
 } from "../web/app/features/list/hooks/useFetcherToast";
+import { EditTaskModal } from "../web/app/components/calendar/EditTaskModal";
 
 describe("EditTaskModal page-level error toast surfacing", () => {
+  let originalDocument: unknown;
+  let originalFetch: unknown;
+  let originalConfirm: unknown;
+
   beforeEach(() => {
     harness.reset();
     vi.clearAllMocks();
+    originalDocument = (globalThis as { document?: unknown }).document;
+    originalFetch = (globalThis as { fetch?: unknown }).fetch;
+    originalConfirm = (globalThis as { confirm?: unknown }).confirm;
+    (globalThis as { document?: unknown }).document = {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    (globalThis as { fetch?: unknown }).fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ completions: [] }),
+    });
+    (globalThis as { confirm?: unknown }).confirm = vi.fn(() => true);
+  });
+
+  afterEach(() => {
+    (globalThis as { document?: unknown }).document = originalDocument;
+    (globalThis as { fetch?: unknown }).fetch = originalFetch;
+    (globalThis as { confirm?: unknown }).confirm = originalConfirm;
   });
 
   function RenderToastHarness(onToast: (message: string) => void) {
@@ -140,12 +225,66 @@ describe("EditTaskModal page-level error toast surfacing", () => {
     expect(onToast).not.toHaveBeenCalled();
   });
 
-  it("wires EditTaskModal to delete key + batch save and mounts useEditTaskBatchSave and useEditTaskFetcherToasts in TodoPage", () => {
-    expect(editTaskModalSource).toContain("key: EDIT_TASK_FETCHER_KEYS.delete");
-    expect(editTaskModalSource).toContain("onBatchSave");
-    expect(editTaskModalSource).toMatch(/handleSave[\s\S]*onClose\(\);/);
-    expect(useEditTaskBatchSaveSource).toContain("EDIT_TASK_BATCH_FETCHER_KEY");
-    expect(todoPageSource).toContain("useEditTaskFetcherToasts(showToast);");
-    expect(todoPageSource).toContain("useEditTaskBatchSave(");
+  it("wires rendered EditTaskModal to keyed delete fetcher, onBatchSave, and onClose", () => {
+    const onClose = vi.fn();
+    const onBatchSave = vi.fn();
+    const props = {
+      todo: {
+        id: "t-1",
+        list_id: "list-1",
+        text: "Original task",
+        completed: 0,
+        created_at: 1_700_000_000_000,
+        priority: "none" as const,
+        reminder_at: null,
+        reminder_sent: 0,
+        recurrence: "none" as const,
+        is_owner: 1,
+      } as never,
+      onClose,
+      onBatchSave,
+    };
+
+    harness.startRender();
+    const tree = EditTaskModal(props);
+    expect(harness.fetcherStates.has(EDIT_TASK_FETCHER_KEYS.delete)).toBe(true);
+
+    // Edit title and click Save Changes -> calls onBatchSave and closes
+    const titleInput = findFirst(
+      tree,
+      (el) => el.type === "input" && el.props.value === "Original task"
+    );
+    expect(titleInput).not.toBeNull();
+    (titleInput!.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: "Updated task" },
+    });
+
+    harness.startRender();
+    const updatedTree = EditTaskModal(props);
+    const form = findFirst(updatedTree, (el) => el.type === "form");
+    expect(form).not.toBeNull();
+    const saveBtn = findFirst(
+      updatedTree,
+      (el) => el.type === "button" && collectText(el).trim() === "Save Changes"
+    );
+    expect(saveBtn).not.toBeNull();
+    expect(saveBtn!.props.type).toBe("submit");
+    (form!.props.onSubmit as (e: { preventDefault: () => void }) => void)({
+      preventDefault: vi.fn(),
+    });
+    expect(onBatchSave).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Confirming delete submits via the keyed delete fetcher
+    const deleteBtn = findFirst(
+      updatedTree,
+      (el) => el.type === "button" && collectText(el).trim() === "Delete"
+    );
+    expect(deleteBtn).not.toBeNull();
+    (deleteBtn!.props.onClick as () => void)();
+    expect(harness.getSubmit(EDIT_TASK_FETCHER_KEYS.delete)).toHaveBeenCalledWith(
+      { intent: "delete", id: "t-1" },
+      { method: "post" }
+    );
   });
 });
