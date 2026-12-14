@@ -58,12 +58,15 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
 
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
 
   if (!visible && copied) {
     setCopied(false);
   }
 
   useEffect(() => {
+    visibleRef.current = visible;
     if (!visible && copiedTimerRef.current) {
       clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = null;
@@ -71,7 +74,9 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   }, [visible]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copiedTimerRef.current) {
         clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = null;
@@ -88,7 +93,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       showSuccess,
       showError,
     });
-    if (ok) {
+    if (ok && mountedRef.current && visibleRef.current) {
       setCopied(true);
       if (copiedTimerRef.current) {
         clearTimeout(copiedTimerRef.current);
@@ -300,8 +305,8 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
           >
             {copied ? (
               <>
-                <Check size={16} color={theme.accent} />
-                <Text style={[styles.copyBtnText, { color: theme.accent }]}>Copied!</Text>
+                <Check size={16} color={theme.success} />
+                <Text style={[styles.copyBtnText, { color: theme.success }]}>Copied!</Text>
               </>
             ) : (
               <>

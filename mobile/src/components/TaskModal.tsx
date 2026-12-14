@@ -126,12 +126,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
 
   if (!visible && copiedTask) {
     setCopiedTask(false);
   }
 
   useEffect(() => {
+    visibleRef.current = visible;
     if (!visible && copiedTaskTimerRef.current) {
       clearTimeout(copiedTaskTimerRef.current);
       copiedTaskTimerRef.current = null;
@@ -139,7 +142,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   }, [visible]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copiedTaskTimerRef.current) {
         clearTimeout(copiedTaskTimerRef.current);
         copiedTaskTimerRef.current = null;
@@ -694,7 +699,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     showSuccess,
                     showError,
                   });
-                  if (ok) {
+                  if (ok && mountedRef.current && visibleRef.current) {
                     setCopiedTask(true);
                     if (copiedTaskTimerRef.current) {
                       clearTimeout(copiedTaskTimerRef.current);

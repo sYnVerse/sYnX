@@ -548,5 +548,80 @@ describe("Issue #373 mobile clipboard copy", () => {
       expect(copiedText).toContain("Google Pixel 8 (Android 14)");
       expect(mocks.showSuccess).toHaveBeenCalledWith("Diagnostics copied");
     });
+
+    it("does not set Copied! state or schedule timer if ShareListModal closes or unmounts before copy resolves", async () => {
+      const origUseState = mocks.react.useState;
+      const origUseEffect = mocks.react.useEffect;
+      const origUseRef = mocks.react.useRef;
+      const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+      const setCopiedMock = vi.fn();
+      const refs: Array<{ current: unknown }> = [];
+      const cleanups: Array<() => void> = [];
+
+      try {
+        mocks.react.useState = <T>(initial: T | (() => T)) => [
+          typeof initial === "function" ? (initial as () => T)() : initial,
+          setCopiedMock,
+        ];
+        mocks.react.useEffect = (fn: () => void | (() => void)) => {
+          const cleanup = fn();
+          if (typeof cleanup === "function") cleanups.push(cleanup);
+        };
+        let refIdx = 0;
+        mocks.react.useRef = <T>(initial: T) => {
+          if (!refs[refIdx]) refs[refIdx] = { current: initial };
+          return refs[refIdx++];
+        };
+
+        let resolveCopy!: (value: boolean) => void;
+        mocks.setStringAsync.mockImplementationOnce(
+          () => new Promise<boolean>((resolve) => {
+            resolveCopy = resolve;
+          })
+        );
+
+        const tree = ShareListModal({
+          visible: true,
+          list: {
+            id: "list-close-guard",
+            name: "Groceries",
+            shareMode: "public_read",
+          } as never,
+          onClose: vi.fn(),
+        });
+
+        const copyBtn = findFirst(
+          tree,
+          (el) => el.props?.accessibilityLabel === "Copy link"
+        );
+        expect(copyBtn).not.toBeNull();
+
+        const pendingPress = (copyBtn!.props.onPress as () => Promise<void>)();
+
+        // Simulate modal closing and unmounting before Clipboard.setStringAsync resolves.
+        refIdx = 0;
+        ShareListModal({
+          visible: false,
+          list: {
+            id: "list-close-guard",
+            name: "Groceries",
+            shareMode: "public_read",
+          } as never,
+          onClose: vi.fn(),
+        });
+        for (const cleanup of cleanups) cleanup();
+
+        resolveCopy(true);
+        await pendingPress;
+
+        expect(setCopiedMock).not.toHaveBeenCalledWith(true);
+        expect(setTimeoutSpy).not.toHaveBeenCalled();
+      } finally {
+        setTimeoutSpy.mockRestore();
+        mocks.react.useState = origUseState;
+        mocks.react.useEffect = origUseEffect;
+        mocks.react.useRef = origUseRef;
+      }
+    });
   });
 });
