@@ -411,8 +411,9 @@ const mocks = vi.hoisted(() => {
       create: (cfg: any) => ({ panHandlers: cfg ?? {} }),
     },
     Alert: { alert: vi.fn() },
-    StyleSheet: { create: (s: any) => s },
+    StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 },
     Dimensions: { get: () => ({ width: 400, height: 800 }) },
+    useWindowDimensions: () => ({ width: 400, height: 800, scale: 2, fontScale: 1 }),
   };
 
   const asyncStorage = {

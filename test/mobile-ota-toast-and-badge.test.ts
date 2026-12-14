@@ -341,7 +341,8 @@ const mocks = vi.hoisted(() => {
         View: "AnimatedView",
         timing: () => ({ start: (cb?: () => void) => cb?.() }),
       },
-      StyleSheet: { create: (s: any) => s },
+      StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 },
+      useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
     },
     updates: {
       isEnabled: true,

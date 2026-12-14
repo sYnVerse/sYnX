@@ -46,6 +46,7 @@
     "test/mobile-changelog-seen.test.ts",
     "test/mobile-ota-toast-and-badge.test.ts",
     "test/mobile-orientation-and-toast.test.ts",
+    "test/mobile-responsive-layout.test.ts",
     "test/mobile-device-id.test.ts",
     "test/mobile-realtime-sync.test.ts",
     "test/mobile-silent-sync-phase3.test.ts",

@@ -49,6 +49,7 @@ import { getKnownHomeTimeZone } from "../services/timeZoneSync";
 import { subscribeDisplayNameSuggestion } from "../services/displayNameSuggestion";
 import { MOBILE_VERSION } from "../constants/changelog";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { getTabScreenBottomPadding, type ThemeMode } from "../theme/theme";
 import { getErrorMessage } from "../utils/feedback";
 import {
@@ -126,6 +127,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const { appDefault: taskSortMode } = useTaskSortPreferences();
   const { showError } = useToast();
   const insets = useSafeAreaInsets();
+  const { width, isTwoPane, paneGap } = useResponsiveLayout();
 
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
   const [activeSectionUserId, setActiveSectionUserId] = useState(user?.userId);
@@ -136,11 +138,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setRemoteLoaded(false);
   }
 
-  // Reset to the top-level Settings hub when the user re-taps the Settings tab.
+  // Reset to the top-level Settings hub when the user re-taps the Settings tab on phones.
   const [prevResetSignal, setPrevResetSignal] = useState(resetToHubSignal);
   if (prevResetSignal !== resetToHubSignal) {
     setPrevResetSignal(resetToHubSignal);
-    if (resetToHubSignal) setActiveSection(null);
+    if (resetToHubSignal && !isTwoPane) setActiveSection(null);
   }
 
   const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);
@@ -486,15 +488,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     );
   }, []);
 
-  // Android hardware back returns from any section sub-view to the Settings menu hub.
+  // Android hardware back returns from any section sub-view to the Settings menu hub on phones.
   useEffect(() => {
-    if (activeSection === null) return;
+    if (isTwoPane || activeSection === null) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       requestReturnToHub();
       return true;
     });
     return () => subscription.remove();
-  }, [activeSection, requestReturnToHub]);
+  }, [isTwoPane, activeSection, requestReturnToHub]);
 
   const accountInitials = computeAccountInitials(hubDisplayName, user?.email);
   const activeTaskOrderLabel =
@@ -508,19 +510,47 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       ? "Rollback ready"
       : "Update ready";
 
+  const displayedSection: SettingsSectionId = activeSection ?? "account";
+
   const openSection = (section: SettingsSectionId) => {
     triggerImpact();
+    if (isTwoPane && section === displayedSection) {
+      return;
+    }
+    if (isDirtyRef.current && sectionActionsRef.current) {
+      Alert.alert(
+        "Unsaved Settings",
+        "You have unsaved setting changes. Would you like to save or discard your changes?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Discard",
+            style: "destructive",
+            onPress: () => {
+              sectionActionsRef.current?.reset();
+              setActiveSection(section);
+            },
+          },
+          {
+            text: "Save",
+            onPress: async () => {
+              const saved = await sectionActionsRef.current?.save();
+              if (saved) {
+                setActiveSection(section);
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
     setActiveSection(section);
   };
 
-  if (activeSection !== null) {
-    return (
-      <ScrollView
-        style={[styles.container, { backgroundColor: theme.bg }]}
-        contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.subHeader}>
+  const renderSectionContent = (section: SettingsSectionId, showBackButton: boolean) => (
+    <>
+      <View style={styles.subHeader}>
+        {showBackButton ? (
           <TouchableOpacity
             testID="settings-back-btn"
             style={[
@@ -537,61 +567,61 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <ChevronLeft size={16} color={theme.accent} />
             <Text style={[styles.backBtnText, { color: theme.accent }]}>Settings</Text>
           </TouchableOpacity>
-          <Text style={[styles.subHeaderTitle, { color: theme.textPrimary }]} numberOfLines={1}>
-            {SECTION_TITLES[activeSection]}
-          </Text>
-        </View>
+        ) : null}
+        <Text style={[styles.subHeaderTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+          {SECTION_TITLES[section]}
+        </Text>
+      </View>
 
-        {activeSection === "account" && (
-          <AccountSettingsSection
-            initialAccount={initialAccount}
-            accountLoaded={remoteLoaded}
-            onSaveDisplayName={handleSaveDisplayName}
-            onDirtyChange={handleSectionDirtyChange}
-            onRegisterActions={handleRegisterSectionActions}
-            onDisplayNameChange={setHubDisplayName}
-            triggerImpact={triggerImpact}
-          />
-        )}
+      {section === "account" && (
+        <AccountSettingsSection
+          initialAccount={initialAccount}
+          accountLoaded={remoteLoaded}
+          onSaveDisplayName={handleSaveDisplayName}
+          onDirtyChange={handleSectionDirtyChange}
+          onRegisterActions={handleRegisterSectionActions}
+          onDisplayNameChange={setHubDisplayName}
+          triggerImpact={triggerImpact}
+        />
+      )}
 
-        {activeSection === "appearance" && (
-          <AppearanceSettingsSection triggerImpact={triggerImpact} />
-        )}
+      {section === "appearance" && (
+        <AppearanceSettingsSection triggerImpact={triggerImpact} />
+      )}
 
-        {activeSection === "tasks" && (
-          <TasksSettingsSection triggerImpact={triggerImpact} />
-        )}
+      {section === "tasks" && (
+        <TasksSettingsSection triggerImpact={triggerImpact} />
+      )}
 
-        {activeSection === "notifications" && (
-          <NotificationsSettingsSection
-            initialChannels={initialChannels}
-            channelsLoaded={remoteLoaded}
-            onSaveChannels={handleSaveChannels}
-            onDirtyChange={handleSectionDirtyChange}
-            onRegisterActions={handleRegisterSectionActions}
-            onSummaryChange={setNotificationsSummary}
-            triggerImpact={triggerImpact}
-          />
-        )}
+      {section === "notifications" && (
+        <NotificationsSettingsSection
+          initialChannels={initialChannels}
+          channelsLoaded={remoteLoaded}
+          onSaveChannels={handleSaveChannels}
+          onDirtyChange={handleSectionDirtyChange}
+          onRegisterActions={handleRegisterSectionActions}
+          onSummaryChange={setNotificationsSummary}
+          triggerImpact={triggerImpact}
+        />
+      )}
 
-        {activeSection === "integrations" && (
-          <IntegrationsSettingsSection
-            onSummaryChange={handleIntegrationsSummaryChange}
-            triggerImpact={triggerImpact}
-          />
-        )}
+      {section === "integrations" && (
+        <IntegrationsSettingsSection
+          onSummaryChange={handleIntegrationsSummaryChange}
+          triggerImpact={triggerImpact}
+        />
+      )}
 
-        {activeSection === "about" && (
-          <AboutSettingsSection
-            updateState={updateState}
-            reloadingUpdate={reloadingUpdate}
-            onApplyUpdate={handleApplyUpdate}
-            triggerImpact={triggerImpact}
-          />
-        )}
-      </ScrollView>
-    );
-  }
+      {section === "about" && (
+        <AboutSettingsSection
+          updateState={updateState}
+          reloadingUpdate={reloadingUpdate}
+          onApplyUpdate={handleApplyUpdate}
+          triggerImpact={triggerImpact}
+        />
+      )}
+    </>
+  );
 
   const menuRows: {
     id: Exclude<SettingsSectionId, "account">;
@@ -637,22 +667,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     },
   ];
 
-  return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
-      keyboardShouldPersistTaps="handled"
-    >
+  const renderHubMenu = () => (
+    <>
       {/* Pinned Account profile summary card */}
       <TouchableOpacity
         testID="settings-menu-account"
         style={[
           styles.accountHubCard,
-          { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+          {
+            backgroundColor: isTwoPane && displayedSection === "account" ? theme.accentLight : theme.cardBg,
+            borderColor: isTwoPane && displayedSection === "account" ? theme.accent : theme.cardBorder,
+          },
         ]}
         onPress={() => openSection("account")}
         accessibilityRole="button"
         accessibilityLabel="Account"
+        accessibilityState={isTwoPane ? { selected: displayedSection === "account" } : undefined}
       >
         <View
           style={[styles.avatar, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
@@ -677,62 +707,132 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             {user?.email || "sYnID user"}
           </Text>
         </View>
-        <ChevronRight size={18} color={theme.textMuted} />
+        <ChevronRight size={18} color={isTwoPane && displayedSection === "account" ? theme.accent : theme.textMuted} />
       </TouchableOpacity>
 
       {/* Five single-word menu rows */}
       <View style={[styles.menuCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
-        {menuRows.map((row, idx) => (
-          <React.Fragment key={row.id}>
-            {idx > 0 ? (
-              <View style={[styles.menuDivider, { backgroundColor: theme.cardBorder }]} />
-            ) : null}
-            <TouchableOpacity
-              testID={`settings-menu-${row.id}`}
-              style={styles.menuRow}
-              onPress={() => openSection(row.id)}
-              accessibilityRole="button"
-              accessibilityLabel={row.title}
-            >
-              <View style={[styles.menuIconWrap, { backgroundColor: theme.accentLight }]}>
-                {row.icon}
-              </View>
-              <View style={styles.menuRowBody}>
-                <Text style={[styles.menuRowTitle, { color: theme.textPrimary }]}>{row.title}</Text>
-                <Text style={[styles.menuRowSummary, { color: theme.textMuted }]} numberOfLines={1}>
-                  {row.summary}
-                </Text>
-              </View>
-              {row.badge ? (
-                <View
-                  style={[
-                    styles.menuBadge,
-                    row.badgeWarn
-                      ? {
-                          backgroundColor: "rgba(217, 119, 6, 0.14)",
-                          borderColor: "rgba(217, 119, 6, 0.4)",
-                        }
-                      : {
-                          backgroundColor: theme.accentLight,
-                          borderColor: theme.accent,
-                        },
-                  ]}
-                >
+        {menuRows.map((row, idx) => {
+          const isSelected = isTwoPane && displayedSection === row.id;
+          return (
+            <React.Fragment key={row.id}>
+              {idx > 0 ? (
+                <View style={[styles.menuDivider, { backgroundColor: theme.cardBorder }]} />
+              ) : null}
+              <TouchableOpacity
+                testID={`settings-menu-${row.id}`}
+                style={[styles.menuRow, isSelected && { backgroundColor: theme.accentLight }]}
+                onPress={() => openSection(row.id)}
+                accessibilityRole="button"
+                accessibilityLabel={row.title}
+                accessibilityState={isTwoPane ? { selected: isSelected } : undefined}
+              >
+                <View style={[styles.menuIconWrap, { backgroundColor: theme.accentLight }]}>
+                  {row.icon}
+                </View>
+                <View style={styles.menuRowBody}>
                   <Text
                     style={[
-                      styles.menuBadgeText,
-                      { color: row.badgeWarn ? "#d97706" : theme.accent },
+                      styles.menuRowTitle,
+                      { color: isSelected ? theme.accent : theme.textPrimary },
                     ]}
                   >
-                    {row.badge}
+                    {row.title}
+                  </Text>
+                  <Text style={[styles.menuRowSummary, { color: theme.textMuted }]} numberOfLines={1}>
+                    {row.summary}
                   </Text>
                 </View>
-              ) : null}
-              <ChevronRight size={18} color={theme.textMuted} />
-            </TouchableOpacity>
-          </React.Fragment>
-        ))}
+                {row.badge ? (
+                  <View
+                    style={[
+                      styles.menuBadge,
+                      row.badgeWarn
+                        ? {
+                            backgroundColor: "rgba(217, 119, 6, 0.14)",
+                            borderColor: "rgba(217, 119, 6, 0.4)",
+                          }
+                        : {
+                            backgroundColor: theme.accentLight,
+                            borderColor: theme.accent,
+                          },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.menuBadgeText,
+                        { color: row.badgeWarn ? "#d97706" : theme.accent },
+                      ]}
+                    >
+                      {row.badge}
+                    </Text>
+                  </View>
+                ) : null}
+                <ChevronRight size={18} color={isSelected ? theme.accent : theme.textMuted} />
+              </TouchableOpacity>
+            </React.Fragment>
+          );
+        })}
       </View>
+    </>
+  );
+
+  if (isTwoPane) {
+    const sidebarWidth = Math.min(320, Math.max(280, width * 0.34));
+    return (
+      <View style={[styles.twoPaneContainer, { backgroundColor: theme.bg }]}>
+        <View
+          testID="settings-two-pane-sidebar"
+          style={[
+            styles.twoPaneSidebar,
+            {
+              width: sidebarWidth,
+              marginRight: paneGap / 2,
+              borderRightColor: theme.cardBorder,
+            },
+          ]}
+        >
+          <ScrollView
+            contentContainerStyle={{
+              paddingRight: paneGap / 2,
+              paddingBottom: getTabScreenBottomPadding(insets.bottom),
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {renderHubMenu()}
+          </ScrollView>
+        </View>
+        <ScrollView
+          testID="settings-two-pane-detail"
+          style={styles.twoPaneDetail}
+          contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {renderSectionContent(displayedSection, false)}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  if (activeSection !== null) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: theme.bg }]}
+        contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {renderSectionContent(activeSection, true)}
+      </ScrollView>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={[styles.container, { backgroundColor: theme.bg }]}
+      contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
+      keyboardShouldPersistTaps="handled"
+    >
+      {renderHubMenu()}
     </ScrollView>
   );
 };

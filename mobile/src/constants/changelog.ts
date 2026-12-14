@@ -11,6 +11,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Added adaptive two-pane layouts for tablets and Android foldables (Lists + Tasks, Calendar, and Settings) with foldable hinge posture support.",
+      },
+      {
+        type: "NEW",
         text: "Added a Today's Agenda Android home-screen widget showing overdue and due-today tasks across your lists, with interactive check-offs and a per-account setting for shared lists.",
       },
       {

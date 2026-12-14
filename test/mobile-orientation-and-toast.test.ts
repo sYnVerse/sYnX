@@ -193,6 +193,6 @@ describe("ToastContext and tablet layout regressions", () => {
   it("sets expo orientation to default in app.json and configures orientation on App startup", () => {
     const appConfig = JSON.parse(appConfigRaw);
     expect(appConfig.expo.orientation).toBe("default");
-    expect(appSource).toContain("configureAppOrientation().catch(() => {})");
+    expect(appSource).toContain("subscribeAppOrientation()");
   });
 });

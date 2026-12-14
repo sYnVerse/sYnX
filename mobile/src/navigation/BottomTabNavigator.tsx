@@ -22,6 +22,7 @@ import { apiClient } from "../api/client";
 import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import { useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
+import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { PushPromptProvider } from "../context/PushPromptContext";
@@ -96,6 +97,7 @@ const MainAppContent: React.FC = () => {
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
+  const { width, isTwoPane, paneGap } = useResponsiveLayout();
   const [activeTab, setActiveTab] = useState<TabType>("tasks");
   const [settingsResetCount, setSettingsResetCount] = useState(0);
   const [activeListId, setActiveListId] = useState<string | null>(null);
@@ -475,7 +477,7 @@ const MainAppContent: React.FC = () => {
 
   const handleTabSwitch = (targetTab: TabType) => {
     if (activeTab === targetTab) {
-      if (targetTab === "settings") {
+      if (targetTab === "settings" && !isTwoPane) {
         confirmUnsavedSettingsIfNeeded(() => setSettingsResetCount((c) => c + 1));
       }
       return;
@@ -974,45 +976,80 @@ const MainAppContent: React.FC = () => {
     );
   }
 
+  const showTasksOrListsShell = activeTab === "tasks" || activeTab === "lists";
+  const listsSidebarWidth = Math.min(340, Math.max(260, width * 0.34));
+
   // Soft-ask / silent token refresh only once the authenticated main shell is up
   // (not over login or list-loading). PushPromptProvider waits for welcome + What's New.
   return (
     <PushPromptProvider enabled>
       <View style={[styles.container, { backgroundColor: theme.bg, paddingTop: insets.top }]}>
         <NativeUpdateBanner />
-        <ScreenContainer style={styles.content} maxWidth={840}>
-          {activeTab === "tasks" && (
-            <TasksScreen
-              listId={activeListId}
-              newTaskRequestId={
-                newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
-                  ? newTaskRequest.id
-                  : undefined
-              }
-              onNewTaskRequestHandled={clearNewTaskRequest}
-              openTaskRequest={
-                openTaskRequest && openTaskRequest.listId === activeListId
-                  ? {
-                      id: openTaskRequest.id,
-                      taskId: openTaskRequest.taskId,
-                      ...(openTaskRequest.complete ? { complete: true } : {}),
+        <ScreenContainer style={styles.content} maxWidth={840} expandForTwoPane={isTwoPane}>
+          {showTasksOrListsShell && (
+            <View style={[styles.twoPaneShell, isTwoPane && styles.twoPaneShellRow]}>
+              {isTwoPane || activeTab === "lists" ? (
+                <View
+                  key="lists-pane"
+                  testID={isTwoPane ? "two-pane-lists-sidebar" : undefined}
+                  style={
+                    isTwoPane
+                      ? [
+                          styles.listsSidebarPane,
+                          {
+                            width: listsSidebarWidth,
+                            paddingRight: paneGap / 2,
+                            marginRight: paneGap / 2,
+                            borderRightColor: theme.cardBorder,
+                          },
+                        ]
+                      : styles.tasksMainPane
+                  }
+                >
+                  <ListsScreen
+                    activeListId={activeListId}
+                    onSelectList={
+                      isTwoPane
+                        ? (id, opts) =>
+                            selectOwnedOrOtherList(id, {
+                              ...opts,
+                              stayOnListsTab: opts?.stayOnListsTab ?? true,
+                            })
+                        : selectOwnedOrOtherList
                     }
-                  : undefined
-              }
-              onOpenTaskRequestHandled={clearOpenTaskRequest}
-              onGoToMyLists={goToMyLists}
-              onSwitchLists={() => handleTabSwitch("lists")}
-            />
+                    pickPinnedListRequestId={pickPinnedListRequest}
+                    onPickPinnedListHandled={clearPickPinnedListRequest}
+                  />
+                </View>
+              ) : null}
+              {isTwoPane || activeTab === "tasks" ? (
+                <View key="tasks-pane" style={styles.tasksMainPane}>
+                  <TasksScreen
+                    listId={activeListId}
+                    newTaskRequestId={
+                      newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
+                        ? newTaskRequest.id
+                        : undefined
+                    }
+                    onNewTaskRequestHandled={clearNewTaskRequest}
+                    openTaskRequest={
+                      openTaskRequest && openTaskRequest.listId === activeListId
+                        ? {
+                            id: openTaskRequest.id,
+                            taskId: openTaskRequest.taskId,
+                            ...(openTaskRequest.complete ? { complete: true } : {}),
+                          }
+                        : undefined
+                    }
+                    onOpenTaskRequestHandled={clearOpenTaskRequest}
+                    onGoToMyLists={goToMyLists}
+                    onSwitchLists={() => handleTabSwitch("lists")}
+                  />
+                </View>
+              ) : null}
+            </View>
           )}
           {activeTab === "calendar" && <CalendarScreen listId={activeListId} />}
-          {activeTab === "lists" && (
-            <ListsScreen
-              activeListId={activeListId}
-              onSelectList={selectOwnedOrOtherList}
-              pickPinnedListRequestId={pickPinnedListRequest}
-              onPickPinnedListHandled={clearPickPinnedListRequest}
-            />
-          )}
           {activeTab === "settings" && (
             <SettingsScreen
               onDirtyChange={setSettingsDirty}
@@ -1064,6 +1101,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
+    flex: 1,
+  },
+  twoPaneShell: {
+    flex: 1,
+  },
+  twoPaneShellRow: {
+    flexDirection: "row",
+  },
+  listsSidebarPane: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  tasksMainPane: {
     flex: 1,
   },
   centered: {

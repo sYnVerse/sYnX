@@ -1,5 +1,6 @@
 import React from "react";
-import { View, StyleSheet, useWindowDimensions, ViewStyle, StyleProp } from "react-native";
+import { View, StyleSheet, ViewStyle, StyleProp } from "react-native";
+import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { spacing } from "../theme/theme";
 
 interface ScreenContainerProps {
@@ -7,6 +8,8 @@ interface ScreenContainerProps {
   style?: StyleProp<ViewStyle>;
   /** Max content width on tablets / wide screens */
   maxWidth?: number;
+  /** Allow full two-pane width expansion on tablets and unfolded foldables */
+  expandForTwoPane?: boolean;
   /** Optional second column for wide layouts */
   side?: React.ReactNode;
 }
@@ -18,9 +21,10 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   children,
   style,
   maxWidth = 720,
+  expandForTwoPane = false,
   side,
 }) => {
-  const { width } = useWindowDimensions();
+  const { width, isTwoPane, insets } = useResponsiveLayout();
   const isWide = width >= 900 && !!side;
 
   if (isWide) {
@@ -32,9 +36,17 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
     );
   }
 
+  const resolvedMaxWidth = expandForTwoPane && isTwoPane ? Math.max(maxWidth, 1200) : maxWidth;
+  const horizontalInsetStyle =
+    expandForTwoPane && isTwoPane
+      ? { paddingLeft: insets.left, paddingRight: insets.right }
+      : undefined;
+
   return (
-    <View style={[styles.outer, style]}>
-      <View style={[styles.inner, { maxWidth }]}>{children}</View>
+    <View style={[styles.outer, horizontalInsetStyle, style]}>
+      <View testID="screen-container-inner" style={[styles.inner, { maxWidth: resolvedMaxWidth }]}>
+        {children}
+      </View>
     </View>
   );
 };
