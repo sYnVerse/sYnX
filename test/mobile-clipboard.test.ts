@@ -319,6 +319,22 @@ describe("Issue #373 mobile clipboard copy", () => {
       expect(mocks.showError).toHaveBeenCalledWith("Couldn't copy to clipboard");
       expect(mocks.showSuccess).not.toHaveBeenCalled();
     });
+
+    it("returns false, triggers error haptic, and calls showError when setStringAsync resolves to false", async () => {
+      mocks.setStringAsync.mockResolvedValueOnce(false);
+
+      const result = await copyToClipboard("Secret task", {
+        hapticsEnabled: true,
+        showSuccess: mocks.showSuccess,
+        showError: mocks.showError,
+      });
+
+      expect(result).toBe(false);
+      expect(mocks.notificationAsync).toHaveBeenCalledWith("error");
+      expect(mocks.impactAsync).not.toHaveBeenCalled();
+      expect(mocks.showError).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(mocks.showSuccess).not.toHaveBeenCalled();
+    });
   });
 
   describe("formatAppDiagnostics & getDeviceDiagnostics", () => {
@@ -393,6 +409,23 @@ describe("Issue #373 mobile clipboard copy", () => {
         osVersion: "14",
       });
     });
+
+    it("returns {} when accessing a Device property throws", () => {
+      const originalDescriptor = Object.getOwnPropertyDescriptor(mocks.deviceMock, "manufacturer");
+      Object.defineProperty(mocks.deviceMock, "manufacturer", {
+        configurable: true,
+        get() {
+          throw new Error("Native Device module unavailable");
+        },
+      });
+      try {
+        expect(getDeviceDiagnostics()).toEqual({});
+      } finally {
+        if (originalDescriptor) {
+          Object.defineProperty(mocks.deviceMock, "manufacturer", originalDescriptor);
+        }
+      }
+    });
   });
 
   describe("Component wiring", () => {
@@ -436,7 +469,9 @@ describe("Issue #373 mobile clipboard copy", () => {
       );
       expect(copyBtn).not.toBeNull();
 
-      await (copyBtn!.props.onPress as () => Promise<void>)();
+      (copyBtn!.props.onPress as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
 
       expect(mocks.setStringAsync).toHaveBeenCalledWith("Submit expense report");
       expect(mocks.showSuccess).toHaveBeenCalledWith("Task copied");
@@ -453,6 +488,20 @@ describe("Issue #373 mobile clipboard copy", () => {
         (el) => el.props?.accessibilityLabel === "Copy task text"
       );
       expect(hiddenCopyBtn).toBeNull();
+
+      const whitespaceTree = TaskModal({
+        visible: true,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+        isEditing: true,
+        taskId: "todo-2",
+        initialText: "   ",
+      });
+      const hiddenWhitespaceBtn = findFirst(
+        whitespaceTree,
+        (el) => el.props?.accessibilityLabel === "Copy task text"
+      );
+      expect(hiddenWhitespaceBtn).toBeNull();
     });
 
     it("AboutSettingsSection copies formatted diagnostics on Copy Diagnostics press", async () => {
@@ -470,7 +519,9 @@ describe("Issue #373 mobile clipboard copy", () => {
       expect(copyBtn).not.toBeNull();
       expect(collectText(copyBtn)).toContain("Copy Diagnostics");
 
-      await (copyBtn!.props.onPress as () => Promise<void>)();
+      (copyBtn!.props.onPress as () => void)();
+      await Promise.resolve();
+      await Promise.resolve();
 
       expect(mocks.setStringAsync).toHaveBeenCalledTimes(1);
       const copiedText = mocks.setStringAsync.mock.calls[0][0] as string;

@@ -126,13 +126,13 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
         "List is private",
         `Copied links won't work for others while this list is Private. Change sharing so others can open it? ${getSharedNameNotice("private")}`,
         [
-          { text: "Copy anyway", onPress: () => copyText(link) },
+          { text: "Copy anyway", onPress: () => { void copyText(link); } },
           {
             text: "Make View-Only",
             onPress: () => {
               shareModeMutation.mutate(
                 { id: target.id, shareMode: "public_read" },
-                { onSuccess: () => copyText(link) }
+                { onSuccess: () => { void copyText(link); } }
               );
             },
           },
