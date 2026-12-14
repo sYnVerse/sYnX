@@ -250,6 +250,9 @@ function collectText(node: unknown): string[] {
 
 function makeList(overrides: Partial<TodoList> & { id: string; name: string }): TodoList {
   return {
+    ownerId: "user-1",
+    createdAt: 1_000,
+    shareMode: "private",
     category: "personal",
     isOwner: true,
     canEdit: true,
@@ -260,9 +263,11 @@ function makeList(overrides: Partial<TodoList> & { id: string; name: string }): 
 
 function makeTodo(overrides: Partial<TodoItem> & { id: string; text: string }): TodoItem {
   return {
+    listId: "l-1",
     completed: false,
     priority: "none",
     recurrence: "none",
+    reminderSent: false,
     createdAt: 1_000,
     ...overrides,
   };
