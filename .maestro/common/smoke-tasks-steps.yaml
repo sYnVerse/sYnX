@@ -22,6 +22,12 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Edit Task"
     timeout: 10000
+# Verify TaskModal clipboard copy (#373).
+- assertVisible: "Copy task text"
+- tapOn: "Copy task text"
+- extendedWaitUntil:
+    visible: "Task copied"
+    timeout: 10000
 - tapOn:
     text: "Task description"
     point: "95%,50%"

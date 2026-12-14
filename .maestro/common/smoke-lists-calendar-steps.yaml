@@ -32,6 +32,12 @@ appId: io.christran.synx
 - extendedWaitUntil:
     notVisible: "This list is Private.*"
     timeout: 10000
+# Verify ShareListModal clipboard copy (#373) while list is View-Only (no private-list alert).
+- assertVisible: "Copy Link"
+- tapOn: "Copy Link"
+- extendedWaitUntil:
+    visible: "Link copied"
+    timeout: 10000
 - tapOn: "Private"
 - extendedWaitUntil:
     visible: "This list is Private.*"

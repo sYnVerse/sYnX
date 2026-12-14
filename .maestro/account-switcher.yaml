@@ -171,6 +171,19 @@ appId: io.christran.synx
     visible: "mobile-e2e-3@e2e.local"
     timeout: 15000
 
+# Verify App Lock Settings UI in Account Settings (#374) without assuming biometrics are enrolled.
+- scrollUntilVisible:
+    element:
+      id: "settings-app-lock-switch"
+    direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
+- assertVisible: "SECURITY"
+- assertVisible: "App Lock"
+- assertVisible:
+    id: "settings-app-lock-switch"
+
 # Sign out last Account 3 (0 remaining) -> returns to signed-out screen
 - scrollUntilVisible:
     element: "Log Out of sYnID"
