@@ -1054,15 +1054,15 @@ export function useMobileRealtimeSync({
     });
     controllerRef.current = controller;
 
+    const networkUnsub = subscribeMobileNetworkStatus((online) => {
+      controller.handleNetworkChange(online);
+    });
     const expoNetwork = subscribeExpoNetworkStatus();
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       controller.handleAppStateChange(nextState);
       if (nextState === "active") {
         expoNetwork.probeNetworkState(false);
       }
-    });
-    const networkUnsub = subscribeMobileNetworkStatus((online) => {
-      controller.handleNetworkChange(online);
     });
 
     return () => {
