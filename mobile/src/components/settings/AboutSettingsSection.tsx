@@ -51,8 +51,8 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             : null;
           showSuccess(
             versionLabel
-              ? `sYnX ${versionLabel} is available — tap Download below.`
-              : "A newer native build of sYnX is available — tap Download below."
+              ? `sYnX ${versionLabel} is available — tap Install Native Update.`
+              : "A newer native build of sYnX is available — tap Install Native Update."
           );
         } else {
           showError(

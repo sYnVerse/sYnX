@@ -435,7 +435,33 @@ describe("native update prompt UI integration (Issue #256)", () => {
       await (checkBtn!.props.onPress as () => Promise<void>)();
 
       expect(mocks.showSuccess).toHaveBeenCalledWith(
-        "sYnX v5.2.0 is available — tap Download below."
+        "sYnX v5.2.0 is available — tap Install Native Update."
+      );
+      expect(mocks.showError).not.toHaveBeenCalled();
+    });
+
+    it("shows fallback non-error toast when optional native update has no nativeLatestVersion", async () => {
+      mocks.checkForUpdate.mockResolvedValueOnce({
+        hasUpdate: false,
+        isNativeUpdateRequired: true,
+        isNativeUpdateBlocking: false,
+        nativeUpdateMessage: "A newer native build of sYnX is available.",
+      });
+
+      mocks.beginRender();
+      const tree = AboutSettingsSection({
+        updateState: makeUpdateState({ isUpdateRequired: true, isBlocking: false }),
+        reloadingUpdate: false,
+        onApplyUpdate: vi.fn(),
+        triggerImpact: vi.fn(),
+      }) as unknown as El;
+
+      const checkBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Check for updates");
+      expect(checkBtn).not.toBeNull();
+      await (checkBtn!.props.onPress as () => Promise<void>)();
+
+      expect(mocks.showSuccess).toHaveBeenCalledWith(
+        "A newer native build of sYnX is available — tap Install Native Update."
       );
       expect(mocks.showError).not.toHaveBeenCalled();
     });

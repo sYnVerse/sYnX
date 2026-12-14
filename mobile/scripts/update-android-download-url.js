@@ -252,6 +252,7 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
   }
 
   await updateCloudflareAndroidDownloadUrl(downloadUrl, env, fetchImpl);
+  exportWorkflowOutput(downloadUrl, env);
 
   const metadataSecrets = [
     ["MOBILE_LATEST_APP_VERSION", resolvedAppVersion],
@@ -261,11 +262,16 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const updatedSecrets = ["ANDROID_DOWNLOAD_URL"];
   for (const [secretName, secretValue] of metadataSecrets) {
     if (!secretValue) continue;
-    await updateCloudflareWorkerSecret(secretName, secretValue, env, fetchImpl);
-    updatedSecrets.push(secretName);
+    try {
+      await updateCloudflareWorkerSecret(secretName, secretValue, env, fetchImpl);
+      updatedSecrets.push(secretName);
+    } catch (err) {
+      console.warn(
+        `Warning: failed to update ${secretName} secret (ANDROID_DOWNLOAD_URL was updated): ${err?.message || err}`
+      );
+    }
   }
 
-  exportWorkflowOutput(downloadUrl, env);
   console.log(`Updated ${updatedSecrets.join(", ")} for Worker (ANDROID_DOWNLOAD_URL=${downloadUrl})`);
   return { skipped: false, downloadUrl, updatedSecrets, ...(objectKey ? { objectKey } : {}) };
 }
