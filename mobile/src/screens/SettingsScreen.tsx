@@ -138,11 +138,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setRemoteLoaded(false);
   }
 
-  // Reset to the top-level Settings hub when the user re-taps the Settings tab.
+  // Reset to the top-level Settings hub when the user re-taps the Settings tab on phones.
   const [prevResetSignal, setPrevResetSignal] = useState(resetToHubSignal);
   if (prevResetSignal !== resetToHubSignal) {
     setPrevResetSignal(resetToHubSignal);
-    if (resetToHubSignal) setActiveSection(null);
+    if (resetToHubSignal && !isTwoPane) setActiveSection(null);
   }
 
   const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);

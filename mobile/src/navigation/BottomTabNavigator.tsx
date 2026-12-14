@@ -477,7 +477,7 @@ const MainAppContent: React.FC = () => {
 
   const handleTabSwitch = (targetTab: TabType) => {
     if (activeTab === targetTab) {
-      if (targetTab === "settings") {
+      if (targetTab === "settings" && !isTwoPane) {
         confirmUnsavedSettingsIfNeeded(() => setSettingsResetCount((c) => c + 1));
       }
       return;

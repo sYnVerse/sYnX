@@ -126,6 +126,12 @@ const mocks = vi.hoisted(() => {
       hingeListener?.(event);
     },
     resetHookState,
+    unmountEffect: () => {
+      if (typeof lastCleanup === "function") {
+        lastCleanup();
+      }
+      lastCleanup = undefined;
+    },
     jsxRuntime,
     react,
     removeSpy,
@@ -274,6 +280,26 @@ describe("computeResponsiveLayout", () => {
     });
     expect(nullHingeLandscape.isTabletop).toBe(false);
   });
+
+  it("respects exact breakpoint boundaries at 599/600 and 899/900", () => {
+    const at599 = computeResponsiveLayout({ width: 599, height: 800, hinge: null });
+    expect(at599.isTwoPane).toBe(false);
+    expect(at599.isWideTablet).toBe(false);
+    expect(at599.paneGap).toBe(0);
+
+    const at600 = computeResponsiveLayout({ width: 600, height: 800, hinge: null });
+    expect(at600.isTwoPane).toBe(true);
+    expect(at600.isWideTablet).toBe(false);
+    expect(at600.paneGap).toBe(24);
+
+    const at899 = computeResponsiveLayout({ width: 899, height: 800, hinge: null });
+    expect(at899.isTwoPane).toBe(true);
+    expect(at899.isWideTablet).toBe(false);
+
+    const at900 = computeResponsiveLayout({ width: 900, height: 800, hinge: null });
+    expect(at900.isTwoPane).toBe(true);
+    expect(at900.isWideTablet).toBe(true);
+  });
 });
 
 describe("subscribeAppOrientation", () => {
@@ -329,6 +355,60 @@ describe("subscribeAppOrientation", () => {
     expect(mocks.removeSpy).toHaveBeenCalledTimes(1);
     expect(mocks.getListenerCount()).toBe(0);
   });
+
+  it("no-ops on web without registering a Dimensions listener or calling getDeviceTypeAsync", () => {
+    mocks.reactNative.Platform.OS = "web";
+    const getDeviceTypeAsync = vi.fn().mockResolvedValue(DeviceType.PHONE);
+    const lockAsync = vi.fn().mockResolvedValue(undefined);
+    const unlockAsync = vi.fn().mockResolvedValue(undefined);
+
+    const unsub = subscribeAppOrientation({
+      DeviceType,
+      OrientationLock,
+      getDeviceTypeAsync,
+      lockAsync,
+      unlockAsync,
+    });
+
+    expect(mocks.getListenerCount()).toBe(0);
+    expect(getDeviceTypeAsync).not.toHaveBeenCalled();
+    expect(lockAsync).not.toHaveBeenCalled();
+    expect(unlockAsync).not.toHaveBeenCalled();
+
+    expect(() => unsub()).not.toThrow();
+    expect(mocks.removeSpy).not.toHaveBeenCalled();
+  });
+
+  it("skips lockAsync/unlockAsync if unsub() is called while getDeviceTypeAsync() is pending", async () => {
+    let resolveDeviceType!: (value: number) => void;
+    const getDeviceTypeAsync = vi.fn(
+      () =>
+        new Promise<number>((resolve) => {
+          resolveDeviceType = resolve;
+        })
+    );
+    const lockAsync = vi.fn().mockResolvedValue(undefined);
+    const unlockAsync = vi.fn().mockResolvedValue(undefined);
+
+    const unsub = subscribeAppOrientation({
+      platformOS: "android",
+      DeviceType,
+      OrientationLock,
+      getDeviceTypeAsync,
+      lockAsync,
+      unlockAsync,
+    });
+
+    await vi.waitFor(() => expect(getDeviceTypeAsync).toHaveBeenCalledTimes(1));
+    unsub();
+    resolveDeviceType(DeviceType.PHONE);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(lockAsync).not.toHaveBeenCalled();
+    expect(unlockAsync).not.toHaveBeenCalled();
+    expect(mocks.removeSpy).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("useResponsiveLayout and normalizeHingePayload", () => {
@@ -377,6 +457,10 @@ describe("useResponsiveLayout and normalizeHingePayload", () => {
     const cleared = useResponsiveLayout({ expoHinge: mocks.expoHinge });
     expect(cleared.hinge).toBeNull();
     expect(cleared.isTabletop).toBe(false);
+
+    // Unmount cleans up the hinge listener
+    mocks.unmountEffect();
+    expect(mocks.hingeRemoveSpy).toHaveBeenCalledTimes(1);
   });
 
   it("safely falls back to hinge: null on web or when expo-hinge throws", () => {
