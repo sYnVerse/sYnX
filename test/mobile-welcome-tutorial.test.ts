@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { type El, findFirst, collectText, flattenStyle } from "./helpers/jsxTree";
 
 const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -258,8 +259,6 @@ import { WelcomeTutorialModal } from "../mobile/src/components/WelcomeTutorialMo
 
 const CHANGELOG_KEY = "last_seen_changelog_version";
 
-type El = { type: unknown; props: Record<string, unknown>; key: unknown };
-
 function expandTree(node: unknown): unknown {
   if (node == null || typeof node !== "object") return node;
   if (Array.isArray(node)) return node.map(expandTree);
@@ -278,30 +277,6 @@ function expandTree(node: unknown): unknown {
     };
   }
   return el;
-}
-
-function findFirst(node: unknown, predicate: (el: El) => boolean): El | null {
-  if (!node || typeof node !== "object") return null;
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const found = findFirst(child, predicate);
-      if (found) return found;
-    }
-    return null;
-  }
-  const el = node as El;
-  if (predicate(el)) return el;
-  return findFirst(el.props?.children, predicate);
-}
-
-function collectText(node: unknown): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join(" ");
-  if (typeof node === "object") {
-    return collectText((node as El).props?.children);
-  }
-  return "";
 }
 
 function renderModal(props: { visible: boolean; onComplete: () => void; onDismiss?: () => void }): El {
@@ -500,7 +475,7 @@ describe("WelcomeTutorialModal", () => {
     expect(nextBtn).not.toBeNull();
     const btnText = findFirst(nextBtn, (el) => el.type === mocks.Text);
     expect(btnText).not.toBeNull();
-    const textStyle = mocks.flattenStyle(btnText!.props.style);
+    const textStyle = flattenStyle(btnText!.props.style);
     expect(textStyle.color).toBe(mocks.theme.onAccent);
     expect(textStyle.color).not.toBe("#FFFFFF");
   });
