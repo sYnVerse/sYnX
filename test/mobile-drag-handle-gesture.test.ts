@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { findFirst } from "./helpers/jsxTree";
+import { type El, findFirst } from "./helpers/jsxTree";
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -244,8 +244,6 @@ import {
 import { TaskRow } from "../mobile/src/components/TaskRow";
 import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
 import type { TodoItem } from "../shared";
-
-type El = { type: unknown; props: Record<string, unknown> };
 
 function expandTree(node: unknown): unknown {
   if (node == null || typeof node !== "object") return node;

@@ -177,6 +177,20 @@ describe("ListRow rendered component checks (#143 & #131)", () => {
     (moreBtn!.props.onPress as () => void)();
     expect(onOpenActions).toHaveBeenCalledWith(sampleList);
 
+    (card.props.onLongPress as () => void)();
+    expect(onOpenActions).toHaveBeenCalledTimes(2);
+    expect(onOpenActions).toHaveBeenLastCalledWith(sampleList);
+
+    expect(card.props.accessibilityActions).toEqual([
+      { name: "activate", label: "Open list" },
+      { name: "longpress", label: "Actions for 🛒 Supermarket Run" },
+    ]);
+    (card.props.onAccessibilityAction as (e: { nativeEvent: { actionName: string } }) => void)({
+      nativeEvent: { actionName: "longpress" },
+    });
+    expect(onOpenActions).toHaveBeenCalledTimes(3);
+    expect(onOpenActions).toHaveBeenLastCalledWith(sampleList);
+
     (card.props.onPress as () => void)();
     expect(onPress).toHaveBeenCalledWith(sampleList);
   });

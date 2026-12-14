@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import ring from "../mobile/plugins/widget-progress-ring.js";
 import appJson from "../mobile/app.json";
 import type { ProgressWidgetSnapshot } from "../shared/widget-snapshot";
-import { type El, findAll, collectText } from "./helpers/jsxTree";
+import { findAll, collectText } from "./helpers/jsxTree";
 
 const uiMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {

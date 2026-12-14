@@ -562,7 +562,31 @@ describe("mobile modal wiring", () => {
     expect(onTaskClose).toHaveBeenCalledTimes(1);
     expect(Alert.alert).not.toHaveBeenCalled();
 
+    const taskInput = findFirst(taskTree, (el) => el.type === mocks.reactNative.TextInput);
+    expect(taskInput).not.toBeNull();
+    (taskInput!.props.onChangeText as (v: string) => void)("Unsaved task title");
+    mocks.beginRender();
+    const dirtyTaskShell = findFirst(
+      expandTree(
+        TaskModal({
+          visible: true,
+          onClose: onTaskClose,
+          onSave: vi.fn(),
+        }),
+        mobileModalStop
+      ),
+      (el) => el.type === MobileModal
+    );
+    (dirtyTaskShell!.props.onRequestClose as () => void)();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Unsaved changes",
+      "You have unsaved changes. Discard them?",
+      expect.any(Array)
+    );
+    expect(onTaskClose).toHaveBeenCalledTimes(1);
+
     // SubtaskEditModal (clean -> closes; dirty -> asks)
+    Alert.alert.mockReset();
     const onSubtaskClose = vi.fn();
     mocks.resetHookState();
     mocks.beginRender();
