@@ -309,6 +309,7 @@ const mocks = vi.hoisted(() => {
   const TouchableOpacity = makePrimitive("TouchableOpacity");
   const ActivityIndicator = makePrimitive("ActivityIndicator");
   const Image = makePrimitive("Image");
+  const Switch = makePrimitive("Switch");
 
   const reactNative = {
     View,
@@ -317,6 +318,7 @@ const mocks = vi.hoisted(() => {
     TouchableOpacity,
     ActivityIndicator,
     Image,
+    Switch,
     StyleSheet: {
       create: <T>(styles: T) => styles,
     },
@@ -445,6 +447,27 @@ vi.mock("../node_modules/expo-web-browser", () => ({
 }));
 vi.mock("expo-auth-session", () => ({
   useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
+}));
+vi.mock("expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
 vi.mock("../node_modules/expo-auth-session", () => ({
   useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],

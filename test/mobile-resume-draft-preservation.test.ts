@@ -604,6 +604,27 @@ vi.mock("../node_modules/expo-web-browser/build/WebBrowser.js", () => ({ maybeCo
 vi.mock("expo-auth-session", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
 vi.mock("../node_modules/expo-auth-session", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
 vi.mock("../node_modules/expo-auth-session/build/index.js", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
+vi.mock("expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
 vi.mock("expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking/build/Linking.js", () => mocks.linkingMod);
