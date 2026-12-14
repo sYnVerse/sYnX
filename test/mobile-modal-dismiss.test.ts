@@ -147,6 +147,7 @@ const mocks = vi.hoisted(() => {
 
   const lucideIcons = {
     Calendar: IconStub,
+    Copy: IconStub,
     Bell: IconStub,
     X: IconStub,
     Sparkles: IconStub,
@@ -216,6 +217,15 @@ vi.mock("react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 vi.mock("lucide-react-native", () => mocks.lucideIcons);
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
+}));
 vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
   impactAsync: vi.fn().mockResolvedValue(undefined),

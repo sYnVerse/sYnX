@@ -9,6 +9,7 @@
   "include": [
     "helpers/jsxTree.ts",
     "mobile-calendar-sync.test.ts",
+    "mobile-clipboard.test.ts",
     "mobile-account-switch-atomic.test.ts",
     "mobile-modal-dismiss.test.ts",
     "mobile-calendar-soft-ask-context.test.ts",

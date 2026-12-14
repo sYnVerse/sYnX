@@ -389,6 +389,15 @@ vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock
 vi.mock("react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
+}));
 vi.mock("expo-haptics", () => mocks.haptics);
 vi.mock("../node_modules/expo-haptics", () => mocks.haptics);
 vi.mock("../node_modules/expo-haptics/build/Haptics.js", () => mocks.haptics);

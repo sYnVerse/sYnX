@@ -138,8 +138,18 @@ vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 vi.mock("lucide-react-native", () => ({
   CalendarClock: mocks.IconStub,
+  Copy: mocks.IconStub,
   Trash2: mocks.IconStub,
   X: mocks.IconStub,
+}));
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
 }));
 vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
