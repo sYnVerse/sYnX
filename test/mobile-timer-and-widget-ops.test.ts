@@ -289,11 +289,9 @@ vi.mock("../mobile/src/api/client", () => ({
   ),
 }));
 
-vi.mock("../mobile/src/services/calendar", () => ({
-  reconcileTasksWithNativeCalendar: vi.fn(async () => 0),
-  syncTaskToNativeCalendar: vi.fn(async () => {}),
-  removeTaskFromNativeCalendar: vi.fn(async () => {}),
-}));
+vi.mock("../mobile/src/services/calendar", async () =>
+  (await import("./helpers/mobileMocks")).createCalendarServiceMock()
+);
 
 vi.mock("../mobile/src/services/listNames", () => ({
   getCachedListName: vi.fn(),

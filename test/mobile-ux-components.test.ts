@@ -211,16 +211,13 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: vi.fn(() => ({ data: null })),
 }));
 
-vi.mock("expo-clipboard", () => ({
-  setStringAsync: vi.fn(async () => true),
-}));
+vi.mock("expo-clipboard", async () =>
+  (await import("./helpers/mobileMocks")).createExpoClipboardMock()
+);
 
-vi.mock("expo-device", () => ({
-  manufacturer: null,
-  modelName: null,
-  osName: null,
-  osVersion: null,
-}));
+vi.mock("expo-device", async () =>
+  (await import("./helpers/mobileMocks")).createExpoDeviceMock()
+);
 
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => {}),
