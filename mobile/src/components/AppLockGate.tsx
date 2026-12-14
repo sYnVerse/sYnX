@@ -108,8 +108,6 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
   useEffect(() => {
     if (testState) return;
     if (!isAuthenticated) {
-      setIsLocked(false);
-      setAuthError(null);
       backgroundedAtRef.current = null;
     }
   }, [isAuthenticated, testState]);
@@ -120,8 +118,15 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     coldLaunchHandledRef.current = true;
 
     if (appLockEnabled && isAuthenticated && !isAppLockPaused()) {
-      setIsLocked(true);
-      void promptUnlock();
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setIsLocked(true);
+        void promptUnlock();
+      });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [appLockEnabled, appLockLoaded, isAuthenticated, isLoading, promptUnlock, testState]);
 
@@ -130,7 +135,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
 
     const handleAppStateChange = (nextState: AppStateStatus) => {
       if (nextState === "background") {
-        backgroundedAtRef.current = Date.now();
+        backgroundedAtRef.current = !isAppLockPaused() ? Date.now() : null;
         return;
       }
 
@@ -159,7 +164,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     };
   }, [appLockEnabled, isAuthenticated, promptUnlock, testState]);
 
-  const effectiveLocked = testState ? testState.locked : isLocked;
+  const effectiveLocked = testState ? testState.locked : isLocked && isAuthenticated && appLockEnabled;
   const effectiveError = testState ? (testState.error ?? null) : authError;
 
   if (!effectiveLocked) {

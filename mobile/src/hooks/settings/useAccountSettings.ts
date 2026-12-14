@@ -341,6 +341,9 @@ export function useAccountSettings({
           nextEnabled ? "Confirm to enable App Lock" : "Confirm to disable App Lock"
         );
         if (!auth.success) {
+          if (!auth.cancelled) {
+            showError(auth.error || "Authentication failed");
+          }
           return;
         }
 

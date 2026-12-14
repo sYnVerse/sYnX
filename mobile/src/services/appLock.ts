@@ -126,12 +126,15 @@ export async function getAppLockAvailability(): Promise<{
   }
 }
 
+const CANCEL_ERROR_CODES = new Set(["user_cancel", "system_cancel", "app_cancel"]);
+const LOCKOUT_ERROR_CODES = new Set(["lockout", "lockout_permanent"]);
+
 /**
  * Prompt the user for biometric or device-credential authentication.
  */
 export async function authenticateAppLock(
   promptMessage = "Unlock sYnX"
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; cancelled?: boolean; error?: string }> {
   try {
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage,
@@ -143,15 +146,32 @@ export async function authenticateAppLock(
       return { success: true };
     }
 
+    if (CANCEL_ERROR_CODES.has(result.error)) {
+      return {
+        success: false,
+        cancelled: true,
+        error: "Authentication cancelled",
+      };
+    }
+
+    if (LOCKOUT_ERROR_CODES.has(result.error)) {
+      return {
+        success: false,
+        cancelled: false,
+        error: "Too many attempts. Try again or use your device PIN.",
+      };
+    }
+
     return {
       success: false,
-      error: result.error || "Authentication cancelled",
+      cancelled: false,
+      error: "Authentication failed. Please try again.",
     };
-  } catch (err) {
-    const message = err instanceof Error && err.message ? err.message : "Authentication failed";
+  } catch {
     return {
       success: false,
-      error: message,
+      cancelled: false,
+      error: "Authentication failed. Please try again.",
     };
   }
 }

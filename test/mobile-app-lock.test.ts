@@ -88,6 +88,9 @@ const mocks = vi.hoisted(() => {
     return null;
   };
 
+  const showError = vi.fn();
+  const showSuccess = vi.fn();
+
   const reactNative = {
     View,
     Text,
@@ -97,6 +100,7 @@ const mocks = vi.hoisted(() => {
     Image,
     Switch,
     Modal,
+    Alert: { alert: vi.fn() },
     AppState: {
       addEventListener: vi.fn(() => ({ remove: vi.fn() })),
     },
@@ -164,6 +168,8 @@ const mocks = vi.hoisted(() => {
     TouchableOpacity,
     Switch,
     Modal,
+    showError,
+    showSuccess,
     handleToggleAppLock,
     accountSettingsState,
   };
@@ -205,7 +211,37 @@ vi.mock("../mobile/src/context/AuthContext", () => ({
     user: { userId: "u1", email: "user@example.com" },
     token: "tok-123",
     isLoading: false,
+    accounts: [],
+    logout: vi.fn(),
+    logoutAll: vi.fn(),
+    switchAccount: vi.fn(),
+    addAccount: vi.fn(),
+    addTestAccount: vi.fn(),
   }),
+}));
+
+vi.mock("../mobile/src/context/ToastContext", () => ({
+  useToast: () => ({
+    showError: mocks.showError,
+    showSuccess: mocks.showSuccess,
+  }),
+}));
+
+vi.mock("../mobile/src/services/signOutConfirmation", () => ({
+  confirmSignOutWithDraftWarning: vi.fn(),
+}));
+
+vi.mock("../mobile/src/services/timeZoneSync", () => ({
+  getKnownHomeTimeZone: () => "America/Los_Angeles",
+  setHomeTimeZone: vi.fn(),
+  subscribeHomeTimeZone: () => () => {},
+}));
+
+vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
+  acceptDisplayNameSuggestion: vi.fn(),
+  dismissDisplayNameSuggestion: vi.fn(),
+  subscribeDisplayNameSuggestion: () => () => {},
+  suggestionMessage: (name: string) => name,
 }));
 
 vi.mock("../mobile/src/api/client", () => ({
@@ -395,19 +431,53 @@ describe("appLock service", () => {
       });
     });
 
-    it("returns success: false with error on cancellation/failure", async () => {
+    it("returns cancelled: true with friendly message on user_cancel", async () => {
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
         success: false,
         error: "user_cancel",
       });
       const res = await authenticateAppLock();
-      expect(res).toEqual({ success: false, error: "user_cancel" });
+      expect(res).toEqual({
+        success: false,
+        cancelled: true,
+        error: "Authentication cancelled",
+      });
+    });
+
+    it("returns cancelled: false with friendly lockout message on lockout", async () => {
+      mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
+        success: false,
+        error: "lockout",
+      });
+      const res = await authenticateAppLock();
+      expect(res).toEqual({
+        success: false,
+        cancelled: false,
+        error: "Too many attempts. Try again or use your device PIN.",
+      });
+    });
+
+    it("returns generic failure message on other authentication errors", async () => {
+      mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
+        success: false,
+        error: "authentication_failed",
+      });
+      const res = await authenticateAppLock();
+      expect(res).toEqual({
+        success: false,
+        cancelled: false,
+        error: "Authentication failed. Please try again.",
+      });
     });
 
     it("catches thrown errors safely", async () => {
       mocks.localAuth.authenticateAsync.mockRejectedValueOnce(new Error("Sensor unavailable"));
       const res = await authenticateAppLock();
-      expect(res).toEqual({ success: false, error: "Sensor unavailable" });
+      expect(res).toEqual({
+        success: false,
+        cancelled: false,
+        error: "Authentication failed. Please try again.",
+      });
     });
   });
 
@@ -531,5 +601,118 @@ describe("AccountSettingsSection App Lock UI", () => {
     );
     expect(appLockSwitch?.props.disabled).toBe(true);
     expect(collectText(tree)).toContain(reason);
+  });
+});
+
+describe("useAccountSettings handleToggleAppLock", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.storage.clear();
+    mocks.resetHookState();
+  });
+
+  async function renderUseAccountSettings(triggerImpact = vi.fn()) {
+    const actual = await vi.importActual<
+      typeof import("../mobile/src/hooks/settings/useAccountSettings")
+    >("../mobile/src/hooks/settings/useAccountSettings");
+    const render = () => {
+      mocks.beginRender();
+      return actual.useAccountSettings({
+        initialAccount: {
+          displayName: "Test User",
+          avatarUrl: null,
+          suggestedName: null,
+          homeTimeZone: "America/Los_Angeles",
+        },
+        accountLoaded: true,
+        onSaveDisplayName: async () => true,
+        triggerImpact,
+      });
+    };
+    return { render, triggerImpact };
+  }
+
+  it("blocks enable when unavailable and calls showError", async () => {
+    mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(false);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(false);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
+      mocks.localAuth.SecurityLevel.NONE
+    );
+
+    const { render } = await renderUseAccountSettings();
+    const hook = render();
+    await hook.handleToggleAppLock(true);
+
+    expect(mocks.showError).toHaveBeenCalledWith(
+      "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock."
+    );
+    expect(mocks.localAuth.authenticateAsync).not.toHaveBeenCalled();
+    expect(await getAppLockEnabled()).toBe(false);
+  });
+
+  it("keeps state unchanged without calling showError when auth is cancelled", async () => {
+    mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(true);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(true);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
+      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+    );
+    mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
+      success: false,
+      error: "user_cancel",
+    });
+
+    const { render } = await renderUseAccountSettings();
+    const hook = render();
+    await hook.handleToggleAppLock(true);
+
+    expect(mocks.showError).not.toHaveBeenCalled();
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+    expect(await getAppLockEnabled()).toBe(false);
+  });
+
+  it("calls showError on non-cancel auth failure", async () => {
+    mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(true);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(true);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
+      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+    );
+    mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
+      success: false,
+      error: "lockout",
+    });
+
+    const { render } = await renderUseAccountSettings();
+    const hook = render();
+    await hook.handleToggleAppLock(true);
+
+    expect(mocks.showError).toHaveBeenCalledWith(
+      "Too many attempts. Try again or use your device PIN."
+    );
+    expect(await getAppLockEnabled()).toBe(false);
+  });
+
+  it("persists setAppLockEnabled and calls showSuccess on auth success for enable and disable", async () => {
+    mocks.localAuth.hasHardwareAsync.mockResolvedValue(true);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValue(true);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(
+      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+    );
+    mocks.localAuth.authenticateAsync.mockResolvedValue({ success: true });
+
+    const { render, triggerImpact } = await renderUseAccountSettings();
+    let hook = render();
+    await hook.handleToggleAppLock(true);
+
+    expect(await getAppLockEnabled()).toBe(true);
+    expect(triggerImpact).toHaveBeenCalledTimes(1);
+    expect(mocks.showSuccess).toHaveBeenCalledWith("App Lock enabled");
+
+    hook = render();
+    expect(hook.appLockEnabled).toBe(true);
+    await hook.handleToggleAppLock(false);
+
+    expect(await getAppLockEnabled()).toBe(false);
+    expect(triggerImpact).toHaveBeenCalledTimes(2);
+    expect(mocks.showSuccess).toHaveBeenCalledWith("App Lock disabled");
   });
 });
