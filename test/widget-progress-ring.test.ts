@@ -1,8 +1,100 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import type { ReactNode } from "react";
 // Plain CommonJS so the Expo config plugin can load it at prebuild.
 import ring from "../mobile/plugins/widget-progress-ring.js";
-import progressWidgetSource from "../mobile/src/widgets/ListProgressWidget.tsx?raw";
 import appJson from "../mobile/app.json";
+import type { ProgressWidgetSnapshot } from "../shared/widget-snapshot";
+
+const uiMocks = vi.hoisted(() => {
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
+    if (typeof type === "function") {
+      return (type as (p: Record<string, unknown>) => unknown)(props ?? {});
+    }
+    return { type, props: props ?? {}, key: key ?? null };
+  };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+
+  const makePrimitive =
+    (type: string) =>
+    (props: Record<string, unknown> & { children?: ReactNode }) => ({
+      type,
+      props,
+    });
+
+  const jetpackCompose = {
+    Box: makePrimitive("Box"),
+    Row: makePrimitive("Row"),
+    Column: makePrimitive("Column"),
+    Text: makePrimitive("Text"),
+    Button: makePrimitive("Button"),
+    Image: makePrimitive("Image"),
+    LinearProgressIndicator: makePrimitive("LinearProgressIndicator"),
+  };
+
+  const modifiers = {
+    padding: (start: number, top: number, end: number, bottom: number) => ({
+      $type: "padding",
+      start,
+      top,
+      end,
+      bottom,
+    }),
+    paddingAll: (all: number) => ({ $type: "paddingAll", all }),
+    fillMaxSize: () => ({ $type: "fillMaxSize" }),
+    fillMaxWidth: () => ({ $type: "fillMaxWidth" }),
+    size: (width: number, height: number) => ({ $type: "size", width, height }),
+    background: (color: string) => ({ $type: "background", color }),
+    cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+  };
+
+  const expoWidgets = {
+    createWidget: vi.fn((_name: string, _layout: unknown, initialProps?: unknown) => ({
+      reload: vi.fn(),
+      updateTimeline: vi.fn(),
+      updateSnapshot: vi.fn(),
+      getSnapshot: vi.fn(() => initialProps ?? null),
+    })),
+  };
+
+  return { jsxRuntime, jetpackCompose, modifiers, expoWidgets };
+});
+
+vi.mock("react/jsx-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => uiMocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => uiMocks.jsxRuntime);
+vi.mock("expo-widgets", () => uiMocks.expoWidgets);
+vi.mock("../node_modules/expo-widgets", () => uiMocks.expoWidgets);
+vi.mock("@expo/ui/jetpack-compose", () => uiMocks.jetpackCompose);
+vi.mock("@expo/ui/jetpack-compose/modifiers", () => uiMocks.modifiers);
+
+import { ListProgressWidget } from "../mobile/src/widgets/ListProgressWidget";
+
+type El = { type: unknown; props: Record<string, unknown> };
+
+function findAll(node: unknown, predicate: (el: El) => boolean, acc: El[] = []): El[] {
+  if (!node || typeof node !== "object") return acc;
+  if (Array.isArray(node)) {
+    for (const child of node) findAll(child, predicate, acc);
+    return acc;
+  }
+  const el = node as El;
+  if (predicate(el)) acc.push(el);
+  findAll(el.props?.children, predicate, acc);
+  return acc;
+}
+
+function collectText(node: unknown): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(collectText).join(" ");
+  if (typeof node === "object") {
+    return collectText((node as El).props?.children);
+  }
+  return "";
+}
 
 const {
   ringArcPath,
@@ -15,6 +107,18 @@ const {
   RING_VIEWBOX,
   RING_THEMES,
 } = ring;
+
+const baseSnapshot: ProgressWidgetSnapshot = {
+  listId: "list-1",
+  listTitle: "Work",
+  canEdit: true,
+  doneCount: 13,
+  totalCount: 20,
+  progressPercent: 65,
+  nextTaskText: "Ship release",
+  isLoggedIn: true,
+  lastUpdated: 1_700_000_000_000,
+};
 
 describe("widget progress ring drawables", () => {
   it("uses the web ring's geometry and colors", () => {
@@ -50,9 +154,66 @@ describe("widget progress ring drawables", () => {
     for (const { name } of all) expect(name).toMatch(/^[a-z0-9_]+$/);
   });
 
-  it("is wired into the widget and the app config", () => {
-    expect(progressWidgetSource).toContain("synx_widget_ring_${isDark ? 'dark' : 'light'}_${progressPercent}");
-    expect(progressWidgetSource).not.toContain("CircularProgressIndicator progress");
+  it("registers the prebuild config plugin in app.json", () => {
     expect(appJson.expo.plugins).toContain("./plugins/withWidgetProgressRing");
+  });
+});
+
+describe("ListProgressWidget rendered tree", () => {
+  it("renders themed ring drawable Image and completion details in 2x2 layout", () => {
+    const darkTree = ListProgressWidget(baseSnapshot, { colorScheme: "dark", height: 180 });
+    const darkImages = findAll(darkTree, (el) => el.type === "Image");
+    expect(darkImages).toHaveLength(1);
+    expect(darkImages[0].props.source).toEqual({ uri: "synx_widget_ring_dark_65" });
+    expect(darkImages[0].props.contentDescription).toBe("65% complete");
+    expect(findAll(darkTree, (el) => el.type === "CircularProgressIndicator")).toHaveLength(0);
+
+    const darkText = collectText(darkTree);
+    expect(darkText).toContain("Work");
+    expect(darkText).toContain("65%");
+    expect(darkText).toContain("13 of 20 completed");
+    expect(darkText).toContain("Next: Ship release");
+    expect(darkText).toContain("+ New Task");
+
+    const lightTree = ListProgressWidget(baseSnapshot, { colorScheme: "light", height: 180 });
+    const lightImages = findAll(lightTree, (el) => el.type === "Image");
+    expect(lightImages).toHaveLength(1);
+    expect(lightImages[0].props.source).toEqual({ uri: "synx_widget_ring_light_65" });
+  });
+
+  it("clamps out-of-range progress percentages and hides edit button when read-only", () => {
+    const clampedTree = ListProgressWidget(
+      { ...baseSnapshot, progressPercent: 140, canEdit: false, nextTaskText: undefined },
+      { colorScheme: "dark", height: 180 }
+    );
+    const images = findAll(clampedTree, (el) => el.type === "Image");
+    expect(images[0].props.source).toEqual({ uri: "synx_widget_ring_dark_100" });
+    const text = collectText(clampedTree);
+    expect(text).toContain("100%");
+    expect(text).not.toContain("+ New Task");
+    expect(text).not.toContain("Next:");
+  });
+
+  it("renders LinearProgressIndicator in 2x1 compact strip layout", () => {
+    const compactTree = ListProgressWidget(
+      { ...baseSnapshot, progressPercent: 50, doneCount: 1, totalCount: 2 },
+      { colorScheme: "dark", height: 90 }
+    );
+    const indicators = findAll(compactTree, (el) => el.type === "LinearProgressIndicator");
+    expect(indicators).toHaveLength(1);
+    expect(indicators[0].props.progress).toBe(0.5);
+    expect(collectText(compactTree)).toContain("1/2");
+    expect(collectText(compactTree)).toContain("+ Add");
+  });
+
+  it("renders Open sYnX prompt when logged out", () => {
+    const loggedOutTree = ListProgressWidget(
+      { ...baseSnapshot, isLoggedIn: false },
+      { colorScheme: "dark", height: 180 }
+    );
+    const buttons = findAll(loggedOutTree, (el) => el.type === "Button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].props.target).toBe("open:synx://");
+    expect(collectText(loggedOutTree)).toContain("Open sYnX");
   });
 });
