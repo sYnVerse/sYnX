@@ -109,6 +109,14 @@ vi.mock("expo-notifications", () => ({
 vi.mock("../node_modules/expo-notifications", () => ({}));
 vi.mock("expo-task-manager", () => ({ defineTask: vi.fn() }));
 vi.mock("../node_modules/expo-task-manager", () => ({ defineTask: vi.fn() }));
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+  addNetworkStateListener: vi.fn(() => ({ remove: vi.fn() })),
+}));
+vi.mock("../node_modules/expo-network", () => ({
+  getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+  addNetworkStateListener: vi.fn(() => ({ remove: vi.fn() })),
+}));
 vi.mock("../mobile/src/services/calendar", () => ({}));
 vi.mock("../mobile/src/services/widgetSync", () => ({ syncAllWidgets: vi.fn(async () => {}) }));
 vi.mock("../mobile/src/services/listNames", () => ({ getCachedListName: vi.fn(() => "List") }));
@@ -1052,6 +1060,144 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       await vi.advanceTimersByTimeAsync(0);
       expect(onDrainOutbox).toHaveBeenCalledTimes(1);
     } finally {
+      ctrl.dispose();
+    }
+  });
+
+  it("classifies expo-network states via isNetworkStateOnline including Android null/undefined handoff", async () => {
+    vi.resetModules();
+    const { isNetworkStateOnline } = await import("../mobile/src/services/realtimeSync");
+
+    expect(isNetworkStateOnline({ isConnected: true, isInternetReachable: true })).toBe(true);
+    expect(isNetworkStateOnline({ isConnected: false, isInternetReachable: true })).toBe(false);
+    expect(isNetworkStateOnline({ isConnected: true, isInternetReachable: false })).toBe(false);
+    expect(isNetworkStateOnline({ isConnected: false, isInternetReachable: false })).toBe(false);
+    expect(isNetworkStateOnline({ isConnected: null, isInternetReachable: null })).toBe(true);
+    expect(isNetworkStateOnline({ isConnected: true, isInternetReachable: null })).toBe(true);
+    expect(isNetworkStateOnline({ isConnected: undefined, isInternetReachable: undefined })).toBe(true);
+    expect(isNetworkStateOnline({})).toBe(true);
+  });
+
+  it("surfaces immediate offline status while idle in foreground and clears it on reconnect without double-draining", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const { emitMobileNetworkStatus, subscribeMobileNetworkStatus } = await import(
+      "../mobile/src/api/client"
+    );
+    const {
+      createMobileRealtimeSyncController,
+      resolveMobileSyncStatusText,
+    } = await import("../mobile/src/services/realtimeSync");
+
+    expect(
+      resolveMobileSyncStatusText({
+        hasQueuedSaves: false,
+        isReconnectingSlow: false,
+        isOffline: true,
+      })
+    ).toBe(SYNC_STATUS_OFFLINE_TEXT);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const createdSockets: MockWebSocket[] = [];
+    let releaseDeferred: () => void = () => {};
+    let mode: "resolved" | "deferred" = "resolved";
+    const onDrainOutbox = vi.fn(async () => {
+      if (mode === "deferred") {
+        await new Promise<void>((resolve) => {
+          releaseDeferred = resolve;
+        });
+      }
+      return [];
+    });
+    const statusHistory: Array<{ isReconnectingSlow: boolean; isOffline: boolean }> = [];
+
+    const ctrl = createMobileRealtimeSyncController({
+      queryClient,
+      wsBaseUrl: "wss://synx.christran.io",
+      getClientId: () => "mob-net",
+      getAccessToken: async () => "bearer-net",
+      createWebSocket: (url, headers) => {
+        const ws = new MockWebSocket(url, headers);
+        createdSockets.push(ws);
+        return ws as unknown as WebSocket;
+      },
+      onDrainOutbox,
+      onStatusChange: (status) => statusHistory.push(status),
+    });
+    const unsubNet = subscribeMobileNetworkStatus((online) => {
+      ctrl.handleNetworkChange(online);
+    });
+
+    try {
+      ctrl.setSession({ userId: "user-net", listId: "list-net" });
+      await vi.advanceTimersByTimeAsync(0);
+      const list1 = createdSockets.find((s) => s.url.includes("/lists/list-net/ws"))!;
+      const user1 = createdSockets.find((s) => s.url.includes("/sync/ws"))!;
+      list1.triggerOpen();
+      user1.triggerOpen();
+      expect(onDrainOutbox).not.toHaveBeenCalled();
+
+      // 1. Idle in foreground goes offline -> immediately surfaces offline status without waiting for WS close/timeout
+      emitMobileNetworkStatus(false);
+      expect(statusHistory.at(-1)).toEqual({ isReconnectingSlow: false, isOffline: true });
+      expect(
+        resolveMobileSyncStatusText({
+          hasQueuedSaves: false,
+          isReconnectingSlow: statusHistory.at(-1)!.isReconnectingSlow,
+          isOffline: statusHistory.at(-1)!.isOffline,
+        })
+      ).toBe(SYNC_STATUS_OFFLINE_TEXT);
+
+      // Sockets drop while offline
+      list1.triggerClose(1006, "net-lost");
+      user1.triggerClose(1006, "net-lost");
+
+      // 2. Native offline -> online transition clears offline status immediately, reconnects channels, and drains once
+      mode = "deferred";
+      emitMobileNetworkStatus(true);
+      expect(statusHistory.at(-1)).toEqual({ isReconnectingSlow: false, isOffline: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      const list2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/lists/list-net/ws"))!;
+      const user2 = [...createdSockets]
+        .reverse()
+        .find((s) => s.url.includes("/sync/ws"))!;
+      expect(list2).not.toBe(list1);
+      expect(user2).not.toBe(user1);
+
+      // WebSockets open while outbox drain is still in flight -> must NOT schedule a trailing duplicate drain
+      mode = "resolved";
+      list2.triggerOpen();
+      user2.triggerOpen();
+      releaseDeferred();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+
+      // 3. Background while offline hides indicator, returning to foreground while still offline shows it again
+      await vi.advanceTimersByTimeAsync(2000);
+      onDrainOutbox.mockClear();
+      statusHistory.length = 0;
+
+      ctrl.handleAppStateChange("background");
+      emitMobileNetworkStatus(false);
+      expect(statusHistory.some((s) => s.isOffline)).toBe(false);
+
+      ctrl.handleAppStateChange("active");
+      expect(statusHistory.at(-1)).toEqual({ isReconnectingSlow: false, isOffline: true });
+      expect(onDrainOutbox).not.toHaveBeenCalled();
+
+      // Returning online after AppState wake drains once
+      emitMobileNetworkStatus(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusHistory.at(-1)).toEqual({ isReconnectingSlow: false, isOffline: false });
+      expect(onDrainOutbox).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubNet();
       ctrl.dispose();
     }
   });
