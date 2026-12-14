@@ -39,6 +39,7 @@
     "test/mobile-quick-add.test.ts",
     "test/mobile-timer-and-widget-ops.test.ts",
     "test/mobile-unsaved-drafts-ui.test.ts",
+    "test/mobile-ux-components.test.ts",
     "test/mobile-issue-104.test.ts",
     "test/mobile-widget-sync-replay.test.ts",
     "test/mobile-list-archives.test.ts",
