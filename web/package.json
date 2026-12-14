@@ -15,7 +15,7 @@
     "@synx/backend": "*",
     "@synx/shared": "*",
     "chrono-node": "2.10.3",
-    "isbot": "5.2.3",
+    "isbot": "5.2.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-router": "^8.5.1",
