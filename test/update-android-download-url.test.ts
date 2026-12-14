@@ -372,4 +372,145 @@ describe("update-android-download-url script", () => {
     expect(res.kept).toEqual(["synx/synx-5.1.0-build-1.apk"]);
     expect(res.deleted).toEqual([]);
   });
+
+  it("writes MOBILE_LATEST_APP_VERSION, MOBILE_LATEST_BUILD_VERSION, and MOBILE_LATEST_RUNTIME_VERSION secrets when provided", async () => {
+    const secretWrites: Array<{ name: string; text: string }> = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsed = new URL(url);
+      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
+        const payload = JSON.parse(String(init?.body || "{}"));
+        secretWrites.push({ name: payload.name, text: payload.text });
+        return {
+          ok: true,
+          json: async () => ({ success: true }),
+          text: async () => "",
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
+    });
+
+    const result = await main(
+      {
+        BUILD_ID: "build-520",
+        BUILD_STATUS: "success",
+        ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.2.0-build-52.apk",
+        APP_VERSION: "5.2.0",
+        APP_BUILD_VERSION: "52",
+        RUNTIME_VERSION: "rt-hash-520",
+        CLOUDFLARE_API_TOKEN: "cf-token",
+        CLOUDFLARE_ACCOUNT_ID: "acct-1",
+      },
+      fetchImpl as any
+    );
+
+    expect(result.skipped).toBe(false);
+    expect(secretWrites).toEqual([
+      { name: "ANDROID_DOWNLOAD_URL", text: "https://apk.christran.io/synx/synx-5.2.0-build-52.apk" },
+      { name: "MOBILE_LATEST_APP_VERSION", text: "5.2.0" },
+      { name: "MOBILE_LATEST_BUILD_VERSION", text: "52" },
+      { name: "MOBILE_LATEST_RUNTIME_VERSION", text: "rt-hash-520" },
+    ]);
+  });
+
+  it("skips empty metadata secrets and only writes non-empty ones", async () => {
+    const secretWrites: Array<{ name: string; text: string }> = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsed = new URL(url);
+      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
+        const payload = JSON.parse(String(init?.body || "{}"));
+        secretWrites.push({ name: payload.name, text: payload.text });
+        return {
+          ok: true,
+          json: async () => ({ success: true }),
+          text: async () => "",
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
+    });
+
+    await main(
+      {
+        BUILD_ID: "build-520",
+        BUILD_STATUS: "success",
+        ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.2.0-build-52.apk",
+        APP_VERSION: "5.2.0",
+        APP_BUILD_VERSION: "",
+        RUNTIME_VERSION: "   ",
+        CLOUDFLARE_API_TOKEN: "cf-token",
+        CLOUDFLARE_ACCOUNT_ID: "acct-1",
+      },
+      fetchImpl as any
+    );
+
+    expect(secretWrites).toEqual([
+      { name: "ANDROID_DOWNLOAD_URL", text: "https://apk.christran.io/synx/synx-5.2.0-build-52.apk" },
+      { name: "MOBILE_LATEST_APP_VERSION", text: "5.2.0" },
+    ]);
+  });
+
+  it("still succeeds, exports download_url, and warns if a MOBILE_LATEST_* secret write fails", async () => {
+    const fs = await import("node:fs");
+    const easOutputFile = "/tmp/eas-output-test.txt";
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsed = new URL(url);
+      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
+        const payload = JSON.parse(String(init?.body || "{}"));
+        if (payload.name === "MOBILE_LATEST_BUILD_VERSION") {
+          return {
+            ok: false,
+            status: 500,
+            text: async () => "transient metadata error",
+          } as Response;
+        }
+        return {
+          ok: true,
+          json: async () => ({ success: true }),
+          text: async () => "",
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
+    });
+
+    try {
+      const result = await main(
+        {
+          BUILD_ID: "build-520",
+          BUILD_STATUS: "success",
+          ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.2.0-build-52.apk",
+          APP_VERSION: "5.2.0",
+          APP_BUILD_VERSION: "52",
+          RUNTIME_VERSION: "rt-hash-520",
+          EAS_OUTPUT: easOutputFile,
+          CLOUDFLARE_API_TOKEN: "cf-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-1",
+        },
+        fetchImpl as any
+      );
+
+      expect(result.skipped).toBe(false);
+      if ("updatedSecrets" in result) {
+        expect(result.updatedSecrets).toEqual([
+          "ANDROID_DOWNLOAD_URL",
+          "MOBILE_LATEST_APP_VERSION",
+          "MOBILE_LATEST_RUNTIME_VERSION",
+        ]);
+      }
+      expect(fs.readFileSync(easOutputFile, "utf8")).toContain(
+        "download_url=https://apk.christran.io/synx/synx-5.2.0-build-52.apk"
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("failed to update MOBILE_LATEST_BUILD_VERSION secret")
+      );
+    } finally {
+      warnSpy.mockRestore();
+      if (fs.existsSync(easOutputFile)) {
+        fs.unlinkSync(easOutputFile);
+      }
+    }
+  });
 });

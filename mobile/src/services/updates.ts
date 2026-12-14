@@ -63,6 +63,8 @@ export interface CheckForUpdateResult {
   hasUpdate: boolean;
   isRollBack?: boolean;
   isNativeUpdateRequired?: boolean;
+  isNativeUpdateBlocking?: boolean;
+  nativeLatestVersion?: string;
   nativeUpdateUrl?: string;
   nativeUpdateMessage?: string;
   error?: string;
@@ -681,6 +683,8 @@ export async function checkForUpdate(options?: {
       return {
         hasUpdate: false,
         isNativeUpdateRequired: true,
+        isNativeUpdateBlocking: nativeResult.isBlocking,
+        nativeLatestVersion: nativeResult.latestVersion || undefined,
         nativeUpdateUrl: nativeResult.downloadUrl,
         nativeUpdateMessage: nativeResult.message || undefined,
       };
@@ -697,6 +701,8 @@ export async function checkForUpdate(options?: {
         hasUpdate: currentState.isUpdatePending,
         isRollBack: currentState.isRollBackToEmbedded,
         isNativeUpdateRequired: nativeResult.isUpdateRequired,
+        isNativeUpdateBlocking: nativeResult.isBlocking,
+        nativeLatestVersion: nativeResult.latestVersion || undefined,
         nativeUpdateUrl: nativeResult.downloadUrl,
         nativeUpdateMessage: nativeResult.message || undefined,
       };
@@ -709,6 +715,8 @@ export async function checkForUpdate(options?: {
       hasUpdate: currentState.isUpdatePending,
       isRollBack: currentState.isRollBackToEmbedded,
       isNativeUpdateRequired: nativeResult.isUpdateRequired,
+      isNativeUpdateBlocking: nativeResult.isBlocking,
+      nativeLatestVersion: nativeResult.latestVersion || undefined,
       nativeUpdateUrl: nativeResult.downloadUrl,
       nativeUpdateMessage: nativeResult.message || undefined,
     };
@@ -754,6 +762,8 @@ export async function checkForUpdate(options?: {
         hasUpdate: isPending,
         isRollBack: effectiveRollBack,
         isNativeUpdateRequired: nativeResult.isUpdateRequired,
+        isNativeUpdateBlocking: nativeResult.isBlocking,
+        nativeLatestVersion: nativeResult.latestVersion || undefined,
         nativeUpdateUrl: nativeResult.downloadUrl,
         nativeUpdateMessage: nativeResult.message || undefined,
       };
@@ -771,6 +781,8 @@ export async function checkForUpdate(options?: {
       hasUpdate: keepPending,
       isRollBack: keepPending ? currentState.isRollBackToEmbedded : false,
       isNativeUpdateRequired: nativeResult.isUpdateRequired,
+      isNativeUpdateBlocking: nativeResult.isBlocking,
+      nativeLatestVersion: nativeResult.latestVersion || undefined,
       nativeUpdateUrl: nativeResult.downloadUrl,
       nativeUpdateMessage: nativeResult.message || undefined,
     };
@@ -786,6 +798,8 @@ export async function checkForUpdate(options?: {
     return {
       hasUpdate: false,
       isNativeUpdateRequired: nativeResult.isUpdateRequired,
+      isNativeUpdateBlocking: nativeResult.isBlocking,
+      nativeLatestVersion: nativeResult.latestVersion || undefined,
       nativeUpdateUrl: nativeResult.downloadUrl,
       nativeUpdateMessage: nativeResult.message || undefined,
       error: message,

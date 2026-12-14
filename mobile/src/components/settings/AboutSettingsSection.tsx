@@ -45,10 +45,21 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             : "Update downloaded! Restart to apply."
         );
       } else if (result.isNativeUpdateRequired) {
-        showError(
-          result.nativeUpdateMessage ||
-            "Native app update required: Over-The-Air updates are no longer supported on this build."
-        );
+        if (result.isNativeUpdateBlocking === false) {
+          const versionLabel = result.nativeLatestVersion
+            ? `v${result.nativeLatestVersion.replace(/^v/i, "")}`
+            : null;
+          showSuccess(
+            versionLabel
+              ? `sYnX ${versionLabel} is available — tap Install Native Update.`
+              : "A newer native build of sYnX is available — tap Install Native Update."
+          );
+        } else {
+          showError(
+            result.nativeUpdateMessage ||
+              "Native app update required: Over-The-Air updates are no longer supported on this build."
+          );
+        }
       } else if (result.error) {
         showError(result.error);
       } else {

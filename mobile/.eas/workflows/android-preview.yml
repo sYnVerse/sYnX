@@ -73,6 +73,8 @@ jobs:
       BUILD_ID: ${{ after.build_android_preview.outputs.build_id || '' }}
       BUILD_STATUS: ${{ after.build_android_preview.status || '' }}
       APP_VERSION: ${{ after.build_android_preview.outputs.app_version || '' }}
+      APP_BUILD_VERSION: ${{ after.build_android_preview.outputs.app_build_version || '' }}
+      RUNTIME_VERSION: ${{ after.build_android_preview.outputs.runtime_version || '' }}
     steps:
       - uses: eas/checkout
       - id: upload_and_update

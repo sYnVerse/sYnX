@@ -161,6 +161,37 @@ describe("shared/native-update", () => {
       expect(result.reason).toBe("build_behind_latest");
     });
 
+    it("returns an optional dismissible update via SemVer fallback when buildVersion is omitted", () => {
+      const newerSemVerConfig: NativePlatformConfig = {
+        ...config,
+        latestVersion: "5.2.0",
+        latestBuildVersion: 52,
+      };
+      const result = checkNativeUpdateRequired(
+        { platform: "android", appVersion: "5.1.0", runtimeVersion: "fingerprint-active-hash" },
+        newerSemVerConfig
+      );
+      expect(result.updateRequired).toBe(true);
+      expect(result.isBlocking).toBe(false);
+      expect(result.reason).toBe("build_behind_latest");
+      expect(result.latestVersion).toBe("5.2.0");
+    });
+
+    it("returns an optional dismissible update via SemVer fallback when latestBuildVersion is omitted", () => {
+      const newerSemVerNoBuildConfig: NativePlatformConfig = {
+        ...config,
+        latestVersion: "5.2.0",
+        latestBuildVersion: undefined,
+      };
+      const result = checkNativeUpdateRequired(
+        { platform: "android", appVersion: "5.1.0", buildVersion: "45", runtimeVersion: "fingerprint-active-hash" },
+        newerSemVerNoBuildConfig
+      );
+      expect(result.updateRequired).toBe(true);
+      expect(result.isBlocking).toBe(false);
+      expect(result.reason).toBe("build_behind_latest");
+    });
+
     it("does not treat a missing build number as below the build floor", () => {
       const result = checkNativeUpdateRequired(
         { platform: "android", appVersion: "4.0.0", runtimeVersion: "fingerprint-active-hash" },
