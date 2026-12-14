@@ -26,6 +26,7 @@
     "test/mobile-calendar-reconcile.test.ts",
     "test/mobile-dev-test-auth.test.ts",
     "test/mobile-edit-task-draft-recovery.test.ts",
+    "test/mobile-native-update-ui.test.ts",
     "test/mobile-optimistic-mutations.test.ts",
     "test/mobile-optimistic-perf-303.test.ts",
     "test/mobile-sign-out-cleanup.test.ts",
@@ -54,7 +55,8 @@
     "test/mobile-widget-unpinning.test.ts",
     "test/offline-outbox-stage1b.test.ts",
     "test/widget-agenda.test.ts",
-    "test/widget-pinned-toggle.test.ts"
+    "test/widget-pinned-toggle.test.ts",
+    "test/widget-progress-ring.test.ts"
   ],
   "compilerOptions": {
     "lib": ["DOM", "DOM.Iterable", "ES2022"],

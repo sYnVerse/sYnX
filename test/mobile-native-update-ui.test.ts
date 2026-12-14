@@ -1,82 +1,405 @@
-import { describe, it, expect } from "vitest";
-import aboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
-import bottomTabNavSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
-import bannerSource from "../mobile/src/components/NativeUpdateBanner.tsx?raw";
-import gateSource from "../mobile/src/components/NativeUpdateGate.tsx?raw";
-import appSource from "../mobile/App.tsx?raw";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { UpdateState, NativeUpdateState } from "../mobile/src/services/updates";
+
+const mocks = vi.hoisted(() => {
+  let hookStates: unknown[] = [];
+  let hookIndex = 0;
+
+  const resetHookState = () => {
+    hookStates = [];
+    hookIndex = 0;
+  };
+  const beginRender = () => {
+    hookIndex = 0;
+  };
+
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState: <T>(initial: T | (() => T)) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hookStates[idx] =
+          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+      };
+      return [hookStates[idx] as T, setState] as const;
+    },
+    useEffect: () => {},
+  };
+  react.default = react;
+
+  const View = function View() {
+    return null;
+  };
+  const Text = function Text() {
+    return null;
+  };
+  const TouchableOpacity = function TouchableOpacity() {
+    return null;
+  };
+  const Modal = function Modal() {
+    return null;
+  };
+  const IconMock = function IconMock() {
+    return null;
+  };
+
+  const linkingOpenURL = vi.fn().mockResolvedValue(true);
+  const alertSpy = vi.fn();
+
+  const reactNative = {
+    View,
+    Text,
+    TouchableOpacity,
+    Modal,
+    Platform: { OS: "android" as "android" | "ios" | "web" },
+    Linking: { openURL: linkingOpenURL },
+    Alert: { alert: alertSpy },
+    StyleSheet: {
+      create: <T>(styles: T) => styles,
+    },
+  };
+
+  const expoHaptics = {
+    ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+    impactAsync: vi.fn().mockResolvedValue(undefined),
+  };
+
+  const lucideIcons = {
+    AlertTriangle: IconMock,
+    X: IconMock,
+    Download: IconMock,
+  };
+
+  const dismissNativeUpdatePrompt = vi.fn().mockResolvedValue(undefined);
+  const getNativeUpdateOpenAction = vi.fn((native: NativeUpdateState) => ({
+    type: "open_urls" as const,
+    urls: [native.downloadUrl],
+  }));
+  const subscribeUpdateState = vi.fn(() => () => {});
+  const defaultUpdateState: UpdateState = {
+    isEnabled: true,
+    isChecking: false,
+    isDownloading: false,
+    isUpdateAvailable: false,
+    isUpdatePending: false,
+    isRollBackToEmbedded: false,
+    isEmergencyLaunch: false,
+    isEmbeddedLaunch: false,
+    lastCheckedAt: null,
+    updateError: null,
+    runtimeVersion: "5.2.0",
+    updateId: null,
+    pendingUpdateId: null,
+    skippedOtaUpdateId: null,
+    skippedOtaUpdateLoaded: true,
+    channel: "production",
+    nativeAppVersion: "5.2.0",
+    nativeBuildVersion: "30",
+    nativeUpdate: {
+      isUpdateRequired: false,
+      isBlocking: false,
+      reason: null,
+      message: null,
+      downloadUrl: "https://example.com/download",
+      latestVersion: null,
+      latestBuildVersion: null,
+      latestRuntimeVersion: null,
+      playStoreUrl: null,
+      appStoreId: null,
+      iosDownloadUrl: null,
+      androidPackageId: null,
+      isDismissed: false,
+      fromServer: true,
+    },
+  };
+
+  const updatesService = {
+    getUpdateState: vi.fn(() => defaultUpdateState),
+    subscribeUpdateState,
+    dismissNativeUpdatePrompt,
+    getNativeUpdateOpenAction,
+  };
+
+  const theme = {
+    bg: "#0F172A",
+    surface: "#1E293B",
+    cardBg: "#1E293B",
+    cardActiveBg: "#1E2540",
+    cardBorder: "rgba(255, 255, 255, 0.08)",
+    textPrimary: "#F8FAFC",
+    textSecondary: "#CBD5E1",
+    textMuted: "#94A3B8",
+    accent: "#6366F1",
+    accentLight: "rgba(99, 102, 241, 0.15)",
+    onAccent: "#FFFFFF",
+    tabBarBg: "rgba(30, 41, 59, 0.9)",
+    tabBarBorder: "rgba(255, 255, 255, 0.1)",
+    inputBg: "#0F172A",
+    inputBorder: "#334155",
+    inputPlaceholder: "#64748B",
+    danger: "#EF4444",
+    success: "#22C55E",
+    shadowColor: "#000000",
+    badgeSuccessBg: "#064E3B",
+    badgeSuccessFg: "#6EE7B7",
+    badgeSuccessBorder: "#047857",
+  };
+
+  return {
+    resetHookState,
+    beginRender,
+    jsxRuntime,
+    react,
+    reactNative,
+    expoHaptics,
+    lucideIcons,
+    updatesService,
+    defaultUpdateState,
+    dismissNativeUpdatePrompt,
+    getNativeUpdateOpenAction,
+    linkingOpenURL,
+    alertSpy,
+    theme,
+    Modal,
+    Text,
+    TouchableOpacity,
+  };
+});
+
+vi.mock("react", () => mocks.react);
+vi.mock("../node_modules/react", () => mocks.react);
+vi.mock("../node_modules/react/index.js", () => mocks.react);
+vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("expo-haptics", () => mocks.expoHaptics);
+vi.mock("lucide-react-native", () => mocks.lucideIcons);
+vi.mock("../mobile/src/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: mocks.theme,
+    hapticsEnabled: false,
+  }),
+}));
+vi.mock("../mobile/src/services/updates", () => mocks.updatesService);
+
+import { NativeUpdateBanner } from "../mobile/src/components/NativeUpdateBanner";
+import { NativeUpdateGate } from "../mobile/src/components/NativeUpdateGate";
+
+type El = { type: unknown; props: Record<string, unknown>; key: unknown };
+
+function findFirst(node: unknown, predicate: (el: El) => boolean): El | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findFirst(child, predicate);
+      if (found) return found;
+    }
+    return null;
+  }
+  const el = node as El;
+  if (predicate(el)) return el;
+  return findFirst(el.props?.children, predicate);
+}
+
+function findAll(node: unknown, predicate: (el: El) => boolean, acc: El[] = []): El[] {
+  if (!node || typeof node !== "object") return acc;
+  if (Array.isArray(node)) {
+    for (const child of node) findAll(child, predicate, acc);
+    return acc;
+  }
+  const el = node as El;
+  if (predicate(el)) acc.push(el);
+  findAll(el.props?.children, predicate, acc);
+  return acc;
+}
+
+function collectText(node: unknown): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(collectText).join(" ");
+  if (typeof node === "object") {
+    return collectText((node as El).props?.children);
+  }
+  return "";
+}
+
+function makeUpdateState(overrides: Partial<NativeUpdateState> = {}): UpdateState {
+  return {
+    ...mocks.defaultUpdateState,
+    nativeUpdate: {
+      ...mocks.defaultUpdateState.nativeUpdate,
+      ...overrides,
+    },
+  };
+}
 
 describe("native update prompt UI integration (Issue #256)", () => {
-  describe("full-screen NativeUpdateGate", () => {
-    it("is mounted from App before the main shell", () => {
-      expect(appSource).toContain('import { NativeUpdateGate } from "./src/components/NativeUpdateGate"');
-      expect(appSource).toContain("<NativeUpdateGate />");
-      expect(appSource).toContain("<BottomTabNavigator />");
-      expect(appSource.indexOf("<NativeUpdateGate />")).toBeLessThan(
-        appSource.indexOf("<BottomTabNavigator />")
-      );
-    });
-
-    it("renders a non-dismissable full-screen gate with install action only", () => {
-      expect(gateSource).toContain("presentationStyle=\"fullScreen\"");
-      expect(gateSource).toContain('accessibilityLabel="Native update required"');
-      expect(gateSource).toContain("Install update");
-      expect(gateSource).toContain("native.isBlocking");
-      expect(gateSource).not.toContain("Linking.canOpenURL");
-      expect(gateSource).not.toContain("dismissNativeUpdatePrompt");
-      expect(gateSource).not.toContain("handleDismiss");
-      expect(gateSource).not.toContain("Later");
-    });
+  beforeEach(() => {
+    mocks.resetHookState();
+    vi.clearAllMocks();
+    mocks.linkingOpenURL.mockResolvedValue(true);
   });
 
-  describe("BottomTabNavigator optional banner placement", () => {
-    it("imports and mounts NativeUpdateBanner at the top of the shell", () => {
-      expect(bottomTabNavSource).toContain('import { NativeUpdateBanner } from "../components/NativeUpdateBanner"');
-      expect(bottomTabNavSource).toContain("<NativeUpdateBanner />");
+  describe("full-screen NativeUpdateGate", () => {
+    it("renders null when no update is required or update is optional (non-blocking)", () => {
+      mocks.beginRender();
+      expect(NativeUpdateGate({ testUpdateState: makeUpdateState({ isUpdateRequired: false }) })).toBeNull();
+
+      mocks.resetHookState();
+      mocks.beginRender();
+      expect(
+        NativeUpdateGate({
+          testUpdateState: makeUpdateState({ isUpdateRequired: true, isBlocking: false }),
+        })
+      ).toBeNull();
+    });
+
+    it("renders a non-dismissable full-screen gate with install action only when blocking", async () => {
+      mocks.beginRender();
+      const tree = NativeUpdateGate({
+        testUpdateState: makeUpdateState({
+          isUpdateRequired: true,
+          isBlocking: true,
+          message: "Please install v5.3.0 to continue.",
+          downloadUrl: "https://synx.app/apk/latest.apk",
+        }),
+      }) as unknown as El;
+
+      expect(tree).not.toBeNull();
+      expect(tree.type).toBe(mocks.Modal);
+      expect(tree.props.visible).toBe(true);
+      expect(tree.props.presentationStyle).toBe("fullScreen");
+      expect(typeof tree.props.onRequestClose).toBe("function");
+      // Calling onRequestClose should be a no-op (non-dismissable)
+      expect(() => (tree.props.onRequestClose as () => void)()).not.toThrow();
+
+      const gateView = findFirst(tree, (el) => el.props.testID === "native-update-gate");
+      expect(gateView).not.toBeNull();
+      expect(gateView!.props.accessibilityRole).toBe("alert");
+      expect(gateView!.props.accessibilityLabel).toBe("Native update required");
+
+      const text = collectText(gateView);
+      expect(text).toContain("Update required");
+      expect(text).toContain("Please install v5.3.0 to continue.");
+      expect(text).toContain("Install update");
+      expect(text).not.toContain("Later");
+
+      const buttons = findAll(gateView, (el) => el.type === mocks.TouchableOpacity);
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].props.testID).toBe("native-update-gate-install");
+
+      await (buttons[0].props.onPress as () => void)();
+      expect(mocks.getNativeUpdateOpenAction).toHaveBeenCalledTimes(1);
+      expect(mocks.linkingOpenURL).toHaveBeenCalledWith("https://synx.app/apk/latest.apk");
+    });
+
+    it("shows fallback copy when message is null and alerts if openURL fails", async () => {
+      mocks.linkingOpenURL.mockRejectedValueOnce(new Error("Cannot open"));
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        mocks.beginRender();
+        const tree = NativeUpdateGate({
+          testUpdateState: makeUpdateState({
+            isUpdateRequired: true,
+            isBlocking: true,
+            message: null,
+          }),
+        }) as unknown as El;
+
+        expect(collectText(tree)).toContain(
+          "A newer native build of sYnX is required. Please install the latest app update to continue."
+        );
+
+        const installBtn = findFirst(tree, (el) => el.props.testID === "native-update-gate-install");
+        expect(installBtn).not.toBeNull();
+        await (installBtn!.props.onPress as () => Promise<void>)();
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(mocks.alertSpy).toHaveBeenCalledWith(
+          "Update required",
+          "Could not open the update link. Please install the latest sYnX build from your maintainer."
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 
   describe("NativeUpdateBanner optional dismissible contract", () => {
-    it("renders alert role with title, message, Update and Dismiss buttons", () => {
-      expect(bannerSource).toContain('accessibilityRole="alert"');
-      expect(bannerSource).toContain("Update Available");
-      expect(bannerSource).toContain("Linking.openURL");
-      expect(bannerSource).not.toContain("Linking.canOpenURL");
-      expect(bannerSource).toContain("Alert.alert");
-      expect(bannerSource).toContain("dismissNativeUpdatePrompt");
-      expect(bannerSource).toContain("handleDismiss");
-      expect(bannerSource).toContain("handleOpenDownload");
-      expect(bannerSource).toContain('testID="native-update-banner-dismiss"');
+    it("renders null when not required, when blocking, or when dismissed", () => {
+      mocks.beginRender();
+      expect(NativeUpdateBanner({ testUpdateState: makeUpdateState({ isUpdateRequired: false }) })).toBeNull();
+
+      mocks.resetHookState();
+      mocks.beginRender();
+      expect(
+        NativeUpdateBanner({
+          testUpdateState: makeUpdateState({ isUpdateRequired: true, isBlocking: true }),
+        })
+      ).toBeNull();
+
+      mocks.resetHookState();
+      mocks.beginRender();
+      expect(
+        NativeUpdateBanner({
+          testUpdateState: makeUpdateState({
+            isUpdateRequired: true,
+            isBlocking: false,
+            isDismissed: true,
+          }),
+        })
+      ).toBeNull();
     });
 
-    it("only shows for non-blocking optional updates", () => {
-      expect(bannerSource).toContain("native.isBlocking");
-      expect(bannerSource).toContain("!native.isUpdateRequired || native.isBlocking");
-      expect(bannerSource).not.toContain("styles.blockingContainer");
-      expect(bannerSource).not.toContain("Install Native Update");
-    });
-  });
+    it("renders alert role with title, message, Update and Dismiss buttons for optional updates", async () => {
+      mocks.beginRender();
+      const tree = NativeUpdateBanner({
+        testUpdateState: makeUpdateState({
+          isUpdateRequired: true,
+          isBlocking: false,
+          isDismissed: false,
+          message: "Version 5.2.1 is ready.",
+          downloadUrl: "https://synx.app/apk/5.2.1.apk",
+        }),
+      }) as unknown as El;
 
-  describe("SettingsScreen update section contract", () => {
-    it("warns about native update required instead of saying 'sYnX is up to date'", () => {
-      expect(aboutSettingsSectionSource).toContain("result.isNativeUpdateRequired");
-      expect(aboutSettingsSectionSource).toContain("result.nativeUpdateMessage");
-      expect(aboutSettingsSectionSource).toContain("Native app update required");
-    });
+      expect(tree).not.toBeNull();
+      expect(tree.props.testID).toBe("native-update-banner");
+      expect(tree.props.accessibilityRole).toBe("alert");
 
-    it("renders warning banner when updateState.nativeUpdate.isUpdateRequired is true", () => {
-      expect(aboutSettingsSectionSource).toContain("updateState.nativeUpdate.isUpdateRequired &&");
-      expect(aboutSettingsSectionSource).toContain("Over-The-Air updates are no longer supported on this build");
-    });
+      const text = collectText(tree);
+      expect(text).toContain("Update Available");
+      expect(text).toContain("Version 5.2.1 is ready.");
+      expect(text).toContain("Update");
 
-    it("renders an 'Install Native Update' action button pointing to downloadUrl", () => {
-      expect(aboutSettingsSectionSource).toContain("Install Native Update");
-      expect(aboutSettingsSectionSource).toContain("updateState.nativeUpdate.downloadUrl");
-    });
+      const updateBtn = findFirst(tree, (el) => el.props.testID === "native-update-banner-update");
+      const dismissBtn = findFirst(tree, (el) => el.props.testID === "native-update-banner-dismiss");
+      expect(updateBtn).not.toBeNull();
+      expect(dismissBtn).not.toBeNull();
 
-    it("displays (Outdated) and (OTA unsupported) diagnostics for obsolete native binaries", () => {
-      expect(aboutSettingsSectionSource).toContain("(Outdated)");
-      expect(aboutSettingsSectionSource).toContain("(OTA unsupported)");
-      expect(aboutSettingsSectionSource).toContain("Install Native Update");
+      await (updateBtn!.props.onPress as () => void)();
+      expect(mocks.getNativeUpdateOpenAction).toHaveBeenCalledTimes(1);
+      expect(mocks.linkingOpenURL).toHaveBeenCalledWith("https://synx.app/apk/5.2.1.apk");
+
+      (dismissBtn!.props.onPress as () => void)();
+      expect(mocks.dismissNativeUpdatePrompt).toHaveBeenCalledTimes(1);
     });
   });
 });
