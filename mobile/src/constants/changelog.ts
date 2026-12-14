@@ -6,9 +6,13 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
-    date: "2026-12-13",
+    date: "2026-12-14",
     title: "What's new?",
     changes: [
+      {
+        type: "NEW",
+        text: "Added optional App Lock using your device biometrics or screen-lock PIN in Settings → Account, with a 30-second background grace period.",
+      },
       {
         type: "NEW",
         text: "Added adaptive two-pane layouts for tablets and Android foldables (Lists + Tasks, Calendar, and Settings) with foldable hinge posture support.",
@@ -16,6 +20,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "NEW",
         text: "Added a Today's Agenda Android home-screen widget showing overdue and due-today tasks across your lists, with interactive check-offs and a per-account setting for shared lists.",
+      },
+      {
+        type: "IMPR",
+        text: "Added one-tap clipboard copying for shared list links, task text, and Settings → About device diagnostics.",
       },
       {
         type: "IMPR",
