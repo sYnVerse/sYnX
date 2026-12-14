@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Image } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Image, Switch } from "react-native";
 import { Globe, LogOut, User } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { DEV_TEST_AUTH_ENABLED } from "../../api/client";
@@ -55,6 +55,11 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
     handleAddTestAccountPress,
     confirmLogout,
     confirmLogoutAll,
+    appLockEnabled,
+    appLockBusy,
+    appLockAvailable,
+    appLockUnavailableReason,
+    handleToggleAppLock,
   } = useAccountSettings({
     initialAccount,
     accountLoaded,
@@ -260,6 +265,32 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
             </TouchableOpacity>
           ) : null}
         </View>
+
+        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>SECURITY</Text>
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={[styles.label, { color: theme.textPrimary }]}>App Lock</Text>
+            <Text style={[styles.hint, { color: theme.textMuted, marginTop: 2 }]}>
+              Require biometrics or device PIN when opening sYnX
+            </Text>
+          </View>
+          <Switch
+            testID="settings-app-lock-switch"
+            accessibilityLabel="App Lock"
+            value={appLockEnabled}
+            onValueChange={(val) => {
+              void handleToggleAppLock(val);
+            }}
+            disabled={appLockBusy || (!appLockEnabled && !appLockAvailable)}
+            trackColor={{ false: theme.inputBg, true: theme.accentLight }}
+            thumbColor={appLockEnabled ? theme.accent : theme.textMuted}
+          />
+        </View>
+        {!appLockAvailable && appLockUnavailableReason ? (
+          <Text style={[styles.hint, { color: theme.textMuted }]} testID="settings-app-lock-unavailable">
+            {appLockUnavailableReason}
+          </Text>
+        ) : null}
 
         <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>HOME TIME ZONE</Text>
         <Text style={[styles.label, { color: theme.textPrimary }]} accessibilityLabel="Home time zone">

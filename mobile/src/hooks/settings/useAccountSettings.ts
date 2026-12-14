@@ -15,6 +15,13 @@ import {
   dismissDisplayNameSuggestion,
   subscribeDisplayNameSuggestion,
 } from "../../services/displayNameSuggestion";
+import {
+  authenticateAppLock,
+  getAppLockAvailability,
+  getAppLockEnabled,
+  setAppLockEnabled,
+  subscribeAppLockEnabled,
+} from "../../services/appLock";
 import { getErrorMessage } from "../../utils/feedback";
 import type { SettingsSectionActions } from "./useNotificationsSettings";
 
@@ -77,6 +84,12 @@ export function useAccountSettings({
   const deviceTimeZone = getLocalTimeZone();
 
   const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
+  const [appLockEnabled, setAppLockEnabledState] = useState(false);
+  const [appLockBusy, setAppLockBusy] = useState(false);
+  const [appLockAvailable, setAppLockAvailable] = useState(true);
+  const [appLockUnavailableReason, setAppLockUnavailableReason] = useState<string | undefined>(
+    undefined
+  );
 
   const hydrated = useRef(accountLoaded);
   const latestSavedDisplayName = useRef(initialAccount.displayName);
@@ -96,6 +109,27 @@ export function useAccountSettings({
   }, [accountLoaded, initialAccount, onDirtyChange]);
 
   useEffect(() => subscribeHomeTimeZone(setHomeTimeZoneState), []);
+
+  useEffect(() => {
+    let active = true;
+    getAppLockEnabled()
+      .then((enabled) => {
+        if (active) setAppLockEnabledState(enabled);
+      })
+      .catch(() => {});
+    getAppLockAvailability()
+      .then((availability) => {
+        if (!active) return;
+        setAppLockAvailable(availability.available);
+        setAppLockUnavailableReason(availability.reason);
+      })
+      .catch(() => {});
+    const unsubscribe = subscribeAppLockEnabled(setAppLockEnabledState);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   // Answered here or in the one-time prompt: hide the offer and show a saved name.
   useEffect(
@@ -285,6 +319,44 @@ export function useAccountSettings({
     });
   }, [logoutAll, triggerImpact]);
 
+  const handleToggleAppLock = useCallback(
+    async (nextEnabled: boolean) => {
+      if (appLockBusy) return;
+      setAppLockBusy(true);
+      try {
+        if (nextEnabled) {
+          const availability = await getAppLockAvailability();
+          setAppLockAvailable(availability.available);
+          setAppLockUnavailableReason(availability.reason);
+          if (!availability.available) {
+            showError(
+              availability.reason ||
+                "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock."
+            );
+            return;
+          }
+        }
+
+        const auth = await authenticateAppLock(
+          nextEnabled ? "Confirm to enable App Lock" : "Confirm to disable App Lock"
+        );
+        if (!auth.success) {
+          return;
+        }
+
+        await setAppLockEnabled(nextEnabled);
+        setAppLockEnabledState(nextEnabled);
+        triggerImpact();
+        showSuccess(nextEnabled ? "App Lock enabled" : "App Lock disabled");
+      } catch (e: unknown) {
+        showError(getErrorMessage(e, "Couldn't update App Lock"));
+      } finally {
+        setAppLockBusy(false);
+      }
+    },
+    [appLockBusy, showError, showSuccess, triggerImpact]
+  );
+
   const accountInitials = computeAccountInitials(displayName, user?.email);
 
   return {
@@ -309,5 +381,10 @@ export function useAccountSettings({
     handleAddTestAccountPress,
     confirmLogout,
     confirmLogoutAll,
+    appLockEnabled,
+    appLockBusy,
+    appLockAvailable,
+    appLockUnavailableReason,
+    handleToggleAppLock,
   };
 }

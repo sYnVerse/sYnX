@@ -7,6 +7,7 @@ import { ThemeProvider } from "./src/context/ThemeContext";
 import { ToastProvider } from "./src/context/ToastContext";
 import { BottomTabNavigator } from "./src/navigation/BottomTabNavigator";
 import { NativeUpdateGate } from "./src/components/NativeUpdateGate";
+import { AppLockGate } from "./src/components/AppLockGate";
 import { startWidgetSyncService } from "./src/services/widgetSync";
 import { startCalendarReconcileService } from "./src/services/calendarReconcile";
 import { startNotificationResponseService } from "./src/services/notifications";
@@ -53,6 +54,7 @@ export default function App() {
           <ToastProvider>
             <AuthProvider>
               <NativeUpdateGate />
+              <AppLockGate />
               <BottomTabNavigator />
             </AuthProvider>
           </ToastProvider>
