@@ -5,14 +5,18 @@ export interface ParsedDeepLink {
   /**
    * - `newTask`: open the new task form.
    * - `pickPinnedList`: open the Lists tab to choose the Pinned List widget's list.
+   * - `openCalendar`: open the Calendar / Today tab.
    * - `completeTask`: check off `taskId`, asking first about its open subtasks
    *   (used when a widget or reminder can't show that question itself).
    */
-  action: "newTask" | "pickPinnedList" | "completeTask" | null;
+  action: "newTask" | "pickPinnedList" | "openCalendar" | "completeTask" | null;
 }
 
 /** Opened by the Pinned List widget's switch button to choose which list it shows. */
 export const PICK_PINNED_LIST_URL = "synx://pick-pinned-list";
+
+/** Opened by the Today's Agenda widget header to jump to the Calendar / Today tab. */
+export const OPEN_CALENDAR_URL = "synx://calendar";
 
 /**
  * Opens the app to check off a task, showing the Yes / No / Cancel subtask
@@ -22,7 +26,7 @@ export function buildCompleteTaskDeepLink(listId: string, taskId: string): strin
   return `synx://list/${encodeURIComponent(listId)}?task=${encodeURIComponent(taskId)}&action=completeTask`;
 }
 
-const RESERVED_PATHS = new Set(["login", "logout", "mobile", "callback", "api"]);
+const RESERVED_PATHS = new Set(["login", "logout", "mobile", "callback", "api", "calendar", "today"]);
 
 /**
  * Parses deep links from custom scheme (`synx://...`) and web URLs (`https://synx.christran.io/...`).
@@ -52,6 +56,9 @@ export function parseDeepLinkUrl(rawUrl: string | null | undefined): ParsedDeepL
   // Checked before URL parsing, so the host isn't mistaken for a list ID.
   if (/^synx:\/\/pick-pinned-list(?:[/?#]|$)/i.test(trimmed)) {
     return { listId: null, action: "pickPinnedList" };
+  }
+  if (/^synx:\/\/(?:calendar|today)(?:[/?#]|$)/i.test(trimmed)) {
+    return { listId: null, action: "openCalendar" };
   }
 
   let listId: string | null = null;

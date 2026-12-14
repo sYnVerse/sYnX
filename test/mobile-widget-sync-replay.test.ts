@@ -190,6 +190,7 @@ vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
   setPinnedWidgetConfig: mocks.setPinnedWidgetConfig,
   getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
+  getAgendaIncludeSharedLists: vi.fn(async () => true),
 }));
 vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
   notifyOpenSubtasksForTask: mocks.notifyOpenSubtasksForTask,

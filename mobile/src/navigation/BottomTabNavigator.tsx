@@ -165,6 +165,10 @@ const MainAppContent: React.FC = () => {
         setPickPinnedListRequest(Date.now());
         return;
       }
+      if (parsed.action === "openCalendar") {
+        setActiveTab("calendar");
+        return;
+      }
       if (parsed.listId) {
         applyDeepLinkedList(parsed.listId);
       }

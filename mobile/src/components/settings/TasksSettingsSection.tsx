@@ -1,6 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, Switch, TouchableOpacity } from "react-native";
-import { Archive, Check, Sparkles } from "lucide-react-native";
+import { Archive, Calendar, Check, Sparkles } from "lucide-react-native";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { useTaskSortPreferences } from "../../hooks/useTaskSortPreferences";
@@ -8,6 +10,11 @@ import { setAppTaskSortMode } from "../../services/taskSortPreferences";
 import { useQuickAddPreferences } from "../../hooks/useQuickAddPreferences";
 import { setSmartQuickAddEnabled } from "../../services/quickAddPreferences";
 import { updateArchiveSuggestionsPreference, useArchivePreferences } from "../../services/archivePreferences";
+import {
+  getAgendaIncludeSharedLists,
+  setAgendaIncludeSharedLists,
+} from "../../services/widgetPreferences";
+import { syncAgendaWidget } from "../../services/widgetSync";
 import { TASK_SORT_OPTIONS } from "../../shared";
 import { getErrorMessage } from "../../utils/feedback";
 import { settingsStyles as styles } from "./settingsStyles";
@@ -17,11 +24,24 @@ export interface TasksSettingsSectionProps {
 }
 
 export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ triggerImpact }) => {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const { theme } = useTheme();
   const { showError } = useToast();
   const { appDefault: taskSortMode } = useTaskSortPreferences();
   const smartQuickAddEnabled = useQuickAddPreferences();
   const { archiveSuggestionsEnabled } = useArchivePreferences();
+  const [agendaIncludeShared, setAgendaIncludeShared] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void getAgendaIncludeSharedLists(user?.userId).then((val) => {
+      if (active) setAgendaIncludeShared(val);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.userId]);
 
   return (
     <>
@@ -78,6 +98,34 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
             thumbColor={archiveSuggestionsEnabled ? theme.accent : theme.textMuted}
             accessibilityLabel="Suggest archiving completed lists"
             testID="settings-archive-suggestions-switch"
+          />
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+            <Calendar size={18} color={theme.textSecondary} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: theme.textPrimary }]}>
+                Include shared lists in Agenda widget
+              </Text>
+              <Text style={[styles.hint, { color: theme.textMuted }]}>
+                Show overdue and due-today tasks from lists shared with you
+              </Text>
+            </View>
+          </View>
+          <Switch
+            value={agendaIncludeShared}
+            onValueChange={(val) => {
+              triggerImpact();
+              setAgendaIncludeShared(val);
+              void setAgendaIncludeSharedLists(val, user?.userId).then(() =>
+                syncAgendaWidget(queryClient, undefined, user?.userId)
+              );
+            }}
+            trackColor={{ false: theme.inputBg, true: theme.accentLight }}
+            thumbColor={agendaIncludeShared ? theme.accent : theme.textMuted}
+            accessibilityLabel="Include shared lists in Agenda widget"
+            testID="settings-agenda-include-shared-switch"
           />
         </View>
 

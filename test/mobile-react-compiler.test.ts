@@ -12,6 +12,7 @@ import subtaskEditModalSource from "../mobile/src/components/SubtaskEditModal.ts
 import currentListWidgetSource from "../mobile/src/widgets/CurrentListWidget.tsx?raw";
 import listProgressWidgetSource from "../mobile/src/widgets/ListProgressWidget.tsx?raw";
 import pinnedListWidgetSource from "../mobile/src/widgets/PinnedListWidget.tsx?raw";
+import agendaWidgetSource from "../mobile/src/widgets/AgendaWidget.tsx?raw";
 
 describe("mobile React Compiler configuration (#171)", () => {
   it("enables experiments.reactCompiler in mobile/app.json and preserves config spread in app.config.js", () => {
@@ -48,6 +49,7 @@ describe("mobile React Compiler configuration (#171)", () => {
       ["mobile/src/widgets/CurrentListWidget.tsx", currentListWidgetSource],
       ["mobile/src/widgets/ListProgressWidget.tsx", listProgressWidgetSource],
       ["mobile/src/widgets/PinnedListWidget.tsx", pinnedListWidgetSource],
+      ["mobile/src/widgets/AgendaWidget.tsx", agendaWidgetSource],
     ];
 
     for (const [file, source] of widgets) {

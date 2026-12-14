@@ -116,6 +116,19 @@
                 "resizeMode": "both",
                 "initialLayout": "./src/widgets/ListProgressWidget.tsx"
               }
+            },
+            {
+              "name": "AgendaWidget",
+              "displayName": "sYnX: Today's Agenda",
+              "description": "View and check off overdue tasks and tasks due today across your sYnX lists.",
+              "android": {
+                "minWidth": 180,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/AgendaWidget.tsx"
+              }
             }
           ]
         }

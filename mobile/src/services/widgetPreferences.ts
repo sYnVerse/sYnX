@@ -5,6 +5,7 @@ export const STORAGE_KEY_LAST_ACTIVE_LIST_ID = "synx_last_active_list_id";
 export const STORAGE_KEY_PINNED_WIDGET_CONFIG = "synx_pinned_widget_config";
 const STORAGE_KEY_PINNED_WIDGET_CONFIG_PREFIX = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:`;
 export const PINNED_WIDGET_UNPINNED_SENTINEL = JSON.stringify({ unpinned: true });
+const STORAGE_KEY_AGENDA_INCLUDE_SHARED_PREFIX = "synx_agenda_include_shared:";
 
 export interface PinnedWidgetConfig {
   mode: "list" | "reminders";
@@ -19,6 +20,10 @@ export type PinnedWidgetConfigState =
 
 function pinnedConfigKey(userId?: string): string | null {
   return userId ? `${STORAGE_KEY_PINNED_WIDGET_CONFIG_PREFIX}${encodeURIComponent(userId)}` : null;
+}
+
+function agendaIncludeSharedKey(userId?: string): string | null {
+  return userId ? `${STORAGE_KEY_AGENDA_INCLUDE_SHARED_PREFIX}${encodeURIComponent(userId)}` : null;
 }
 
 /** Gets the last viewed active list ID from local device storage. */
@@ -130,5 +135,54 @@ export async function clearWidgetPreferences(): Promise<void> {
     await AsyncStorage.removeItem(STORAGE_KEY_LAST_ACTIVE_LIST_ID);
   } catch (e) {
     console.warn("[widgetPreferences] Failed to clear widget preferences:", e);
+  }
+}
+
+/**
+ * Per-account preference for whether AgendaWidget includes shared lists (default: true).
+ */
+export async function getAgendaIncludeSharedLists(userId?: string): Promise<boolean> {
+  const key = agendaIncludeSharedKey(userId);
+  if (!key) return true;
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    if (raw === "false") return false;
+    return true;
+  } catch (e) {
+    console.warn("[widgetPreferences] Failed to read agenda shared-lists preference:", e);
+    return true;
+  }
+}
+
+export async function setAgendaIncludeSharedLists(
+  includeShared: boolean,
+  userId?: string,
+): Promise<void> {
+  const key = agendaIncludeSharedKey(userId);
+  if (!key) return;
+  try {
+    await AsyncStorage.setItem(key, includeShared ? "true" : "false");
+  } catch (e) {
+    console.warn("[widgetPreferences] Failed to persist agenda shared-lists preference:", e);
+  }
+}
+
+export async function clearAgendaIncludeSharedForUser(userId: string): Promise<void> {
+  const key = agendaIncludeSharedKey(userId);
+  if (key) {
+    await AsyncStorage.removeItem(key).catch((e) =>
+      console.warn("[widgetPreferences] Failed to clear agenda shared-lists preference:", e),
+    );
+  }
+}
+
+export async function clearAllAgendaIncludeSharedConfigs(): Promise<void> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    await AsyncStorage.multiRemove(
+      keys.filter((key) => key.startsWith(STORAGE_KEY_AGENDA_INCLUDE_SHARED_PREFIX)),
+    );
+  } catch (e) {
+    console.warn("[widgetPreferences] Failed to clear agenda shared-lists preferences:", e);
   }
 }
