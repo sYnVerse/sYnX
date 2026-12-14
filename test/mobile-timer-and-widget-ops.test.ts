@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { findAll, findFirst, collectText } from "./helpers/jsxTree";
+import { findFirst, collectText } from "./helpers/jsxTree";
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -174,6 +174,14 @@ const mocks = vi.hoisted(() => {
     } | null,
   };
 
+  const useQuery = vi.fn<
+    (opts?: { queryKey?: unknown[]; queryFn?: () => Promise<unknown>; enabled?: boolean }) => {
+      data: unknown;
+    }
+  >(() => ({
+    data: statsQueryData.value,
+  }));
+
   return {
     resetHooks,
     beginRender,
@@ -184,6 +192,7 @@ const mocks = vi.hoisted(() => {
     modifiers,
     theme,
     statsQueryData,
+    useQuery,
     View,
     Text,
     TouchableOpacity,
@@ -227,7 +236,7 @@ vi.mock("lucide-react-native", () => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: vi.fn(() => ({ data: mocks.statsQueryData.value })),
+  useQuery: mocks.useQuery,
 }));
 
 vi.mock("expo-haptics", () => ({
@@ -324,6 +333,7 @@ describe("mobile timer & widget check-off ops (#102)", () => {
   beforeEach(() => {
     mocks.resetHooks();
     mocks.statsQueryData.value = null;
+    mocks.useQuery.mockClear();
   });
 
   it("replays widget op with completedAt tap timestamp, widget source, and opId via offlineOutbox", async () => {
@@ -371,6 +381,7 @@ describe("mobile timer & widget check-off ops (#102)", () => {
       ["AgendaWidget", agendaWidgetSource],
     ] as const) {
       expect(src, `${name} keeps 'widget' directive`).toMatch(/['"]widget['"];/);
+      expect(src, `${name} avoids crypto.randomUUID inside worklet`).not.toContain("randomUUID");
     }
 
     const listWidgets = [
@@ -464,6 +475,16 @@ describe("mobile timer & widget check-off ops (#102)", () => {
       { colorScheme: "dark", width: 320 }
     );
     expect(collectText(agendaTree)).toContain("⏱");
+    const agendaTextCol = findFirst(
+      agendaTree,
+      (el) =>
+        el.type === mocks.jetpackCompose.Column &&
+        Array.isArray(el.props.modifiers) &&
+        (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === "width") &&
+        collectText(el).includes("Timed agenda item")
+    );
+    expect(agendaTextCol, "AgendaWidget wraps task text + ⏱ inside fixed width column").not.toBeNull();
+    expect(collectText(agendaTextCol)).toContain("⏱");
     const agendaCompleteBtn = findFirst(
       agendaTree,
       (el) => el.type === mocks.jetpackCompose.Button && el.props.target === "complete:t-9"
@@ -484,7 +505,7 @@ describe("mobile timer & widget check-off ops (#102)", () => {
     ).not.toBeNull();
   });
 
-  it("renders Start/Stop timer controls in TaskRow and completion/duration stats in TaskModal", () => {
+  it("renders Start/Stop timer controls in TaskRow and completion/duration stats in TaskModal", async () => {
     const onToggleStart = vi.fn();
     const baseItem: TodoItem = {
       id: "t-1",
@@ -576,7 +597,20 @@ describe("mobile timer & widget check-off ops (#102)", () => {
     const modalText = collectText(modalTree);
     expect(modalText).toContain("📊");
     expect(modalText).toContain("Took 10 min • est 15 (-5)");
-    expect(findAll(modalTree, (el) => el.type === mocks.Text).length).toBeGreaterThan(0);
+
+    expect(mocks.useQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: ["todo-completions", "t-1"],
+        enabled: true,
+      })
+    );
+    const queryOpts = mocks.useQuery.mock.calls[0]?.[0] as
+      | { queryFn?: () => Promise<unknown> }
+      | undefined;
+    expect(typeof queryOpts?.queryFn).toBe("function");
+    mocks.apiClient.get.mockClear();
+    await queryOpts!.queryFn!();
+    expect(mocks.apiClient.get).toHaveBeenCalledWith("/api/v1/todos/t-1/completions?limit=20");
   });
 
   it("coordinates per-task completion epochs between useSetTodoCompleted and useStartTodo", async () => {

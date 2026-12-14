@@ -1288,7 +1288,7 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
   });
 
   describe("leaf component non-blocking save & optimistic UI (#303)", () => {
-    it("closes TaskModal and SubtaskEditModal synchronously when onSave is synchronous (fire-and-close)", () => {
+    it("closes TaskModal and SubtaskEditModal synchronously when onSave is synchronous (fire-and-close), and waits when onSave returns a Promise", async () => {
       const syncSave = vi.fn();
       const onCloseTask = vi.fn();
 
@@ -1313,6 +1313,35 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       expect(syncSave).toHaveBeenCalledTimes(1);
       expect(onCloseTask).toHaveBeenCalledTimes(1);
 
+      // Async onSave: modal stays open while pending, then closes once resolved
+      harness.resetTree();
+      const asyncTaskDeferred = createDeferred<void>();
+      const asyncTaskSave = vi.fn(() => asyncTaskDeferred.promise);
+      const onCloseTaskAsync = vi.fn();
+      harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(TaskModal, {
+            visible: true,
+            initialText: "Buy milk async",
+            onClose: onCloseTaskAsync,
+            onSave: asyncTaskSave,
+          })
+        )
+      );
+      const saveTaskAsyncBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save Task")
+      );
+      expect(saveTaskAsyncBtn).not.toBeNull();
+      (saveTaskAsyncBtn!.props.onPress as () => void)();
+      expect(asyncTaskSave).toHaveBeenCalledTimes(1);
+      expect(onCloseTaskAsync).not.toHaveBeenCalled();
+      asyncTaskDeferred.resolve();
+      await flushAsync();
+      expect(onCloseTaskAsync).toHaveBeenCalledTimes(1);
+
       harness.resetTree();
       const syncSubtaskSave = vi.fn();
       const onCloseSubtask = vi.fn();
@@ -1332,6 +1361,31 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       (saveSubtaskBtn!.props.onPress as () => void)();
       expect(syncSubtaskSave).toHaveBeenCalledTimes(1);
       expect(onCloseSubtask).toHaveBeenCalledTimes(1);
+
+      // Async onSave for SubtaskEditModal: stays open while pending, closes on resolve
+      harness.resetTree();
+      const asyncSubtaskDeferred = createDeferred<void>();
+      const asyncSubtaskSave = vi.fn(() => asyncSubtaskDeferred.promise);
+      const onCloseSubtaskAsync = vi.fn();
+      harness.mount(() =>
+        harness.reactMock.createElement(SubtaskEditModal, {
+          visible: true,
+          subtask: { id: "st-2", text: "Check aisle 5", durationMinutes: null },
+          onClose: onCloseSubtaskAsync,
+          onSave: asyncSubtaskSave,
+        })
+      );
+      const saveSubtaskAsyncBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+      );
+      expect(saveSubtaskAsyncBtn).not.toBeNull();
+      (saveSubtaskAsyncBtn!.props.onPress as () => void)();
+      expect(asyncSubtaskSave).toHaveBeenCalledTimes(1);
+      expect(onCloseSubtaskAsync).not.toHaveBeenCalled();
+      asyncSubtaskDeferred.resolve();
+      await flushAsync();
+      expect(onCloseSubtaskAsync).toHaveBeenCalledTimes(1);
     });
 
     it("triggers optimistic list mutations without disabling buttons in EditListModal and ShareListModal", async () => {
@@ -1360,6 +1414,12 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       (saveListBtn!.props.onPress as () => void)();
       expect(onCloseEdit).toHaveBeenCalledTimes(1);
       await flushAsync();
+      const saveListBtnWhilePending = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+      );
+      expect(saveListBtnWhilePending).not.toBeNull();
+      expect(saveListBtnWhilePending!.props.disabled).toBeFalsy();
       expect(mocks.apiClient.put).toHaveBeenCalledWith(
         "/api/v1/lists/list-1",
         expect.objectContaining({ name: "Personal" })
@@ -1385,16 +1445,28 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
         (el) =>
           el.type === "TouchableOpacity" &&
           el.props.accessibilityRole === "radio" &&
-          el.props.accessibilityState !== undefined &&
-          (el.props.accessibilityState as { selected?: boolean }).selected === false
+          collectText(el).includes("View-Only")
       );
       expect(viewOnlyRadio).not.toBeNull();
       expect(viewOnlyRadio!.props.disabled).toBeFalsy();
       (viewOnlyRadio!.props.onPress as () => void)();
       await flushAsync();
+      const viewOnlyRadioWhilePending = findFirst(
+        harness.getTree(),
+        (el) =>
+          el.type === "TouchableOpacity" &&
+          el.props.accessibilityRole === "radio" &&
+          collectText(el).includes("View-Only")
+      );
+      expect(viewOnlyRadioWhilePending).not.toBeNull();
+      expect(viewOnlyRadioWhilePending!.props.disabled).toBeFalsy();
       expect(mocks.apiClient.put).toHaveBeenCalledWith("/api/v1/lists/list-1/share-mode", {
         shareMode: "public_read",
       });
+
+      deferredShare.resolve({ data: { list: { ...baseList, shareMode: "public_read" } } });
+      await flushAsync();
+      expect(mocks.showSuccess).toHaveBeenCalledWith(getSharedNameNotice("public_read"));
     });
 
     it("disables interactive controls on optimistic temp-ID items in TaskRow and TaskBreakdownModal", () => {

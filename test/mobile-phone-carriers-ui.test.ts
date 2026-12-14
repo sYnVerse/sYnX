@@ -183,8 +183,12 @@ describe("mobile phone carrier UI", () => {
       expect(text).toContain(carrier.label);
     }
 
+    const scrollView = findFirst(tree, (el) => el.type === mocks.reactNative.ScrollView);
+    expect(scrollView).not.toBeNull();
+    expect(scrollView!.props.horizontal).toBeFalsy();
+
     const tmobileBtn = findFirst(
-      tree,
+      scrollView,
       (el) =>
         el.type === mocks.TouchableOpacity &&
         el.props.accessibilityRole === "radio" &&
