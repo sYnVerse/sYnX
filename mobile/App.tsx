@@ -11,6 +11,7 @@ import { startWidgetSyncService } from "./src/services/widgetSync";
 import { startCalendarReconcileService } from "./src/services/calendarReconcile";
 import { startNotificationResponseService } from "./src/services/notifications";
 import { registerWidgetBackgroundSync } from "./src/services/widgetBackgroundTask";
+import { configureAppOrientation } from "./src/services/screenOrientation";
 import {
   startPeriodicUpdateService,
   useUpdatesBridge,
@@ -29,6 +30,7 @@ export default function App() {
     const unsubNotifications = startNotificationResponseService(queryClient);
     const unsubUpdates = startPeriodicUpdateService();
     registerWidgetBackgroundSync().catch(() => {});
+    configureAppOrientation().catch(() => {});
     // Evaluate the native floor promptly so the full-screen gate can appear before the shell.
     checkNativeAppUpdate().catch(() => {});
     return () => {

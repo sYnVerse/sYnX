@@ -40,7 +40,16 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   ];
 
   return (
-    <View style={[styles.outerContainer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+    <View
+      style={[
+        styles.outerContainer,
+        {
+          paddingBottom: Math.max(insets.bottom, 12),
+          paddingLeft: Math.max(insets.left, 16),
+          paddingRight: Math.max(insets.right, 16),
+        },
+      ]}
+    >
       <BlurView
         intensity={Platform.OS === "ios" ? 75 : 90}
         tint={resolvedMode === "light" ? "light" : "dark"}
@@ -115,7 +124,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: "center",
-    paddingHorizontal: 16,
     zIndex: 100,
   },
   floatingBar: {

@@ -17,6 +17,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Offline status now appears immediately when your connection drops, and pending changes sync right away as soon as connectivity returns.",
       },
+      {
+        type: "FIX",
+        text: "Centered toast notifications in tablet landscape and enabled screen rotation on tablets while keeping phones locked to portrait.",
+      },
     ],
   },
   {
