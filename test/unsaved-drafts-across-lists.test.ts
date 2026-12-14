@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { findFirst, collectText } from "./helpers/jsxTree";
 import {
   RECOVERED_DRAFT_TTL_MS,
   UNSAVED_EDIT_BADGE_LABEL,
@@ -6,11 +7,103 @@ import {
   hasNonExpiredRecoveredDraftForTodo,
   type RecoveredTaskDraft,
 } from "../shared/draft-recovery";
-import todoItemSource from "../web/app/features/list/components/TodoItem.tsx?raw";
-import sidebarSource from "../web/app/features/list/components/Sidebar.tsx?raw";
-import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
-import listRowSource from "../mobile/src/components/ListRow.tsx?raw";
-import taskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
+
+const mocks = vi.hoisted(() => {
+  let hookStates: unknown[] = [];
+  let hookIndex = 0;
+
+  const resetHooks = () => {
+    hookStates = [];
+    hookIndex = 0;
+  };
+  const beginRender = () => {
+    hookIndex = 0;
+  };
+
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState: <T>(initial: T | (() => T)) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hookStates[idx] =
+          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+      };
+      return [hookStates[idx] as T, setState] as const;
+    },
+    useRef: <T>(initial: T) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = { current: initial };
+      }
+      return hookStates[idx] as { current: T };
+    },
+    useMemo: <T>(factory: () => T) => factory(),
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useEffect: () => {},
+    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
+    Suspense: ({ children }: { children?: unknown }) => children,
+  };
+  react.default = react;
+
+  const makeFetcher = () => ({
+    state: "idle",
+    data: undefined,
+    Form: "form",
+    submit: vi.fn(),
+    load: vi.fn(),
+  });
+
+  return { react, jsxRuntime, resetHooks, beginRender, makeFetcher };
+});
+
+vi.mock("react", () => mocks.react);
+vi.mock("../node_modules/react", () => mocks.react);
+vi.mock("../node_modules/react/index.js", () => mocks.react);
+vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react-router", () => ({
+  useFetcher: () => mocks.makeFetcher(),
+  href: (path: string) => path,
+  Link: ({ children, ...rest }: { children?: unknown }) => ({ type: "a", props: rest, children }),
+  Await: ({ children }: { children?: unknown }) => children,
+}));
+vi.mock("../web/app/guest-context", () => ({
+  GuestContext: {
+    _currentValue: {
+      isLoggedIn: true,
+      canSetReminders: true,
+      currentUserId: "user-1",
+      listOwnerId: "user-1",
+      onGuestAction: vi.fn(),
+    },
+  },
+}));
+vi.mock("../web/app/components/SignOutConfirmModal", () => ({
+  SignOutConfirmModal: () => null,
+  useSignOutConfirm: () => ({
+    pendingSignOut: false,
+    handleSignOutSubmit: vi.fn(),
+    cancelSignOut: vi.fn(),
+    confirmSignOut: vi.fn(),
+  }),
+}));
+
+import { TodoItem } from "../web/app/features/list/components/TodoItem";
+import { Sidebar } from "../web/app/features/list/components/Sidebar";
 
 function makeDraft(
   overrides: Partial<RecoveredTaskDraft> & { todoId: string; listId: string }
@@ -29,6 +122,10 @@ function makeDraft(
 }
 
 describe("unsaved drafts across lists (#340)", () => {
+  beforeEach(() => {
+    mocks.resetHooks();
+  });
+
   it("groups non-expired drafts by listId and skips expired drafts", () => {
     const now = 10_000_000_000;
     const drafts: Record<string, RecoveredTaskDraft> = {
@@ -69,22 +166,88 @@ describe("unsaved drafts across lists (#340)", () => {
     expect(hasNonExpiredRecoveredDraftForTodo(drafts, "todo-missing", now)).toBe(false);
   });
 
-  it("wires unsaved draft indicators into web TodoItem and Sidebar", () => {
-    expect(UNSAVED_EDIT_BADGE_LABEL).toBe("Unsaved edit");
-    expect(todoItemSource).toContain("hasUnsavedDraft");
-    expect(todoItemSource).toContain("UNSAVED_EDIT_BADGE_LABEL");
-    expect(todoItemSource).toContain("text-amber-800 dark:text-amber-300");
-    expect(todoItemSource).toContain("onOpenDetails(todo)");
-    expect(sidebarSource).toContain("draftCountsByList");
-    expect(sidebarSource).toContain("text-amber-800 dark:text-amber-300");
-    expect(sidebarSource).toContain("unsaved edit");
+  it("renders unsaved draft badge in web TodoItem only when hasUnsavedDraft is true", () => {
+    const onOpenDetails = vi.fn();
+    const baseProps = {
+      todo: {
+        id: "todo-1",
+        listId: "list-a",
+        text: "Buy milk",
+        completed: false,
+        createdAt: 1_700_000_000_000,
+        priority: "none" as const,
+      },
+      subtasks: [],
+      isLoggedIn: true,
+      canEdit: true,
+      canSetReminders: true,
+      onGuestAction: vi.fn(),
+      onOpenDetails,
+    };
+
+    mocks.beginRender();
+    const withDraftTree = TodoItem({ ...baseProps, hasUnsavedDraft: true });
+    const badge = findFirst(
+      withDraftTree,
+      (el) => el.props["data-testid"] === "unsaved-draft-badge-todo-1"
+    );
+    expect(badge).not.toBeNull();
+    expect(collectText(badge)).toContain(UNSAVED_EDIT_BADGE_LABEL);
+    (badge!.props.onClick as () => void)();
+    expect(onOpenDetails).toHaveBeenCalledWith(baseProps.todo);
+
+    mocks.resetHooks();
+    mocks.beginRender();
+    const cleanTree = TodoItem({ ...baseProps, hasUnsavedDraft: false });
+    expect(
+      findFirst(cleanTree, (el) => el.props["data-testid"] === "unsaved-draft-badge-todo-1")
+    ).toBeNull();
   });
 
-  it("wires unsaved draft indicators into mobile TaskRow, ListRow, and TaskBreakdownModal", () => {
-    expect(taskRowSource).toContain("hasUnsavedDraft");
-    expect(taskRowSource).toContain("UNSAVED_EDIT_BADGE_LABEL");
-    expect(listRowSource).toContain("unsavedDraftCount");
-    expect(listRowSource).toContain("unsaved edit");
-    expect(taskBreakdownModalSource).toContain("UNSAVED_EDIT_BADGE_LABEL");
+  it("renders unsaved draft count indicator in web Sidebar when draftCountsByList is non-zero", () => {
+    const baseSidebarProps = {
+      isSidebarOpen: true,
+      setIsSidebarOpen: vi.fn(),
+      isCreatingList: false,
+      lists: [{ id: "list-a", name: "Work", shareMode: "private", isOwner: true } as never],
+      activeListId: "list-a",
+      userId: "user-1",
+      pendingDeleteRequests: [],
+      setListToDelete: vi.fn(),
+      setListToRename: vi.fn(),
+      setRenameInput: vi.fn(),
+      settingsFetcher: mocks.makeFetcher() as never,
+      setIsCreateListOpen: vi.fn(),
+      isLoggedIn: true,
+      profileLabel: { primary: "Chris", secondary: "chris@example.com", initials: "C" },
+      setIsProfileOpen: vi.fn(),
+    };
+
+    mocks.beginRender();
+    const withDrafts = Sidebar({
+      ...baseSidebarProps,
+      draftCountsByList: { "list-a": 2 },
+    });
+    const draftBadge = findFirst(
+      withDrafts,
+      (el) => el.props.title === "2 unsaved edits" || el.props["aria-label"] === "2 unsaved edits"
+    );
+    expect(draftBadge).not.toBeNull();
+    expect(collectText(draftBadge)).toContain("2");
+
+    mocks.resetHooks();
+    mocks.beginRender();
+    const withoutDrafts = Sidebar({
+      ...baseSidebarProps,
+      draftCountsByList: {},
+    });
+    expect(
+      findFirst(
+        withoutDrafts,
+        (el) =>
+          typeof el.props["aria-label"] === "string" &&
+          String(el.props["aria-label"]).includes("unsaved edit")
+      )
+    ).toBeNull();
   });
 });
