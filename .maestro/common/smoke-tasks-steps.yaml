@@ -26,7 +26,7 @@ appId: io.christran.synx
 - assertVisible: "Copy task text"
 - tapOn: "Copy task text"
 - extendedWaitUntil:
-    visible: "Task copied"
+    visible: "Copied!"
     timeout: 10000
 - tapOn:
     text: "Task description"

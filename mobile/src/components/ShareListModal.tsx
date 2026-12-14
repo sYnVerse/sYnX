@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Lock, Eye, Users, Copy } from "lucide-react-native";
+import { Lock, Eye, Users, Copy, Check } from "lucide-react-native";
 import {
   TodoList,
   ShareMode,
@@ -56,15 +56,50 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       list
     : null;
 
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  if (!visible && copied) {
+    setCopied(false);
+  }
+
+  useEffect(() => {
+    if (!visible && copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const listLink = (target: TodoList) => `https://synx.christran.io/list/${target.id}`;
 
-  const copyText = (text: string) =>
-    copyToClipboard(text, {
+  const copyText = async (text: string) => {
+    const ok = await copyToClipboard(text, {
       label: "Link",
       hapticsEnabled,
       showSuccess,
       showError,
     });
+    if (ok) {
+      setCopied(true);
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
+    }
+    return ok;
+  };
 
   const handleShareLink = async (target: TodoList) => {
     if (shouldWarnBeforeSharingPrivateList(target.shareMode || "private")) {
@@ -263,8 +298,17 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Copy link"
           >
-            <Copy size={16} color={theme.accent} />
-            <Text style={[styles.copyBtnText, { color: theme.accent }]}>Copy Link</Text>
+            {copied ? (
+              <>
+                <Check size={16} color={theme.accent} />
+                <Text style={[styles.copyBtnText, { color: theme.accent }]}>Copied!</Text>
+              </>
+            ) : (
+              <>
+                <Copy size={16} color={theme.accent} />
+                <Text style={[styles.copyBtnText, { color: theme.accent }]}>Copy Link</Text>
+              </>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity style={[styles.cancelBtn, { marginTop: 8, alignSelf: "center" }]} onPress={onClose}>

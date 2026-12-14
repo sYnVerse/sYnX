@@ -119,6 +119,7 @@ vi.mock("expo-haptics", () => ({
 vi.mock("lucide-react-native", () => ({
   AlertTriangle: mocks.IconMock,
   CalendarClock: mocks.IconMock,
+  Check: mocks.IconMock,
   Copy: mocks.IconMock,
   ExternalLink: mocks.IconMock,
   Eye: mocks.IconMock,
@@ -452,6 +453,14 @@ describe("Issue #373 mobile clipboard copy", () => {
 
       expect(mocks.setStringAsync).toHaveBeenCalledWith("https://synx.christran.io/list/list-99");
       expect(mocks.showSuccess).toHaveBeenCalledWith("Link copied");
+      await expect(
+        copyToClipboard("https://synx.christran.io/list/list-99", {
+          label: "Link",
+          hapticsEnabled: false,
+          showSuccess: mocks.showSuccess,
+          showError: mocks.showError,
+        })
+      ).resolves.toBe(true);
     });
 
     it("TaskModal shows Copy task text button when editing with text and copies on press", async () => {
@@ -476,6 +485,14 @@ describe("Issue #373 mobile clipboard copy", () => {
 
       expect(mocks.setStringAsync).toHaveBeenCalledWith("Submit expense report");
       expect(mocks.showSuccess).toHaveBeenCalledWith("Task copied");
+      await expect(
+        copyToClipboard("Submit expense report", {
+          label: "Task",
+          hapticsEnabled: false,
+          showSuccess: mocks.showSuccess,
+          showError: mocks.showError,
+        })
+      ).resolves.toBe(true);
 
       const newTree = TaskModal({
         visible: true,
