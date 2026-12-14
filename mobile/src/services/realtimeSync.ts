@@ -916,6 +916,10 @@ export function createMobileRealtimeSyncController(
       isOnline = nextOnline;
       if (!nextOnline) {
         pendingTrailingOutboxDrain = false;
+        closeSocket(listCtrl);
+        closeSocket(userCtrl);
+        listCtrl.downSinceMs = null;
+        userCtrl.downSinceMs = null;
         syncReconnectingIndicator();
         return;
       }
@@ -939,6 +943,60 @@ export function createMobileRealtimeSyncController(
       pendingInvalidationTimers.clear();
       closeSocket(listCtrl);
       closeSocket(userCtrl);
+    },
+  };
+}
+
+export function subscribeExpoNetworkStatus(options?: {
+  onStatus?: (online: boolean) => void;
+}): {
+  probeNetworkState: (ignoreIfEventReceived: boolean) => void;
+  cleanup: () => void;
+} {
+  const onStatus = options?.onStatus ?? emitMobileNetworkStatus;
+  let cancelled = false;
+  let hasReceivedNetworkEvent = false;
+  let expoNetworkSub: { remove?: () => void } | null = null;
+
+  const probeNetworkState = (ignoreIfEventReceived: boolean) => {
+    if (typeof Network.getNetworkStateAsync !== "function") {
+      return;
+    }
+    try {
+      void Network.getNetworkStateAsync()
+        .then((state) => {
+          if (!cancelled && (!ignoreIfEventReceived || !hasReceivedNetworkEvent) && state) {
+            onStatus(isNetworkStateOnline(state));
+          }
+        })
+        .catch(() => {
+          // Ignore connectivity probe errors
+        });
+    } catch {
+      // Ignore synchronous connectivity probe errors
+    }
+  };
+
+  if (typeof Network.addNetworkStateListener === "function") {
+    try {
+      expoNetworkSub = Network.addNetworkStateListener((state) => {
+        hasReceivedNetworkEvent = true;
+        if (!cancelled) {
+          onStatus(isNetworkStateOnline(state));
+        }
+      });
+    } catch {
+      // Ignore if native network listener is unavailable (e.g. web or mocked env)
+    }
+  }
+
+  probeNetworkState(true);
+
+  return {
+    probeNetworkState,
+    cleanup: () => {
+      cancelled = true;
+      expoNetworkSub?.remove?.();
     },
   };
 }
@@ -996,45 +1054,20 @@ export function useMobileRealtimeSync({
     });
     controllerRef.current = controller;
 
-    let cancelled = false;
-    let hasReceivedNetworkEvent = false;
+    const expoNetwork = subscribeExpoNetworkStatus();
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       controller.handleAppStateChange(nextState);
+      if (nextState === "active") {
+        expoNetwork.probeNetworkState(false);
+      }
     });
     const networkUnsub = subscribeMobileNetworkStatus((online) => {
       controller.handleNetworkChange(online);
     });
 
-    let expoNetworkSub: { remove?: () => void } | null = null;
-    if (typeof Network.addNetworkStateListener === "function") {
-      try {
-        expoNetworkSub = Network.addNetworkStateListener((state) => {
-          hasReceivedNetworkEvent = true;
-          if (!cancelled) {
-            emitMobileNetworkStatus(isNetworkStateOnline(state));
-          }
-        });
-      } catch {
-        // Ignore if native network listener is unavailable (e.g. web or mocked env)
-      }
-    }
-
-    if (typeof Network.getNetworkStateAsync === "function") {
-      void Network.getNetworkStateAsync()
-        .then((state) => {
-          if (!cancelled && !hasReceivedNetworkEvent && state) {
-            emitMobileNetworkStatus(isNetworkStateOnline(state));
-          }
-        })
-        .catch(() => {
-          // Ignore initial connectivity probe errors
-        });
-    }
-
     return () => {
-      cancelled = true;
       appStateSub.remove();
-      expoNetworkSub?.remove?.();
+      expoNetwork.cleanup();
       networkUnsub();
       controller.dispose();
       if (controllerRef.current === controller) {

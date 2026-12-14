@@ -1139,9 +1139,11 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       user1.triggerOpen();
       expect(onDrainOutbox).not.toHaveBeenCalled();
 
-      // 1. Idle in foreground goes offline -> immediately surfaces offline status without waiting for WS close/timeout
+      // 1. Idle in foreground goes offline -> immediately surfaces offline status and closes active sockets
       emitMobileNetworkStatus(false);
       expect(statusHistory.at(-1)).toEqual({ isReconnectingSlow: false, isOffline: true });
+      expect(list1.closedWith.length).toBeGreaterThan(0);
+      expect(user1.closedWith.length).toBeGreaterThan(0);
       expect(
         resolveMobileSyncStatusText({
           hasQueuedSaves: false,
@@ -1149,10 +1151,6 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
           isOffline: statusHistory.at(-1)!.isOffline,
         })
       ).toBe(SYNC_STATUS_OFFLINE_TEXT);
-
-      // Sockets drop while offline
-      list1.triggerClose(1006, "net-lost");
-      user1.triggerClose(1006, "net-lost");
 
       // 2. Native offline -> online transition clears offline status immediately, reconnects channels, and drains once
       mode = "deferred";
@@ -1200,5 +1198,62 @@ describe("Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       unsubNet();
       ctrl.dispose();
     }
+  });
+
+  it("subscribes to expo-network, respects initial probe race guard, re-probes on active, and removes listener on cleanup", async () => {
+    vi.resetModules();
+    const Network = await import("expo-network");
+    const { subscribeMobileNetworkStatus } = await import("../mobile/src/api/client");
+    const { subscribeExpoNetworkStatus } = await import("../mobile/src/services/realtimeSync");
+
+    let listenerCb: ((state: { isConnected?: boolean | null; isInternetReachable?: boolean | null }) => void) | null = null;
+    const removeMock = vi.fn();
+    vi.mocked(Network.addNetworkStateListener).mockImplementationOnce((cb) => {
+      listenerCb = cb as typeof listenerCb;
+      return { remove: removeMock };
+    });
+
+    let resolveInitialProbe: (state: { isConnected: boolean; isInternetReachable: boolean }) => void =
+      () => {};
+    vi.mocked(Network.getNetworkStateAsync).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInitialProbe = resolve;
+        })
+    );
+
+    const observed: boolean[] = [];
+    const unsub = subscribeMobileNetworkStatus((online) => observed.push(online));
+
+    const handle = subscribeExpoNetworkStatus();
+    expect(Network.addNetworkStateListener).toHaveBeenCalledTimes(1);
+    expect(Network.getNetworkStateAsync).toHaveBeenCalledTimes(1);
+
+    // Live OS transition arrives before initial getNetworkStateAsync resolves -> sets hasReceivedNetworkEvent
+    listenerCb!({ isConnected: false, isInternetReachable: false });
+    expect(observed).toEqual([false]);
+
+    // Stale initial probe resolves with online -> ignored because a live event already arrived
+    resolveInitialProbe({ isConnected: true, isInternetReachable: true });
+    await Promise.resolve();
+    expect(observed).toEqual([false]);
+
+    // Foreground re-probe (ignoreIfEventReceived = false) reconciles connectivity even after prior listener events
+    vi.mocked(Network.getNetworkStateAsync).mockResolvedValueOnce({
+      isConnected: true,
+      isInternetReachable: true,
+    } as Awaited<ReturnType<typeof Network.getNetworkStateAsync>>);
+    handle.probeNetworkState(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(observed).toEqual([false, true]);
+
+    // Cleanup removes subscription and ignores subsequent events
+    handle.cleanup();
+    expect(removeMock).toHaveBeenCalledTimes(1);
+    listenerCb!({ isConnected: false, isInternetReachable: false });
+    expect(observed).toEqual([false, true]);
+
+    unsub();
   });
 });
