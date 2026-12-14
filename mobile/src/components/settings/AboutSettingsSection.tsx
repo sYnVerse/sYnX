@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, Text, TouchableOpacity, ActivityIndicator, Linking } from "react-native";
-import { AlertTriangle, ExternalLink, RefreshCw, RotateCcw, Sparkles } from "lucide-react-native";
+import { AlertTriangle, Copy, ExternalLink, RefreshCw, RotateCcw, Sparkles } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { checkForUpdate, formatShortId, type UpdateState } from "../../services/updates";
@@ -9,6 +9,7 @@ import { ChangelogModal } from "../ChangelogModal";
 import { WelcomeTutorialModal } from "../WelcomeTutorialModal";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../../theme/theme";
 import { getErrorMessage } from "../../utils/feedback";
+import { copyToClipboard, formatAppDiagnostics, getDeviceDiagnostics } from "../../utils/clipboard";
 import { settingsStyles as styles } from "./settingsStyles";
 
 export interface AboutSettingsSectionProps {
@@ -24,7 +25,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   onApplyUpdate,
   triggerImpact,
 }) => {
-  const { theme } = useTheme();
+  const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
   const [showChangelog, setShowChangelog] = useState(false);
   /** Reopens the welcome tour on demand; does not touch What's New or soft-ask state. */
@@ -217,6 +218,44 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             </Text>
           </View>
         </View>
+
+        <TouchableOpacity
+          style={[
+            styles.updateActionBtn,
+            {
+              backgroundColor: theme.inputBg,
+              borderColor: theme.inputBorder,
+              borderWidth: 1,
+              marginBottom: spacing.sm,
+            },
+          ]}
+          onPress={() => {
+            const diagText = formatAppDiagnostics({
+              appVersion: MOBILE_APP_VERSION,
+              nativeAppVersion: updateState.nativeAppVersion,
+              nativeBuildVersion: updateState.nativeBuildVersion,
+              channel: updateState.channel,
+              runtimeVersion: updateState.runtimeVersion,
+              isEmbeddedLaunch: updateState.isEmbeddedLaunch,
+              updateId: updateState.updateId,
+              isEmergencyLaunch: updateState.isEmergencyLaunch,
+              device: getDeviceDiagnostics(),
+            });
+            void copyToClipboard(diagText, {
+              label: "Diagnostics",
+              hapticsEnabled,
+              showSuccess,
+              showError,
+            });
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Copy diagnostics"
+        >
+          <Copy size={15} color={theme.textSecondary} />
+          <Text style={[styles.updateActionBtnText, { color: theme.textPrimary }]}>
+            Copy Diagnostics
+          </Text>
+        </TouchableOpacity>
 
         {updateState.nativeUpdate.isUpdateRequired && (
           <TouchableOpacity

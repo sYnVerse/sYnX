@@ -424,6 +424,15 @@ vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn(async () => true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
+}));
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => {}),
   notificationAsync: vi.fn(async () => {}),
@@ -435,6 +444,7 @@ vi.mock("@expo/ui/community/datetime-picker", () => ({
 }));
 vi.mock("lucide-react-native", () => ({
   CalendarClock: "CalendarClock",
+  Copy: "Copy",
   Trash2: "Trash2",
   X: "X",
 }));

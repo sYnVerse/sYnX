@@ -21,6 +21,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { useListMutations } from "../hooks/useListMutations";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
+import { copyToClipboard } from "../utils/clipboard";
 import { MobileModal } from "./MobileModal";
 
 export interface ShareListModalProps {
@@ -36,8 +37,8 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { theme } = useTheme();
-  const { showSuccess } = useToast();
+  const { theme, hapticsEnabled } = useTheme();
+  const { showSuccess, showError } = useToast();
   const insets = useSafeAreaInsets();
   const { shareModeMutation } = useListMutations({ onShareModeSuccess: onSuccess });
 
@@ -57,14 +58,13 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
 
   const listLink = (target: TodoList) => `https://synx.christran.io/list/${target.id}`;
 
-  const copyText = async (text: string) => {
-    try {
-      await Share.share({ message: text, url: text });
-      showSuccess("Link ready — choose Copy in the share sheet");
-    } catch {
-      Alert.alert("List link", text);
-    }
-  };
+  const copyText = (text: string) =>
+    copyToClipboard(text, {
+      label: "Link",
+      hapticsEnabled,
+      showSuccess,
+      showError,
+    });
 
   const handleShareLink = async (target: TodoList) => {
     if (shouldWarnBeforeSharingPrivateList(target.shareMode || "private")) {

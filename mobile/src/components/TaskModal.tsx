@@ -13,7 +13,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { CalendarClock, Trash2, X } from "lucide-react-native";
+import { CalendarClock, Copy, Trash2, X } from "lucide-react-native";
 import { apiClient } from "../api/client";
 import {
   CUSTOM_RECURRENCE_LIMITS,
@@ -55,6 +55,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { getErrorMessage } from "../utils/feedback";
+import { copyToClipboard } from "../utils/clipboard";
 import { useToast } from "../context/ToastContext";
 import { usePushPrompt } from "../context/PushPromptContext";
 import { useQuickAddPreferences } from "../hooks/useQuickAddPreferences";
@@ -118,7 +119,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   onDiscardDraft,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
-  const { showError } = useToast();
+  const { showError, showSuccess } = useToast();
   const { maybeAskOnReminder } = usePushPrompt();
   const prefSmartQuickAdd = useQuickAddPreferences();
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
@@ -651,9 +652,35 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         },
       ]}
     >
-          <Text style={[styles.modalTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
-            {isEditing ? "Edit Task" : "New Task"}
-          </Text>
+          <View style={styles.modalHeaderRow}>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
+              {isEditing ? "Edit Task" : "New Task"}
+            </Text>
+            {isEditing && text.trim().length > 0 ? (
+              <TouchableOpacity
+                style={[
+                  styles.copyTaskBtn,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.inputBorder,
+                  },
+                ]}
+                onPress={() => {
+                  void copyToClipboard(text.trim(), {
+                    label: "Task",
+                    hapticsEnabled,
+                    showSuccess,
+                    showError,
+                  });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Copy task text"
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Copy size={16} color={theme.textSecondary} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             {hasConflictUI && (
               <View
@@ -1222,10 +1249,25 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 10,
   },
+  modalHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
   modalTitle: {
     fontSize: typography.xl,
     fontWeight: "700",
-    marginBottom: spacing.md,
+    flex: 1,
+  },
+  copyTaskBtn: {
+    minWidth: MIN_TOUCH_TARGET,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   label: {
     fontSize: typography.xs,

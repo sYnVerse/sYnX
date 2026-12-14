@@ -538,6 +538,7 @@ const mocks = vi.hoisted(() => {
     Plus: icon("Plus"),
     FolderKanban: icon("FolderKanban"),
     Pencil: icon("Pencil"),
+    Copy: icon("Copy"),
     X: icon("X"),
     CalendarClock: icon("CalendarClock"),
     Trash2: icon("Trash2"),
@@ -606,6 +607,15 @@ vi.mock("../node_modules/expo-auth-session/build/index.js", () => ({ useAuthRequ
 vi.mock("expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking/build/Linking.js", () => mocks.linkingMod);
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
+}));
 vi.mock("expo-haptics", () => mocks.hapticsMod);
 vi.mock("../node_modules/expo-haptics", () => mocks.hapticsMod);
 vi.mock("../node_modules/expo-haptics/build/Haptics.js", () => mocks.hapticsMod);

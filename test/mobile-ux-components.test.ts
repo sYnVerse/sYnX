@@ -192,6 +192,7 @@ vi.mock("lucide-react-native", () => ({
   Minus: mocks.IconStub,
   GripVertical: mocks.IconStub,
   CalendarClock: mocks.IconStub,
+  Copy: mocks.IconStub,
   Trash2: mocks.Trash2,
   X: mocks.IconStub,
   Pencil: mocks.Pencil,
@@ -207,6 +208,17 @@ vi.mock("lucide-react-native", () => ({
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: vi.fn(() => ({ data: null })),
+}));
+
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn(async () => true),
+}));
+
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
 }));
 
 vi.mock("expo-haptics", () => ({
