@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import appConfigRaw from "../mobile/app.json?raw";
+import { type El, findFirst, flattenStyle } from "./helpers/jsxTree";
 
 const mocks = vi.hoisted(() => {
   const insets = { left: 0, right: 0, bottom: 0, top: 0 };
@@ -218,22 +219,6 @@ import { configureAppOrientation } from "../mobile/src/services/screenOrientatio
 import { ToastProvider } from "../mobile/src/context/ToastContext";
 import { FloatingTabBar } from "../mobile/src/components/FloatingTabBar";
 
-type El = { type: unknown; props: Record<string, unknown>; key: unknown };
-
-function findFirst(node: unknown, predicate: (el: El) => boolean): El | null {
-  if (!node || typeof node !== "object") return null;
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const found = findFirst(child, predicate);
-      if (found) return found;
-    }
-    return null;
-  }
-  const el = node as El;
-  if (predicate(el)) return el;
-  return findFirst(el.props?.children, predicate);
-}
-
 const DeviceType = {
   UNKNOWN: 0,
   PHONE: 1,
@@ -407,7 +392,7 @@ describe("ToastContext and tablet layout regressions", () => {
     expect(outerContainer).not.toBeNull();
     expect(outerContainer!.props.pointerEvents).toBe("none");
 
-    const outerStyle = mocks.flattenStyle(outerContainer!.props.style);
+    const outerStyle = flattenStyle(outerContainer!.props.style);
     expect(outerStyle.position).toBe("absolute");
     expect(outerStyle.left).toBe(0);
     expect(outerStyle.right).toBe(0);
@@ -420,7 +405,7 @@ describe("ToastContext and tablet layout regressions", () => {
     expect(innerToast).not.toBeNull();
     expect(innerToast!.props.pointerEvents).toBe("none");
 
-    const innerStyle = mocks.flattenStyle(innerToast!.props.style);
+    const innerStyle = flattenStyle(innerToast!.props.style);
     expect(innerStyle.width).toBe("100%");
     expect(innerStyle.maxWidth).toBe(520);
     expect(innerStyle.position).toBeUndefined();
@@ -448,7 +433,7 @@ describe("ToastContext and tablet layout regressions", () => {
     expect(outerContainer).not.toBeNull();
     expect(outerContainer!.props.pointerEvents).toBe("box-none");
 
-    const outerStyle = mocks.flattenStyle(outerContainer!.props.style);
+    const outerStyle = flattenStyle(outerContainer!.props.style);
     expect(outerStyle.position).toBe("absolute");
     expect(outerStyle.left).toBe(0);
     expect(outerStyle.right).toBe(0);
@@ -460,7 +445,7 @@ describe("ToastContext and tablet layout regressions", () => {
     expect(innerToast).not.toBeNull();
     expect(innerToast!.props.pointerEvents).toBe("auto");
 
-    const innerStyle = mocks.flattenStyle(innerToast!.props.style);
+    const innerStyle = flattenStyle(innerToast!.props.style);
     expect(innerStyle.width).toBe("100%");
     expect(innerStyle.maxWidth).toBe(520);
     expect(innerStyle.position).toBeUndefined();
@@ -476,7 +461,7 @@ describe("ToastContext and tablet layout regressions", () => {
     }) as unknown as El;
 
     expect(tree.type).toBe(mocks.View);
-    const outerStyle = mocks.flattenStyle(tree.props.style);
+    const outerStyle = flattenStyle(tree.props.style);
     expect(outerStyle.paddingLeft).toBe(44);
     expect(outerStyle.paddingRight).toBe(44);
     expect(outerStyle.paddingBottom).toBe(20);

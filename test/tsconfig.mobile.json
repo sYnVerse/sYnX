@@ -7,6 +7,7 @@
     "noEmit": true
   },
   "include": [
+    "helpers/jsxTree.ts",
     "mobile-calendar-sync.test.ts",
     "mobile-account-switch-atomic.test.ts",
     "mobile-modal-dismiss.test.ts",
@@ -28,6 +29,7 @@
     "mobile-timer-and-widget-ops.test.ts",
     "mobile-widget-sync-replay.test.ts",
     "mobile-list-archives.test.ts",
+    "mobile-list-row.test.ts",
     "mobile-snooze-preferences.test.ts",
     "mobile-welcome-tutorial.test.ts",
     "mobile-changelog-modal.test.ts",

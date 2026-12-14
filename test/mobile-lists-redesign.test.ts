@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { env } from "cloudflare:test";
-import listRowSource from "../mobile/src/components/ListRow.tsx?raw";
-import listsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import {
   formatListRowTitleAndEmoji,
   formatListRowMeta,
@@ -303,52 +301,5 @@ describe("D1 open task counts and list serialization (#143)", () => {
 
     const singleSerialized = await serializeListRow(db, row, { viewerUserId: testUserId });
     expect(singleSerialized.openTaskCount).toBe(1);
-  });
-});
-
-describe("ListRow and ListsScreen component and accessibility source checks (#143 & #131)", () => {
-  it("ListRow renders 1-line title and meta text", () => {
-    expect(listRowSource).toContain('numberOfLines={1}');
-    expect(listRowSource).toContain('formatListRowTitleAndEmoji');
-    expect(listRowSource).toContain('formatListRowMeta');
-  });
-
-  it("ListRow renders subtle Pin and Check status indicators and a MoreHorizontal button", () => {
-    expect(listRowSource).toContain("<Pin");
-    expect(listRowSource).toContain("<Check");
-    expect(listRowSource).toContain("<MoreHorizontal");
-    expect(listRowSource).toContain("onLongPress");
-    expect(listRowSource).toContain("accessibilityActions");
-  });
-
-  it("ListRow handles #131 preview states", () => {
-    expect(listRowSource).toContain("TASKS IN THIS LIST");
-    expect(listRowSource).toContain("All done! Every task in this list is completed.");
-    expect(listRowSource).toContain("No tasks in this list yet. Tap to add tasks!");
-    expect(listRowSource).toContain("{completedSubtaskCount} completed");
-    expect(listRowSource).toContain("{previewData.completedMainCount} completed");
-  });
-
-  it("ListsScreen provides header toggle and header New List button without floating FAB", () => {
-    expect(listsScreenSource).toContain("getListsViewMode");
-    expect(listsScreenSource).toContain("setListsViewMode");
-    expect(listsScreenSource).toContain("<ListTree");
-    expect(listsScreenSource).toContain("<List");
-    expect(listsScreenSource).toContain("FolderPlus");
-    expect(listsScreenSource).toContain("getTabScreenBottomPadding(insets.bottom)");
-    // FAB is removed so it never covers buttons
-    expect(listsScreenSource).not.toContain("styles.fab");
-  });
-
-  it("ListsScreen action sheet exposes pin, share, edit, activity, and delete", () => {
-    expect(listsScreenSource).toContain("actionSheetList");
-    expect(listsScreenSource).toContain("setActionSheetList");
-    expect(listsScreenSource).toContain("Share list access");
-    expect(listsScreenSource).toContain("Edit list details");
-    expect(listsScreenSource).toContain("View activity");
-    expect(listsScreenSource).not.toContain("View shared activity");
-    expect(listsScreenSource).toContain("Delete list");
-    expect(listsScreenSource).toContain("Request list deletion");
-    expect(listsScreenSource).toContain("Remove from Shared with me");
   });
 });

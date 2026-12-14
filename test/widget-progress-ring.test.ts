@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import ring from "../mobile/plugins/widget-progress-ring.js";
 import appJson from "../mobile/app.json";
 import type { ProgressWidgetSnapshot } from "../shared/widget-snapshot";
+import { findAll, collectText } from "./helpers/jsxTree";
 
 const uiMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
@@ -71,30 +72,6 @@ vi.mock("@expo/ui/jetpack-compose", () => uiMocks.jetpackCompose);
 vi.mock("@expo/ui/jetpack-compose/modifiers", () => uiMocks.modifiers);
 
 import { ListProgressWidget } from "../mobile/src/widgets/ListProgressWidget";
-
-type El = { type: unknown; props: Record<string, unknown> };
-
-function findAll(node: unknown, predicate: (el: El) => boolean, acc: El[] = []): El[] {
-  if (!node || typeof node !== "object") return acc;
-  if (Array.isArray(node)) {
-    for (const child of node) findAll(child, predicate, acc);
-    return acc;
-  }
-  const el = node as El;
-  if (predicate(el)) acc.push(el);
-  findAll(el.props?.children, predicate, acc);
-  return acc;
-}
-
-function collectText(node: unknown): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join(" ");
-  if (typeof node === "object") {
-    return collectText((node as El).props?.children);
-  }
-  return "";
-}
 
 const {
   ringArcPath,
