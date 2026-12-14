@@ -8,7 +8,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: MOBILE_VERSION,
     date: "2026-12-13",
     title: "What's new?",
-    changes: [],
+    changes: [
+      {
+        type: "IMPR",
+        text: "Offline status now appears immediately when your connection drops, and pending changes sync right away as soon as connectivity returns.",
+      },
+    ],
   },
   {
     version: "v5.1.0",
