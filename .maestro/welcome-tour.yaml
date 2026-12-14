@@ -76,3 +76,15 @@ appId: io.christran.synx
     timeout: 10000
 # Reopening the tour does not reset What's New.
 - assertNotVisible: "Got it!"
+
+# Verify About Diagnostics clipboard copy in Settings -> About (#373).
+- scrollUntilVisible:
+    element: "Copy Diagnostics"
+    direction: DOWN
+    speed: 70
+    timeout: 45000
+    centerElement: true
+- tapOn: "Copy Diagnostics"
+- extendedWaitUntil:
+    visible: "Diagnostics copied"
+    timeout: 10000
