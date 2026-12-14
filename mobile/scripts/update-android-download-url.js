@@ -119,8 +119,9 @@ async function fetchExpoBuildArtifactUrl(buildId, env = process.env, fetchImpl =
   return info.buildUrl;
 }
 
-async function updateCloudflareAndroidDownloadUrl(
-  downloadUrl,
+async function updateCloudflareWorkerSecret(
+  secretName,
+  secretValue,
   env = process.env,
   fetchImpl = globalThis.fetch
 ) {
@@ -140,8 +141,8 @@ async function updateCloudflareAndroidDownloadUrl(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      name: "ANDROID_DOWNLOAD_URL",
-      text: downloadUrl,
+      name: secretName,
+      text: secretValue,
       type: "secret_text",
     }),
   });
@@ -151,6 +152,14 @@ async function updateCloudflareAndroidDownloadUrl(
   }
 
   return res.json();
+}
+
+async function updateCloudflareAndroidDownloadUrl(
+  downloadUrl,
+  env = process.env,
+  fetchImpl = globalThis.fetch
+) {
+  return updateCloudflareWorkerSecret("ANDROID_DOWNLOAD_URL", downloadUrl, env, fetchImpl);
 }
 
 function hasCloudflareCredentials(env = process.env) {
@@ -201,11 +210,13 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
 
   let downloadUrl;
   let objectKey = null;
+  let resolvedAppVersion = (env.APP_VERSION || "").trim();
 
   if (direct && !direct.includes("/download/android")) {
     downloadUrl = direct;
   } else {
     const { buildUrl: expoArtifactUrl, appVersion } = await fetchExpoBuildInfo(buildId, env, fetchImpl);
+    resolvedAppVersion = resolvedAppVersion || appVersion;
     const accountId = (env.CLOUDFLARE_ACCOUNT_ID || "").trim();
     const apiToken = (env.CLOUDFLARE_API_TOKEN || "").trim();
     const bucket = (env.R2_APK_BUCKET || DEFAULT_R2_BUCKET).trim();
@@ -214,7 +225,7 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
     const keepCount = normalizeKeepCount(env.R2_APK_KEEP_COUNT || DEFAULT_R2_KEEP_COUNT);
 
     objectKey = buildApkObjectKey({
-      appVersion: (env.APP_VERSION || "").trim() || appVersion,
+      appVersion: resolvedAppVersion,
       buildId,
       prefix,
     });
@@ -241,9 +252,22 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
   }
 
   await updateCloudflareAndroidDownloadUrl(downloadUrl, env, fetchImpl);
+
+  const metadataSecrets = [
+    ["MOBILE_LATEST_APP_VERSION", resolvedAppVersion],
+    ["MOBILE_LATEST_BUILD_VERSION", (env.APP_BUILD_VERSION || "").trim()],
+    ["MOBILE_LATEST_RUNTIME_VERSION", (env.RUNTIME_VERSION || "").trim()],
+  ];
+  const updatedSecrets = ["ANDROID_DOWNLOAD_URL"];
+  for (const [secretName, secretValue] of metadataSecrets) {
+    if (!secretValue) continue;
+    await updateCloudflareWorkerSecret(secretName, secretValue, env, fetchImpl);
+    updatedSecrets.push(secretName);
+  }
+
   exportWorkflowOutput(downloadUrl, env);
-  console.log(`Updated ANDROID_DOWNLOAD_URL for Worker to ${downloadUrl}`);
-  return { skipped: false, downloadUrl, ...(objectKey ? { objectKey } : {}) };
+  console.log(`Updated ${updatedSecrets.join(", ")} for Worker (ANDROID_DOWNLOAD_URL=${downloadUrl})`);
+  return { skipped: false, downloadUrl, updatedSecrets, ...(objectKey ? { objectKey } : {}) };
 }
 
 if (require.main === module) {
@@ -268,6 +292,7 @@ module.exports = {
   main,
   fetchExpoBuildInfo,
   fetchExpoBuildArtifactUrl,
+  updateCloudflareWorkerSecret,
   updateCloudflareAndroidDownloadUrl,
   resolveDownloadUrl,
   hasCloudflareCredentials,

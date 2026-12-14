@@ -50,18 +50,24 @@ const mocks = vi.hoisted(() => {
   const Modal = function Modal() {
     return null;
   };
+  const ActivityIndicator = function ActivityIndicator() {
+    return null;
+  };
   const IconMock = function IconMock() {
     return null;
   };
 
   const linkingOpenURL = vi.fn().mockResolvedValue(true);
   const alertSpy = vi.fn();
+  const showSuccess = vi.fn();
+  const showError = vi.fn();
 
   const reactNative = {
     View,
     Text,
     TouchableOpacity,
     Modal,
+    ActivityIndicator,
     Platform: { OS: "android" as "android" | "ios" | "web" },
     Linking: { openURL: linkingOpenURL },
     Alert: { alert: alertSpy },
@@ -77,11 +83,18 @@ const mocks = vi.hoisted(() => {
 
   const lucideIcons = {
     AlertTriangle: IconMock,
+    Copy: IconMock,
+    ExternalLink: IconMock,
+    RefreshCw: IconMock,
+    RotateCcw: IconMock,
+    Sparkles: IconMock,
     X: IconMock,
     Download: IconMock,
   };
 
   const dismissNativeUpdatePrompt = vi.fn().mockResolvedValue(undefined);
+  const checkForUpdate = vi.fn().mockResolvedValue({ hasUpdate: false });
+  const formatShortId = vi.fn((val: string | null | undefined, fallback = "") => val || fallback);
   const getNativeUpdateOpenAction = vi.fn((native: NativeUpdateState) => ({
     type: "open_urls" as const,
     urls: [native.downloadUrl],
@@ -129,6 +142,8 @@ const mocks = vi.hoisted(() => {
     subscribeUpdateState,
     dismissNativeUpdatePrompt,
     getNativeUpdateOpenAction,
+    checkForUpdate,
+    formatShortId,
   };
 
   const theme = {
@@ -168,6 +183,9 @@ const mocks = vi.hoisted(() => {
     defaultUpdateState,
     dismissNativeUpdatePrompt,
     getNativeUpdateOpenAction,
+    checkForUpdate,
+    showSuccess,
+    showError,
     linkingOpenURL,
     alertSpy,
     theme,
@@ -198,9 +216,37 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
   }),
 }));
 vi.mock("../mobile/src/services/updates", () => mocks.updatesService);
+vi.mock("../mobile/src/context/ToastContext", () => ({
+  useToast: () => ({
+    showSuccess: mocks.showSuccess,
+    showError: mocks.showError,
+  }),
+}));
+vi.mock("../mobile/src/components/ChangelogModal", () => ({
+  ChangelogModal: () => null,
+}));
+vi.mock("../mobile/src/components/WelcomeTutorialModal", () => ({
+  WelcomeTutorialModal: () => null,
+}));
+vi.mock("../mobile/src/constants/changelog", () => ({
+  MOBILE_APP_VERSION: "5.1.0",
+  MOBILE_VERSION: "v5.1.0",
+}));
+vi.mock("../mobile/src/utils/feedback", () => ({
+  getErrorMessage: (_e: unknown, fallback: string) => fallback,
+}));
+vi.mock("../mobile/src/utils/clipboard", () => ({
+  copyToClipboard: vi.fn(),
+  formatAppDiagnostics: vi.fn(() => ""),
+  getDeviceDiagnostics: vi.fn(() => ({})),
+}));
+vi.mock("../mobile/src/components/settings/settingsStyles", () => ({
+  settingsStyles: new Proxy({}, { get: () => ({}) }),
+}));
 
 import { NativeUpdateBanner } from "../mobile/src/components/NativeUpdateBanner";
 import { NativeUpdateGate } from "../mobile/src/components/NativeUpdateGate";
+import { AboutSettingsSection } from "../mobile/src/components/settings/AboutSettingsSection";
 
 function makeUpdateState(overrides: Partial<NativeUpdateState> = {}): UpdateState {
   return {
@@ -363,6 +409,60 @@ describe("native update prompt UI integration (Issue #256)", () => {
 
       (dismissBtn!.props.onPress as () => void)();
       expect(mocks.dismissNativeUpdatePrompt).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("AboutSettingsSection Check for Updates feedback", () => {
+    it("shows a non-error toast pointing to Download when an optional native update is found", async () => {
+      mocks.checkForUpdate.mockResolvedValueOnce({
+        hasUpdate: false,
+        isNativeUpdateRequired: true,
+        isNativeUpdateBlocking: false,
+        nativeLatestVersion: "5.2.0",
+        nativeUpdateMessage: "A newer native build of sYnX is available.",
+      });
+
+      mocks.beginRender();
+      const tree = AboutSettingsSection({
+        updateState: makeUpdateState({ isUpdateRequired: true, isBlocking: false }),
+        reloadingUpdate: false,
+        onApplyUpdate: vi.fn(),
+        triggerImpact: vi.fn(),
+      }) as unknown as El;
+
+      const checkBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Check for updates");
+      expect(checkBtn).not.toBeNull();
+      await (checkBtn!.props.onPress as () => Promise<void>)();
+
+      expect(mocks.showSuccess).toHaveBeenCalledWith(
+        "sYnX v5.2.0 is available — tap Download below."
+      );
+      expect(mocks.showError).not.toHaveBeenCalled();
+    });
+
+    it("shows an error toast when a blocking native update is required", async () => {
+      mocks.checkForUpdate.mockResolvedValueOnce({
+        hasUpdate: false,
+        isNativeUpdateRequired: true,
+        isNativeUpdateBlocking: true,
+        nativeLatestVersion: "5.3.0",
+        nativeUpdateMessage: "Please install v5.3.0 to continue.",
+      });
+
+      mocks.beginRender();
+      const tree = AboutSettingsSection({
+        updateState: makeUpdateState({ isUpdateRequired: true, isBlocking: true }),
+        reloadingUpdate: false,
+        onApplyUpdate: vi.fn(),
+        triggerImpact: vi.fn(),
+      }) as unknown as El;
+
+      const checkBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Check for updates");
+      expect(checkBtn).not.toBeNull();
+      await (checkBtn!.props.onPress as () => Promise<void>)();
+
+      expect(mocks.showError).toHaveBeenCalledWith("Please install v5.3.0 to continue.");
+      expect(mocks.showSuccess).not.toHaveBeenCalled();
     });
   });
 });

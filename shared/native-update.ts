@@ -343,13 +343,24 @@ export function checkNativeUpdateRequired(
     }
   }
 
-  // 4. Optional update: at/above minimum but behind the latest native build
-  if (
+  // 4. Optional update: at/above minimum but behind the latest native build or SemVer
+  const isBuildBehindLatest =
     parsedBuild != null &&
     config.latestBuildVersion != null &&
     (config.minBuildVersion == null || parsedBuild >= config.minBuildVersion) &&
-    parsedBuild < config.latestBuildVersion
-  ) {
+    parsedBuild < config.latestBuildVersion;
+
+  const isVersionBehindLatest =
+    Boolean(
+      client.appVersion &&
+        config.latestVersion &&
+        parseSemVer(client.appVersion) &&
+        parseSemVer(config.latestVersion) &&
+        compareSemVer(client.appVersion, config.latestVersion) < 0
+    ) &&
+    (config.minBuildVersion == null || parsedBuild == null || parsedBuild >= config.minBuildVersion);
+
+  if (isBuildBehindLatest || isVersionBehindLatest) {
     return {
       updateRequired: true,
       isBlocking: false,
