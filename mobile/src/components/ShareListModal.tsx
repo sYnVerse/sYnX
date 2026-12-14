@@ -7,7 +7,7 @@ import {
   Share,
   Alert,
 } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Lock, Eye, Users, Copy } from "lucide-react-native";
 import {
@@ -44,11 +44,11 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
 
   const { data: liveMeta } = useQuery<TodoList>({
     queryKey: ["list_meta", list?.id],
-    enabled: false,
+    queryFn: skipToken,
   });
   const { data: liveAll } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
-    enabled: false,
+    queryFn: skipToken,
   });
   const resolvedList = list
     ? (liveMeta?.id === list.id ? liveMeta : undefined) ??

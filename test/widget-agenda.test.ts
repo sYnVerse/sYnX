@@ -173,9 +173,9 @@ vi.mock("../mobile/src/services/snoozePreferences", () => ({
 vi.mock("../mobile/src/services/recoveredDraftStorage", () => ({
   clearRecoveredDraftsForUser: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/services/calendar", () => ({
-  reconcileTasksWithNativeCalendar: vi.fn(),
-}));
+vi.mock("../mobile/src/services/calendar", async () =>
+  (await import("./helpers/mobileMocks")).createCalendarServiceMock()
+);
 vi.mock("../mobile/src/services/listNames", () => ({
   getCachedListName: vi.fn(),
 }));

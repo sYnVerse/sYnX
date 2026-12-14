@@ -132,6 +132,7 @@ vi.mock("lucide-react-native", () => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
+  skipToken: Symbol("skipToken"),
   useQuery: () => ({ data: undefined }),
 }));
 

@@ -348,6 +348,12 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     mocks.reactNative.AppState.currentState = "background";
     vi.clearAllMocks();
     mocks.apiClient.get.mockReset();
+    mocks.apiClient.get.mockImplementation(async (url: string) => {
+      if (url === "/api/v1/lists") {
+        return { data: { lists: [] } };
+      }
+      return { data: {} };
+    });
     mocks.apiClient.post.mockReset();
     mocks.notifyOpenSubtasksForTask.mockReset();
     const initialSnap = buildListWidgetSnapshot(sampleList, sampleTodos, {

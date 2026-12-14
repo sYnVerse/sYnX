@@ -235,6 +235,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 vi.mock("@tanstack/react-query", () => ({
+  skipToken: Symbol("skipToken"),
   useQuery: () => ({ data: undefined }),
 }));
 vi.mock("@expo/ui/community/datetime-picker", () => ({
