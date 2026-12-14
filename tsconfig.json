@@ -43,6 +43,7 @@
     "test/mobile-widget-sync-replay.test.ts",
     "test/mobile-list-archives.test.ts",
     "test/mobile-list-row.test.ts",
+    "test/mobile-phone-carriers-ui.test.ts",
     "test/mobile-snooze-preferences.test.ts",
     "test/mobile-welcome-tutorial.test.ts",
     "test/mobile-changelog-modal.test.ts",

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   NO_PHONE_CARRIER_LABEL,
   PHONE_CARRIERS,
@@ -8,11 +8,56 @@ import {
 import * as mobileCarriers from "../mobile/src/shared/phone-carriers";
 import { PHONE_CARRIERS as SHARED_INDEX_CARRIERS } from "../shared";
 import { PHONE_CARRIERS as MOBILE_INDEX_CARRIERS } from "../mobile/src/shared";
-import webSettingsSource from "../web/app/features/list/components/ProfileModal.tsx?raw";
 import serverSource from "../backend/server.ts?raw";
-import mobileNotificationsSettingsSource from "../mobile/src/components/settings/NotificationsSettingsSection.tsx?raw";
-import mobilePhoneCarrierPickerSource from "../mobile/src/components/PhoneCarrierPickerModal.tsx?raw";
-import mobileThemeSource from "../mobile/src/theme/theme.ts?raw";
+import * as mobileTheme from "../mobile/src/theme/theme";
+import { findAll, findFirst, collectText } from "./helpers/jsxTree";
+
+const webMocks = vi.hoisted(() => {
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    Suspense: ({ children }: { children?: unknown }) => children,
+  };
+  react.default = react;
+  return { jsxRuntime, react };
+});
+
+vi.mock("react", () => webMocks.react);
+vi.mock("react/jsx-runtime", () => webMocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => webMocks.jsxRuntime);
+vi.mock("react-router", () => ({
+  Await: ({ children }: { children?: unknown }) => children,
+  href: (p: string) => p,
+}));
+vi.mock("~/components/profile-avatar", () => ({
+  ProfileAvatar: () => null,
+}));
+vi.mock("~/profile-label", () => ({
+  getProfileLabel: () => ({ primary: "Test", secondary: "test@example.com", initials: "T" }),
+}));
+vi.mock("~/components/SignOutConfirmModal", () => ({
+  SignOutConfirmModal: () => null,
+  useSignOutConfirm: () => ({
+    pendingSignOut: false,
+    handleSignOutSubmit: vi.fn(),
+    cancelSignOut: vi.fn(),
+    confirmSignOut: vi.fn(),
+  }),
+}));
+vi.mock("~/components/WebModal", () => ({
+  WebModal: ({ isOpen, children }: { isOpen: boolean; children?: unknown }) =>
+    isOpen ? children : null,
+}));
+vi.mock("~/constants/changelog", () => ({
+  WEB_VERSION: "0.0.0",
+}));
+
+import { ProfileModal } from "../web/app/features/list/components/ProfileModal";
 
 // The values people already have saved in user_settings.phone_carrier, and the
 // gateway each one was sent to before the list moved into shared/. These must
@@ -78,9 +123,63 @@ describe("shared phone carrier list", () => {
 });
 
 describe("carrier list is not duplicated", () => {
-  it("web settings render options from the shared list", () => {
-    expect(webSettingsSource).toContain("PHONE_CARRIERS.map(");
-    expect(webSettingsSource).not.toMatch(/<option value="verizon"/);
+  it("web settings render <select> options matching all shared PHONE_CARRIERS", () => {
+    const setPhoneCarrier = vi.fn();
+    const tree = ProfileModal({
+      isProfileOpen: true,
+      requestCloseProfile: vi.fn(),
+      profileLabel: { primary: "Test User", secondary: "test@example.com", initials: "TU" },
+      displayNameInput: "Test User",
+      setDisplayNameInput: vi.fn(),
+      email: "test@example.com",
+      userId: "user-1",
+      showToast: vi.fn(),
+      pendingNameSuggestion: null,
+      acceptNameSuggestion: vi.fn(),
+      dismissNameSuggestion: vi.fn(),
+      isLoggedIn: true,
+      homeTimeZoneInput: "UTC",
+      setHomeTimeZoneInput: vi.fn(),
+      timeZoneOptions: ["UTC"],
+      browserTimeZone: "UTC",
+      stats: { totalLists: 1, totalTasks: 2, completedTasks: 1 },
+      theme: "dark",
+      changeTheme: vi.fn(),
+      emailEnabled: false,
+      setEmailEnabled: vi.fn(),
+      smsEnabled: true,
+      setSmsEnabled: vi.fn(),
+      phoneInput: "+15551234567",
+      setPhoneInput: vi.fn(),
+      phoneCarrier: "verizon",
+      setPhoneCarrier,
+      discordEnabled: false,
+      setDiscordEnabled: vi.fn(),
+      discordInput: "",
+      setDiscordInput: vi.fn(),
+      handleSaveSettings: () => true,
+      setIsProfileOpen: vi.fn(),
+      setIsChangelogOpenedManually: vi.fn(),
+      handleExportData: vi.fn(),
+      handleExportCompletionsCsv: vi.fn(),
+      smartQuickAddEnabled: false,
+      setSmartQuickAddEnabled: vi.fn(),
+    });
+
+    const carrierSelect = findFirst(
+      tree,
+      (el) => el.type === "select" && el.props.value === "verizon"
+    );
+    expect(carrierSelect).not.toBeNull();
+    const options = findAll(carrierSelect, (el) => el.type === "option");
+    expect(options.map((o) => [o.props.value, collectText(o)])).toEqual([
+      ["", "-- Mobile Carrier (Optional / Twilio) --"],
+      ...PHONE_CARRIERS.map((c) => [c.id, c.label]),
+    ]);
+    (carrierSelect!.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: "tmobile" },
+    });
+    expect(setPhoneCarrier).toHaveBeenCalledWith("tmobile");
   });
 
   it("the reminder sender looks up gateways from the shared list", () => {
@@ -88,9 +187,8 @@ describe("carrier list is not duplicated", () => {
     expect(serverSource).not.toContain("vtext.com");
   });
 
-  it("mobile settings use the shared picker instead of a local list", () => {
-    expect(mobileThemeSource).not.toContain("PHONE_CARRIERS");
-    expect(mobileNotificationsSettingsSource).toContain("PhoneCarrierPickerModal");
-    expect(mobilePhoneCarrierPickerSource).not.toContain("carrierChip");
+  it("mobile theme module does not define or export carrier data", () => {
+    expect("PHONE_CARRIERS" in mobileTheme).toBe(false);
+    expect(mobileTheme.typography).toBeDefined();
   });
 });
