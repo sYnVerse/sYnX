@@ -32,6 +32,11 @@ export interface WidgetTaskItem {
   hasOpenSubtasks?: boolean;
   /** Set while checked off on the widget and held in place for the undo window. */
   pendingCompletedAt?: number;
+  /** Cross-list metadata used by AgendaWidget for deep links, badges, and replay. */
+  listId?: string;
+  listTitle?: string;
+  listEmoji?: string;
+  canEdit?: boolean;
 }
 
 export interface WidgetPendingOp {
@@ -70,6 +75,32 @@ export interface ProgressWidgetSnapshot {
   nextTaskText?: string;
   isLoggedIn: boolean;
   lastUpdated: number;
+}
+
+export interface AgendaWidgetSnapshot {
+  tasks: WidgetTaskItem[];
+  overdueCount: number;
+  todayCount: number;
+  totalCount: number;
+  pendingOps: WidgetPendingOp[];
+  isLoggedIn: boolean;
+  includeSharedLists: boolean;
+  lastUpdated: number;
+  /** Epoch ms of the last accepted complete tap on this widget (800ms double-tap guard). */
+  lastTapAt?: number;
+}
+
+export interface AgendaListEntry {
+  list: TodoList;
+  todos: TodoItem[];
+}
+
+export interface BuildAgendaSnapshotOptions {
+  maxTasks?: number;
+  now?: number;
+  locale?: string;
+  includeSharedLists?: boolean;
+  isLoggedIn?: boolean;
 }
 
 export interface BuildSnapshotOptions {
@@ -292,6 +323,151 @@ export function buildProgressWidgetSnapshot(
   };
 }
 
+const AGENDA_PRIORITY_RANK: Record<WidgetTaskItem["priority"], number> = {
+  high: 3,
+  medium: 2,
+  low: 1,
+  none: 0,
+};
+
+/**
+ * Returns the local end-of-day (exclusive) epoch ms for the calendar day containing `now`.
+ * Matches CalendarScreen's local year/month/day boundary.
+ */
+export function getLocalEndOfDayMs(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+}
+
+/**
+ * Builds snapshot for AgendaWidget (overdue and due-today incomplete tasks across active lists).
+ */
+export function buildAgendaWidgetSnapshot(
+  entries: readonly AgendaListEntry[] | null | undefined,
+  options?: BuildAgendaSnapshotOptions
+): AgendaWidgetSnapshot {
+  const now = options?.now ?? Date.now();
+  const maxTasks = options?.maxTasks ?? 20;
+  const includeSharedLists = options?.includeSharedLists ?? true;
+
+  if (options?.isLoggedIn === false) {
+    return {
+      tasks: [],
+      overdueCount: 0,
+      todayCount: 0,
+      totalCount: 0,
+      pendingOps: [],
+      isLoggedIn: false,
+      includeSharedLists,
+      lastUpdated: now,
+    };
+  }
+
+  const endOfTodayMs = getLocalEndOfDayMs(now);
+  const candidates: Array<{
+    item: WidgetTaskItem;
+    createdAt: number;
+  }> = [];
+
+  for (const entry of entries || []) {
+    const list = entry?.list;
+    if (!list || list.isArchived) continue;
+    const isOwner = list.isOwner !== false;
+    if (!includeSharedLists && !isOwner) continue;
+
+    const listEmoji = getCategoryEmoji(list.category);
+    const listTitle =
+      stripLeadingCategoryEmoji(list.name, listEmoji) || list.name;
+    const canEdit = list.canEdit !== false;
+
+    const allTodos = entry.todos || [];
+    const topLevelTasks: TodoItem[] = [];
+    const subtasksByParent: Record<string, TodoItem[]> = {};
+
+    for (const t of allTodos) {
+      if (t.parentId) {
+        if (!subtasksByParent[t.parentId]) {
+          subtasksByParent[t.parentId] = [];
+        }
+        subtasksByParent[t.parentId].push(t);
+      } else {
+        topLevelTasks.push(t);
+      }
+    }
+
+    for (const t of topLevelTasks) {
+      if (t.completed) continue;
+      if (typeof t.reminderAt !== "number" || !Number.isFinite(t.reminderAt) || t.reminderAt <= 0) {
+        continue;
+      }
+      if (t.reminderAt >= endOfTodayMs) continue;
+
+      const subtasks = subtasksByParent[t.id] || [];
+      const doneSub = subtasks.filter((s) => s.completed).length;
+      const subtaskProgress = subtasks.length > 0 ? `${doneSub}/${subtasks.length}` : undefined;
+      const isOverdue = t.reminderAt < now;
+
+      candidates.push({
+        createdAt: typeof t.createdAt === "number" && Number.isFinite(t.createdAt) ? t.createdAt : 0,
+        item: {
+          id: t.id,
+          text: t.text,
+          completed: false,
+          priority: t.priority || "none",
+          recurrence: t.recurrence || "none",
+          reminderAt: t.reminderAt,
+          reminderLabel: formatWidgetReminderLabel(t.reminderAt, now, options?.locale),
+          isOverdue,
+          isRunning: t.startedAt ? true : undefined,
+          subtaskProgress,
+          hasOpenSubtasks: hasOpenWidgetSubtasks(t, subtasks),
+          listId: list.id,
+          listTitle,
+          listEmoji,
+          canEdit,
+        },
+      });
+    }
+  }
+
+  candidates.sort((a, b) => {
+    const overdueA = a.item.isOverdue ? 1 : 0;
+    const overdueB = b.item.isOverdue ? 1 : 0;
+    if (overdueA !== overdueB) return overdueB - overdueA;
+
+    const timeA = a.item.reminderAt ?? 0;
+    const timeB = b.item.reminderAt ?? 0;
+    if (timeA !== timeB) return timeA - timeB;
+
+    const prioDiff = AGENDA_PRIORITY_RANK[b.item.priority] - AGENDA_PRIORITY_RANK[a.item.priority];
+    if (prioDiff !== 0) return prioDiff;
+
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+    return a.item.id.localeCompare(b.item.id);
+  });
+
+  let overdueCount = 0;
+  let todayCount = 0;
+  for (const c of candidates) {
+    if (c.item.isOverdue) {
+      overdueCount++;
+    } else {
+      todayCount++;
+    }
+  }
+
+  return {
+    tasks: candidates.slice(0, maxTasks).map((c) => c.item),
+    overdueCount,
+    todayCount,
+    totalCount: candidates.length,
+    pendingOps: [],
+    isLoggedIn: true,
+    includeSharedLists,
+    lastUpdated: now,
+  };
+}
+
 /**
  * Safely extracts validated pendingOps from raw widget props.
  */
@@ -344,15 +520,23 @@ export function extractReplayableWidgetOps(
 ): WidgetPendingOp[] {
   const queued = extractPendingWidgetOps(rawProps);
   const ops = [...queued];
-  if (!rawProps || typeof rawProps.listId !== "string" || !Array.isArray(rawProps.tasks)) {
+  if (!rawProps || !Array.isArray(rawProps.tasks)) {
     return ops;
   }
+  const fallbackListId =
+    typeof rawProps.listId === "string" && rawProps.listId.trim().length > 0
+      ? rawProps.listId
+      : null;
   const seenIds = new Set(queued.map((op) => op.todoId));
-  const listId = rawProps.listId;
   for (const rawTask of rawProps.tasks) {
     const task = rawTask as WidgetTaskItem | null | undefined;
+    const taskListId =
+      task && typeof task.listId === "string" && task.listId.trim().length > 0
+        ? task.listId
+        : fallbackListId;
     if (
       task &&
+      taskListId &&
       typeof task.id === "string" &&
       !seenIds.has(task.id) &&
       typeof task.pendingCompletedAt === "number" &&
@@ -361,7 +545,7 @@ export function extractReplayableWidgetOps(
       seenIds.add(task.id);
       ops.push({
         todoId: task.id,
-        listId,
+        listId: taskListId,
         completed: true,
         at: task.pendingCompletedAt,
         ...(typeof task.reminderAt === "number" && Number.isFinite(task.reminderAt)
@@ -687,6 +871,181 @@ export function mergePendingOpsIntoSnapshot(
     ...(lastTapAt !== undefined ? { lastTapAt } : {}),
     tasks: mergedTasks,
     doneCount: Math.min(Math.max(0, doneCount), snapshot.totalCount),
+    pendingOps: [...pendingOps],
+  };
+}
+
+export interface MergeAgendaPendingOpsOptions {
+  previousSnapshot?: Partial<AgendaWidgetSnapshot> | null;
+  now?: number;
+  undoWindowMs?: number;
+}
+
+/**
+ * Carries the Agenda widget's still-queued checkoffs and in-place undo rows
+ * into a freshly built cross-list snapshot.
+ */
+export function mergePendingOpsIntoAgendaSnapshot(
+  snapshot: AgendaWidgetSnapshot,
+  pendingOps: WidgetPendingOp[],
+  options?: MergeAgendaPendingOpsOptions
+): AgendaWidgetSnapshot {
+  if (!snapshot.isLoggedIn) {
+    return { ...snapshot, pendingOps: [] };
+  }
+
+  const now = options?.now ?? Date.now();
+  const undoWindowMs = options?.undoWindowMs ?? WIDGET_UNDO_WINDOW_MS;
+  const prevSnap = options?.previousSnapshot ?? null;
+  const prevTasks: WidgetTaskItem[] = Array.isArray(prevSnap?.tasks) ? prevSnap.tasks : [];
+
+  const latest = new Map<string, WidgetPendingOp>();
+  for (const op of reconcileWidgetPendingOps(pendingOps)) {
+    latest.set(op.todoId, op);
+  }
+
+  const pendingCompleteAtById = new Map<string, number>();
+  for (const [todoId, op] of latest) {
+    if (op.completed) {
+      pendingCompleteAtById.set(todoId, op.at);
+    }
+  }
+  for (const prevTask of prevTasks) {
+    if (typeof prevTask.pendingCompletedAt === "number") {
+      const op = latest.get(prevTask.id);
+      if (op && !op.completed) continue;
+      const existing = pendingCompleteAtById.get(prevTask.id);
+      pendingCompleteAtById.set(
+        prevTask.id,
+        existing !== undefined ? Math.max(existing, prevTask.pendingCompletedAt) : prevTask.pendingCompletedAt
+      );
+    }
+  }
+
+  let latestPendingCompleteAt: number | null = null;
+  for (const at of pendingCompleteAtById.values()) {
+    if (latestPendingCompleteAt === null || at > latestPendingCompleteAt) {
+      latestPendingCompleteAt = at;
+    }
+  }
+
+  const insideUndoWindow =
+    undoWindowMs > 0 &&
+    latestPendingCompleteAt !== null &&
+    latestPendingCompleteAt + undoWindowMs > now;
+
+  const freshById = new Map<string, WidgetTaskItem>();
+  for (const t of snapshot.tasks) {
+    freshById.set(t.id, t);
+  }
+  const prevById = new Map<string, WidgetTaskItem>();
+  for (const t of prevTasks) {
+    prevById.set(t.id, t);
+  }
+
+  const hasUnreplayedComplete = Array.from(latest.values()).some((o) => o.completed);
+  const preserveOrder = prevTasks.length > 0 && (insideUndoWindow || hasUnreplayedComplete);
+
+  const materializeTask = (id: string): WidgetTaskItem | null => {
+    const fresh = freshById.get(id);
+    const prev = prevById.get(id);
+    const op = latest.get(id);
+    const pendingAt = pendingCompleteAtById.get(id);
+
+    if (op && !op.completed) {
+      const base = fresh ?? prev;
+      if (!base) return null;
+      return omitPendingCompletedAt({ ...base, completed: false });
+    }
+
+    if (pendingAt !== undefined) {
+      if (insideUndoWindow) {
+        const base = prev ?? fresh;
+        if (!base) return null;
+        return { ...base, completed: true, pendingCompletedAt: pendingAt };
+      }
+      if (op?.completed) {
+        return null;
+      }
+      return fresh ? omitPendingCompletedAt({ ...fresh, completed: false }) : null;
+    }
+
+    return fresh ? omitPendingCompletedAt(fresh) : null;
+  };
+
+  const mergedTasks: WidgetTaskItem[] = [];
+  const seenIds = new Set<string>();
+  const maxRows = 20;
+
+  if (preserveOrder) {
+    for (const prev of prevTasks) {
+      const item = materializeTask(prev.id);
+      if (item) {
+        mergedTasks.push(item);
+        seenIds.add(prev.id);
+      }
+    }
+    for (const fresh of snapshot.tasks) {
+      if (seenIds.has(fresh.id) || mergedTasks.length >= maxRows) continue;
+      const item = materializeTask(fresh.id);
+      if (item) {
+        mergedTasks.push(item);
+        seenIds.add(fresh.id);
+      }
+    }
+  } else {
+    for (const fresh of snapshot.tasks) {
+      const item = materializeTask(fresh.id);
+      if (item) {
+        mergedTasks.push(item);
+        seenIds.add(fresh.id);
+      }
+    }
+    for (const [todoId, op] of latest) {
+      if (seenIds.has(todoId) || op.completed || mergedTasks.length >= maxRows) continue;
+      const item = materializeTask(todoId);
+      if (item) {
+        mergedTasks.push(item);
+        seenIds.add(todoId);
+      }
+    }
+  }
+
+  let overdueAdjustment = 0;
+  let todayAdjustment = 0;
+  for (const task of snapshot.tasks) {
+    const op = latest.get(task.id);
+    if (op?.completed) {
+      if (task.isOverdue) overdueAdjustment -= 1;
+      else todayAdjustment -= 1;
+    }
+  }
+  for (const [todoId, op] of latest) {
+    if (!op.completed && !freshById.has(todoId)) {
+      const prev = prevById.get(todoId);
+      if (prev) {
+        if (prev.isOverdue) overdueAdjustment += 1;
+        else todayAdjustment += 1;
+      }
+    }
+  }
+
+  const overdueCount = Math.max(0, snapshot.overdueCount + overdueAdjustment);
+  const todayCount = Math.max(0, snapshot.todayCount + todayAdjustment);
+  const totalCount = Math.max(0, snapshot.totalCount + overdueAdjustment + todayAdjustment);
+
+  const lastTapAt =
+    typeof prevSnap?.lastTapAt === "number" && prevSnap.lastTapAt > 0
+      ? prevSnap.lastTapAt
+      : undefined;
+
+  return {
+    ...snapshot,
+    ...(lastTapAt !== undefined ? { lastTapAt } : {}),
+    tasks: mergedTasks,
+    overdueCount,
+    todayCount,
+    totalCount,
     pendingOps: [...pendingOps],
   };
 }

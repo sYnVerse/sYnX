@@ -190,6 +190,7 @@ vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
   setPinnedWidgetConfig: mocks.setPinnedWidgetConfig,
   getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
+  getAgendaIncludeSharedLists: vi.fn(async () => true),
 }));
 vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
   notifyOpenSubtasksForTask: mocks.notifyOpenSubtasksForTask,
@@ -197,6 +198,7 @@ vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
 
 import pinnedListWidgetHandle, { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
 import currentListWidgetHandle from "../mobile/src/widgets/CurrentListWidget";
+import agendaWidgetHandle, { initialAgendaSnapshot } from "../mobile/src/widgets/AgendaWidget";
 import {
   drainAndReplayPendingWidgetOps,
   startWidgetSyncService,
@@ -359,6 +361,7 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       isLoggedIn: false,
       tasks: [],
     });
+    agendaWidgetHandle.updateSnapshot(initialAgendaSnapshot);
   });
 
   afterEach(() => {

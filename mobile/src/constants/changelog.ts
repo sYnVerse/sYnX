@@ -10,6 +10,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added a Today's Agenda Android home-screen widget showing overdue and due-today tasks across your lists, with interactive check-offs and a per-account setting for shared lists.",
+      },
+      {
         type: "IMPR",
         text: "Offline status now appears immediately when your connection drops, and pending changes sync right away as soon as connectivity returns.",
       },

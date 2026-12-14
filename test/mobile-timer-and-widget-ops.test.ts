@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import currentListWidgetSource from "../mobile/src/widgets/CurrentListWidget.tsx?raw";
 import pinnedListWidgetSource from "../mobile/src/widgets/PinnedListWidget.tsx?raw";
+import agendaWidgetSource from "../mobile/src/widgets/AgendaWidget.tsx?raw";
 import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
 import taskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
 
@@ -80,6 +81,7 @@ describe("mobile timer & widget check-off ops (#102)", () => {
     for (const [name, src] of [
       ["CurrentListWidget", currentListWidgetSource],
       ["PinnedListWidget", pinnedListWidgetSource],
+      ["AgendaWidget", agendaWidgetSource],
     ] as const) {
       expect(src, `${name} keeps 'widget' directive`).toMatch(/['"]widget['"];/);
       expect(src, `${name} stamps opId in worklet`).toContain("opId");
