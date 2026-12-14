@@ -58,6 +58,7 @@ import {
 } from "../services/accountSwitchBridge";
 import { clearWidgetPreferences, getPinnedWidgetConfigState } from "../services/widgetPreferences";
 import { resetWidgetsLoggedOut, syncAllWidgets } from "../services/widgetSync";
+import { pauseAppLock, resumeAppLock } from "../services/appLock";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -843,10 +844,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (!DEV_TEST_AUTH_ENABLED) {
         const logoutUrl = `${OPENAUTH_ISSUER}/logout?client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+        pauseAppLock();
         try {
           await WebBrowser.openAuthSessionAsync(logoutUrl, REDIRECT_URI);
         } catch (browserErr) {
           console.warn("Central OpenAuth logout browser session warning:", browserErr);
+        } finally {
+          resumeAppLock();
         }
       }
 
@@ -881,10 +885,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (!DEV_TEST_AUTH_ENABLED) {
         const logoutUrl = `${OPENAUTH_ISSUER}/logout?client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+        pauseAppLock();
         try {
           await WebBrowser.openAuthSessionAsync(logoutUrl, REDIRECT_URI);
         } catch (browserErr) {
           console.warn("Central OpenAuth logout browser session warning:", browserErr);
+        } finally {
+          resumeAppLock();
         }
       }
 
@@ -956,7 +963,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async () => {
     // Persist the sYnID browser session so a rare full re-auth can be a quick sign-in.
-    const result = await promptAsync({ preferEphemeralSession: false });
+    pauseAppLock();
+    let result;
+    try {
+      result = await promptAsync({ preferEphemeralSession: false });
+    } finally {
+      resumeAppLock();
+    }
     // Exchange the code right here, in the sign-in handler, with the PKCE
     // verifier of the request that was just prompted. Each sign-in is
     // exchanged exactly once.
@@ -970,7 +983,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (store.accounts.length >= MAX_MOBILE_ACCOUNTS) {
       return;
     }
-    const result = await promptAddAccountAsync({ preferEphemeralSession: false });
+    pauseAppLock();
+    let result;
+    try {
+      result = await promptAddAccountAsync({ preferEphemeralSession: false });
+    } finally {
+      resumeAppLock();
+    }
     if (result.type === "success" && result.params.code && addAccountRequest?.codeVerifier) {
       await exchangeCodeForToken(result.params.code, addAccountRequest.codeVerifier);
     }

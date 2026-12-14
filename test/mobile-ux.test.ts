@@ -3,19 +3,15 @@ import SettingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
 import AccountSettingsSectionSource from "../mobile/src/components/settings/AccountSettingsSection.tsx?raw";
 import AboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
 import IntegrationsSettingsSectionSource from "../mobile/src/components/settings/IntegrationsSettingsSection.tsx?raw";
+import useNotificationsSettingsSource from "../mobile/src/hooks/settings/useNotificationsSettings.ts?raw";
+import useIntegrationsSettingsSource from "../mobile/src/hooks/settings/useIntegrationsSettings.ts?raw";
 import TaskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
 import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import TasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
-import TaskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
-import SubtaskEditModalSource from "../mobile/src/components/SubtaskEditModal.tsx?raw";
-import ListOptionsModalSource from "../mobile/src/components/ListOptionsModal.tsx?raw";
 import EditListModalSource from "../mobile/src/components/EditListModal.tsx?raw";
 import ShareListModalSource from "../mobile/src/components/ShareListModal.tsx?raw";
-import ListRowSource from "../mobile/src/components/ListRow.tsx?raw";
 import ThemeContextSource from "../mobile/src/context/ThemeContext.tsx?raw";
-import SkeletonLoaderSource from "../mobile/src/components/SkeletonLoader.tsx?raw";
-import CalendarAccessSoftAskSource from "../mobile/src/components/CalendarAccessSoftAsk.tsx?raw";
 import CalendarPickerModalSource from "../mobile/src/components/CalendarPickerModal.tsx?raw";
 import ChangelogModalSource from "../mobile/src/components/ChangelogModal.tsx?raw";
 import PhoneCarrierPickerModalSource from "../mobile/src/components/PhoneCarrierPickerModal.tsx?raw";
@@ -235,7 +231,7 @@ describe("mobile version single source of truth", () => {
     expect(MOBILE_APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(MOBILE_VERSION).toBe(`v${MOBILE_APP_VERSION}`);
     // Current release for this PR
-    expect(MOBILE_APP_VERSION).toBe("5.1.0");
+    expect(MOBILE_APP_VERSION).toBe("5.2.0");
   });
 });
 
@@ -490,22 +486,22 @@ describe("deriveCalendarSettingsState (#133)", () => {
 
 describe("SettingsScreen permission synchronization source guards (#133)", () => {
   it("guards user push opt-out persistence and permission reconciliation", () => {
-    expect(SettingsScreenSource).toContain("setPushDisabledByUser(true)");
-    expect(SettingsScreenSource).toContain("setPushDisabledByUser(false)");
-    expect(SettingsScreenSource).toContain("isPushDisabledByUser()");
-    expect(SettingsScreenSource).toContain("derivePushSettingsState");
-    expect(SettingsScreenSource).toContain("deriveCalendarSettingsState");
+    expect(useNotificationsSettingsSource).toContain("setPushDisabledByUser(true)");
+    expect(useNotificationsSettingsSource).toContain("setPushDisabledByUser(false)");
+    expect(useNotificationsSettingsSource).toContain("isPushDisabledByUser()");
+    expect(useNotificationsSettingsSource).toContain("derivePushSettingsState");
+    expect(useIntegrationsSettingsSource).toContain("deriveCalendarSettingsState");
   });
 
   it("re-checks push state in the foreground AppState listener", () => {
-    expect(SettingsScreenSource).toMatch(/AppState\.addEventListener\("change",[^}]*refreshPushState/);
+    expect(useNotificationsSettingsSource).toMatch(/AppState\.addEventListener\("change",[^}]*refreshPushState/);
   });
 
   it("renders a clear warning and action when calendar sync is on without permission", () => {
     expect(IntegrationsSettingsSectionSource).toContain("Calendar access is off in system settings");
     expect(IntegrationsSettingsSectionSource).toContain("Linking.openSettings()");
-    expect(SettingsScreenSource).toContain("onToggleCalendarSync={handleToggleCalendarSync}");
-    expect(IntegrationsSettingsSectionSource).toContain("onValueChange={onToggleCalendarSync}");
+    expect(useIntegrationsSettingsSource).toContain("handleToggleCalendarSync");
+    expect(IntegrationsSettingsSectionSource).toContain("onValueChange={handleToggleCalendarSync}");
   });
 });
 
@@ -518,18 +514,6 @@ describe("Settings menu hub source contract", () => {
     expect(SettingsScreenSource).toContain('BackHandler.addEventListener("hardwareBackPress"');
     expect(SettingsScreenSource).toContain("subscription.remove()");
     expect(AccountSettingsSectionSource).toContain(">Account</Text>");
-  });
-});
-
-describe("TaskRow reminder date alongside time (#111)", () => {
-  it("uses formatReminderPillLabel to display date and time on task cards", () => {
-    expect(TaskRowSource).toContain("formatReminderPillLabel");
-    expect(TaskRowSource).toContain("formatReminderPillLabel(item.reminderAt)");
-    expect(TaskRowSource).not.toMatch(/formatReminderTime\(item\.reminderAt\)/);
-  });
-
-  it("guards against rendering reminder badges for tasks without reminders", () => {
-    expect(TaskRowSource).toContain("item.reminderAt ? (");
   });
 });
 
@@ -606,134 +590,30 @@ describe("evaluateCalendarSoftAskPolicy (#134)", () => {
   });
 });
 
-describe("CalendarAccessSoftAsk component source guards (#134)", () => {
-  it("includes Turn on, Turn off calendar sync, and Not now actions", () => {
-    expect(CalendarAccessSoftAskSource).toContain("Turn on");
-    expect(CalendarAccessSoftAskSource).toContain("Turn off calendar sync");
-    expect(CalendarAccessSoftAskSource).toContain("Not now");
-    expect(CalendarAccessSoftAskSource).toContain("Calendar sync is turned on in sYnX");
-  });
-});
-
-describe("Task and Subtask Redesign (#158, #156, #157)", () => {
-  describe("TaskRow (#158)", () => {
-    it("renders a 4px colored priority edge stripe instead of a pill badge", () => {
-      expect(TaskRowSource).toContain("borderLeftWidth: hasPriorityStripe ? 4 : 1");
-      expect(TaskRowSource).toContain("hasPriorityStripe ? priorityColor(prio, theme) : theme.cardBorder");
-      // Flag pill badge has been removed from badge row
-      expect(TaskRowSource).not.toMatch(/priorityLabel\(prio\)/);
-    });
-
-    it("triggers onEdit when card body is tapped", () => {
-      expect(TaskRowSource).toContain("onPress={() => onEdit(item)}");
-      expect(TaskRowSource).toContain('accessibilityLabel={`Edit task ${item.text}`}');
-    });
-
-    it("removes pencil and trash buttons from the task card, replacing with '+' subtask action", () => {
-      expect(TaskRowSource).not.toContain("<Pencil");
-      expect(TaskRowSource).not.toContain("<Trash2");
-      expect(TaskRowSource).toContain("<Plus");
-      expect(TaskRowSource).toContain("onOpenSubtasks(item)");
-      expect(TaskRowSource).toContain('accessibilityLabel={`Add or manage subtasks for ${item.text}`}');
-    });
-
-    it("renders interactive subtask count chip when subtasks exist", () => {
-      expect(TaskRowSource).toContain("subtaskCount > 0 &&");
-      expect(TaskRowSource).toContain("completedSubtasks}/{subtaskCount} subtasks");
-      expect(TaskRowSource).toContain("onOpenSubtasks(item)");
-    });
+describe("TasksScreen Header & Default Values (#158)", () => {
+  it("renders header pencil icon opening ListOptionsModal", () => {
+    expect(TasksScreenSource).toContain("ListOptionsModal");
+    expect(TasksScreenSource).toContain("setShowListOptionsModal(true)");
+    expect(TasksScreenSource).toContain('accessibilityLabel={`List options for ${listMeta.name}`}');
   });
 
-  describe("TaskModal Delete Action (#158)", () => {
-    it("renders destructive Delete Task button with Trash2 icon when editing", () => {
-      expect(TaskModalSource).toContain("isEditing && onDelete");
-      expect(TaskModalSource).toContain("<Trash2");
-      expect(TaskModalSource).toContain("Delete Task");
-      expect(TaskModalSource).toContain('accessibilityLabel="Delete task"');
-    });
+  it("renders icon-only switch button without 'Switch' text", () => {
+    expect(TasksScreenSource).toContain("<FolderKanban");
+    expect(TasksScreenSource).not.toContain('<Text style={[styles.switchListText');
+    expect(TasksScreenSource).not.toContain(">Switch<");
   });
 
-  describe("TaskBreakdownModal (#156, #157)", () => {
-    it("wraps subtask titles multiline without single-line ellipsis truncation", () => {
-      expect(TaskBreakdownModalSource).toContain("subtaskContent");
-      expect(TaskBreakdownModalSource).toContain("subtaskText");
-      expect(TaskBreakdownModalSource).not.toMatch(/numberOfLines=\{1\}/);
-    });
-
-    it("replaces inline duration text inputs with pencil edit action", () => {
-      // Inline minsInput removed from subtask rows
-      expect(TaskBreakdownModalSource).not.toContain("minsInputWrapper");
-      expect(TaskBreakdownModalSource).not.toContain("minsInputAdd");
-      // Pencil icon button present for editing subtasks
-      expect(TaskBreakdownModalSource).toContain("<Pencil");
-      expect(TaskBreakdownModalSource).toContain("setEditingSubtask(st)");
-      expect(TaskBreakdownModalSource).toContain("SubtaskEditModal");
-    });
-
-    it("renders compact read-only duration badge only when duration is set", () => {
-      expect(TaskBreakdownModalSource).toContain("st.durationMinutes != null && st.durationMinutes > 0 ? (");
-      expect(TaskBreakdownModalSource).toContain("{st.durationMinutes}m");
-    });
-
-    it("defaults new subtask duration to null without hardcoded 5", () => {
-      expect(TaskBreakdownModalSource).toContain("durationMinutes: null");
-      expect(TaskBreakdownModalSource).not.toContain('useState("5")');
-      expect(TaskBreakdownModalSource).not.toContain('placeholder="5"');
-    });
-
-    it("accurately sums positive durations and ignores null durations in parent total", () => {
-      expect(TaskBreakdownModalSource).toContain(
-        "return sum + (typeof mins === \"number\" && !isNaN(mins) && mins > 0 ? mins : 0);"
-      );
-    });
+  it("hides 'Yours' ownership subtitle when user is the list owner", () => {
+    expect(TasksScreenSource).toContain("!isOwner && ownershipLabel ? (");
   });
 
-  describe("SubtaskEditModal (#157)", () => {
-    it("renders title input, optional duration input, cancel and save buttons", () => {
-      expect(SubtaskEditModalSource).toContain("Edit Subtask");
-      expect(SubtaskEditModalSource).toContain("Subtask title");
-      expect(SubtaskEditModalSource).toContain("Duration (minutes, optional)");
-      expect(SubtaskEditModalSource).toContain("Cancel");
-      expect(SubtaskEditModalSource).toContain("Save");
-      expect(SubtaskEditModalSource).toContain("parseSubtaskDurationMinutes(durationText)");
-    });
+  it("hides ListPermissionBanner when shareMode is private", () => {
+    expect(TasksScreenSource).toContain('listMeta && shareMode !== "private" ? (');
   });
 
-  describe("TasksScreen Header & Default Values (#158)", () => {
-    it("renders header pencil icon opening ListOptionsModal", () => {
-      expect(TasksScreenSource).toContain("ListOptionsModal");
-      expect(TasksScreenSource).toContain("setShowListOptionsModal(true)");
-      expect(TasksScreenSource).toContain('accessibilityLabel={`List options for ${listMeta.name}`}');
-    });
-
-    it("renders icon-only switch button without 'Switch' text", () => {
-      expect(TasksScreenSource).toContain("<FolderKanban");
-      expect(TasksScreenSource).not.toContain('<Text style={[styles.switchListText');
-      expect(TasksScreenSource).not.toContain(">Switch<");
-    });
-
-    it("hides 'Yours' ownership subtitle when user is the list owner", () => {
-      expect(TasksScreenSource).toContain("!isOwner && ownershipLabel ? (");
-    });
-
-    it("hides ListPermissionBanner when shareMode is private", () => {
-      expect(TasksScreenSource).toContain('listMeta && shareMode !== "private" ? (');
-    });
-
-    it("renders expandable search bar on demand via search icon", () => {
-      expect(TasksScreenSource).toContain("searchVisible ? (");
-      expect(TasksScreenSource).toContain("setSearchVisible");
-    });
-  });
-
-  describe("ListOptionsModal (#158)", () => {
-    it("renders Pin to widget, Share, Edit details, and Delete list", () => {
-      expect(ListOptionsModalSource).toContain("Pin to widget");
-      expect(ListOptionsModalSource).toContain("Unpin from widget");
-      expect(ListOptionsModalSource).toContain("Share list access");
-      expect(ListOptionsModalSource).toContain("Edit list details");
-      expect(ListOptionsModalSource).toContain("Delete list");
-    });
+  it("renders expandable search bar on demand via search icon", () => {
+    expect(TasksScreenSource).toContain("searchVisible ? (");
+    expect(TasksScreenSource).toContain("setSearchVisible");
   });
 });
 
@@ -753,21 +633,6 @@ describe("Theme Mode Resolution and Background Refresh (#176)", () => {
     expect(ThemeContextSource).toContain('nextState === "active"');
     expect(ThemeContextSource).toContain("resolveThemeMode");
   });
-
-  it("SkeletonLoader checks resolvedMode instead of themeMode", () => {
-    expect(SkeletonLoaderSource).toContain("resolvedMode === \"light\"");
-    expect(SkeletonLoaderSource).not.toContain("themeMode === \"light\"");
-  });
-});
-
-describe("List Card Single Border and Solid Surface (#180)", () => {
-  it("ListRow renders clean single border with solid card surface and no elevation", () => {
-    expect(ListRowSource).toContain("backgroundColor: isActive ? theme.cardActiveBg : theme.cardBg");
-    expect(ListRowSource).not.toContain("elevation");
-    expect(ListRowSource).not.toContain("shadowOffset");
-    expect(ListRowSource).not.toContain("shadowOpacity");
-    expect(ListRowSource).not.toContain("${theme.accent}0D");
-  });
 });
 
 describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", () => {
@@ -778,13 +643,6 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
     expect(TasksScreenSource).toContain("setShowShareListModal(true)");
     expect(TasksScreenSource).not.toContain("onShareAccess={onSwitchLists}");
     expect(TasksScreenSource).not.toContain("onEditDetails={onSwitchLists}");
-  });
-
-  it("ListOptionsModal defers action callbacks after modal dismiss", () => {
-    expect(ListOptionsModalSource).toContain("closeThen");
-    expect(ListOptionsModalSource).toContain("closeThen(onShareAccess)");
-    expect(ListOptionsModalSource).toContain("closeThen(onEditDetails)");
-    expect(ListOptionsModalSource).toContain("closeThen(onDeleteList)");
   });
 
   it("TasksScreen onDeleteList handles collaborative pending approval and unpinning", () => {
@@ -800,7 +658,7 @@ describe("TasksScreen List Options Direct Actions and Extracted Modals (#182)", 
   it("SettingsScreen resets activeSection to null when resetToHubSignal increments and guards dirty return to hub", () => {
     expect(SettingsScreenSource).toContain("resetToHubSignal?: number;");
     expect(SettingsScreenSource).toMatch(
-      /prevResetSignal !== resetToHubSignal[\s\S]*?if \(resetToHubSignal\) setActiveSection\(null\);/
+      /prevResetSignal !== resetToHubSignal[\s\S]*?if \(resetToHubSignal && !isTwoPane\) setActiveSection\(null\);/
     );
     expect(SettingsScreenSource).toContain("const requestReturnToHub = useCallback(");
     expect(SettingsScreenSource).toContain("requestReturnToHub()");

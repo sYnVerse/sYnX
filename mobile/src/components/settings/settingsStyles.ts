@@ -7,6 +7,20 @@ export const settingsStyles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
+  twoPaneContainer: {
+    flex: 1,
+    flexDirection: "row",
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  twoPaneSidebar: {
+    flexGrow: 0,
+    flexShrink: 0,
+    borderRightWidth: 1,
+  },
+  twoPaneDetail: {
+    flex: 1,
+  },
   subHeader: {
     flexDirection: "row",
     alignItems: "center",

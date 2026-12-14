@@ -4,7 +4,9 @@ import { addUserInteractionListener } from 'expo-widgets';
 import currentListWidget, { initialSnapshot as initialCurrentSnapshot } from '../widgets/CurrentListWidget';
 import pinnedListWidget, { initialSnapshot as initialPinnedSnapshot } from '../widgets/PinnedListWidget';
 import listProgressWidget, { initialProgressSnapshot } from '../widgets/ListProgressWidget';
+import agendaWidget, { initialAgendaSnapshot } from '../widgets/AgendaWidget';
 import {
+  getAgendaIncludeSharedLists,
   getLastActiveListId,
   getPinnedWidgetConfig,
   getPinnedWidgetConfigState,
@@ -13,6 +15,7 @@ import {
 } from './widgetPreferences';
 import {
   WIDGET_UNDO_WINDOW_MS,
+  buildAgendaWidgetSnapshot,
   buildListWidgetSnapshot,
   buildUpNextWidgetSnapshot,
   buildProgressWidgetSnapshot,
@@ -21,10 +24,13 @@ import {
   reconcileWidgetPendingOps,
   toNativeWidgetProps,
   removeHandledWidgetOps,
+  mergePendingOpsIntoAgendaSnapshot,
   mergePendingOpsIntoSnapshot,
   applyReplayedWidgetOpsToTodos,
   resolveTaskSortMode,
   fromWidgetPendingOp,
+  type AgendaListEntry,
+  type AgendaWidgetSnapshot,
   type ListWidgetSnapshot,
   type OutboxReplayOutcome,
   type TaskSortMode,
@@ -48,6 +54,7 @@ let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let undoExpiryTimer: ReturnType<typeof setTimeout> | null = null;
 
 type ListWidgetHandle = typeof currentListWidget;
+type InteractiveWidgetHandle = ListWidgetHandle | typeof agendaWidget;
 
 export interface WidgetSyncOptions {
   /** Flush pending check-offs immediately instead of keeping them in place for the undo window. */
@@ -66,6 +73,7 @@ export function resetWidgetsLoggedOut(): void {
     currentListWidget.updateSnapshot(toNativeWidgetProps(initialCurrentSnapshot));
     pinnedListWidget.updateSnapshot(toNativeWidgetProps(initialPinnedSnapshot));
     listProgressWidget.updateSnapshot(toNativeWidgetProps(initialProgressSnapshot));
+    agendaWidget.updateSnapshot(toNativeWidgetProps(initialAgendaSnapshot));
   } catch (e) {
     console.warn('[widgetSync] Error resetting widgets to logged-out state:', e);
   }
@@ -74,7 +82,7 @@ export function resetWidgetsLoggedOut(): void {
 // Number of in-flight startup waits for native widget snapshots to become readable.
 let awaitingNativeSnapshotCount = 0;
 
-function readWidgetSnapshot(widget: ListWidgetHandle): Record<string, any> | null {
+function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, any> | null {
   if (Platform.OS !== 'android') return null;
   try {
     return (widget.getSnapshot?.() as Record<string, any> | null) ?? null;
@@ -110,6 +118,28 @@ function writeListWidgetSnapshot(
   widget.updateSnapshot(toNativeWidgetProps(merged));
 }
 
+function writeAgendaWidgetSnapshot(
+  snapshot: AgendaWidgetSnapshot,
+  options?: WidgetSyncOptions
+): void {
+  if (options?.isAccountSwitch) {
+    agendaWidget.updateSnapshot(toNativeWidgetProps(snapshot));
+    return;
+  }
+  const prevSnap = readWidgetSnapshot(agendaWidget);
+  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshotCount > 0) {
+    console.warn("[widgetSync] Skipping agenda widget write; native snapshot unreadable");
+    return;
+  }
+  const queued = extractReplayableWidgetOps(prevSnap);
+  const merged = mergePendingOpsIntoAgendaSnapshot(snapshot, queued, {
+    previousSnapshot: prevSnap as Partial<AgendaWidgetSnapshot> | null,
+    now: options?.now,
+    undoWindowMs: options?.flushPendingUndo ? 0 : WIDGET_UNDO_WINDOW_MS,
+  });
+  agendaWidget.updateSnapshot(toNativeWidgetProps(merged));
+}
+
 function getLatestPendingCompletedAt(tasks: unknown): number | null {
   if (!Array.isArray(tasks)) return null;
   let latest: number | null = null;
@@ -125,7 +155,8 @@ function getLatestPendingCompletedAt(tasks: unknown): number | null {
 function hasActivePendingWidgetTasks(): boolean {
   return (
     getLatestPendingCompletedAt(readWidgetSnapshot(currentListWidget)?.tasks) !== null ||
-    getLatestPendingCompletedAt(readWidgetSnapshot(pinnedListWidget)?.tasks) !== null
+    getLatestPendingCompletedAt(readWidgetSnapshot(pinnedListWidget)?.tasks) !== null ||
+    getLatestPendingCompletedAt(readWidgetSnapshot(agendaWidget)?.tasks) !== null
   );
 }
 
@@ -135,7 +166,7 @@ function hasActivePendingWidgetTasks(): boolean {
  * place until the ~10-second undo window ends (or is flushed on app open).
  */
 function clearHandledWidgetOps(
-  widget: ListWidgetHandle,
+  widget: InteractiveWidgetHandle,
   handled: WidgetPendingOp[],
   options?: WidgetSyncOptions & { restoreOpenSubtasksIds?: Set<string> }
 ): void {
@@ -219,6 +250,7 @@ export async function drainAndReplayPendingWidgetOps(
       const allOps = [
         ...extractReplayableWidgetOps(readWidgetSnapshot(currentListWidget)),
         ...extractReplayableWidgetOps(readWidgetSnapshot(pinnedListWidget)),
+        ...extractReplayableWidgetOps(readWidgetSnapshot(agendaWidget)),
       ];
       if (allOps.length === 0) continue;
 
@@ -283,6 +315,10 @@ export async function drainAndReplayPendingWidgetOps(
         restoreOpenSubtasksIds,
       });
       clearHandledWidgetOps(pinnedListWidget, handled, {
+        ...options,
+        restoreOpenSubtasksIds,
+      });
+      clearHandledWidgetOps(agendaWidget, handled, {
         ...options,
         restoreOpenSubtasksIds,
       });
@@ -561,6 +597,61 @@ export async function syncPinnedList(
 }
 
 /**
+ * Syncs today's agenda (overdue + due-today incomplete tasks across active lists)
+ * to AgendaWidget.
+ */
+export async function syncAgendaWidget(
+  queryClient?: QueryClient,
+  options?: WidgetSyncOptions,
+  userId?: string | null
+): Promise<void> {
+  try {
+    const token = await secureSessionStore.getAccessToken();
+    if (!token) {
+      agendaWidget.updateSnapshot(toNativeWidgetProps(initialAgendaSnapshot));
+      return;
+    }
+
+    const accountId = userId === undefined ? await getActiveAccountId() : userId;
+    const includeSharedLists = await getAgendaIncludeSharedLists(accountId ?? undefined);
+
+    let lists =
+      queryClient?.getQueryData<TodoList[]>(['lists', 'all']) ??
+      queryClient?.getQueryData<TodoList[]>(['lists']);
+
+    if (!lists) {
+      try {
+        const res = await apiClient.get('/api/v1/lists');
+        lists = (res.data?.lists || []) as TodoList[];
+      } catch (err: any) {
+        console.warn('[widgetSync] Failed to fetch lists for agenda widget:', err?.message);
+        return;
+      }
+    }
+
+    const activeLists = lists.filter(
+      (l) => !l.isArchived && (includeSharedLists || l.isOwner !== false)
+    );
+
+    const entries: AgendaListEntry[] = await Promise.all(
+      activeLists.map(async (list) => ({
+        list,
+        todos: await resolveListTodos(list.id, queryClient),
+      }))
+    );
+
+    const snapshot = buildAgendaWidgetSnapshot(entries, {
+      includeSharedLists,
+      now: options?.now,
+      isLoggedIn: true,
+    });
+    writeAgendaWidgetSnapshot(snapshot, options);
+  } catch (e) {
+    console.warn('[widgetSync] Error syncing agenda widget:', e);
+  }
+}
+
+/**
  * Syncs both active and pinned widgets immediately.
  */
 export async function syncAllWidgets(
@@ -608,6 +699,7 @@ export async function syncAllWidgets(
     await Promise.allSettled([
       syncActiveList(undefined, undefined, undefined, queryClient, options),
       pinnedSync,
+      syncAgendaWidget(queryClient, options, accountId),
     ]);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);
@@ -650,7 +742,8 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
         for (let attempt = 0; attempt < 5; attempt++) {
           const pinned = readWidgetSnapshot(pinnedListWidget);
           const current = readWidgetSnapshot(currentListWidget);
-          if (pinned != null && current != null) break;
+          const agenda = readWidgetSnapshot(agendaWidget);
+          if (pinned != null && current != null && agenda != null) break;
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
       } finally {

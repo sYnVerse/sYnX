@@ -1,13 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import TaskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
-import SubtaskEditModalSource from "../mobile/src/components/SubtaskEditModal.tsx?raw";
-import EditListModalSource from "../mobile/src/components/EditListModal.tsx?raw";
-import ShareListModalSource from "../mobile/src/components/ShareListModal.tsx?raw";
-import TaskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
-import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import TasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import CalendarScreenSource from "../mobile/src/screens/CalendarScreen.tsx?raw";
+import { findFirst, collectText } from "./helpers/jsxTree";
 
 const harness = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -21,6 +16,7 @@ const harness = vi.hoisted(() => {
   let hookIdx = 0;
   let pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
+  let currentTree: any = null;
 
   const isSameDeps = (a?: any[], b?: any[]) => {
     if (!a || !b || a.length !== b.length) return false;
@@ -215,19 +211,20 @@ const harness = vi.hoisted(() => {
         hookIdx = prevIdx;
       }
       return {
-        kind: "component",
-        name: compName,
-        props: node.props,
-        child: renderNode(out, compPath, nextMounted),
+        type: node.type,
+        props: { ...(node.props || {}), children: renderNode(out, compPath, nextMounted) },
+        key: node.key ?? null,
       };
     }
 
     const hostName = typeof node.type === "string" ? node.type : "Host";
     return {
-      kind: "host",
       type: hostName,
-      props: node.props || {},
-      children: renderNode(node.props?.children, `${path}/${hostName}`, nextMounted),
+      props: {
+        ...(node.props || {}),
+        children: renderNode(node.props?.children, `${path}/${hostName}`, nextMounted),
+      },
+      key: node.key ?? null,
     };
   }
 
@@ -274,7 +271,7 @@ const harness = vi.hoisted(() => {
         do {
           rerenderQueued = false;
           const nextMounted = new Set<string>();
-          renderNode(elementFactory(), "root", nextMounted);
+          currentTree = renderNode(elementFactory(), "root", nextMounted);
           unmountMissing(nextMounted);
           flushEffects();
         } while (rerenderQueued);
@@ -297,16 +294,66 @@ const harness = vi.hoisted(() => {
     mountedPaths.clear();
     pendingEffects = [];
     rootRenderFn = null;
+    currentTree = null;
   }
 
-  return { reactMock, jsxRuntimeMock, mount, resetTree };
+  return { reactMock, jsxRuntimeMock, mount, resetTree, getTree: () => currentTree };
 });
 
 const mocks = vi.hoisted(() => {
+  class AnimatedValue {
+    value: number;
+    constructor(val: number) {
+      this.value = val;
+    }
+    setValue(val: number) {
+      this.value = val;
+    }
+  }
+
   return {
     reactNative: {
+      View: "View",
+      Text: "Text",
+      TextInput: "TextInput",
+      TouchableOpacity: "TouchableOpacity",
+      ScrollView: "ScrollView",
+      Modal: "Modal",
+      KeyboardAvoidingView: "KeyboardAvoidingView",
+      ActivityIndicator: "ActivityIndicator",
       Platform: { OS: "android" },
       Alert: { alert: vi.fn() },
+      Share: { share: vi.fn(async () => ({ action: "sharedAction" })) },
+      Keyboard: { dismiss: vi.fn() },
+      Animated: {
+        Value: AnimatedValue,
+        View: "AnimatedView",
+        timing: () => ({ start: (cb?: () => void) => cb?.() }),
+        spring: () => ({ start: (cb?: () => void) => cb?.() }),
+      },
+      PanResponder: {
+        create: () => ({ panHandlers: {} }),
+      },
+      StyleSheet: {
+        create: <T>(styles: T) => styles,
+      },
+    },
+    theme: {
+      bg: "#0F172A",
+      surface: "#1E293B",
+      cardBg: "#1E293B",
+      cardBorder: "#334155",
+      inputBg: "#0F172A",
+      inputBorder: "#334155",
+      inputPlaceholder: "#64748B",
+      textPrimary: "#F8FAFC",
+      textSecondary: "#CBD5E1",
+      textMuted: "#94A3B8",
+      accent: "#6366F1",
+      accentLight: "rgba(99, 102, 241, 0.15)",
+      onAccent: "#FFFFFF",
+      danger: "#EF4444",
+      success: "#22C55E",
     },
     haptics: {
       impactAsync: vi.fn(async () => {}),
@@ -342,6 +389,15 @@ vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock
 vi.mock("react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
+}));
 vi.mock("expo-haptics", () => mocks.haptics);
 vi.mock("../node_modules/expo-haptics", () => mocks.haptics);
 vi.mock("../node_modules/expo-haptics/build/Haptics.js", () => mocks.haptics);
@@ -350,7 +406,52 @@ vi.mock("../mobile/src/api/client", () => ({
 }));
 vi.mock("../mobile/src/services/calendar", () => mocks.calendar);
 vi.mock("../mobile/src/context/ThemeContext", () => ({
-  useTheme: () => ({ hapticsEnabled: true }),
+  useTheme: () => ({ hapticsEnabled: true, theme: mocks.theme }),
+}));
+vi.mock("lucide-react-native", () => ({
+  Check: "Check",
+  Clock: "Clock",
+  ListTree: "ListTree",
+  Play: "Play",
+  Repeat: "Repeat",
+  Bell: "Bell",
+  Plus: "Plus",
+  Minus: "Minus",
+  Pencil: "Pencil",
+  GripVertical: "GripVertical",
+  CalendarClock: "CalendarClock",
+  Trash2: "Trash2",
+  X: "X",
+  Lock: "Lock",
+  Eye: "Eye",
+  Users: "Users",
+  Copy: "Copy",
+}));
+vi.mock("@expo/ui/community/datetime-picker", () => ({
+  DateTimePicker: "DateTimePicker",
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../mobile/src/context/PushPromptContext", () => ({
+  usePushPrompt: () => ({ maybeAskOnReminder: vi.fn(async () => {}) }),
+}));
+vi.mock("../mobile/src/hooks/useQuickAddPreferences", () => ({
+  useQuickAddPreferences: () => false,
+}));
+vi.mock("../mobile/src/hooks/useTaskSortPreferences", () => ({
+  useTaskSortPreferences: () => ({ appDefault: "manual", overrides: {} }),
+}));
+vi.mock("../mobile/src/services/taskSortPreferences", () => ({
+  setListTaskSortOverride: vi.fn(async () => {}),
+  TASK_SORT_OPTIONS: [{ value: "manual", label: "Manual" }],
+}));
+vi.mock("../mobile/src/utils/confirmDiscard", () => ({
+  confirmDiscardIfNeeded: vi.fn((_dirty: boolean, onDiscard: () => void) => onDiscard()),
+}));
+vi.mock("../mobile/src/components/MobileModal", () => ({
+  MobileModal: ({ visible, children }: { visible: boolean; children?: unknown }) =>
+    visible ? children : null,
 }));
 vi.mock("../mobile/src/context/ToastContext", () => ({
   useToast: () => ({
@@ -371,6 +472,12 @@ import { useSubtaskMutations } from "../mobile/src/hooks/useSubtaskMutations";
 import { useListMutations, type UseListMutationsOptions } from "../mobile/src/hooks/useListMutations";
 import { isTempTodoId } from "../mobile/src/utils/optimisticIds";
 import { getSharedNameNotice, type TodoItem, type TodoList } from "../shared";
+import { TaskModal } from "../mobile/src/components/TaskModal";
+import { SubtaskEditModal } from "../mobile/src/components/SubtaskEditModal";
+import { EditListModal } from "../mobile/src/components/EditListModal";
+import { ShareListModal } from "../mobile/src/components/ShareListModal";
+import { TaskRow } from "../mobile/src/components/TaskRow";
+import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -1189,26 +1296,282 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
     });
   });
 
-  describe("source wiring guards (#303)", () => {
-    it("closes TaskModal, SubtaskEditModal, and EditListModal synchronously without waiting on network", () => {
-      expect(TaskModalSource).toContain('typeof (result as Promise<void>).then === "function"');
-      expect(SubtaskEditModalSource).toContain('typeof (result as Promise<void>).then === "function"');
-      expect(EditListModalSource).toContain("updateListMutation.mutate(");
-      expect(EditListModalSource).not.toContain("disabled={!editName.trim() || updateListMutation.isPending}");
-      expect(ShareListModalSource).toContain("useListMutations");
-      expect(ShareListModalSource).toContain("notifySharedName: makingPublic");
-      expect(ShareListModalSource).not.toContain("disabled={shareModeMutation.isPending}");
+  describe("leaf component non-blocking save & optimistic UI (#303)", () => {
+    it("closes TaskModal and SubtaskEditModal synchronously when onSave is synchronous (fire-and-close), and waits when onSave returns a Promise", async () => {
+      const syncSave = vi.fn();
+      const onCloseTask = vi.fn();
+
+      harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(TaskModal, {
+            visible: true,
+            initialText: "Buy milk",
+            onClose: onCloseTask,
+            onSave: syncSave,
+          })
+        )
+      );
+      const saveTaskBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save Task")
+      );
+      expect(saveTaskBtn).not.toBeNull();
+      (saveTaskBtn!.props.onPress as () => void)();
+      expect(syncSave).toHaveBeenCalledTimes(1);
+      expect(onCloseTask).toHaveBeenCalledTimes(1);
+
+      // Async onSave: modal stays open while pending, then closes once resolved
+      harness.resetTree();
+      const asyncTaskDeferred = createDeferred<void>();
+      const asyncTaskSave = vi.fn(() => asyncTaskDeferred.promise);
+      const onCloseTaskAsync = vi.fn();
+      harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(TaskModal, {
+            visible: true,
+            initialText: "Buy milk async",
+            onClose: onCloseTaskAsync,
+            onSave: asyncTaskSave,
+          })
+        )
+      );
+      const saveTaskAsyncBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save Task")
+      );
+      expect(saveTaskAsyncBtn).not.toBeNull();
+      (saveTaskAsyncBtn!.props.onPress as () => void)();
+      expect(asyncTaskSave).toHaveBeenCalledTimes(1);
+      expect(onCloseTaskAsync).not.toHaveBeenCalled();
+      asyncTaskDeferred.resolve();
+      await flushAsync();
+      expect(onCloseTaskAsync).toHaveBeenCalledTimes(1);
+
+      harness.resetTree();
+      const syncSubtaskSave = vi.fn();
+      const onCloseSubtask = vi.fn();
+      harness.mount(() =>
+        harness.reactMock.createElement(SubtaskEditModal, {
+          visible: true,
+          subtask: { id: "st-1", text: "Check aisle 4", durationMinutes: null },
+          onClose: onCloseSubtask,
+          onSave: syncSubtaskSave,
+        })
+      );
+      const saveSubtaskBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+      );
+      expect(saveSubtaskBtn).not.toBeNull();
+      (saveSubtaskBtn!.props.onPress as () => void)();
+      expect(syncSubtaskSave).toHaveBeenCalledTimes(1);
+      expect(onCloseSubtask).toHaveBeenCalledTimes(1);
+
+      // Async onSave for SubtaskEditModal: stays open while pending, closes on resolve
+      harness.resetTree();
+      const asyncSubtaskDeferred = createDeferred<void>();
+      const asyncSubtaskSave = vi.fn(() => asyncSubtaskDeferred.promise);
+      const onCloseSubtaskAsync = vi.fn();
+      harness.mount(() =>
+        harness.reactMock.createElement(SubtaskEditModal, {
+          visible: true,
+          subtask: { id: "st-2", text: "Check aisle 5", durationMinutes: null },
+          onClose: onCloseSubtaskAsync,
+          onSave: asyncSubtaskSave,
+        })
+      );
+      const saveSubtaskAsyncBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+      );
+      expect(saveSubtaskAsyncBtn).not.toBeNull();
+      (saveSubtaskAsyncBtn!.props.onPress as () => void)();
+      expect(asyncSubtaskSave).toHaveBeenCalledTimes(1);
+      expect(onCloseSubtaskAsync).not.toHaveBeenCalled();
+      asyncSubtaskDeferred.resolve();
+      await flushAsync();
+      expect(onCloseSubtaskAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it("triggers optimistic list mutations without disabling buttons in EditListModal and ShareListModal", async () => {
+      const deferredUpdate = createDeferred<{ data: { list: TodoList } }>();
+      mocks.apiClient.put.mockImplementationOnce(() => deferredUpdate.promise);
+      const onCloseEdit = vi.fn();
+
+      harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(EditListModal, {
+            visible: true,
+            list: baseList,
+            onClose: onCloseEdit,
+          })
+        )
+      );
+
+      const saveListBtn = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+      );
+      expect(saveListBtn).not.toBeNull();
+      expect(saveListBtn!.props.disabled).toBeFalsy();
+      (saveListBtn!.props.onPress as () => void)();
+      expect(onCloseEdit).toHaveBeenCalledTimes(1);
+      await flushAsync();
+      const saveListBtnWhilePending = findFirst(
+        harness.getTree(),
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+      );
+      expect(saveListBtnWhilePending).not.toBeNull();
+      expect(saveListBtnWhilePending!.props.disabled).toBeFalsy();
+      expect(mocks.apiClient.put).toHaveBeenCalledWith(
+        "/api/v1/lists/list-1",
+        expect.objectContaining({ name: "Personal" })
+      );
+
+      harness.resetTree();
+      const deferredShare = createDeferred<{ data: { list: TodoList } }>();
+      mocks.apiClient.put.mockImplementationOnce(() => deferredShare.promise);
+      harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(ShareListModal, {
+            visible: true,
+            list: baseList,
+            onClose: vi.fn(),
+          })
+        )
+      );
+
+      const viewOnlyRadio = findFirst(
+        harness.getTree(),
+        (el) =>
+          el.type === "TouchableOpacity" &&
+          el.props.accessibilityRole === "radio" &&
+          collectText(el).includes("View-Only")
+      );
+      expect(viewOnlyRadio).not.toBeNull();
+      expect(viewOnlyRadio!.props.disabled).toBeFalsy();
+      (viewOnlyRadio!.props.onPress as () => void)();
+      await flushAsync();
+      const viewOnlyRadioWhilePending = findFirst(
+        harness.getTree(),
+        (el) =>
+          el.type === "TouchableOpacity" &&
+          el.props.accessibilityRole === "radio" &&
+          collectText(el).includes("View-Only")
+      );
+      expect(viewOnlyRadioWhilePending).not.toBeNull();
+      expect(viewOnlyRadioWhilePending!.props.disabled).toBeFalsy();
+      expect(mocks.apiClient.put).toHaveBeenCalledWith("/api/v1/lists/list-1/share-mode", {
+        shareMode: "public_read",
+      });
+
+      deferredShare.resolve({ data: { list: { ...baseList, shareMode: "public_read" } } });
+      await flushAsync();
+      expect(mocks.showSuccess).toHaveBeenCalledWith(getSharedNameNotice("public_read"));
+    });
+
+    it("disables interactive controls on optimistic temp-ID items in TaskRow and TaskBreakdownModal", () => {
+      const tempTodo: TodoItem = {
+        id: "temp_todo-1",
+        listId: "list-1",
+        text: "Optimistic task",
+        completed: false,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        createdAt: 1000,
+      };
+
+      harness.mount(() =>
+        harness.reactMock.createElement(TaskRow, {
+          item: tempTodo,
+          canEdit: true,
+          isOwner: true,
+          isPending: false,
+          onToggleCompleted: vi.fn(),
+          onEdit: vi.fn(),
+          onOpenSubtasks: vi.fn(),
+        })
+      );
+
+      const taskCheckbox = findFirst(
+        harness.getTree(),
+        (el) =>
+          el.type === "TouchableOpacity" &&
+          el.props.accessibilityLabel === "Mark Optimistic task complete"
+      );
+      expect(taskCheckbox).not.toBeNull();
+      expect(taskCheckbox!.props.disabled).toBe(true);
+
+      harness.resetTree();
+      const parentTask: TodoItem = {
+        id: "task-1",
+        listId: "list-breakdown",
+        text: "Parent task",
+        completed: false,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        createdAt: 1000,
+        subtasks: [
+          {
+            id: "temp_subtask-1",
+            listId: "list-breakdown",
+            parentId: "task-1",
+            text: "Temp subtask",
+            completed: false,
+            priority: "none",
+            reminderSent: false,
+            recurrence: "none",
+            createdAt: 1000,
+          },
+        ],
+      };
+      queryClient.setQueryData<TodoItem[]>(["todos", "list-breakdown"], [
+        parentTask,
+        ...(parentTask.subtasks || []),
+      ]);
+
+      harness.mount(() =>
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(TaskBreakdownModal, {
+            visible: true,
+            task: parentTask,
+            canEdit: true,
+            sortMode: "manual",
+            onClose: vi.fn(),
+          })
+        )
+      );
+
+      const disabledSubtaskCheckbox = findFirst(
+        harness.getTree(),
+        (el) =>
+          el.type === "TouchableOpacity" &&
+          el.props.accessibilityRole === "checkbox" &&
+          el.props.accessibilityLabel === "Mark subtask complete"
+      );
+      expect(disabledSubtaskCheckbox).not.toBeNull();
+      expect(disabledSubtaskCheckbox!.props.disabled).toBe(true);
+    });
+
+    it("keeps screen-level optimistic create/navigation wiring in TasksScreen, ListsScreen, and CalendarScreen", () => {
       expect(TasksScreenSource).toContain("createMutation.mutate(task)");
       expect(TasksScreenSource).toContain("updateMutation.mutate({ id: editingTask.id, payload: updated })");
       expect(TasksScreenSource).not.toContain("await createMutation.mutateAsync");
       expect(TasksScreenSource).not.toContain("await updateMutation.mutateAsync");
       expect(CalendarScreenSource).toContain("createMutation.mutate(newTodo)");
       expect(CalendarScreenSource).not.toContain("await createMutation.mutateAsync");
-      expect(TaskRowSource).toContain("isTempTodoId(item.id)");
-      expect(TaskBreakdownModalSource).toContain("isTempTodoId(st.id)");
-    });
-
-    it("keeps ListsScreen on the Lists tab on optimistic active-list delete/remove and settles TasksScreen navigation on server success", () => {
       expect(ListsScreenSource).toContain("onSelectList(remainingActive[0].id, { stayOnListsTab: true })");
       expect(ListsScreenSource).toContain("onSelectList(nextOwned.id, { stayOnListsTab: true })");
 

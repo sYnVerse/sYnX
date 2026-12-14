@@ -1,114 +1,76 @@
-import React, { useState } from "react";
+import React from "react";
 import { View, Text, Switch, TextInput, TouchableOpacity, ActivityIndicator } from "react-native";
 import { Bell, ChevronRight, ExternalLink, Smartphone } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { useToast } from "../../context/ToastContext";
-import { openAppSystemSettings, type PushPermissionStatus } from "../../services/notifications";
-import { updateSnoozeMinutesPreference, useSnoozePreferences } from "../../services/snoozePreferences";
+import { openAppSystemSettings } from "../../services/notifications";
 import {
-  findPhoneCarrier,
   formatReminderSnoozeLabel,
-  NO_PHONE_CARRIER_LABEL,
-  parseCustomSnoozeMinutesInput,
   REMINDER_SNOOZE_PRESET_MINUTES,
 } from "../../shared";
 import { PhoneCarrierPickerModal } from "../PhoneCarrierPickerModal";
-import { getErrorMessage } from "../../utils/feedback";
+import {
+  useNotificationsSettings,
+  type NotificationChannelsState,
+  type SettingsSectionActions,
+} from "../../hooks/settings/useNotificationsSettings";
 import { settingsStyles as styles } from "./settingsStyles";
 
 export interface NotificationsSettingsSectionProps {
-  pushEnabled: boolean;
-  pushStatus: PushPermissionStatus;
-  pushStatusLabel: string;
-  pushBusy: boolean;
-  onTogglePush: (val: boolean) => void;
-  emailEnabled: boolean;
-  onChangeEmailEnabled: (val: boolean) => void;
-  smsEnabled: boolean;
-  onChangeSmsEnabled: (val: boolean) => void;
-  phoneNumber: string;
-  onChangePhoneNumber: (val: string) => void;
-  phoneCarrier: string;
-  onChangePhoneCarrier: (val: string) => void;
-  discordWebhookUrl: string;
-  onChangeDiscordWebhookUrl: (val: string) => void;
-  savingRemote: boolean;
-  customSnoozeInput: string;
-  onChangeCustomSnoozeInput: (val: string) => void;
+  initialChannels: NotificationChannelsState;
+  channelsLoaded: boolean;
+  onSaveChannels: (channels: NotificationChannelsState) => Promise<boolean>;
+  onDirtyChange?: (isDirty: boolean) => void;
+  onRegisterActions?: (actions: SettingsSectionActions | null) => void;
+  onSummaryChange?: (summary: string) => void;
   triggerImpact: () => void;
 }
 
 export const NotificationsSettingsSection: React.FC<NotificationsSettingsSectionProps> = ({
-  pushEnabled,
-  pushStatus,
-  pushStatusLabel,
-  pushBusy,
-  onTogglePush,
-  emailEnabled,
-  onChangeEmailEnabled,
-  smsEnabled,
-  onChangeSmsEnabled,
-  phoneNumber,
-  onChangePhoneNumber,
-  phoneCarrier,
-  onChangePhoneCarrier,
-  discordWebhookUrl,
-  onChangeDiscordWebhookUrl,
-  savingRemote,
-  customSnoozeInput,
-  onChangeCustomSnoozeInput,
+  initialChannels,
+  channelsLoaded,
+  onSaveChannels,
+  onDirtyChange,
+  onRegisterActions,
+  onSummaryChange,
   triggerImpact,
 }) => {
   const { theme } = useTheme();
-  const { showError, showSuccess } = useToast();
-  const { snoozeMinutes } = useSnoozePreferences();
-  const [customSnoozeError, setCustomSnoozeError] = useState<string | null>(null);
-  const [snoozeBusy, setSnoozeBusy] = useState(false);
-  const [showCarrierPicker, setShowCarrierPicker] = useState(false);
-
-  // Unknown saved values (none today) show as-is so saving never drops them.
-  const carrierLabel = phoneCarrier
-    ? findPhoneCarrier(phoneCarrier)?.label ?? phoneCarrier
-    : NO_PHONE_CARRIER_LABEL;
-
-  const handleSelectSnoozePreset = async (minutes: number) => {
-    if (snoozeBusy) return;
-    triggerImpact();
-    setCustomSnoozeError(null);
-    onChangeCustomSnoozeInput("");
-    setSnoozeBusy(true);
-    try {
-      await updateSnoozeMinutesPreference(minutes);
-      showSuccess(`Default snooze set to ${formatReminderSnoozeLabel(minutes)}`);
-    } catch (e: unknown) {
-      showError(getErrorMessage(e, "Couldn't update snooze duration"));
-    } finally {
-      setSnoozeBusy(false);
-    }
-  };
-
-  const handleApplyCustomSnooze = async () => {
-    if (snoozeBusy) return;
-    triggerImpact();
-    const parsed = parseCustomSnoozeMinutesInput(customSnoozeInput);
-    if (!parsed.ok) {
-      setCustomSnoozeError(parsed.error);
-      return;
-    }
-    setCustomSnoozeError(null);
-    setSnoozeBusy(true);
-    try {
-      const saved = await updateSnoozeMinutesPreference(parsed.minutes);
-      onChangeCustomSnoozeInput(
-        (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(saved) ? "" : String(saved)
-      );
-      showSuccess(`Default snooze set to ${formatReminderSnoozeLabel(saved)}`);
-    } catch (e: unknown) {
-      showError(getErrorMessage(e, "Couldn't update snooze duration"));
-    } finally {
-      setSnoozeBusy(false);
-    }
-  };
+  const {
+    pushEnabled,
+    pushStatus,
+    pushStatusLabel,
+    pushBusy,
+    handlePushToggle,
+    snoozeMinutes,
+    customSnoozeInput,
+    handleChangeCustomSnoozeInput,
+    customSnoozeError,
+    snoozeBusy,
+    handleSelectSnoozePreset,
+    handleApplyCustomSnooze,
+    emailEnabled,
+    setEmailEnabled,
+    smsEnabled,
+    setSmsEnabled,
+    phoneNumber,
+    setPhoneNumber,
+    phoneCarrier,
+    setPhoneCarrier,
+    carrierLabel,
+    showCarrierPicker,
+    setShowCarrierPicker,
+    discordWebhookUrl,
+    setDiscordWebhookUrl,
+    savingRemote,
+  } = useNotificationsSettings({
+    initialChannels,
+    channelsLoaded,
+    onSaveChannels,
+    onDirtyChange,
+    onRegisterActions,
+    onSummaryChange,
+    triggerImpact,
+  });
 
   return (
     <>
@@ -129,7 +91,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
           ) : (
             <Switch
               value={pushEnabled}
-              onValueChange={onTogglePush}
+              onValueChange={handlePushToggle}
               trackColor={{ false: theme.inputBg, true: theme.accentLight }}
               thumbColor={pushEnabled ? theme.accent : theme.textMuted}
               accessibilityLabel="Push notifications"
@@ -226,10 +188,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
             keyboardType="number-pad"
             maxLength={4}
             value={customSnoozeInput}
-            onChangeText={(val) => {
-              onChangeCustomSnoozeInput(val);
-              if (customSnoozeError) setCustomSnoozeError(null);
-            }}
+            onChangeText={handleChangeCustomSnoozeInput}
             onSubmitEditing={() => {
               void handleApplyCustomSnooze();
             }}
@@ -282,7 +241,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
             value={emailEnabled}
             onValueChange={(val) => {
               triggerImpact();
-              onChangeEmailEnabled(val);
+              setEmailEnabled(val);
             }}
             trackColor={{ false: theme.inputBg, true: theme.accentLight }}
             thumbColor={emailEnabled ? theme.accent : theme.textMuted}
@@ -296,7 +255,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
             value={smsEnabled}
             onValueChange={(val) => {
               triggerImpact();
-              onChangeSmsEnabled(val);
+              setSmsEnabled(val);
             }}
             trackColor={{ false: theme.inputBg, true: theme.accentLight }}
             thumbColor={smsEnabled ? theme.accent : theme.textMuted}
@@ -315,7 +274,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
               placeholder="e.g. +12345678901"
               placeholderTextColor={theme.inputPlaceholder}
               value={phoneNumber}
-              onChangeText={onChangePhoneNumber}
+              onChangeText={setPhoneNumber}
               keyboardType="phone-pad"
               textContentType="telephoneNumber"
               autoComplete="tel"
@@ -364,7 +323,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
           placeholder="https://discord.com/api/webhooks/..."
           placeholderTextColor={theme.inputPlaceholder}
           value={discordWebhookUrl}
-          onChangeText={onChangeDiscordWebhookUrl}
+          onChangeText={setDiscordWebhookUrl}
           autoCapitalize="none"
           autoCorrect={false}
           accessibilityLabel="Discord webhook URL"
@@ -377,7 +336,7 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
         onClose={() => setShowCarrierPicker(false)}
         selectedCarrier={phoneCarrier}
         onSelectCarrier={(carrierId) => {
-          onChangePhoneCarrier(carrierId);
+          setPhoneCarrier(carrierId);
           setShowCarrierPicker(false);
         }}
       />

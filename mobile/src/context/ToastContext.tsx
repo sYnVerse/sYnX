@@ -129,62 +129,73 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={value}>
       {children}
       {toast ? (
-        <Animated.View
+        <View
           pointerEvents={hasActions ? "box-none" : "none"}
           style={[
-            styles.toast,
+            styles.toastContainer,
             {
-              opacity,
-              backgroundColor: bg,
-              borderColor: toast.tone === "info" ? theme.cardBorder : "transparent",
               bottom: Math.max(insets.bottom, 12) + 72,
+              paddingLeft: Math.max(insets.left, spacing.md),
+              paddingRight: Math.max(insets.right, spacing.md),
             },
           ]}
-          accessibilityLiveRegion="polite"
-          accessibilityRole="alert"
         >
-          <Text style={[styles.toastText, { color: fg }]}>{toast.message}</Text>
-          {hasActions ? (
-            <View style={styles.actionsRow}>
-              {toast.actions!.map((action) => {
-                const isGhost = action.variant === "ghost";
-                return (
-                  <TouchableOpacity
-                    key={action.label}
-                    testID={action.testID}
-                    accessibilityRole="button"
-                    accessibilityLabel={action.label}
-                    onPress={() => {
-                      dismissToast();
-                      action.onPress();
-                    }}
-                    style={[
-                      styles.actionBtn,
-                      isGhost
-                        ? {
-                            backgroundColor: "transparent",
-                            borderColor: toast.tone === "info" ? theme.inputBorder : "rgba(255,255,255,0.35)",
-                          }
-                        : {
-                            backgroundColor: toast.tone === "info" ? theme.accent : "rgba(255,255,255,0.22)",
-                            borderColor: "transparent",
-                          },
-                    ]}
-                  >
-                    <Text
+          <Animated.View
+            pointerEvents={hasActions ? "auto" : "none"}
+            style={[
+              styles.toast,
+              {
+                opacity,
+                backgroundColor: bg,
+                borderColor: toast.tone === "info" ? theme.cardBorder : "transparent",
+              },
+            ]}
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+          >
+            <Text style={[styles.toastText, { color: fg }]}>{toast.message}</Text>
+            {hasActions ? (
+              <View style={styles.actionsRow}>
+                {toast.actions!.map((action) => {
+                  const isGhost = action.variant === "ghost";
+                  return (
+                    <TouchableOpacity
+                      key={action.label}
+                      testID={action.testID}
+                      accessibilityRole="button"
+                      accessibilityLabel={action.label}
+                      onPress={() => {
+                        dismissToast();
+                        action.onPress();
+                      }}
                       style={[
-                        styles.actionBtnText,
-                        { color: isGhost ? fg : "#FFFFFF" },
+                        styles.actionBtn,
+                        isGhost
+                          ? {
+                              backgroundColor: "transparent",
+                              borderColor: toast.tone === "info" ? theme.inputBorder : "rgba(255,255,255,0.35)",
+                            }
+                          : {
+                              backgroundColor: toast.tone === "info" ? theme.accent : "rgba(255,255,255,0.22)",
+                              borderColor: "transparent",
+                            },
                       ]}
                     >
-                      {action.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ) : null}
-        </Animated.View>
+                      <Text
+                        style={[
+                          styles.actionBtnText,
+                          { color: isGhost ? fg : "#FFFFFF" },
+                        ]}
+                      >
+                        {action.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ) : null}
+          </Animated.View>
+        </View>
       ) : null}
     </ToastContext.Provider>
   );
@@ -193,17 +204,20 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 export const useToast = () => useContext(ToastContext);
 
 const styles = StyleSheet.create({
-  toast: {
+  toastContainer: {
     position: "absolute",
-    left: spacing.md,
-    right: spacing.md,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    zIndex: 999,
+  },
+  toast: {
+    width: "100%",
     maxWidth: 520,
-    alignSelf: "center",
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: 14,
     borderWidth: 1,
-    zIndex: 999,
     elevation: 12,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },

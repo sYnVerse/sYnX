@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import * as Network from "expo-network";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   SYNC_HEARTBEAT_INTERVAL_MS,
@@ -62,11 +63,22 @@ export function extractRealtimeTokenUserId(token: string): string | null {
   return tryDecodeMobileJwtUser(token)?.userId ?? null;
 }
 
+export function isNetworkStateOnline(state: {
+  isConnected?: boolean | null;
+  isInternetReachable?: boolean | null;
+}): boolean {
+  if (state.isConnected === false || state.isInternetReachable === false) {
+    return false;
+  }
+  return true;
+}
+
 export function resolveMobileSyncStatusText(input: {
   hasQueuedSaves: boolean;
   isReconnectingSlow: boolean;
+  isOffline?: boolean;
 }): string | null {
-  if (input.hasQueuedSaves) {
+  if (input.hasQueuedSaves || input.isOffline) {
     return SYNC_STATUS_OFFLINE_TEXT;
   }
   if (input.isReconnectingSlow) {
@@ -90,7 +102,7 @@ export interface MobileRealtimeSyncControllerOptions {
   onDrainOutbox?: () => Promise<unknown>;
   onListRemoved?: (listId: string, reasonCode?: number) => void;
   onSessionRevoked?: () => void;
-  onStatusChange?: (status: { isReconnectingSlow: boolean }) => void;
+  onStatusChange?: (status: { isReconnectingSlow: boolean; isOffline: boolean }) => void;
 }
 
 interface MobileChannelState {
@@ -147,6 +159,7 @@ export function createMobileRealtimeSyncController(
   let disposed = false;
   let statusDelayTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSlowState = false;
+  let lastOfflineState = false;
   let outboxDrainInFlight: Promise<unknown> | null = null;
   let outboxDrainStarted = false;
   let pendingTrailingOutboxDrain = false;
@@ -219,10 +232,14 @@ export function createMobileRealtimeSyncController(
     }
   };
 
-  const emitSlowStatus = (slow: boolean) => {
-    if (slow !== lastSlowState) {
+  const emitStatus = (slow: boolean, offline: boolean) => {
+    if (slow !== lastSlowState || offline !== lastOfflineState) {
       lastSlowState = slow;
-      options.onStatusChange?.({ isReconnectingSlow: slow });
+      lastOfflineState = offline;
+      options.onStatusChange?.({
+        isReconnectingSlow: slow,
+        isOffline: offline,
+      });
     }
   };
 
@@ -232,6 +249,7 @@ export function createMobileRealtimeSyncController(
       clearTimeout(statusDelayTimer);
       statusDelayTimer = null;
     }
+    const offline = isForeground && !isOnline;
     const listActive = Boolean(currentListId) && !listCtrl.terminated;
     const userActive = Boolean(currentUserId) && !userCtrl.terminated;
     const earliestDown = [
@@ -242,14 +260,15 @@ export function createMobileRealtimeSyncController(
       .reduce<number | null>((min, v) => (min === null || v < min ? v : min), null);
 
     if (earliestDown === null || !isForeground) {
-      emitSlowStatus(false);
+      emitStatus(false, offline);
       return;
     }
     const elapsed = Date.now() - earliestDown;
     if (elapsed >= SYNC_RECONNECTING_STATUS_DELAY_MS) {
-      emitSlowStatus(true);
+      emitStatus(true, offline);
       return;
     }
+    emitStatus(false, offline);
     statusDelayTimer = setTimeout(() => {
       statusDelayTimer = null;
       syncReconnectingIndicator();
@@ -837,8 +856,11 @@ export function createMobileRealtimeSyncController(
     userCtrl.consecutiveFailures = 0;
     listCtrl.hasProbed = false;
     userCtrl.hasProbed = false;
+    listCtrl.downSinceMs = null;
+    userCtrl.downSinceMs = null;
     stopTimers(listCtrl);
     stopTimers(userCtrl);
+    syncReconnectingIndicator();
     connectActiveChannels();
     if (isOnline) {
       triggerOutboxDrain();
@@ -894,10 +916,17 @@ export function createMobileRealtimeSyncController(
       isOnline = nextOnline;
       if (!nextOnline) {
         pendingTrailingOutboxDrain = false;
+        closeSocket(listCtrl);
+        closeSocket(userCtrl);
+        listCtrl.downSinceMs = null;
+        userCtrl.downSinceMs = null;
+        syncReconnectingIndicator();
         return;
       }
       if (wasOffline) {
         resumeChannelsAndDrain();
+      } else {
+        syncReconnectingIndicator();
       }
     },
 
@@ -914,6 +943,60 @@ export function createMobileRealtimeSyncController(
       pendingInvalidationTimers.clear();
       closeSocket(listCtrl);
       closeSocket(userCtrl);
+    },
+  };
+}
+
+export function subscribeExpoNetworkStatus(options?: {
+  onStatus?: (online: boolean) => void;
+}): {
+  probeNetworkState: (ignoreIfEventReceived: boolean) => void;
+  cleanup: () => void;
+} {
+  const onStatus = options?.onStatus ?? emitMobileNetworkStatus;
+  let cancelled = false;
+  let hasReceivedNetworkEvent = false;
+  let expoNetworkSub: { remove?: () => void } | null = null;
+
+  const probeNetworkState = (ignoreIfEventReceived: boolean) => {
+    if (typeof Network.getNetworkStateAsync !== "function") {
+      return;
+    }
+    try {
+      void Network.getNetworkStateAsync()
+        .then((state) => {
+          if (!cancelled && (!ignoreIfEventReceived || !hasReceivedNetworkEvent) && state) {
+            onStatus(isNetworkStateOnline(state));
+          }
+        })
+        .catch(() => {
+          // Ignore connectivity probe errors
+        });
+    } catch {
+      // Ignore synchronous connectivity probe errors
+    }
+  };
+
+  if (typeof Network.addNetworkStateListener === "function") {
+    try {
+      expoNetworkSub = Network.addNetworkStateListener((state) => {
+        hasReceivedNetworkEvent = true;
+        if (!cancelled) {
+          onStatus(isNetworkStateOnline(state));
+        }
+      });
+    } catch {
+      // Ignore if native network listener is unavailable (e.g. web or mocked env)
+    }
+  }
+
+  probeNetworkState(true);
+
+  return {
+    probeNetworkState,
+    cleanup: () => {
+      cancelled = true;
+      expoNetworkSub?.remove?.();
     },
   };
 }
@@ -937,6 +1020,7 @@ export function useMobileRealtimeSync({
 }: UseMobileRealtimeSyncOptions): { syncStatusText: string | null } {
   const [hasQueuedSaves, setHasQueuedSaves] = useState(false);
   const [isReconnectingSlow, setIsReconnectingSlow] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
   const callbacksRef = useRef({ onListRemoved, onSessionRevoked });
   useEffect(() => {
     callbacksRef.current = { onListRemoved, onSessionRevoked };
@@ -963,24 +1047,34 @@ export function useMobileRealtimeSync({
         }),
       onListRemoved: (listId, code) => callbacksRef.current.onListRemoved?.(listId, code),
       onSessionRevoked: () => callbacksRef.current.onSessionRevoked?.(),
-      onStatusChange: ({ isReconnectingSlow: slow }) => setIsReconnectingSlow(slow),
+      onStatusChange: ({ isReconnectingSlow: slow, isOffline: offline }) => {
+        setIsReconnectingSlow(slow);
+        setIsOffline(offline);
+      },
     });
     controllerRef.current = controller;
 
-    const appStateSub = AppState.addEventListener("change", (nextState) => {
-      controller.handleAppStateChange(nextState);
-    });
     const networkUnsub = subscribeMobileNetworkStatus((online) => {
       controller.handleNetworkChange(online);
+    });
+    const expoNetwork = subscribeExpoNetworkStatus();
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      controller.handleAppStateChange(nextState);
+      if (nextState === "active") {
+        expoNetwork.probeNetworkState(false);
+      }
     });
 
     return () => {
       appStateSub.remove();
+      expoNetwork.cleanup();
       networkUnsub();
       controller.dispose();
       if (controllerRef.current === controller) {
         controllerRef.current = null;
       }
+      setIsReconnectingSlow(false);
+      setIsOffline(false);
     };
   }, [enabled, queryClient]);
 
@@ -1021,6 +1115,7 @@ export function useMobileRealtimeSync({
       ? resolveMobileSyncStatusText({
           hasQueuedSaves,
           isReconnectingSlow,
+          isOffline,
         })
       : null,
   };

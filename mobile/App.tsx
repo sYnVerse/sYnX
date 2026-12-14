@@ -7,10 +7,12 @@ import { ThemeProvider } from "./src/context/ThemeContext";
 import { ToastProvider } from "./src/context/ToastContext";
 import { BottomTabNavigator } from "./src/navigation/BottomTabNavigator";
 import { NativeUpdateGate } from "./src/components/NativeUpdateGate";
+import { AppLockGate } from "./src/components/AppLockGate";
 import { startWidgetSyncService } from "./src/services/widgetSync";
 import { startCalendarReconcileService } from "./src/services/calendarReconcile";
 import { startNotificationResponseService } from "./src/services/notifications";
 import { registerWidgetBackgroundSync } from "./src/services/widgetBackgroundTask";
+import { subscribeAppOrientation } from "./src/services/screenOrientation";
 import {
   startPeriodicUpdateService,
   useUpdatesBridge,
@@ -29,6 +31,7 @@ export default function App() {
     const unsubNotifications = startNotificationResponseService(queryClient);
     const unsubUpdates = startPeriodicUpdateService();
     registerWidgetBackgroundSync().catch(() => {});
+    const unsubOrientation = subscribeAppOrientation();
     // Evaluate the native floor promptly so the full-screen gate can appear before the shell.
     checkNativeAppUpdate().catch(() => {});
     return () => {
@@ -36,6 +39,7 @@ export default function App() {
       unsubCalendar();
       unsubNotifications();
       unsubUpdates();
+      unsubOrientation();
     };
   }, []);
 
@@ -50,6 +54,7 @@ export default function App() {
           <ToastProvider>
             <AuthProvider>
               <NativeUpdateGate />
+              <AppLockGate />
               <BottomTabNavigator />
             </AuthProvider>
           </ToastProvider>

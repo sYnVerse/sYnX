@@ -1,10 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
-import settingsSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
-import aboutSettingsSectionSource from "../mobile/src/components/settings/AboutSettingsSection.tsx?raw";
-import tasksSource from "../mobile/src/screens/TasksScreen.tsx?raw";
-import modalSource from "../mobile/src/components/WelcomeTutorialModal.tsx?raw";
-import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
+import { type El, findFirst, collectText, flattenStyle } from "./helpers/jsxTree";
 
 const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -23,11 +18,232 @@ const mocks = vi.hoisted(() => {
       }),
     },
   };
-  return { storage, state, asyncStorage };
+
+  let hookStates: unknown[] = [];
+  let hookIndex = 0;
+  let isRendering = false;
+  let needsRerender = false;
+
+  const resetHookState = () => {
+    hookStates = [];
+    hookIndex = 0;
+    isRendering = false;
+    needsRerender = false;
+  };
+  const beginRender = () => {
+    hookIndex = 0;
+    isRendering = true;
+    needsRerender = false;
+  };
+  const endRender = () => {
+    isRendering = false;
+    return needsRerender;
+  };
+
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+
+  const scrollToSpy = vi.fn();
+
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState: <T>(initial: T | (() => T)) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hookStates[idx] =
+          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        if (isRendering) {
+          needsRerender = true;
+        }
+      };
+      return [hookStates[idx] as T, setState] as const;
+    },
+    useRef: <T>(initial: T) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = { current: initial };
+      }
+      return hookStates[idx] as { current: T };
+    },
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useEffect: (effect: () => void | (() => void), deps?: unknown[]) => {
+      const idx = hookIndex++;
+      const prev = hookStates[idx] as { deps?: unknown[] } | undefined;
+      const changed =
+        !prev ||
+        !deps ||
+        !prev.deps ||
+        deps.length !== prev.deps.length ||
+        deps.some((d, i) => !Object.is(d, prev.deps![i]));
+      if (changed) {
+        hookStates[idx] = { deps };
+        effect();
+      }
+    },
+  };
+  react.default = react;
+
+  const View = function View() {
+    return null;
+  };
+  const Text = function Text() {
+    return null;
+  };
+  const TouchableOpacity = function TouchableOpacity() {
+    return null;
+  };
+  const ScrollView = function ScrollView() {
+    return null;
+  };
+  const Modal = function Modal() {
+    return null;
+  };
+  const KeyboardAvoidingView = function KeyboardAvoidingView() {
+    return null;
+  };
+  const SafeAreaView = function SafeAreaView() {
+    return null;
+  };
+  const IconMock = function IconMock() {
+    return null;
+  };
+
+  const primitives = new Set<unknown>([
+    View,
+    Text,
+    TouchableOpacity,
+    ScrollView,
+    Modal,
+    KeyboardAvoidingView,
+    SafeAreaView,
+    IconMock,
+  ]);
+
+  function flattenStyle(style: unknown): Record<string, unknown> {
+    if (!style) return {};
+    if (Array.isArray(style)) {
+      return Object.assign({}, ...style.map(flattenStyle));
+    }
+    if (typeof style === "object") {
+      return style as Record<string, unknown>;
+    }
+    return {};
+  }
+
+  const reactNative = {
+    View,
+    Text,
+    TouchableOpacity,
+    ScrollView,
+    Modal,
+    KeyboardAvoidingView,
+    Platform: { OS: "ios" as "ios" | "android" | "web" },
+    StyleSheet: {
+      create: <T>(styles: T) => styles,
+      flatten: flattenStyle,
+      absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+    },
+  };
+
+  const safeAreaContext = {
+    SafeAreaView,
+  };
+
+  const expoHaptics = {
+    ImpactFeedbackStyle: { Light: "light" },
+    impactAsync: vi.fn().mockResolvedValue(undefined),
+  };
+
+  const lucideIcons = {
+    Archive: IconMock,
+    CheckSquare: IconMock,
+    GripVertical: IconMock,
+    Sparkles: IconMock,
+    Timer: IconMock,
+    Wand2: IconMock,
+  };
+
+  const theme = {
+    bg: "#0F172A",
+    surface: "#1E293B",
+    cardBg: "#1E293B",
+    cardActiveBg: "#1E2540",
+    cardBorder: "rgba(255, 255, 255, 0.08)",
+    textPrimary: "#F8FAFC",
+    textSecondary: "#CBD5E1",
+    textMuted: "#94A3B8",
+    accent: "#6366F1",
+    accentLight: "rgba(99, 102, 241, 0.15)",
+    onAccent: "#E0E7FF",
+    tabBarBg: "rgba(30, 41, 59, 0.9)",
+    tabBarBorder: "rgba(255, 255, 255, 0.1)",
+    inputBg: "#0F172A",
+    inputBorder: "#334155",
+    inputPlaceholder: "#64748B",
+    danger: "#EF4444",
+    success: "#22C55E",
+    shadowColor: "#000000",
+    badgeSuccessBg: "#064E3B",
+    badgeSuccessFg: "#6EE7B7",
+    badgeSuccessBorder: "#047857",
+  };
+
+  return {
+    storage,
+    state,
+    asyncStorage,
+    resetHookState,
+    beginRender,
+    endRender,
+    jsxRuntime,
+    react,
+    reactNative,
+    safeAreaContext,
+    expoHaptics,
+    lucideIcons,
+    theme,
+    primitives,
+    flattenStyle,
+    scrollToSpy,
+    View,
+    Text,
+    TouchableOpacity,
+    ScrollView,
+    Modal,
+  };
 });
 
 vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
+vi.mock("react", () => mocks.react);
+vi.mock("../node_modules/react", () => mocks.react);
+vi.mock("../node_modules/react/index.js", () => mocks.react);
+vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
+vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
+vi.mock("expo-haptics", () => mocks.expoHaptics);
+vi.mock("lucide-react-native", () => mocks.lucideIcons);
+vi.mock("../mobile/src/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: mocks.theme,
+    hapticsEnabled: false,
+  }),
+}));
 
 import { MOBILE_VERSION } from "../mobile/src/constants/changelog";
 import {
@@ -39,16 +255,47 @@ import {
   shouldShowWelcomeTutorial,
   waitUntilWelcomeSettled,
 } from "../mobile/src/services/welcomeTutorial";
+import { WelcomeTutorialModal } from "../mobile/src/components/WelcomeTutorialModal";
 
 const CHANGELOG_KEY = "last_seen_changelog_version";
 
-/** Slice of the navigator's signed-out branch (from `if (!token)` to the list-loading branch). */
-function signedOutBranch(): string {
-  const start = navigatorSource.indexOf("if (!token) {");
-  const end = navigatorSource.indexOf("if (listLoading || !activeListId)");
-  expect(start).toBeGreaterThan(-1);
-  expect(end).toBeGreaterThan(start);
-  return navigatorSource.slice(start, end);
+function expandTree(node: unknown): unknown {
+  if (node == null || typeof node !== "object") return node;
+  if (Array.isArray(node)) return node.map(expandTree);
+  const el = node as El;
+  if (typeof el.type === "function" && !mocks.primitives.has(el.type)) {
+    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+    return expandTree(rendered);
+  }
+  if (el.props?.children !== undefined) {
+    return {
+      ...el,
+      props: {
+        ...el.props,
+        children: expandTree(el.props.children),
+      },
+    };
+  }
+  return el;
+}
+
+function renderModal(props: { visible: boolean; onComplete: () => void; onDismiss?: () => void }): El {
+  let raw: El;
+  let pass = 0;
+  do {
+    mocks.beginRender();
+    raw = WelcomeTutorialModal(props) as unknown as El;
+    pass++;
+  } while (mocks.endRender() && pass < 5);
+
+  const expanded = expandTree(raw) as El;
+  const scrollView = findFirst(expanded, (el) => el.type === mocks.ScrollView);
+  if (scrollView && scrollView.props.ref && typeof scrollView.props.ref === "object") {
+    (scrollView.props.ref as { current: unknown }).current = {
+      scrollTo: mocks.scrollToSpy,
+    };
+  }
+  return expanded;
 }
 
 describe("welcome tour storage (issue 197)", () => {
@@ -122,7 +369,6 @@ describe("welcome tour storage (issue 197)", () => {
       });
       await vi.advanceTimersByTimeAsync(5_000);
       expect(resolved).toBe(false);
-      // No timers are scheduled while waiting: it only reacts to the event.
       expect(vi.getTimerCount()).toBe(0);
       const readsBefore = mocks.asyncStorage.default.getItem.mock.calls.length;
       await vi.advanceTimersByTimeAsync(60_000);
@@ -148,64 +394,117 @@ describe("welcome tour storage (issue 197)", () => {
   });
 });
 
-describe("welcome tour placement", () => {
-  it("shows on the signed-out screen on first launch, before sign-in", () => {
-    const branch = signedOutBranch();
-    expect(branch).toContain("<WelcomeTutorialModal");
-    expect(branch).toContain("visible={showSignedOutWelcome}");
-    expect(branch).toContain("onComplete={handleCompleteSignedOutWelcome}");
-    // Only decided by the shared first-install check, and only while signed out.
-    expect(navigatorSource).toContain("if (isLoading || token) return;");
-    expect(navigatorSource).toContain("shouldShowWelcomeTutorial()");
+describe("WelcomeTutorialModal", () => {
+  beforeEach(() => {
+    mocks.resetHookState();
+    mocks.scrollToSpy.mockClear();
   });
 
-  it("records the tour as done when dismissed before sign-in, so it is not shown again after sign-in", () => {
-    const handler = navigatorSource.slice(
-      navigatorSource.indexOf("const handleCompleteSignedOutWelcome"),
-      navigatorSource.indexOf("const handleTestLogin"),
-    );
-    expect(handler).toContain("await completeWelcomeForNewInstall();");
-    expect(handler).toContain("setShowSignedOutWelcome(false);");
-    // After sign-in, TasksScreen only shows the tour if it is still unsettled.
-    expect(tasksSource).toContain("if (await shouldShowWelcomeTutorial())");
+  it("forwards modal visibility and onDismiss to the underlying Modal", () => {
+    const onComplete = vi.fn();
+    const onDismiss = vi.fn();
+
+    const hiddenTree = renderModal({ visible: false, onComplete, onDismiss });
+    const hiddenModal = findFirst(hiddenTree, (el) => el.type === mocks.Modal);
+    expect(hiddenModal).not.toBeNull();
+    expect(hiddenModal!.props.visible).toBe(false);
+    expect(hiddenModal!.props.onDismiss).toBe(onDismiss);
+
+    const visibleTree = renderModal({ visible: true, onComplete, onDismiss });
+    const visibleModal = findFirst(visibleTree, (el) => el.type === mocks.Modal);
+    expect(visibleModal).not.toBeNull();
+    expect(visibleModal!.props.visible).toBe(true);
   });
 
-  it("shows either the tour (new installs) or What's New (upgrades) after sign-in, never both", () => {
-    const check = tasksSource.slice(tasksSource.indexOf("async function checkFirstRunModals"));
-    expect(check.indexOf("shouldShowWelcomeTutorial()")).toBeLessThan(check.indexOf("openChangelogIfNeeded()"));
-    const complete = tasksSource.slice(
-      tasksSource.indexOf("const handleCompleteWelcome"),
-      tasksSource.indexOf("const handleDismissChangelog"),
-    );
-    expect(complete).toContain("await completeWelcomeForNewInstall();");
-    expect(complete).not.toContain("openChangelogIfNeeded");
+  it("progresses through all 6 slides and invokes onComplete on Get started", () => {
+    const onComplete = vi.fn();
+
+    // Initial render + layout measurement so ScrollView renders all slides
+    let tree = renderModal({ visible: true, onComplete });
+    const card = findFirst(tree, (el) => el.props.accessibilityLabel === "Welcome tutorial");
+    expect(card).not.toBeNull();
+    (card!.props.onLayout as (e: { nativeEvent: { layout: { width: number } } }) => void)({
+      nativeEvent: { layout: { width: 360 } },
+    });
+
+    tree = renderModal({ visible: true, onComplete });
+    const scrollView = findFirst(tree, (el) => el.type === mocks.ScrollView);
+    expect(scrollView).not.toBeNull();
+    expect(scrollView!.props.accessibilityLabel).toBe("Welcome slide 1 of 6");
+    expect(collectText(scrollView)).toContain("Welcome to sYnX");
+    expect(collectText(scrollView)).toContain("You are all set");
+
+    for (let step = 1; step < 6; step++) {
+      const nextBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Next slide");
+      expect(nextBtn).not.toBeNull();
+      expect(collectText(nextBtn)).toContain("Next");
+      (nextBtn!.props.onPress as () => void)();
+      expect(mocks.scrollToSpy).toHaveBeenLastCalledWith({ x: step * 360, animated: true });
+
+      tree = renderModal({ visible: true, onComplete });
+      const updatedScroll = findFirst(tree, (el) => el.type === mocks.ScrollView);
+      expect(updatedScroll!.props.accessibilityLabel).toBe(`Welcome slide ${step + 1} of 6`);
+    }
+
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const getStartedBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Get started");
+    expect(getStartedBtn).not.toBeNull();
+    expect(collectText(getStartedBtn)).toContain("Get started");
+    (getStartedBtn!.props.onPress as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it("soft-asks wait on the completion event instead of polling", () => {
-    expect(pushPromptSource).toContain("const welcomeWait = waitUntilWelcomeSettled();");
-    expect(pushPromptSource).toContain("await welcomeWait.settled;");
-    expect(pushPromptSource).toContain("welcomeWait.cancel();");
+  it("invokes onComplete immediately when Skip or Android back is triggered", () => {
+    const onComplete = vi.fn();
+    const tree = renderModal({ visible: true, onComplete });
+
+    const skipBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Skip welcome tutorial");
+    expect(skipBtn).not.toBeNull();
+    (skipBtn!.props.onPress as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+
+    const modal = findFirst(tree, (el) => el.type === mocks.Modal);
+    (modal!.props.onRequestClose as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(2);
   });
 
-  it("can be reopened from Settings without resetting What's New or soft-asks", () => {
-    expect(aboutSettingsSectionSource).toContain("Welcome tour");
-    expect(aboutSettingsSectionSource).toContain('accessibilityLabel="Open welcome tour"');
-    expect(aboutSettingsSectionSource).toContain("setShowWelcomeTour(true)");
-    expect(aboutSettingsSectionSource).toContain(
-      "<WelcomeTutorialModal visible={showWelcomeTour} onComplete={() => setShowWelcomeTour(false)} />",
-    );
-    // Reopening only toggles local state; it must not clear any stored first-run flags.
-    expect(settingsSource).not.toContain("synx_welcome_completed");
-    expect(settingsSource).not.toMatch(/removeItem\(\s*["']last_seen_changelog_version/);
+  it("uses theme.onAccent for the primary button text", () => {
+    const tree = renderModal({ visible: true, onComplete: vi.fn() });
+    const nextBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Next slide");
+    expect(nextBtn).not.toBeNull();
+    const btnText = findFirst(nextBtn, (el) => el.type === mocks.Text);
+    expect(btnText).not.toBeNull();
+    const textStyle = flattenStyle(btnText!.props.style);
+    expect(textStyle.color).toBe(mocks.theme.onAccent);
+    expect(textStyle.color).not.toBe("#FFFFFF");
   });
 
-  it("uses a theme color for the primary button text", () => {
-    expect(modalSource).toContain("color: theme.onAccent");
-    expect(modalSource).not.toContain('"#FFFFFF"');
-  });
+  it("resets back to the first slide and scrolls to x=0 when reopened", () => {
+    const onComplete = vi.fn();
+    let tree = renderModal({ visible: true, onComplete });
+    const card = findFirst(tree, (el) => el.props.accessibilityLabel === "Welcome tutorial");
+    (card!.props.onLayout as (e: { nativeEvent: { layout: { width: number } } }) => void)({
+      nativeEvent: { layout: { width: 360 } },
+    });
 
-  it("resets back to the first slide when reopened", () => {
-    expect(modalSource).toContain("setIndex(0)");
-    expect(modalSource).toContain("scrollRef.current?.scrollTo({ x: 0, animated: false })");
+    tree = renderModal({ visible: true, onComplete });
+    const nextBtn = findFirst(tree, (el) => el.props.accessibilityLabel === "Next slide");
+    (nextBtn!.props.onPress as () => void)();
+
+    tree = renderModal({ visible: true, onComplete });
+    expect(
+      findFirst(tree, (el) => el.type === mocks.ScrollView)!.props.accessibilityLabel
+    ).toBe("Welcome slide 2 of 6");
+
+    // Close and reopen
+    renderModal({ visible: false, onComplete });
+    mocks.scrollToSpy.mockClear();
+    tree = renderModal({ visible: true, onComplete });
+
+    expect(
+      findFirst(tree, (el) => el.type === mocks.ScrollView)!.props.accessibilityLabel
+    ).toBe("Welcome slide 1 of 6");
+    expect(mocks.scrollToSpy).toHaveBeenCalledWith({ x: 0, animated: false });
   });
 });

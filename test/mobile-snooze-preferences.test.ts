@@ -1,9 +1,84 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import notificationsSettingsSource from "../mobile/src/components/settings/NotificationsSettingsSection.tsx?raw";
+import useNotificationsSettingsSource from "../mobile/src/hooks/settings/useNotificationsSettings.ts?raw";
 import authContextSource from "../mobile/src/context/AuthContext.tsx?raw";
 import notificationsSource from "../mobile/src/services/notifications.ts?raw";
+import { findFirst } from "./helpers/jsxTree";
+import { REMINDER_SNOOZE_PRESET_MINUTES } from "../shared";
 
 const mocks = vi.hoisted(() => {
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState: <T>(initial: T | (() => T)) => [
+      typeof initial === "function" ? (initial as () => T)() : initial,
+      vi.fn(),
+    ],
+    useRef: <T>(initial: T) => ({ current: initial }),
+    useMemo: <T>(factory: () => T) => factory(),
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useEffect: () => {},
+  };
+  react.default = react;
+
+  const makePrimitive = (name: string) => {
+    const fn = function Primitive() {
+      return null;
+    };
+    Object.defineProperty(fn, "name", { value: name });
+    return fn;
+  };
+
+  const View = makePrimitive("View");
+  const Text = makePrimitive("Text");
+  const Switch = makePrimitive("Switch");
+  const TextInput = makePrimitive("TextInput");
+  const TouchableOpacity = makePrimitive("TouchableOpacity");
+  const ActivityIndicator = makePrimitive("ActivityIndicator");
+
+  const reactNative = {
+    View,
+    Text,
+    Switch,
+    TextInput,
+    TouchableOpacity,
+    ActivityIndicator,
+    StyleSheet: {
+      create: <T>(styles: T) => styles,
+    },
+  };
+
+  const theme = {
+    bg: "#0F172A",
+    surface: "#1E293B",
+    cardBg: "#1E293B",
+    cardBorder: "#334155",
+    inputBg: "#0F172A",
+    inputBorder: "#334155",
+    inputPlaceholder: "#64748B",
+    textPrimary: "#F8FAFC",
+    textSecondary: "#CBD5E1",
+    textMuted: "#94A3B8",
+    accent: "#6366F1",
+    accentLight: "rgba(99, 102, 241, 0.15)",
+    onAccent: "#FFFFFF",
+    danger: "#EF4444",
+    success: "#22C55E",
+  };
+
+  const handleSelectSnoozePreset = vi.fn();
+  const handleChangeCustomSnoozeInput = vi.fn();
+  const handleApplyCustomSnooze = vi.fn();
+  const snoozeState = {
+    snoozeMinutes: 10,
+    customSnoozeInput: "10",
+    customSnoozeError: "Enter 1–1,440 minutes" as string | null,
+  };
+
   const storage = new Map<string, string>();
   const asyncStorage = {
     default: {
@@ -20,8 +95,87 @@ const mocks = vi.hoisted(() => {
     get: vi.fn(),
     put: vi.fn(),
   };
-  return { storage, asyncStorage, apiClient };
+  return {
+    react,
+    jsxRuntime,
+    reactNative,
+    theme,
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    handleSelectSnoozePreset,
+    handleChangeCustomSnoozeInput,
+    handleApplyCustomSnooze,
+    snoozeState,
+    storage,
+    asyncStorage,
+    apiClient,
+  };
 });
+
+vi.mock("react", () => mocks.react);
+vi.mock("../node_modules/react", () => mocks.react);
+vi.mock("../node_modules/react/index.js", () => mocks.react);
+vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+
+vi.mock("lucide-react-native", () => ({
+  Bell: mocks.View,
+  ChevronRight: mocks.View,
+  ExternalLink: mocks.View,
+  Smartphone: mocks.View,
+}));
+
+vi.mock("../mobile/src/context/ThemeContext", () => ({
+  useTheme: () => ({ theme: mocks.theme }),
+}));
+
+vi.mock("../mobile/src/components/PhoneCarrierPickerModal", () => ({
+  PhoneCarrierPickerModal: () => null,
+}));
+
+vi.mock("../mobile/src/services/notifications", () => ({
+  openAppSystemSettings: vi.fn(),
+}));
+
+vi.mock("../mobile/src/hooks/settings/useNotificationsSettings", () => ({
+  useNotificationsSettings: () => ({
+    pushEnabled: true,
+    pushStatus: "granted",
+    pushStatusLabel: "Enabled",
+    pushBusy: false,
+    handlePushToggle: vi.fn(),
+    snoozeMinutes: mocks.snoozeState.snoozeMinutes,
+    customSnoozeInput: mocks.snoozeState.customSnoozeInput,
+    handleChangeCustomSnoozeInput: mocks.handleChangeCustomSnoozeInput,
+    customSnoozeError: mocks.snoozeState.customSnoozeError,
+    snoozeBusy: false,
+    handleSelectSnoozePreset: mocks.handleSelectSnoozePreset,
+    handleApplyCustomSnooze: mocks.handleApplyCustomSnooze,
+    emailEnabled: false,
+    setEmailEnabled: vi.fn(),
+    smsEnabled: false,
+    setSmsEnabled: vi.fn(),
+    phoneNumber: "",
+    setPhoneNumber: vi.fn(),
+    phoneCarrier: "",
+    setPhoneCarrier: vi.fn(),
+    carrierLabel: "None (Twilio)",
+    showCarrierPicker: false,
+    setShowCarrierPicker: vi.fn(),
+    discordWebhookUrl: "",
+    setDiscordWebhookUrl: vi.fn(),
+    savingRemote: false,
+  }),
+}));
 
 vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
 vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
@@ -39,6 +193,7 @@ import {
   syncSnoozeMinutesFromServer,
   updateSnoozeMinutesPreference,
 } from "../mobile/src/services/snoozePreferences";
+import { NotificationsSettingsSection } from "../mobile/src/components/settings/NotificationsSettingsSection";
 
 describe("mobile snoozePreferences service & wiring (#211)", () => {
   beforeEach(() => {
@@ -118,13 +273,63 @@ describe("mobile snoozePreferences service & wiring (#211)", () => {
     expect(mocks.apiClient.put).not.toHaveBeenCalled();
   });
 
-  it("wires SettingsScreen preset/custom controls, AuthContext sync, and notification handler", () => {
-    expect(notificationsSettingsSource).toContain("useSnoozePreferences");
-    expect(notificationsSettingsSource).toContain("settings-snooze-preset-");
-    expect(notificationsSettingsSource).toContain("settings-snooze-custom-input");
-    expect(notificationsSettingsSource).toContain("settings-snooze-custom-apply");
-    expect(notificationsSettingsSource).toContain("settings-snooze-error");
+  it("renders NotificationsSettingsSection snooze presets and custom controls and wires AuthContext/notification handler", () => {
+    expect(useNotificationsSettingsSource).toContain("useSnoozePreferences");
     expect(authContextSource).toContain("setSnoozeMinutesLocal");
     expect(notificationsSource).toContain("readSnoozeMinutesForNotification");
+
+    const tree = NotificationsSettingsSection({
+      initialChannels: {
+        emailEnabled: false,
+        smsEnabled: false,
+        phoneNumber: "",
+        phoneCarrier: "",
+        discordWebhookUrl: "",
+      },
+      channelsLoaded: true,
+      onSaveChannels: vi.fn(async () => true),
+      triggerImpact: vi.fn(),
+    });
+
+    for (const mins of REMINDER_SNOOZE_PRESET_MINUTES) {
+      const chip = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity &&
+          el.props.testID === `settings-snooze-preset-${mins}`
+      );
+      expect(chip, `preset ${mins}m chip renders`).not.toBeNull();
+    }
+
+    const thirtyMinChip = findFirst(
+      tree,
+      (el) =>
+        el.type === mocks.TouchableOpacity && el.props.testID === "settings-snooze-preset-30"
+    );
+    (thirtyMinChip!.props.onPress as () => void)();
+    expect(mocks.handleSelectSnoozePreset).toHaveBeenCalledWith(30);
+
+    const customInput = findFirst(
+      tree,
+      (el) => el.type === mocks.TextInput && el.props.testID === "settings-snooze-custom-input"
+    );
+    expect(customInput).not.toBeNull();
+    (customInput!.props.onChangeText as (val: string) => void)("45");
+    expect(mocks.handleChangeCustomSnoozeInput).toHaveBeenCalledWith("45");
+
+    const applyBtn = findFirst(
+      tree,
+      (el) =>
+        el.type === mocks.TouchableOpacity && el.props.testID === "settings-snooze-custom-apply"
+    );
+    expect(applyBtn).not.toBeNull();
+    (applyBtn!.props.onPress as () => void)();
+    expect(mocks.handleApplyCustomSnooze).toHaveBeenCalledTimes(1);
+
+    const errorEl = findFirst(
+      tree,
+      (el) => el.type === mocks.Text && el.props.testID === "settings-snooze-error"
+    );
+    expect(errorEl).not.toBeNull();
   });
 });

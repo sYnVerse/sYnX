@@ -411,8 +411,9 @@ const mocks = vi.hoisted(() => {
       create: (cfg: any) => ({ panHandlers: cfg ?? {} }),
     },
     Alert: { alert: vi.fn() },
-    StyleSheet: { create: (s: any) => s },
+    StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 },
     Dimensions: { get: () => ({ width: 400, height: 800 }) },
+    useWindowDimensions: () => ({ width: 400, height: 800, scale: 2, fontScale: 1 }),
   };
 
   const asyncStorage = {
@@ -537,6 +538,7 @@ const mocks = vi.hoisted(() => {
     Plus: icon("Plus"),
     FolderKanban: icon("FolderKanban"),
     Pencil: icon("Pencil"),
+    Copy: icon("Copy"),
     X: icon("X"),
     CalendarClock: icon("CalendarClock"),
     Trash2: icon("Trash2"),
@@ -602,9 +604,39 @@ vi.mock("../node_modules/expo-web-browser/build/WebBrowser.js", () => ({ maybeCo
 vi.mock("expo-auth-session", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
 vi.mock("../node_modules/expo-auth-session", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
 vi.mock("../node_modules/expo-auth-session/build/index.js", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
+vi.mock("expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
 vi.mock("expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking/build/Linking.js", () => mocks.linkingMod);
+vi.mock("expo-clipboard", () => ({
+  setStringAsync: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("expo-device", () => ({
+  manufacturer: null,
+  modelName: null,
+  osName: null,
+  osVersion: null,
+}));
 vi.mock("expo-haptics", () => mocks.hapticsMod);
 vi.mock("../node_modules/expo-haptics", () => mocks.hapticsMod);
 vi.mock("../node_modules/expo-haptics/build/Haptics.js", () => mocks.hapticsMod);

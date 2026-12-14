@@ -11,7 +11,7 @@ import {
   Animated,
   PanResponder,
 } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { X, Plus, Minus, Clock, Check, Pencil, GripVertical } from "lucide-react-native";
 import {
@@ -321,7 +321,7 @@ export const TaskBreakdownModal: React.FC<TaskBreakdownModalProps> = ({
 
   const { data: listTodos } = useQuery<TodoItem[]>({
     queryKey: ["todos", task?.listId],
-    enabled: !!task?.listId,
+    queryFn: skipToken,
   });
 
   const subtasks = useMemo(() => {

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,9 +7,9 @@ import {
   Share,
   Alert,
 } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Lock, Eye, Users, Copy } from "lucide-react-native";
+import { Lock, Eye, Users, Copy, Check } from "lucide-react-native";
 import {
   TodoList,
   ShareMode,
@@ -21,6 +21,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { useListMutations } from "../hooks/useListMutations";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
+import { copyToClipboard } from "../utils/clipboard";
 import { MobileModal } from "./MobileModal";
 
 export interface ShareListModalProps {
@@ -36,18 +37,18 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { theme } = useTheme();
-  const { showSuccess } = useToast();
+  const { theme, hapticsEnabled } = useTheme();
+  const { showSuccess, showError } = useToast();
   const insets = useSafeAreaInsets();
   const { shareModeMutation } = useListMutations({ onShareModeSuccess: onSuccess });
 
   const { data: liveMeta } = useQuery<TodoList>({
     queryKey: ["list_meta", list?.id],
-    enabled: false,
+    queryFn: skipToken,
   });
   const { data: liveAll } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
-    enabled: false,
+    queryFn: skipToken,
   });
   const resolvedList = list
     ? (liveMeta?.id === list.id ? liveMeta : undefined) ??
@@ -55,15 +56,54 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       list
     : null;
 
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
+
+  if (!visible && copied) {
+    setCopied(false);
+  }
+
+  useEffect(() => {
+    visibleRef.current = visible;
+    if (!visible && copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const listLink = (target: TodoList) => `https://synx.christran.io/list/${target.id}`;
 
   const copyText = async (text: string) => {
-    try {
-      await Share.share({ message: text, url: text });
-      showSuccess("Link ready — choose Copy in the share sheet");
-    } catch {
-      Alert.alert("List link", text);
+    const ok = await copyToClipboard(text, {
+      label: "Link",
+      hapticsEnabled,
+      showSuccess,
+      showError,
+    });
+    if (ok && mountedRef.current && visibleRef.current) {
+      setCopied(true);
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
     }
+    return ok;
   };
 
   const handleShareLink = async (target: TodoList) => {
@@ -126,13 +166,13 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
         "List is private",
         `Copied links won't work for others while this list is Private. Change sharing so others can open it? ${getSharedNameNotice("private")}`,
         [
-          { text: "Copy anyway", onPress: () => copyText(link) },
+          { text: "Copy anyway", onPress: () => { void copyText(link); } },
           {
             text: "Make View-Only",
             onPress: () => {
               shareModeMutation.mutate(
                 { id: target.id, shareMode: "public_read" },
-                { onSuccess: () => copyText(link) }
+                { onSuccess: () => { void copyText(link); } }
               );
             },
           },
@@ -263,8 +303,17 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Copy link"
           >
-            <Copy size={16} color={theme.accent} />
-            <Text style={[styles.copyBtnText, { color: theme.accent }]}>Copy Link</Text>
+            {copied ? (
+              <>
+                <Check size={16} color={theme.success} />
+                <Text style={[styles.copyBtnText, { color: theme.success }]}>Copied!</Text>
+              </>
+            ) : (
+              <>
+                <Copy size={16} color={theme.accent} />
+                <Text style={[styles.copyBtnText, { color: theme.accent }]}>Copy Link</Text>
+              </>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity style={[styles.cancelBtn, { marginTop: 8, alignSelf: "center" }]} onPress={onClose}>

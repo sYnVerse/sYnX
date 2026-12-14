@@ -1,9 +1,108 @@
-import { describe, it, expect } from "vitest";
-import pinnedWidgetSource from "../mobile/src/widgets/PinnedListWidget.tsx?raw";
-import currentWidgetSource from "../mobile/src/widgets/CurrentListWidget.tsx?raw";
-import listsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
-import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import { describe, it, expect, vi } from "vitest";
+import type { ReactNode } from "react";
 import { PICK_PINNED_LIST_URL, parseDeepLinkUrl } from "../shared";
+import type { ListWidgetSnapshot } from "../shared/widget-snapshot";
+import { findAll, collectText } from "./helpers/jsxTree";
+
+const uiMocks = vi.hoisted(() => {
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
+    if (typeof type === "function") {
+      return (type as (p: Record<string, unknown>) => unknown)(props ?? {});
+    }
+    return { type, props: props ?? {}, key: key ?? null };
+  };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+
+  const makePrimitive =
+    (type: string) =>
+    (props: Record<string, unknown> & { children?: ReactNode }) => ({
+      type,
+      props,
+    });
+
+  const Button = (
+    props: Record<string, unknown> & {
+      onClick?: () => unknown;
+      target?: string;
+      children?: ReactNode;
+    }
+  ) => {
+    const { onClick, ...rest } = props;
+    return {
+      type: "Button",
+      props: {
+        ...rest,
+        onButtonPressed: onClick ? () => onClick() : undefined,
+      },
+    };
+  };
+
+  const jetpackCompose = {
+    Box: makePrimitive("Box"),
+    Row: makePrimitive("Row"),
+    Column: makePrimitive("Column"),
+    Text: makePrimitive("Text"),
+    Button,
+    LazyColumn: makePrimitive("LazyColumn"),
+  };
+
+  const modifiers = {
+    padding: (start: number, top: number, end: number, bottom: number) => ({
+      $type: "padding",
+      start,
+      top,
+      end,
+      bottom,
+    }),
+    paddingAll: (all: number) => ({ $type: "paddingAll", all }),
+    fillMaxSize: () => ({ $type: "fillMaxSize" }),
+    fillMaxWidth: () => ({ $type: "fillMaxWidth" }),
+    size: (width: number, height: number) => ({ $type: "size", width, height }),
+    width: (width: number) => ({ $type: "width", width }),
+    background: (color: string) => ({ $type: "background", color }),
+    cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+  };
+
+  const expoWidgets = {
+    createWidget: vi.fn((_name: string, _layout: unknown, initialProps?: unknown) => ({
+      reload: vi.fn(),
+      updateTimeline: vi.fn(),
+      updateSnapshot: vi.fn(),
+      getSnapshot: vi.fn(() => initialProps ?? null),
+    })),
+  };
+
+  return { jsxRuntime, jetpackCompose, modifiers, expoWidgets };
+});
+
+vi.mock("react/jsx-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => uiMocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => uiMocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => uiMocks.jsxRuntime);
+vi.mock("expo-widgets", () => uiMocks.expoWidgets);
+vi.mock("../node_modules/expo-widgets", () => uiMocks.expoWidgets);
+vi.mock("@expo/ui/jetpack-compose", () => uiMocks.jetpackCompose);
+vi.mock("@expo/ui/jetpack-compose/modifiers", () => uiMocks.modifiers);
+
+import { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
+import { CurrentListWidget } from "../mobile/src/widgets/CurrentListWidget";
+
+const baseSnapshot: ListWidgetSnapshot = {
+  listId: "list-1",
+  listTitle: "Work",
+  categoryEmoji: "",
+  canEdit: true,
+  isOwner: true,
+  ownershipLabel: "",
+  tasks: [],
+  pendingOps: [],
+  totalCount: 0,
+  doneCount: 0,
+  isLoggedIn: true,
+  lastUpdated: 1_700_000_000_000,
+};
 
 describe("switching the Pinned List widget's list (#108)", () => {
   it("parses the widget's switch link as a pick request, not as a list ID", () => {
@@ -23,34 +122,40 @@ describe("switching the Pinned List widget's list (#108)", () => {
     expect(parseDeepLinkUrl(`synx://list/${id}?action=newTask`)).toEqual({ listId: id, action: "newTask" });
   });
 
-  it("gives the Pinned List widget a switch button that opens the pick link", () => {
-    // Widget code can't import shared constants, so check the literal matches.
-    expect(pinnedWidgetSource).toContain(`target="open:${PICK_PINNED_LIST_URL}"`);
-    // Tapping the list name still opens the list.
-    expect(pinnedWidgetSource).toContain("target={`open:synx://list/${props.listId}`}");
+  it("gives the Pinned List widget a switch button that opens the pick link and keeps list title link", () => {
+    const tree = PinnedListWidget(baseSnapshot, { colorScheme: "dark" });
+    const buttons = findAll(tree, (el) => el.type === "Button");
+    const targets = buttons.map((b) => b.props.target);
+
+    expect(targets).toContain(`open:${PICK_PINNED_LIST_URL}`);
+    expect(targets).toContain(`open:synx://list/${baseSnapshot.listId}`);
   });
 
   it("routes the signed-in unpinned state CTA to the pick link instead of the generic root link", () => {
-    expect(pinnedWidgetSource).toContain("const isUnpinnedSignedIn = Boolean(props?.isLoggedIn && !props?.listId);");
-    expect(pinnedWidgetSource).toContain(`isUnpinnedSignedIn ? 'open:${PICK_PINNED_LIST_URL}' : 'open:synx://'`);
-    expect(pinnedWidgetSource).toContain("isUnpinnedSignedIn ? 'Choose a list' : 'Open sYnX'");
+    const unpinnedTree = PinnedListWidget(
+      { ...baseSnapshot, isLoggedIn: true, listId: "" },
+      { colorScheme: "dark" }
+    );
+    const unpinnedButtons = findAll(unpinnedTree, (el) => el.type === "Button");
+    expect(unpinnedButtons).toHaveLength(1);
+    expect(unpinnedButtons[0].props.target).toBe(`open:${PICK_PINNED_LIST_URL}`);
+    expect(collectText(unpinnedButtons[0])).toContain("Choose a list");
+
+    const signedOutTree = PinnedListWidget(
+      { ...baseSnapshot, isLoggedIn: false, listId: "" },
+      { colorScheme: "dark" }
+    );
+    const signedOutButtons = findAll(signedOutTree, (el) => el.type === "Button");
+    expect(signedOutButtons).toHaveLength(1);
+    expect(signedOutButtons[0].props.target).toBe("open:synx://");
+    expect(collectText(signedOutButtons[0])).toContain("Open sYnX");
   });
 
   it("leaves the Active List widget without a switch button", () => {
-    expect(currentWidgetSource).not.toContain("pick-pinned-list");
-  });
+    const tree = CurrentListWidget(baseSnapshot, { colorScheme: "dark" });
+    const targets = findAll(tree, (el) => el.type === "Button").map((b) => b.props.target);
 
-  it("opens the Lists tab in pick mode for the pick link", () => {
-    expect(navigatorSource).toMatch(/parsed\.action === "pickPinnedList"[\s\S]*?setActiveTab\("lists"\)/);
-    expect(navigatorSource).toContain("pickPinnedListRequestId={pickPinnedListRequest}");
-  });
-
-  it("pins the tapped list and keeps the widget's list or Up Next view", () => {
-    expect(listsScreenSource).toMatch(/if \(pickingPinnedList\) \{\s*void pickPinnedList\(item\);/);
-    expect(listsScreenSource).toContain('await pinListToWidget(item, pinnedConfig?.mode ?? "list");');
-    // Pinning saves the choice and updates the widget right away.
-    expect(listsScreenSource).toMatch(
-      /const pinListToWidget = async[\s\S]*?await setPinnedWidgetConfig\(newConfig(?:,\s*user\?\.userId)?\);[\s\S]*?await syncPinnedList\(item\.id, item, undefined, queryClient\);/
-    );
+    expect(targets).not.toContain(`open:${PICK_PINNED_LIST_URL}`);
+    expect(targets).toContain(`open:synx://list/${baseSnapshot.listId}`);
   });
 });

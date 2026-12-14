@@ -610,18 +610,46 @@ describe("pinned list widget queue & cache reconciliation", () => {
 });
 
 describe("list widget rows structural checks", () => {
-  it("both CurrentListWidget and PinnedListWidget have no native Checkbox and wire complete, undo, and task deep-link targets", async () => {
-    const currentWidgetSource = (await import("../mobile/src/widgets/CurrentListWidget.tsx?raw")).default;
-    const pinnedWidgetSource = (await import("../mobile/src/widgets/PinnedListWidget.tsx?raw")).default;
-    for (const source of [currentWidgetSource, pinnedWidgetSource]) {
-      expect(source).not.toMatch(/<Checkbox\b/);
-      expect(source).toContain(": `complete:${task.id}`");
-      expect(source).toContain(
-        "? `open:synx://list/${props.listId}?task=${task.id}&action=completeTask`"
+  it("both CurrentListWidget and PinnedListWidget have no native Checkbox and wire complete, undo, and task deep-link targets", () => {
+    const baseSnap = buildListWidgetSnapshot(
+      activeList,
+      [
+        todo("t-open", activeList.id, { text: "Open task", createdAt: 3000 }),
+        todo("t-sub", activeList.id, { text: "Parent task", createdAt: 2000 }),
+        todo("t-sub-child", activeList.id, { parentId: "t-sub", text: "Child" }),
+        todo("t-done", activeList.id, { text: "Done task", createdAt: 1000 }),
+      ],
+      { now: baseNow }
+    );
+    const snapWithUndo = {
+      ...baseSnap,
+      tasks: [
+        ...baseSnap.tasks,
+        {
+          id: "t-done",
+          text: "Done task",
+          completed: true,
+          pendingCompletedAt: baseNow,
+          priority: "none" as const,
+          recurrence: "none" as const,
+        },
+      ],
+    };
+
+    for (const WidgetFn of [CurrentListWidget, PinnedListWidget] as const) {
+      const tree = renderRealWidget(WidgetFn, snapWithUndo);
+      const checkboxes = collectNodes(tree, (el) => el.type === "Checkbox");
+      expect(checkboxes).toEqual([]);
+
+      const targets = collectNodes(tree, (el) => el.type === "Button").map(
+        (b) => b.props.target
       );
-      expect(source).toContain("target={`undo:${task.id}`}");
-      expect(source).toContain("target={`open:synx://list/${props.listId}?task=${task.id}`}");
-      expect(source).toContain("listId: props.listId");
+      expect(targets).toContain("complete:t-open");
+      expect(targets).toContain(`open:synx://list/${activeList.id}?task=t-open`);
+      expect(targets).toContain(
+        `open:synx://list/${activeList.id}?task=t-sub&action=completeTask`
+      );
+      expect(targets).toContain("undo:t-done");
     }
   });
 });

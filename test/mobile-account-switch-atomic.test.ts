@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import settingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
-import accountSettingsSectionSource from "../mobile/src/components/settings/AccountSettingsSection.tsx?raw";
+import useAccountSettingsSource from "../mobile/src/hooks/settings/useAccountSettings.ts?raw";
 import bottomTabNavigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import { findFirst, collectText } from "./helpers/jsxTree";
 
 const harness = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -295,7 +296,32 @@ const mocks = vi.hoisted(() => {
     }),
   };
 
+  const makePrimitive = (name: string) => {
+    const fn = function Primitive() {
+      return null;
+    };
+    Object.defineProperty(fn, "name", { value: name });
+    return fn;
+  };
+  const View = makePrimitive("View");
+  const Text = makePrimitive("Text");
+  const TextInput = makePrimitive("TextInput");
+  const TouchableOpacity = makePrimitive("TouchableOpacity");
+  const ActivityIndicator = makePrimitive("ActivityIndicator");
+  const Image = makePrimitive("Image");
+  const Switch = makePrimitive("Switch");
+
   const reactNative = {
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    ActivityIndicator,
+    Image,
+    Switch,
+    StyleSheet: {
+      create: <T>(styles: T) => styles,
+    },
     Platform: { OS: "android" },
     AppState: {
       currentState: "active",
@@ -305,6 +331,9 @@ const mocks = vi.hoisted(() => {
       }),
     },
   };
+
+  const handleSwitchAccount = vi.fn(async () => {});
+  const handleChangeDisplayName = vi.fn();
 
   const clearSignedOutDeviceData = vi.fn(async () => {
     await Promise.resolve();
@@ -323,6 +352,11 @@ const mocks = vi.hoisted(() => {
     appStateListeners,
     secureStoreMod,
     reactNative,
+    View,
+    TextInput,
+    TouchableOpacity,
+    handleSwitchAccount,
+    handleChangeDisplayName,
     clearSignedOutDeviceData,
     clearWidgetPreferences,
     resetWidgetsLoggedOut,
@@ -346,6 +380,63 @@ vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock
 vi.mock("react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("lucide-react-native", () => ({
+  Globe: mocks.View,
+  LogOut: mocks.View,
+  User: mocks.View,
+}));
+vi.mock("../mobile/src/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: {
+      bg: "#0F172A",
+      surface: "#1E293B",
+      cardBg: "#1E293B",
+      cardBorder: "#334155",
+      inputBg: "#0F172A",
+      inputBorder: "#334155",
+      inputPlaceholder: "#64748B",
+      textPrimary: "#F8FAFC",
+      textSecondary: "#CBD5E1",
+      textMuted: "#94A3B8",
+      accent: "#6366F1",
+      accentLight: "rgba(99, 102, 241, 0.15)",
+      onAccent: "#FFFFFF",
+      danger: "#EF4444",
+      success: "#22C55E",
+    },
+  }),
+}));
+vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
+  suggestionMessage: (name: string) => `Use ${name}?`,
+}));
+vi.mock("../mobile/src/hooks/settings/useAccountSettings", () => ({
+  useAccountSettings: () => ({
+    user: { userId: "user-1", email: "user1@example.com" },
+    accounts: [
+      { userId: "user-1", email: "user1@example.com", displayName: "Alice" },
+      { userId: "user-2", email: "user2@example.com", displayName: "Bob" },
+    ],
+    displayName: "Alice",
+    handleChangeDisplayName: mocks.handleChangeDisplayName,
+    avatarUrl: null,
+    failedAvatarUrl: null,
+    setFailedAvatarUrl: vi.fn(),
+    accountInitials: "AL",
+    suggestedName: null,
+    suggestionBusy: false,
+    handleSuggestion: vi.fn(),
+    homeTimeZone: "UTC",
+    deviceTimeZone: "UTC",
+    homeTimeZoneBusy: false,
+    handleUseDeviceTimeZone: vi.fn(),
+    switchingUserId: null,
+    handleSwitchAccount: mocks.handleSwitchAccount,
+    handleAddAccountPress: vi.fn(),
+    handleAddTestAccountPress: vi.fn(),
+    confirmLogout: vi.fn(),
+    confirmLogoutAll: vi.fn(),
+  }),
+}));
 vi.mock("expo-secure-store", () => mocks.secureStoreMod);
 vi.mock("../node_modules/expo-secure-store", () => mocks.secureStoreMod);
 vi.mock("../node_modules/expo-secure-store/build/SecureStore.js", () => mocks.secureStoreMod);
@@ -356,6 +447,27 @@ vi.mock("../node_modules/expo-web-browser", () => ({
 }));
 vi.mock("expo-auth-session", () => ({
   useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
+}));
+vi.mock("expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
+}));
+vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js", () => ({
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
+  hasHardwareAsync: vi.fn(async () => false),
+  isEnrolledAsync: vi.fn(async () => false),
+  getEnrolledLevelAsync: vi.fn(async () => 0),
+  authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
 vi.mock("../node_modules/expo-auth-session", () => ({
   useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
@@ -416,6 +528,7 @@ import {
   syncActiveAccountTokenPatch,
 } from "../mobile/src/api/client";
 import { AuthProvider, useAuth } from "../mobile/src/context/AuthContext";
+import { AccountSettingsSection } from "../mobile/src/components/settings/AccountSettingsSection";
 
 function makeJwt(sub: string, email: string) {
   const header = btoa(JSON.stringify({ alg: "none", typ: "JWT" }));
@@ -863,17 +976,55 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(committed).toEqual(["user-b:b-fresh"]);
   });
 
-  it("formats short account ids and wires UI await + error toast + keyboardShouldPersistTaps", () => {
+  it("formats short account ids and renders AccountSettingsSection display name & account switching controls", () => {
     expect(formatShortAccountId(null)).toBe("none");
     expect(formatShortAccountId("user-1")).toBe("user-1");
     expect(formatShortAccountId("user_mobile_e2e_2")).toBe("user_m...2e_2");
 
     expect(settingsScreenSource).toContain('keyboardShouldPersistTaps="handled"');
-    expect(accountSettingsSectionSource).toContain("await switchAccount(acc.userId)");
-    expect(accountSettingsSectionSource).toContain("showError(result.message)");
-    expect(accountSettingsSectionSource).toContain('"settings-active-account-row"');
-
+    expect(useAccountSettingsSource).toContain("await switchAccount(userId)");
+    expect(useAccountSettingsSource).toContain("showError(result.message)");
     expect(bottomTabNavigatorSource).toContain("await switchAccount(acc.userId)");
     expect(bottomTabNavigatorSource).toContain("showError(result.message)");
+
+    const tree = AccountSettingsSection({
+      initialAccount: {
+        displayName: "Alice",
+        homeTimeZone: "UTC",
+        avatarUrl: null,
+        suggestedName: null,
+      },
+      accountLoaded: true,
+      onSaveDisplayName: vi.fn(async () => true),
+      triggerImpact: vi.fn(),
+    });
+
+    expect(collectText(tree)).toContain("user-1");
+    const displayNameInput = findFirst(
+      tree,
+      (el) => el.type === mocks.TextInput && el.props.value === "Alice"
+    );
+    expect(displayNameInput).not.toBeNull();
+    (displayNameInput!.props.onChangeText as (v: string) => void)("Alice Updated");
+    expect(mocks.handleChangeDisplayName).toHaveBeenCalledWith("Alice Updated");
+
+    const activeRow = findFirst(
+      tree,
+      (el) =>
+        el.type === mocks.TouchableOpacity &&
+        el.props.testID === "settings-active-account-row"
+    );
+    expect(activeRow).not.toBeNull();
+    expect(activeRow!.props.disabled).toBe(true);
+
+    const switchRow = findFirst(
+      tree,
+      (el) =>
+        el.type === mocks.TouchableOpacity &&
+        el.props.testID === "settings-switch-account-user-2"
+    );
+    expect(switchRow).not.toBeNull();
+    (switchRow!.props.onPress as () => void)();
+    expect(mocks.handleSwitchAccount).toHaveBeenCalledWith("user-2");
   });
 });
