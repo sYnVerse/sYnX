@@ -27,7 +27,8 @@ export function hasCsvDataRows(csvText: string): boolean {
   const nonEmptyLines = csvText
     .split(/\r?\n/)
     .filter((line) => line.trim().length > 0);
-  return nonEmptyLines.length > 1;
+  if (nonEmptyLines.length <= 1) return false;
+  return nonEmptyLines[0].trim().startsWith("id,");
 }
 
 /**

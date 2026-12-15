@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View, Text, Switch, TouchableOpacity } from "react-native";
 import { Archive, Calendar, Check, Download, Sparkles } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,6 +35,14 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
   const { archiveSuggestionsEnabled } = useArchivePreferences();
   const [agendaIncludeShared, setAgendaIncludeShared] = useState(true);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const handleExportCompletions = async () => {
     if (exportingCsv) return;
@@ -42,17 +50,18 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
     setExportingCsv(true);
     try {
       const result = await exportCompletionsCsv();
-      if (result.status === "shared") {
-        showSuccess("Completion log ready to share");
-      } else if (result.status === "copied") {
+      if (!mountedRef.current) return;
+      if (result.status === "copied") {
         showSuccess("Completion log CSV copied to clipboard");
       } else if (result.status === "empty") {
         showToast(result.message, "info");
-      } else {
+      } else if (result.status === "error") {
         showError(result.message);
       }
     } finally {
-      setExportingCsv(false);
+      if (mountedRef.current) {
+        setExportingCsv(false);
+      }
     }
   };
 

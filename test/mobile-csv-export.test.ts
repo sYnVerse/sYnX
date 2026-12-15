@@ -208,6 +208,7 @@ describe("mobile CSV completion log export (#400)", () => {
   it("detects whether CSV has data rows beyond the header", () => {
     expect(hasCsvDataRows("")).toBe(false);
     expect(hasCsvDataRows(EMPTY_CSV)).toBe(false);
+    expect(hasCsvDataRows("<html>\n<body>502 Bad Gateway</body>\n</html>")).toBe(false);
     expect(hasCsvDataRows(SAMPLE_CSV)).toBe(true);
   });
 
@@ -297,8 +298,10 @@ describe("mobile CSV completion log export (#400)", () => {
     expect(btn).toBeTruthy();
     (btn!.props.onPress as () => void)();
     await vi.waitFor(() => {
-      expect(mocks.showSuccess).toHaveBeenCalledWith("Completion log ready to share");
+      expect(mocks.shareAsync).toHaveBeenCalledTimes(1);
     });
     expect(triggerImpact).toHaveBeenCalledTimes(1);
+    expect(mocks.showError).not.toHaveBeenCalled();
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
   });
 });
