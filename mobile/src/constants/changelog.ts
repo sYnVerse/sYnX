@@ -10,6 +10,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "FIX",
+        text: "Updated the Smart Views and Insights strip in Lists to use a 2x2 grid so labels stay legible on foldables and narrow panes.",
+      },
+    ],
+  },
+  {
+    version: "v5.3.0",
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
         type: "NEW",
         text: "Added Time Tracking & Focus Insights (daily focus chart, list breakdown, estimate accuracy, streaks, and CSV export), a persistent sticky active timer bar with local notification sync, estimate calibration coaching, and a forgotten-timer adjustment prompt.",
       },

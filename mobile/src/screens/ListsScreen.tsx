@@ -804,6 +804,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                           : theme.textPrimary,
                     },
                   ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
                 >
                   {label}
                 </Text>
@@ -829,6 +831,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             style={[
               styles.smartViewPill,
               {
+                justifyContent: "flex-start",
                 backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
                 borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
               },
@@ -1632,6 +1635,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   completedSuggestionsTitle: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: typography.xs,
     fontWeight: "700",
     textTransform: "uppercase",
@@ -1854,26 +1859,32 @@ const styles = StyleSheet.create({
   },
   smartViewsStrip: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginHorizontal: spacing.md,
     marginBottom: spacing.xs,
   },
   smartViewPill: {
-    flex: 1,
+    flexBasis: "47%",
+    flexGrow: 1,
+    minWidth: 0,
     minHeight: MIN_TOUCH_TARGET,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
   },
   smartViewPillLabel: {
+    flexShrink: 1,
     fontSize: typography.xs,
     fontWeight: "700",
   },
   smartViewPillCount: {
+    flexShrink: 0,
     fontSize: typography.xs,
     fontWeight: "800",
   },
