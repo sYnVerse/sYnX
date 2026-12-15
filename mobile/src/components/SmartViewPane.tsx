@@ -13,6 +13,9 @@ import { useTheme } from "../context/ThemeContext";
 import { useTimeStats } from "../hooks/useTimeStats";
 import {
   formatLoggedTodayBadge,
+  getSmartViewBounds,
+  isReminderTimePassedToday,
+  type OverdueRescheduleTarget,
   type SmartViewKind,
   type SmartViewTask,
 } from "../shared";
@@ -22,11 +25,15 @@ export interface SmartViewPaneProps {
   kind: SmartViewKind;
   tasks: SmartViewTask[];
   isLoading?: boolean;
+  nowMs?: number;
+  timeZone?: string;
   onBack?: () => void;
   onSelectList: (listId: string) => void;
   onToggleComplete: (task: SmartViewTask) => void;
   onEditTask: (task: SmartViewTask) => void;
   onToggleTimer: (task: SmartViewTask) => void;
+  onRescheduleOverdue?: (target: OverdueRescheduleTarget) => void | Promise<void>;
+  isReschedulingOverdue?: boolean;
 }
 
 const VIEW_LABELS: Record<
@@ -68,11 +75,15 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   kind,
   tasks,
   isLoading = false,
+  nowMs,
+  timeZone,
   onBack,
   onSelectList,
   onToggleComplete,
   onEditTask,
   onToggleTimer,
+  onRescheduleOverdue,
+  isReschedulingOverdue = false,
 }) => {
   const { theme } = useTheme();
   const { user } = useAuth();
@@ -87,6 +98,11 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       : 0;
   const loggedTodayBadge =
     kind === "today" ? formatLoggedTodayBadge(todaySeconds) : null;
+  const hasEditableOverdue =
+    kind === "overdue" && Boolean(onRescheduleOverdue) && tasks.some((t) => t.canEdit !== false);
+  const todayBounds =
+    kind === "today" && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
+  const warningColor = theme.warning ?? "#F59E0B";
 
   return (
     <View
@@ -156,6 +172,51 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           </View>
         ) : null}
       </View>
+
+      {hasEditableOverdue && onRescheduleOverdue ? (
+        <View style={styles.triageBar} testID="smart-view-overdue-actions">
+          <TouchableOpacity
+            testID="smart-view-reschedule-today"
+            disabled={isReschedulingOverdue}
+            onPress={() => void onRescheduleOverdue("today")}
+            accessibilityRole="button"
+            accessibilityLabel="Move all overdue tasks to Today"
+            hitSlop={6}
+            style={[
+              styles.triageBtn,
+              {
+                backgroundColor: `${theme.danger}22`,
+                borderColor: theme.danger,
+                opacity: isReschedulingOverdue ? 0.55 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.triageBtnText, { color: theme.danger }]}>
+              Move all to Today
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="smart-view-reschedule-tomorrow"
+            disabled={isReschedulingOverdue}
+            onPress={() => void onRescheduleOverdue("tomorrow")}
+            accessibilityRole="button"
+            accessibilityLabel="Move all overdue tasks to Tomorrow"
+            hitSlop={6}
+            style={[
+              styles.triageBtn,
+              {
+                backgroundColor: theme.inputBg,
+                borderColor: theme.inputBorder,
+                opacity: isReschedulingOverdue ? 0.55 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.triageBtnText, { color: theme.textPrimary }]}>
+              Tomorrow
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {isLoading && tasks.length === 0 ? (
         <View style={styles.centerState}>
@@ -244,19 +305,36 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                         {task.listName}
                       </Text>
                     </TouchableOpacity>
-                    {task.reminderAt != null ? (
-                      <Text
-                        style={[
-                          styles.reminderText,
-                          {
-                            color:
-                              kind === "overdue" ? theme.danger : theme.textMuted,
-                          },
-                        ]}
-                      >
-                        {formatReminderLabel(task.reminderAt)}
-                      </Text>
-                    ) : null}
+                    {task.reminderAt != null ? (() => {
+                      const passedToday =
+                        kind === "today" &&
+                        nowMs != null &&
+                        isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
+                      return (
+                        <Text
+                          testID={
+                            passedToday
+                              ? `smart-view-reminder-passed-${task.id}`
+                              : `smart-view-reminder-${task.id}`
+                          }
+                          style={[
+                            styles.reminderText,
+                            {
+                              color:
+                                kind === "overdue"
+                                  ? theme.danger
+                                  : passedToday
+                                  ? warningColor
+                                  : theme.textMuted,
+                              fontWeight:
+                                kind === "overdue" || passedToday ? "600" : "400",
+                            },
+                          ]}
+                        >
+                          {formatReminderLabel(task.reminderAt)}
+                        </Text>
+                      );
+                    })() : null}
                   </View>
                 </TouchableOpacity>
 
@@ -335,6 +413,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   loggedTodayText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  triageBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  triageBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  triageBtnText: {
     fontSize: typography.xs,
     fontWeight: "700",
   },

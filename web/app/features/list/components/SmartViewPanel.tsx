@@ -1,5 +1,8 @@
 import {
   formatLoggedTodayBadge,
+  getSmartViewBounds,
+  isReminderTimePassedToday,
+  type OverdueRescheduleTarget,
   type SmartViewKind,
   type SmartViewTask,
 } from "@synx/shared";
@@ -10,11 +13,15 @@ export interface SmartViewPanelProps {
   tasks: SmartViewTask[];
   isLoading?: boolean;
   timerNow?: number;
+  nowMs?: number;
+  timeZone?: string;
   onBack: () => void;
   onJumpToList: (listId: string) => void;
   onToggleComplete: (task: SmartViewTask) => void;
   onToggleTimer: (task: SmartViewTask, nowMs: number) => void;
   onEditTask: (task: SmartViewTask) => void;
+  onRescheduleOverdue?: (target: OverdueRescheduleTarget) => void | Promise<void>;
+  isReschedulingOverdue?: boolean;
   loggedTodaySeconds?: number;
 }
 
@@ -68,16 +75,24 @@ export function SmartViewPanel({
   tasks,
   isLoading = false,
   timerNow = 0,
+  nowMs,
+  timeZone,
   onBack,
   onJumpToList,
   onToggleComplete,
   onToggleTimer,
   onEditTask,
+  onRescheduleOverdue,
+  isReschedulingOverdue = false,
   loggedTodaySeconds = 0,
 }: SmartViewPanelProps) {
   const meta = VIEW_META[kind];
   const loggedTodayBadge =
     kind === "today" ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
+  const hasEditableOverdue =
+    kind === "overdue" && Boolean(onRescheduleOverdue) && tasks.some((t) => t.canEdit !== false);
+  const todayBounds =
+    kind === "today" && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
 
   return (
     <section
@@ -85,7 +100,7 @@ export function SmartViewPanel({
       aria-label={`${meta.title} smart view`}
       data-testid={`smart-view-panel-${kind}`}
     >
-      <div className="flex items-center justify-between gap-3 mb-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
           <div className="flex items-center gap-2.5">
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-100 tracking-tight">
@@ -111,13 +126,40 @@ export function SmartViewPanel({
           </div>
           <p className="text-xs text-slate-400 mt-0.5">{meta.subtitle}</p>
         </div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-xl px-3 py-1.5 transition-colors cursor-pointer"
-        >
-          Back to list
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasEditableOverdue && onRescheduleOverdue && (
+            <div
+              className="flex items-center gap-1.5"
+              data-testid="smart-view-overdue-actions"
+            >
+              <button
+                type="button"
+                disabled={isReschedulingOverdue}
+                onClick={() => void onRescheduleOverdue("today")}
+                data-testid="smart-view-reschedule-today"
+                className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/30 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                Move all to Today
+              </button>
+              <button
+                type="button"
+                disabled={isReschedulingOverdue}
+                onClick={() => void onRescheduleOverdue("tomorrow")}
+                data-testid="smart-view-reschedule-tomorrow"
+                className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.1] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                Tomorrow
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onBack}
+            className="text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-xl px-3 py-1.5 transition-colors cursor-pointer"
+          >
+            Back to list
+          </button>
+        </div>
       </div>
 
       {isLoading && tasks.length === 0 ? (
@@ -185,15 +227,30 @@ export function SmartViewPanel({
                       >
                         {task.listName}
                       </button>
-                      {task.reminderAt != null && (
-                        <span
-                          className={`text-[11px] ${
-                            kind === "overdue" ? "text-rose-300 font-medium" : "text-slate-400"
-                          }`}
-                        >
-                          {formatReminderShort(task.reminderAt)}
-                        </span>
-                      )}
+                      {task.reminderAt != null && (() => {
+                        const passedToday =
+                          kind === "today" &&
+                          nowMs != null &&
+                          isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
+                        return (
+                          <span
+                            data-testid={
+                              passedToday
+                                ? `smart-view-reminder-passed-${task.id}`
+                                : `smart-view-reminder-${task.id}`
+                            }
+                            className={`text-[11px] ${
+                              kind === "overdue"
+                                ? "text-rose-300 font-medium"
+                                : passedToday
+                                ? "text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-medium"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {formatReminderShort(task.reminderAt)}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

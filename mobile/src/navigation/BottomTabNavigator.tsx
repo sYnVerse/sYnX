@@ -164,10 +164,14 @@ const MainAppContent: React.FC = () => {
   const {
     sourceTodos: allSmartSourceTodos,
     isLoading: smartViewsLoading,
+    nowMs: smartViewNowMs,
+    timeZone: smartViewTimeZone,
     groups: smartViewGroups,
     toggleComplete: toggleSmartComplete,
     toggleTimer: toggleSmartTimer,
     saveEditedTask: saveSmartEditedTask,
+    rescheduleOverdue: rescheduleSmartOverdue,
+    isReschedulingOverdue,
   } = useSmartViews();
 
   const runningTimers = useMemo(
@@ -1111,6 +1115,8 @@ const MainAppContent: React.FC = () => {
                         kind={activeSmartView}
                         tasks={smartViewGroups[activeSmartView]}
                         isLoading={smartViewsLoading}
+                        nowMs={smartViewNowMs}
+                        timeZone={smartViewTimeZone}
                         onSelectList={(listId) => {
                           setActiveSmartView(null);
                           selectOwnedOrOtherList(listId, { stayOnListsTab: true });
@@ -1118,6 +1124,8 @@ const MainAppContent: React.FC = () => {
                         onToggleComplete={(task) => void toggleSmartComplete(task)}
                         onEditTask={(task) => setEditingSmartTask(task)}
                         onToggleTimer={(task) => void toggleSmartTimer(task)}
+                        onRescheduleOverdue={(target) => void rescheduleSmartOverdue(target)}
+                        isReschedulingOverdue={isReschedulingOverdue}
                       />
                       <TaskModal
                         visible={!!editingSmartTask}

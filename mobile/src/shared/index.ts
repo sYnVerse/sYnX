@@ -447,6 +447,19 @@ export const ReorderTodosSchema = v.object({
 
 export type ReorderTodosInput = v.InferOutput<typeof ReorderTodosSchema>;
 
+export const OverdueRescheduleTargetSchema = v.picklist(
+  ["today", "tomorrow"],
+  'target must be "today" or "tomorrow"'
+);
+
+export const RescheduleOverdueSchema = v.object({
+  target: OverdueRescheduleTargetSchema,
+  timeZone: v.optional(v.nullable(v.string())),
+  listId: v.optional(v.nullable(v.string())),
+});
+
+export type RescheduleOverdueInput = v.InferOutput<typeof RescheduleOverdueSchema>;
+
 export const DecideDeleteRequestSchema = v.object({
   decision: v.picklist(["approve", "decline"], 'decision must be "approve" or "decline"'),
 });

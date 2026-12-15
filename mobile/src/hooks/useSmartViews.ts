@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "../api/client";
+import { apiClient, getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import {
@@ -9,6 +9,7 @@ import {
   getSmartViewCounts,
   groupSmartViewTasks,
   isForgottenTimer,
+  type OverdueRescheduleTarget,
   type PriorityLevel,
   type RecurrencePattern,
   type SmartViewTask,
@@ -26,9 +27,10 @@ export function useSmartViews(options?: {
   }[];
 }) {
   const { user } = useAuth();
-  const { showError } = useToast();
+  const { showError, showSuccess, showToast } = useToast();
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
 
   useEffect(() => {
     const updateNow = () => setNowMs(Date.now());
@@ -203,14 +205,54 @@ export function useSmartViews(options?: {
     [showError, syncCachesAndWidgets]
   );
 
+  const rescheduleOverdue = useCallback(
+    async (target: OverdueRescheduleTarget) => {
+      if (isReschedulingOverdue) return;
+      if (!getMobileOnlineStatus()) {
+        showError("You're offline. Connect to reschedule overdue tasks.");
+        return;
+      }
+      setIsReschedulingOverdue(true);
+      try {
+        const result = await apiRescheduleOverdue({ target, timeZone });
+        const count = result?.updatedCount ?? 0;
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["todos"] }),
+          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+          queryClient.invalidateQueries({ queryKey: ["lists"] }),
+        ]);
+        void import("../services/widgetSync")
+          .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
+          .catch(() => {});
+        const targetLabel = target === "today" ? "Today" : "Tomorrow";
+        if (count > 0) {
+          showSuccess(
+            `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+          );
+        } else {
+          showToast("No overdue tasks to reschedule", "info");
+        }
+      } catch (err) {
+        showError(getErrorMessage(err, "Couldn't reschedule overdue tasks"));
+      } finally {
+        setIsReschedulingOverdue(false);
+      }
+    },
+    [isReschedulingOverdue, queryClient, showError, showSuccess, showToast, timeZone]
+  );
+
   return {
     sourceTodos,
     isLoading,
     refetchAllTodos: refetch,
+    nowMs,
+    timeZone,
     counts,
     groups,
     toggleComplete,
     toggleTimer,
     saveEditedTask,
+    rescheduleOverdue,
+    isReschedulingOverdue,
   };
 }

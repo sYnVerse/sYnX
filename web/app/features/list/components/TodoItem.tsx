@@ -11,7 +11,9 @@ import {
   formatElapsedTimerLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
+  getSmartViewBounds,
   hasNonExpiredRecoveredDraftForTodo,
+  isReminderTimePassedToday,
   splitCompletedTasks,
   type RecoveredTaskDraft,
   type TaskCompletionStats,
@@ -87,6 +89,8 @@ export interface TodoItemProps {
   completionStatsByTodoId?: Record<string, TaskCompletionStats>;
   timerNow?: number;
   onTimerTick?: (now: number) => void;
+  nowMs?: number;
+  timeZone?: string;
   searchQuery?: string;
   sortBy?: TaskSortMode;
   canMoveUp?: boolean;
@@ -116,6 +120,8 @@ export function TodoItem({
   completionStatsByTodoId,
   timerNow = 0,
   onTimerTick,
+  nowMs,
+  timeZone,
   searchQuery = "",
   sortBy = DEFAULT_TASK_SORT_MODE,
   canMoveUp = false,
@@ -446,6 +452,26 @@ export function TodoItem({
 
   const checkboxDisabled = !canEdit || (isRecurring && isToggling) || cannotReopenUnderCompletedParent;
   const rowBadges = getTaskRowBadges(todo, { isSubtask });
+  const reminderTimingState = (() => {
+    if (optimisticCompleted || todo.reminderAt == null || nowMs == null) {
+      return "default" as const;
+    }
+    const bounds = getSmartViewBounds(nowMs, timeZone);
+    if (todo.reminderAt < bounds.startOfToday) {
+      return "overdue" as const;
+    }
+    if (
+      isReminderTimePassedToday(
+        { completed: optimisticCompleted, reminderAt: todo.reminderAt },
+        nowMs,
+        timeZone,
+        bounds
+      )
+    ) {
+      return "passed_today" as const;
+    }
+    return "default" as const;
+  })();
   const canShowMoreMenu = Boolean(
     onOpenDetails ||
       (canEditText && !optimisticCompleted && !isEditing) ||
@@ -637,7 +663,11 @@ export function TodoItem({
               ? `text-[10px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors ${priorityConfig[badge.priority].bg} ${priorityConfig[badge.priority].border} ${priorityConfig[badge.priority].color}`
               : badge.kind === "reminder"
               ? `text-[10px] font-semibold flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ${
-                  badge.reminderSent
+                  reminderTimingState === "overdue"
+                    ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
+                    : reminderTimingState === "passed_today"
+                    ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                    : badge.reminderSent
                     ? "bg-slate-800/80 border-slate-700/60 text-slate-400"
                     : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300"
                 }`
@@ -901,6 +931,8 @@ export function TodoItem({
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
+                nowMs={nowMs}
+                timeZone={timeZone}
                 searchQuery={searchQuery}
                 sortBy={sortBy}
                 canMoveUp={subUp.canMove}
@@ -953,6 +985,8 @@ export function TodoItem({
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
+                nowMs={nowMs}
+                timeZone={timeZone}
                 searchQuery={searchQuery}
               />
             ))}

@@ -183,4 +183,109 @@ describe("mobile SmartViewPane (#394)", () => {
     });
     expect(collectText(tree)).toContain("⏱ 1h 15m logged today");
   });
+
+  it("renders Move all to Today and Tomorrow buttons on Overdue when editable tasks exist", () => {
+    const overdueTask: SmartViewTask = {
+      id: "t-ov",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Pay utility bill",
+      completed: false,
+      reminderAt: Date.UTC(2026, 11, 10, 9, 0, 0),
+      canEdit: true,
+    };
+    const onRescheduleOverdue = vi.fn();
+
+    const tree = SmartViewPane({
+      kind: "overdue",
+      tasks: [overdueTask],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onRescheduleOverdue,
+    });
+
+    const todayBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-reschedule-today"
+    );
+    const tomorrowBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-reschedule-tomorrow"
+    );
+    expect(todayBtn).toBeTruthy();
+    expect(tomorrowBtn).toBeTruthy();
+
+    (todayBtn!.props.onPress as () => void)();
+    (tomorrowBtn!.props.onPress as () => void)();
+    expect(onRescheduleOverdue).toHaveBeenNthCalledWith(1, "today");
+    expect(onRescheduleOverdue).toHaveBeenNthCalledWith(2, "tomorrow");
+  });
+
+  it("hides overdue triage buttons when all overdue tasks are read-only", () => {
+    const readOnlyTask: SmartViewTask = {
+      id: "t-ro",
+      listId: "l-ro",
+      listName: "Shared",
+      text: "Read only task",
+      completed: false,
+      reminderAt: Date.UTC(2026, 11, 10, 9, 0, 0),
+      canEdit: false,
+    };
+
+    const tree = SmartViewPane({
+      kind: "overdue",
+      tasks: [readOnlyTask],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onRescheduleOverdue: vi.fn(),
+    });
+
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-overdue-actions")
+    ).toBeNull();
+  });
+
+  it("marks passed-earlier-today reminders in Today view with warning testID", () => {
+    const nowMs = Date.UTC(2026, 11, 15, 14, 0, 0);
+    const passedTodayTask: SmartViewTask = {
+      id: "t-passed",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Morning standup",
+      completed: false,
+      reminderAt: Date.UTC(2026, 11, 15, 9, 0, 0),
+      canEdit: true,
+    };
+    const upcomingTodayTask: SmartViewTask = {
+      id: "t-later",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Evening review",
+      completed: false,
+      reminderAt: Date.UTC(2026, 11, 15, 18, 0, 0),
+      canEdit: true,
+    };
+
+    const tree = SmartViewPane({
+      kind: "today",
+      tasks: [passedTodayTask, upcomingTodayTask],
+      nowMs,
+      timeZone: "UTC",
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+    });
+
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-reminder-passed-t-passed")
+    ).toBeTruthy();
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-reminder-t-later")
+    ).toBeTruthy();
+  });
 });
