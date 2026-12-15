@@ -264,6 +264,7 @@ export const UpdateTodoSchema = v.object({
   reminderAt: v.optional(v.nullable(v.number())),
   recurrence: v.optional(RecurrencePatternSchema),
   durationMinutes: v.optional(v.nullable(v.number())),
+  listId: v.optional(v.pipe(v.string(), v.minLength(1))),
   baseFields: v.optional(TodoBaseFieldsSchema),
 });
 

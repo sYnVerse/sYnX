@@ -96,8 +96,30 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       }
     }
 
+    const targetListId =
+      parsed.listId !== undefined && parsed.listId !== todoRow.list_id
+        ? parsed.listId
+        : null;
+    let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
+    if (targetListId) {
+      try {
+        destAccess = await getListAccess(db, targetListId, user.userId);
+      } catch (err: unknown) {
+        return internalServerError("todos.$id", "Failed to load destination list", err);
+      }
+      if (!destAccess.list) {
+        return Response.json({ error: "Destination list not found" }, { status: 404 });
+      }
+      if (!destAccess.canEdit) {
+        return Response.json(
+          { error: "Edit permission denied for destination list" },
+          { status: 403 }
+        );
+      }
+    }
+
     try {
-      const updatedTodo = await manager.updateFields(
+      let updatedTodo = await manager.updateFields(
         todoId,
         {
           // Only write trimmed text when it actually changed so whitespace-only submissions
@@ -115,9 +137,60 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         }
       );
 
-      if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
-        const cfCtx = getCloudflareContext(context).ctx;
-        const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
+      if (targetListId) {
+        updatedTodo = await manager.moveToList(todoId, targetListId);
+      }
+
+      const cfCtx = getCloudflareContext(context).ctx;
+      const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
+      const actorClientId = getRequestClientId(request);
+      const actorDeviceId = getRequestDeviceId(request);
+
+      if (targetListId && destAccess?.list) {
+        const sourceListName = access.list?.name ?? "another list";
+        const destListName = destAccess.list.name;
+        const sourceLog = logListActivity(db, {
+          listId: todoRow.list_id,
+          taskId: todoId,
+          action: "task_edited",
+          actorId: user.userId,
+          isOwner: access.isOwner,
+          shareMode: access.list?.share_mode,
+          request,
+          summary: `Moved to "${destListName}"`,
+        });
+        const destLog = logListActivity(db, {
+          listId: targetListId,
+          taskId: todoId,
+          action: "task_edited",
+          actorId: user.userId,
+          isOwner: destAccess.isOwner,
+          shareMode: destAccess.list.share_mode,
+          request,
+          summary: `Moved from "${sourceListName}"`,
+        });
+        const combinedLogs = Promise.all([sourceLog, destLog]);
+        if (waitUntil) waitUntil(combinedLogs); else await combinedLogs;
+
+        broadcastListUpdate(cfCtx, env, {
+          listId: todoRow.list_id,
+          ownerId: access.list?.owner_id,
+          shareMode: access.list?.share_mode,
+          actorClientId,
+          actorDeviceId,
+          reason: "task_edited",
+          pushUrgency: "normal",
+        });
+        broadcastListUpdate(cfCtx, env, {
+          listId: targetListId,
+          ownerId: destAccess.list.owner_id,
+          shareMode: destAccess.list.share_mode,
+          actorClientId,
+          actorDeviceId,
+          reason: "task_edited",
+          pushUrgency: todoRow.reminder_at != null || reminderChanged ? "high" : "normal",
+        });
+      } else if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
         const logPromise = logListActivity(db, {
           listId: todoRow.list_id,
           taskId: todoId,
@@ -140,8 +213,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           listId: todoRow.list_id,
           ownerId: access.list?.owner_id,
           shareMode: access.list?.share_mode,
-          actorClientId: getRequestClientId(request),
-          actorDeviceId: getRequestDeviceId(request),
+          actorClientId,
+          actorDeviceId,
           reason: "task_edited",
           pushUrgency: reminderAffected ? "high" : "normal",
         });
