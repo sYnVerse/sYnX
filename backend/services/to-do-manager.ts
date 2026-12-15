@@ -2298,6 +2298,55 @@ export class TodoManager {
   }
 
   /**
+   * Moves a task (and any subtasks) from `this.listId` to `targetListId`,
+   * preserving all fields, reminders, `started_at`, and `task_completions`
+   * references while bumping revisions on both lists.
+   */
+  async moveToList(id: string, targetListId: string): Promise<Todo> {
+    if (!targetListId || targetListId === this.listId) {
+      const existing = await this.db
+        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .bind(id, this.listId)
+        .first<TodoRow>();
+      if (!existing) {
+        throw new TodoNotFoundError(id);
+      }
+      return this.mapRow(existing);
+    }
+
+    const moveTaskStmt = this.db
+      .prepare(
+        "UPDATE todos SET list_id = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?"
+      )
+      .bind(targetListId, id, this.listId);
+    const moveSubtasksStmt = this.db
+      .prepare(
+        "UPDATE todos SET list_id = ?, version = COALESCE(version, 1) + 1 WHERE parent_id = ? AND list_id = ?"
+      )
+      .bind(targetListId, id, this.listId);
+
+    const results = await this.runBatch([
+      moveTaskStmt,
+      moveSubtasksStmt,
+      prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
+      prepareBumpListRevision(this.db, targetListId, { onlyIfPreviousChanged: true }),
+    ]);
+
+    if (!hasStatementChanged(results[0])) {
+      throw new TodoNotFoundError(id);
+    }
+
+    const moved = await this.db
+      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .bind(id, targetListId)
+      .first<TodoRow>();
+    if (!moved) {
+      throw new TodoNotFoundError(id);
+    }
+    return this.mapRow(moved);
+  }
+
+  /**
    * Marks a reminder as sent
    * @param id - The unique identifier of the todo item
    * @returns Promise containing the updated Todo item

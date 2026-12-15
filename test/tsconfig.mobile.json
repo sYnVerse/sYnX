@@ -34,6 +34,7 @@
     "mobile-widget-sync-replay.test.ts",
     "mobile-list-archives.test.ts",
     "mobile-list-row.test.ts",
+    "mobile-move-task-between-lists.test.ts",
     "mobile-phone-carriers-ui.test.ts",
     "mobile-snooze-preferences.test.ts",
     "mobile-welcome-tutorial.test.ts",
