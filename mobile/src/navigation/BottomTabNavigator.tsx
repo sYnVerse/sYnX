@@ -1076,6 +1076,7 @@ const MainAppContent: React.FC = () => {
                           .filter(
                             (l) =>
                               !l.archivedAt &&
+                              !l.isArchived &&
                               (l.ownerId === user?.userId ||
                                 l.shareMode === "public_edit")
                           )

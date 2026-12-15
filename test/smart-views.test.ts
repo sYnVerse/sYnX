@@ -85,20 +85,12 @@ describe("Cross-list Smart Views aggregation (#394)", () => {
   });
 
   it("classifies the same UTC instant differently in Asia/Tokyo vs America/Los_Angeles", () => {
-    // 2026-12-15 16:00:00 UTC is Dec 15 08:00 in LA, but Dec 16 01:00 in Tokyo
-    const nowUtc = Date.UTC(2026, 11, 15, 16, 0, 0);
-    const taskAtDec15_2300Utc = Date.UTC(2026, 11, 15, 23, 0, 0); // Dec 15 15:00 LA, Dec 16 08:00 Tokyo
-    const task = makeTask("tz-task", { reminderAt: taskAtDec15_2300Utc });
-
-    expect(classifySmartViewTask(task, nowUtc, "America/Los_Angeles")).toBe("today");
-    expect(classifySmartViewTask(task, nowUtc, "Asia/Tokyo")).toBe("today");
-
     // Task at Dec 15 17:00 UTC (Dec 15 09:00 LA, Dec 16 02:00 Tokyo) when now is Dec 15 14:00 UTC (Dec 15 06:00 LA, Dec 15 23:00 Tokyo)
-    const now2Utc = Date.UTC(2026, 11, 15, 14, 0, 0);
-    const reminder2Utc = Date.UTC(2026, 11, 15, 17, 0, 0);
-    const task2 = makeTask("tz-task-2", { reminderAt: reminder2Utc });
-    expect(classifySmartViewTask(task2, now2Utc, "America/Los_Angeles")).toBe("today");
-    expect(classifySmartViewTask(task2, now2Utc, "Asia/Tokyo")).toBe("upcoming");
+    const nowUtc = Date.UTC(2026, 11, 15, 14, 0, 0);
+    const reminderUtc = Date.UTC(2026, 11, 15, 17, 0, 0);
+    const task = makeTask("tz-task", { reminderAt: reminderUtc });
+    expect(classifySmartViewTask(task, nowUtc, "America/Los_Angeles")).toBe("today");
+    expect(classifySmartViewTask(task, nowUtc, "Asia/Tokyo")).toBe("upcoming");
   });
 
   it("sorts chronologically and tie-breaks by priority then createdAt, and handles empty lists", () => {

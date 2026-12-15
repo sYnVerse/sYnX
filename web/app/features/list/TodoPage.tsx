@@ -656,9 +656,22 @@ export default function TodoPage({
     );
   }, [isLoggedIn, lists, serverSmartViewTodos]);
 
-  const [initialMountNow] = useState(() => Date.now());
+  const [smartViewNow, setSmartViewNow] = useState(() => Date.now());
   const smartViewTimeZone = settings?.timeZone || getLocalTimeZone();
-  const smartViewNow = initialMountNow;
+  useEffect(() => {
+    const updateNow = () => setSmartViewNow(Date.now());
+    const intervalId = window.setInterval(updateNow, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        updateNow();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
   const smartViewCounts = useMemo(
     () => getSmartViewCounts(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
     [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
@@ -737,6 +750,9 @@ export default function TodoPage({
     baseFields: Record<string, unknown>;
     targetListId?: string;
   }) => {
+    if (input.dirtyFields.length === 0 && !input.targetListId) {
+      return;
+    }
     if (!isLoggedIn) {
       handleGuestAction("updateTodo", {
         id: input.todo.id,
@@ -985,21 +1001,27 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
-  const hasRunningTimer = optimisticTodos.some(
-    (t) => t.startedAt != null && !t.completed
-  );
+  const hasRunningTimer =
+    optimisticTodos.some((t) => t.startedAt != null && !t.completed) ||
+    smartViewSourceTodos.some((t) => t.startedAt != null && !t.completed);
+  const timerTickIntervalMs = activeSmartView ? 1_000 : 60_000;
   useEffect(() => {
     if (!hasRunningTimer) return;
     let timerId: number;
     const tick = () => {
-      setTimerNow(Date.now());
-      timerId = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+      const now = Date.now();
+      setTimerNow(now);
+      const delay =
+        timerTickIntervalMs === 1_000
+          ? 1_000 - (now % 1_000) + 50
+          : 60_000 - (now % 60_000) + 50;
+      timerId = window.setTimeout(tick, delay);
     };
     timerId = window.setTimeout(tick, 0);
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [hasRunningTimer]);
+  }, [hasRunningTimer, timerTickIntervalMs]);
 
   // Surface server-side rejections (too long, list full, rate limited) and pending-approval notices.
   useFetcherToast(createFetcher, showToast);

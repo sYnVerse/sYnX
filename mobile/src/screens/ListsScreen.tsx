@@ -670,6 +670,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               .filter(
                 (l) =>
                   !l.archivedAt &&
+                  !l.isArchived &&
                   (l.ownerId === user?.userId || l.shareMode === "public_edit")
               )
               .map((l) => ({ id: l.id, name: l.name }))}
@@ -1788,6 +1789,7 @@ const styles = StyleSheet.create({
   },
   smartViewPill: {
     flex: 1,
+    minHeight: MIN_TOUCH_TARGET,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
