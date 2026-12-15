@@ -831,6 +831,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             style={[
               styles.smartViewPill,
               {
+                justifyContent: "flex-start",
                 backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
                 borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
               },
