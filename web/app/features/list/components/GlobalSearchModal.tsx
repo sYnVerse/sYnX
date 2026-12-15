@@ -132,7 +132,10 @@ export function GlobalSearchModal({
 
   if (open !== prevOpen) {
     setPrevOpen(open);
-    if (!open) {
+    if (open) {
+      setIsLoading(isLoggedIn);
+      setLoadError(null);
+    } else {
       setQuery("");
       setSelectedIndex(0);
       setLoadError(null);
@@ -152,33 +155,28 @@ export function GlobalSearchModal({
     }
 
     let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (cancelled) return;
-      setIsLoading(true);
-      setLoadError(null);
-      return fetch("/api/v1/todos?scope=all")
-        .then(async (res) => {
-          if (!res.ok) {
-            throw new Error("Failed to load tasks");
-          }
-          return (await res.json()) as { todos?: GlobalSearchTodo[] };
-        })
-        .then((data) => {
-          if (!cancelled) {
-            setServerTodos(Array.isArray(data.todos) ? data.todos : []);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setLoadError("Couldn't load all tasks");
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setIsLoading(false);
-          }
-        });
-    });
+    fetch("/api/v1/todos?scope=all")
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error("Failed to load tasks");
+        }
+        return (await res.json()) as { todos?: GlobalSearchTodo[] };
+      })
+      .then((data) => {
+        if (!cancelled) {
+          setServerTodos(Array.isArray(data.todos) ? data.todos : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("Couldn't load all tasks");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
 
     return () => {
       cancelled = true;

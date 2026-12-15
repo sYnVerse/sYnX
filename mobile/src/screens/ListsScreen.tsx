@@ -254,7 +254,11 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     }
   }, [activeListId, refetch, refetchPreview]);
 
-  const { data: allTodosData, isLoading: allTodosLoading } = useQuery<GlobalSearchTodo[]>({
+  const {
+    data: allTodosData,
+    isLoading: allTodosLoading,
+    refetch: refetchAllTodos,
+  } = useQuery<GlobalSearchTodo[]>({
     queryKey: ["todos", "all"],
     queryFn: async () => {
       const res = await apiClient.get("/api/v1/todos?scope=all");
@@ -264,7 +268,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   });
 
   const searchableTodos: GlobalSearchTodo[] = useMemo(() => {
-    if (allTodosData && allTodosData.length > 0) {
+    if (allTodosData !== undefined) {
       return allTodosData;
     }
     const activeLists = (lists ?? []).filter((l) => !l.isArchived);
@@ -302,6 +306,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const handleRefresh = () => {
     refetch();
     void refetchArchivedLists();
+    if (user?.userId) {
+      void refetchAllTodos();
+    }
     if (activeListId) {
       refetchPreview();
     }

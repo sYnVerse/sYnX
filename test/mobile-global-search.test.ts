@@ -81,19 +81,6 @@ describe("mobile GlobalSearchResults (#395)", () => {
   it("renders grouped list/task matches and invokes tap-to-navigate callbacks", () => {
     const onSelectList = vi.fn();
     const onSelectTask = vi.fn();
-    const results = searchCrossList({
-      lists: [{ id: "l1", name: "Groceries" }],
-      todos: [
-        {
-          id: "t1",
-          listId: "l1",
-          listName: "Groceries",
-          text: "Buy oat milk",
-          completed: false,
-        },
-      ],
-      query: "grocer",
-    });
 
     const resultsWithTasks = searchCrossList({
       lists: [{ id: "l1", name: "Groceries" }],
@@ -126,7 +113,6 @@ describe("mobile GlobalSearchResults (#395)", () => {
     );
     expect(listBtn).toBeTruthy();
     expect(taskBtn).toBeTruthy();
-    expect(results.lists.length).toBe(1);
 
     (listBtn!.props.onPress as () => void)();
     (taskBtn!.props.onPress as () => void)();

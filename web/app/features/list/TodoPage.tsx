@@ -1748,7 +1748,7 @@ export default function TodoPage({
           onClose={() => setShowGlobalSearch(false)}
           isLoggedIn={isLoggedIn}
           lists={lists
-            .filter((l) => !isLoggedIn || !l.archived_at)
+            .filter((l) => !l.archived_at)
             .map((l) => ({ id: l.id, name: l.name }))}
           guestTodos={
             !isLoggedIn
