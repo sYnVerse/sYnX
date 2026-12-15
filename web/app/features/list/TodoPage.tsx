@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, useFetcher, useLoaderData, useLocation, useNavigate } from "react-router";
+import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate } from "react-router";
 import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
@@ -65,6 +65,7 @@ import { ProfileModal } from "./components/ProfileModal";
 import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
+import { GlobalSearchModal } from "./components/GlobalSearchModal";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
 import { GuestImportModal } from "./components/GuestImportModal";
@@ -185,6 +186,7 @@ export default function TodoPage({
   const inputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const listNameInputRef = useRef<HTMLInputElement>(null);
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -595,8 +597,24 @@ export default function TodoPage({
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
 
+  useEffect(() => {
+    if (!location.search) return;
+    const params = new URLSearchParams(location.search);
+    const taskId = params.get("task");
+    if (!taskId) return;
+    if (todos.some((t) => t.id === taskId)) {
+      setDetailsTodoId(taskId);
+      params.delete("task");
+      const nextSearch = params.toString();
+      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
+        replace: true,
+      });
+    }
+  }, [location.pathname, location.search, navigate, todos]);
+
   useKeyboardShortcuts({
     isCheatSheetOpen: showKeyboardShortcuts,
+    isGlobalSearchOpen: showGlobalSearch,
     onFocusSearch: () => {
       if (!searchInputRef.current) return false;
       searchInputRef.current.focus();
@@ -634,6 +652,9 @@ export default function TodoPage({
     },
     onCloseCheatSheet: () => {
       setShowKeyboardShortcuts(false);
+    },
+    onToggleGlobalSearch: () => {
+      setShowGlobalSearch((prev) => !prev);
     },
   });
 
@@ -1188,6 +1209,7 @@ export default function TodoPage({
           onArchiveList={handleArchiveList}
           onUnarchiveList={handleUnarchiveList}
           draftCountsByList={draftCountsByList}
+          onOpenGlobalSearch={() => setShowGlobalSearch(true)}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -1715,6 +1737,65 @@ export default function TodoPage({
         <KeyboardShortcutsModal
           open={showKeyboardShortcuts}
           onClose={() => setShowKeyboardShortcuts(false)}
+        />
+
+        <GlobalSearchModal
+          open={showGlobalSearch}
+          onClose={() => setShowGlobalSearch(false)}
+          isLoggedIn={isLoggedIn}
+          lists={lists
+            .filter((l) => !isLoggedIn || !l.archived_at)
+            .map((l) => ({ id: l.id, name: l.name }))}
+          guestTodos={
+            !isLoggedIn
+              ? lists.flatMap((l) =>
+                  (l.todos || []).map((t) => ({
+                    id: t.id,
+                    listId: l.id,
+                    listName: l.name,
+                    text: t.text,
+                    completed: t.completed,
+                    priority: t.priority,
+                    parentId: t.parentId,
+                    reminderAt: t.reminderAt,
+                  }))
+                )
+              : []
+          }
+          activeListName={activeListName}
+          canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
+          onSelectList={(targetId) => {
+            navigate(href("/:id", { id: targetId }));
+          }}
+          onSelectTask={(todo) => {
+            if (todo.listId === effectiveActiveListId) {
+              setDetailsTodoId(todo.id);
+            } else {
+              navigate(`${href("/:id", { id: todo.listId })}?task=${encodeURIComponent(todo.id)}`);
+            }
+          }}
+          onQuickAdd={(text) => {
+            if (!canEdit || !effectiveActiveListId) return;
+            if (!isLoggedIn && !isSharedServerList) {
+              handleGuestAction("create", {
+                id: crypto.randomUUID(),
+                listId: effectiveActiveListId,
+                text,
+                priority: "none",
+                recurrence: "none",
+              });
+              return;
+            }
+            createFetcher.submit(
+              {
+                intent: "create",
+                text,
+                priority: "none",
+                recurrence: "none",
+              },
+              { method: "post" }
+            );
+          }}
         />
 
         {/* ── Owner Activity Log Modal ──────────────────────── */}

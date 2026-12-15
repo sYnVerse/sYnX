@@ -35,6 +35,7 @@ interface SidebarProps {
   onArchiveList?: (listId: string) => void;
   onUnarchiveList?: (listId: string) => void;
   draftCountsByList?: Record<string, number>;
+  onOpenGlobalSearch?: () => void;
 }
 
 export function Sidebar({
@@ -60,6 +61,7 @@ export function Sidebar({
   onArchiveList,
   onUnarchiveList,
   draftCountsByList,
+  onOpenGlobalSearch,
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
@@ -323,6 +325,28 @@ export function Sidebar({
             </div>
             <span className="font-extrabold text-xl bg-gradient-to-r from-white to-slate-350 bg-clip-text text-transparent tracking-tight font-display">sYnX</span>
           </div>
+
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              data-testid="sidebar-global-search-btn"
+              onClick={() => {
+                setIsSidebarOpen(false);
+                onOpenGlobalSearch();
+              }}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 mb-4 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <span className="truncate">Search &amp; jump...</span>
+              </span>
+              <kbd className="hidden sm:inline-flex px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-900 border border-white/10 rounded shrink-0">
+                ⌘K
+              </kbd>
+            </button>
+          )}
 
           {isCreatingList && (
             <div className="text-[10px] text-slate-500 flex items-center gap-1.5 px-1 mb-4">
