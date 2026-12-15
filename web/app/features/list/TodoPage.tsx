@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate } from "react-router";
+import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
 import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
@@ -25,8 +25,12 @@ import {
   serializeDismissedArchivePrompts,
   shouldSuggestArchivingList,
   taskSortStorageKey,
+  getSmartViewCounts,
+  groupSmartViewTasks,
   type ListActivityEntry,
   type PendingDeleteRequest,
+  type SmartViewKind,
+  type SmartViewTask,
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
@@ -66,6 +70,7 @@ import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { GlobalSearchModal } from "./components/GlobalSearchModal";
+import { SmartViewPanel } from "./components/SmartViewPanel";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
 import { GuestImportModal } from "./components/GuestImportModal";
@@ -109,6 +114,7 @@ export default function TodoPage({
   });
 
   const navigate = useNavigate();
+  const revalidator = useRevalidator();
   const createFetcher = useFetcher<{ error?: string }>();
   const clearFetcher = useFetcher<{
     success?: boolean;
@@ -187,6 +193,18 @@ export default function TodoPage({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
+  const [editingSmartViewTodo, setEditingSmartViewTodo] = useState<SmartViewTask | null>(null);
+  const [serverSmartViewTodos, setServerSmartViewTodos] = useState<SmartViewTask[]>([]);
+  const [smartViewLoading, setSmartViewLoading] = useState(false);
+  const [smartViewRefreshSeq, setSmartViewRefreshSeq] = useState(0);
+  const [prevSmartListId, setPrevSmartListId] = useState(effectiveActiveListId);
+  if (effectiveActiveListId !== prevSmartListId) {
+    setPrevSmartListId(effectiveActiveListId);
+    if (activeSmartView !== null) {
+      setActiveSmartView(null);
+    }
+  }
   const listNameInputRef = useRef<HTMLInputElement>(null);
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -592,6 +610,163 @@ export default function TodoPage({
     }
     prevIsCreatingList.current = isCreatingList;
   }, [isCreatingList]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    fetch("/api/v1/todos?scope=all")
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { todos?: SmartViewTask[] };
+      })
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.todos)) {
+          setServerSmartViewTodos(data.todos);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSmartViewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, smartViewRefreshSeq, todos]);
+
+  const smartViewSourceTodos: SmartViewTask[] = useMemo(() => {
+    if (isLoggedIn) {
+      return serverSmartViewTodos;
+    }
+    return lists.flatMap((l) =>
+      (l.todos || []).map((t) => ({
+        id: t.id,
+        listId: l.id,
+        listName: l.name,
+        text: t.text,
+        completed: t.completed,
+        priority: t.priority,
+        recurrence: t.recurrence,
+        reminderAt: t.reminderAt ?? null,
+        durationMinutes: t.durationMinutes ?? null,
+        startedAt: t.startedAt ?? null,
+        parentId: t.parentId ?? null,
+        createdAt: t.createdAt,
+        canEdit: true,
+      }))
+    );
+  }, [isLoggedIn, lists, serverSmartViewTodos]);
+
+  const [initialMountNow] = useState(() => Date.now());
+  const smartViewTimeZone = settings?.timeZone || getLocalTimeZone();
+  const smartViewNow = initialMountNow;
+  const smartViewCounts = useMemo(
+    () => getSmartViewCounts(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
+    [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
+  );
+  const smartViewGroups = useMemo(
+    () => groupSmartViewTasks(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
+    [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
+  );
+
+  const handleSmartViewToggleComplete = async (task: SmartViewTask) => {
+    if (task.canEdit === false) return;
+    if (!isLoggedIn) {
+      handleGuestAction("setCompleted", {
+        id: task.id,
+        listId: task.listId,
+        completed: !task.completed,
+      });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/todos/${task.id}/completed`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: !task.completed,
+          ...(task.recurrence && task.recurrence !== "none"
+            ? { expectedReminderAt: task.reminderAt ?? null }
+            : {}),
+          source: "web",
+        }),
+      });
+      if (!res.ok) {
+        showToast("Couldn't update task");
+        return;
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+    } catch {
+      showToast("Couldn't update task");
+    }
+  };
+
+  const handleSmartViewToggleTimer = async (task: SmartViewTask) => {
+    if (task.canEdit === false) return;
+    const nowMs = Date.now();
+    setTimerNow(nowMs);
+    if (!isLoggedIn) {
+      if (task.startedAt != null) {
+        handleGuestAction("cancelStart", { id: task.id, listId: task.listId });
+      } else {
+        handleGuestAction("start", { id: task.id, listId: task.listId, startedAt: nowMs });
+      }
+      return;
+    }
+    try {
+      const isRunning = task.startedAt != null;
+      const res = await fetch(`/api/v1/todos/${task.id}/start`, {
+        method: isRunning ? "DELETE" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isRunning ? {} : { startedAt: nowMs }),
+      });
+      if (!res.ok) {
+        showToast("Couldn't update timer");
+        return;
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+    } catch {
+      showToast("Couldn't update timer");
+    }
+  };
+
+  const handleSmartViewBatchSave = async (input: {
+    todo: Todo;
+    dirtyFields: string[];
+    changes: Record<string, unknown>;
+    baseFields: Record<string, unknown>;
+    targetListId?: string;
+  }) => {
+    if (!isLoggedIn) {
+      handleGuestAction("updateTodo", {
+        id: input.todo.id,
+        listId: input.todo.listId,
+        ...(input.targetListId ? { targetListId: input.targetListId } : {}),
+        ...(input.changes as Record<string, unknown>),
+      });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/todos/${input.todo.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input.changes,
+          ...(input.targetListId ? { listId: input.targetListId } : {}),
+          baseFields: input.baseFields,
+        }),
+      });
+      if (!res.ok) {
+        showToast("Couldn't save task");
+        return;
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+    } catch {
+      showToast("Couldn't save task");
+    }
+  };
 
   // Reminders and WebMCP hooks
   useBrowserReminders({ lists, userId });
@@ -1214,6 +1389,14 @@ export default function TodoPage({
           onUnarchiveList={handleUnarchiveList}
           draftCountsByList={draftCountsByList}
           onOpenGlobalSearch={() => setShowGlobalSearch(true)}
+          activeSmartView={activeSmartView}
+          onSelectSmartView={(kind) => {
+            if (kind && isLoggedIn && serverSmartViewTodos.length === 0) {
+              setSmartViewLoading(true);
+            }
+            setActiveSmartView(kind);
+          }}
+          smartViewCounts={smartViewCounts}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -1482,6 +1665,23 @@ export default function TodoPage({
             </div>
           )}
 
+          {activeSmartView ? (
+            <SmartViewPanel
+              kind={activeSmartView}
+              tasks={smartViewGroups[activeSmartView]}
+              isLoading={smartViewLoading}
+              timerNow={timerNow || undefined}
+              onBack={() => setActiveSmartView(null)}
+              onJumpToList={(targetId) => {
+                setActiveSmartView(null);
+                navigate(href("/:id", { id: targetId }));
+              }}
+              onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
+              onToggleTimer={(task) => void handleSmartViewToggleTimer(task)}
+              onEditTask={(task) => setEditingSmartViewTodo(task)}
+            />
+          ) : (
+            <>
           {/* Create Task Form / View Only Banner */}
           <CreateTaskForm
             canEdit={canEdit}
@@ -1650,6 +1850,8 @@ export default function TodoPage({
               </ul>
             )}
           </div>
+            </>
+          )}
 
           {/* Footer */}
           <footer className="mt-auto pt-6 border-t border-white/[0.04] text-center max-w-lg mx-auto w-full flex flex-col items-center gap-1">
@@ -1897,6 +2099,33 @@ export default function TodoPage({
             />
           );
         })()}
+
+        {editingSmartViewTodo && (
+          <EditTaskModal
+            todo={{
+              id: editingSmartViewTodo.id,
+              listId: editingSmartViewTodo.listId,
+              text: editingSmartViewTodo.text,
+              completed: editingSmartViewTodo.completed,
+              priority: (editingSmartViewTodo.priority as Todo["priority"]) ?? "none",
+              recurrence: (editingSmartViewTodo.recurrence as Todo["recurrence"]) ?? "none",
+              reminderAt: editingSmartViewTodo.reminderAt ?? undefined,
+              reminderUserId: editingSmartViewTodo.reminderUserId ?? undefined,
+              durationMinutes: editingSmartViewTodo.durationMinutes ?? undefined,
+              startedAt: editingSmartViewTodo.startedAt ?? undefined,
+              parentId: editingSmartViewTodo.parentId ?? undefined,
+              createdAt: editingSmartViewTodo.createdAt ?? 0,
+              version: editingSmartViewTodo.version ?? undefined,
+            }}
+            canEdit={editingSmartViewTodo.canEdit !== false}
+            timerNow={timerNow}
+            onTimerTick={setTimerNow}
+            onNotify={showToast}
+            availableLists={editableLists}
+            onBatchSave={(input) => void handleSmartViewBatchSave(input)}
+            onClose={() => setEditingSmartViewTodo(null)}
+          />
+        )}
 
         <BatchSaveRunners
           submissions={pendingSubmissions}
