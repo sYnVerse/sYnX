@@ -536,6 +536,7 @@ export * from "./categories";
 
 export * from "./changelog";
 export * from "./global-search";
+export * from "./smart-views";
 
 export * from "./deep-link";
 

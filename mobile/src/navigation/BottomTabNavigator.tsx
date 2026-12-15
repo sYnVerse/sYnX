@@ -16,6 +16,9 @@ import { CalendarScreen } from "../screens/CalendarScreen";
 import { ListsScreen } from "../screens/ListsScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { FloatingTabBar, TabType } from "../components/FloatingTabBar";
+import { SmartViewPane } from "../components/SmartViewPane";
+import { TaskModal } from "../components/TaskModal";
+import { useSmartViews } from "../hooks/useSmartViews";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { apiClient } from "../api/client";
@@ -33,6 +36,10 @@ import {
   SYNC_WS_CLOSE_NOT_FOUND,
   isAllowedUpdateDownloadUrl,
   parseDeepLinkUrl,
+  type PriorityLevel,
+  type RecurrencePattern,
+  type SmartViewKind,
+  type SmartViewTask,
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
   type TodoList,
@@ -136,6 +143,15 @@ const MainAppContent: React.FC = () => {
   const [listError, setListError] = useState<string | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [settingsActions, setSettingsActions] = useState<{ save: () => Promise<boolean>; reset: () => void } | null>(null);
+  const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
+  const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
+  const {
+    isLoading: smartViewsLoading,
+    groups: smartViewGroups,
+    toggleComplete: toggleSmartComplete,
+    toggleTimer: toggleSmartTimer,
+    saveEditedTask: saveSmartEditedTask,
+  } = useSmartViews();
 
   /**
    * Survives logout/login so deep-linked shared lists are not overwritten by owned-list resolve.
@@ -1008,16 +1024,22 @@ const MainAppContent: React.FC = () => {
                 >
                   <ListsScreen
                     activeListId={activeListId}
+                    isTwoPane={isTwoPane}
+                    activeSmartView={activeSmartView}
+                    onSelectSmartView={setActiveSmartView}
                     onSelectList={
                       isTwoPane
-                        ? (id, opts) =>
+                        ? (id, opts) => {
+                            setActiveSmartView(null);
                             selectOwnedOrOtherList(id, {
                               ...opts,
                               stayOnListsTab: opts?.stayOnListsTab ?? true,
-                            })
+                            });
+                          }
                         : selectOwnedOrOtherList
                     }
                     onSelectTask={(listId, taskId) => {
+                      setActiveSmartView(null);
                       selectOwnedOrOtherList(listId);
                       setOpenTaskRequest({ id: Date.now(), listId, taskId });
                     }}
@@ -1028,27 +1050,81 @@ const MainAppContent: React.FC = () => {
               ) : null}
               {isTwoPane || activeTab === "tasks" ? (
                 <View key="tasks-pane" style={styles.tasksMainPane}>
-                  <TasksScreen
-                    listId={activeListId}
-                    newTaskRequestId={
-                      newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
-                        ? newTaskRequest.id
-                        : undefined
-                    }
-                    onNewTaskRequestHandled={clearNewTaskRequest}
-                    openTaskRequest={
-                      openTaskRequest && openTaskRequest.listId === activeListId
-                        ? {
-                            id: openTaskRequest.id,
-                            taskId: openTaskRequest.taskId,
-                            ...(openTaskRequest.complete ? { complete: true } : {}),
-                          }
-                        : undefined
-                    }
-                    onOpenTaskRequestHandled={clearOpenTaskRequest}
-                    onGoToMyLists={goToMyLists}
-                    onSwitchLists={() => handleTabSwitch("lists")}
-                  />
+                  {isTwoPane && activeSmartView ? (
+                    <>
+                      <SmartViewPane
+                        kind={activeSmartView}
+                        tasks={smartViewGroups[activeSmartView]}
+                        isLoading={smartViewsLoading}
+                        onSelectList={(listId) => {
+                          setActiveSmartView(null);
+                          selectOwnedOrOtherList(listId, { stayOnListsTab: true });
+                        }}
+                        onToggleComplete={(task) => void toggleSmartComplete(task)}
+                        onEditTask={(task) => setEditingSmartTask(task)}
+                        onToggleTimer={(task) => void toggleSmartTimer(task)}
+                      />
+                      <TaskModal
+                        visible={!!editingSmartTask}
+                        isEditing
+                        isSubtask={Boolean(editingSmartTask?.parentId)}
+                        taskId={editingSmartTask?.id}
+                        currentListId={editingSmartTask?.listId}
+                        availableLists={(
+                          queryClient.getQueryData<TodoList[]>(["lists", "all"]) ?? []
+                        )
+                          .filter(
+                            (l) =>
+                              !l.archivedAt &&
+                              (l.ownerId === user?.userId ||
+                                l.shareMode === "public_edit")
+                          )
+                          .map((l) => ({ id: l.id, name: l.name }))}
+                        initialText={editingSmartTask?.text}
+                        initialPriority={
+                          (editingSmartTask?.priority as PriorityLevel) ?? "none"
+                        }
+                        initialRecurrence={
+                          (editingSmartTask?.recurrence as RecurrencePattern) ?? "none"
+                        }
+                        initialDurationMinutes={
+                          editingSmartTask?.durationMinutes ?? null
+                        }
+                        initialReminderAt={editingSmartTask?.reminderAt ?? undefined}
+                        onClose={() => setEditingSmartTask(null)}
+                        onSave={async (updated, editMeta) => {
+                          if (!editingSmartTask) return;
+                          const payload = editMeta ? editMeta.payload : updated;
+                          await saveSmartEditedTask(
+                            editingSmartTask,
+                            payload as Record<string, unknown>
+                          );
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <TasksScreen
+                      listId={activeListId}
+                      newTaskRequestId={
+                        newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
+                          ? newTaskRequest.id
+                          : undefined
+                      }
+                      onNewTaskRequestHandled={clearNewTaskRequest}
+                      openTaskRequest={
+                        openTaskRequest && openTaskRequest.listId === activeListId
+                          ? {
+                              id: openTaskRequest.id,
+                              taskId: openTaskRequest.taskId,
+                              ...(openTaskRequest.complete ? { complete: true } : {}),
+                            }
+                          : undefined
+                      }
+                      onOpenTaskRequestHandled={clearOpenTaskRequest}
+                      onGoToMyLists={goToMyLists}
+                      onSwitchLists={() => handleTabSwitch("lists")}
+                    />
+                  )}
                 </View>
               ) : null}
             </View>
