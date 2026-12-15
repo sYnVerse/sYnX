@@ -791,7 +791,13 @@ export default function TodoPage({
     ? new URLSearchParams(location.search).get("task")
     : null;
   const [handledTaskParam, setHandledTaskParam] = useState<string | null>(null);
-  if (taskParam && taskParam !== handledTaskParam && todos.some((t) => t.id === taskParam)) {
+  if (!taskParam && handledTaskParam !== null) {
+    setHandledTaskParam(null);
+  } else if (
+    taskParam &&
+    taskParam !== handledTaskParam &&
+    todos.some((t) => t.id === taskParam)
+  ) {
     setHandledTaskParam(taskParam);
     setDetailsTodoId(taskParam);
   }

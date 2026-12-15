@@ -121,16 +121,16 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       if (!destAccess.list) {
         return Response.json({ error: "Destination list not found" }, { status: 404 });
       }
-      if ((await isListArchivedForUser(db, user.userId, targetListId)) != null) {
-        return Response.json(
-          { error: "Cannot move tasks to an archived list" },
-          { status: 400 }
-        );
-      }
       if (!destAccess.canEdit) {
         return Response.json(
           { error: "Edit permission denied for destination list" },
           { status: 403 }
+        );
+      }
+      if ((await isListArchivedForUser(db, user.userId, targetListId)) != null) {
+        return Response.json(
+          { error: "Cannot move tasks to an archived list" },
+          { status: 400 }
         );
       }
     }

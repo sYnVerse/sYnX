@@ -210,4 +210,22 @@ describe("Move tasks between lists API (#396)", () => {
       .first<{ list_id: string }>();
     expect(stillInSrc?.list_id).toBe("list-src");
   });
+
+  it("returns 403 when moving a task into an archived read-only destination list", async () => {
+    await db
+      .prepare("INSERT INTO list_archives (list_id, user_id, archived_at) VALUES (?, ?, ?)")
+      .bind("list-readonly", OWNER_ID, Date.now())
+      .run();
+
+    const res = await putTodo("todo-1", { listId: "list-readonly" });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: "Edit permission denied for destination list",
+    });
+
+    const stillInSrc = await db
+      .prepare("SELECT list_id FROM todos WHERE id = 'todo-1'")
+      .first<{ list_id: string }>();
+    expect(stillInSrc?.list_id).toBe("list-src");
+  });
 });
