@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -14,12 +15,32 @@ import {
 import { getErrorMessage } from "../utils/feedback";
 
 export function useSmartViews(options?: {
-  fallbackLists?: { id: string; name: string; isArchived?: boolean }[];
+  fallbackLists?: {
+    id: string;
+    name: string;
+    isArchived?: boolean;
+    ownerId?: string;
+    shareMode?: string;
+  }[];
 }) {
   const { user } = useAuth();
   const { showError } = useToast();
   const queryClient = useQueryClient();
-  const [mountNow] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const updateNow = () => setNowMs(Date.now());
+    const intervalId = setInterval(updateNow, 60_000);
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        updateNow();
+      }
+    });
+    return () => {
+      clearInterval(intervalId);
+      subscription.remove();
+    };
+  }, []);
 
   const {
     data: allTodosData,
@@ -72,21 +93,23 @@ export function useSmartViews(options?: {
           startedAt: t.startedAt ?? null,
           parentId: t.parentId ?? null,
           createdAt: t.createdAt,
-          canEdit: true,
+          canEdit:
+            list.ownerId === user?.userId ||
+            list.shareMode === "public_edit",
         });
       }
     }
     return cached;
-  }, [allTodosData, options?.fallbackLists, queryClient]);
+  }, [allTodosData, options?.fallbackLists, queryClient, user?.userId]);
 
   const timeZone = getLocalTimeZone();
   const counts = useMemo(
-    () => getSmartViewCounts(sourceTodos, mountNow, timeZone),
-    [mountNow, sourceTodos, timeZone]
+    () => getSmartViewCounts(sourceTodos, nowMs, timeZone),
+    [nowMs, sourceTodos, timeZone]
   );
   const groups = useMemo(
-    () => groupSmartViewTasks(sourceTodos, mountNow, timeZone),
-    [mountNow, sourceTodos, timeZone]
+    () => groupSmartViewTasks(sourceTodos, nowMs, timeZone),
+    [nowMs, sourceTodos, timeZone]
   );
 
   const syncCachesAndWidgets = useCallback(
