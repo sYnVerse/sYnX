@@ -35,7 +35,7 @@ function HighlightedText({
   completed = false,
 }: {
   text: string;
-  ranges: ReadonlyArray<TextMatchRange>;
+  ranges: readonly TextMatchRange[];
   baseColor: string;
   highlightBg: string;
   highlightColor: string;

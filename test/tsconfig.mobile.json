@@ -17,6 +17,7 @@
     "mobile-calendar-reconcile.test.ts",
     "mobile-dev-test-auth.test.ts",
     "mobile-edit-task-draft-recovery.test.ts",
+    "mobile-global-search.test.ts",
     "mobile-native-update-ui.test.ts",
     "mobile-optimistic-mutations.test.ts",
     "mobile-optimistic-perf-303.test.ts",
