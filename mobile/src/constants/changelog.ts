@@ -5,7 +5,18 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
-    version: MOBILE_VERSION,
+    version: "v5.3.1",
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Updated the Smart Views and Insights strip in Lists to use a 2x2 grid so labels stay legible on foldables and narrow panes.",
+      },
+    ],
+  },
+  {
+    version: "v5.3.0",
     date: "2026-12-15",
     title: "What's new?",
     changes: [
