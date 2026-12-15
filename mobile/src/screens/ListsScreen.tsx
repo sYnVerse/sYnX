@@ -33,6 +33,9 @@ import {
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import { GlobalSearchResults } from "../components/GlobalSearchResults";
+import { SmartViewPane } from "../components/SmartViewPane";
+import { TaskModal } from "../components/TaskModal";
+import { useSmartViews } from "../hooks/useSmartViews";
 import {
   getPinnedWidgetConfig,
   setPinnedWidgetConfig,
@@ -63,6 +66,10 @@ import {
   type CategoryOption,
   type GlobalSearchTodo,
   type ListActivityEntry,
+  type PriorityLevel,
+  type RecurrencePattern,
+  type SmartViewKind,
+  type SmartViewTask,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -93,6 +100,9 @@ interface ListsScreenProps {
   activeListId: string;
   onSelectList: (id: string, options?: { stayOnListsTab?: boolean }) => void;
   onSelectTask?: (listId: string, taskId: string) => void;
+  activeSmartView?: SmartViewKind | null;
+  onSelectSmartView?: (kind: SmartViewKind | null) => void;
+  isTwoPane?: boolean;
   /** Set when the Pinned List widget's switch button opened the app to choose its list. */
   pickPinnedListRequestId?: number | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
@@ -103,6 +113,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   activeListId,
   onSelectList,
   onSelectTask,
+  activeSmartView: controlledSmartView,
+  onSelectSmartView,
+  isTwoPane = false,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
 }) => {
@@ -155,6 +168,16 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const { archiveSuggestionsEnabled } = useArchivePreferences();
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [localSmartView, setLocalSmartView] = useState<SmartViewKind | null>(null);
+  const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
+  const activeSmartView = isTwoPane ? (controlledSmartView ?? null) : localSmartView;
+  const setSmartView = (kind: SmartViewKind | null) => {
+    if (isTwoPane && onSelectSmartView) {
+      onSelectSmartView(kind);
+    } else {
+      setLocalSmartView(kind);
+    }
+  };
 
   const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],
@@ -255,41 +278,33 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   }, [activeListId, refetch, refetchPreview]);
 
   const {
-    data: allTodosData,
+    sourceTodos: smartViewSourceTodos,
     isLoading: allTodosLoading,
-    refetch: refetchAllTodos,
-  } = useQuery<GlobalSearchTodo[]>({
-    queryKey: ["todos", "all"],
-    queryFn: async () => {
-      const res = await apiClient.get("/api/v1/todos?scope=all");
-      return (res.data.todos ?? []) as GlobalSearchTodo[];
-    },
-    enabled: Boolean(user?.userId),
-  });
+    refetchAllTodos,
+    counts: smartViewCounts,
+    groups: smartViewGroups,
+    toggleComplete: toggleSmartComplete,
+    toggleTimer: toggleSmartTimer,
+    saveEditedTask: saveSmartEditedTask,
+  } = useSmartViews({ fallbackLists: lists });
 
-  const searchableTodos: GlobalSearchTodo[] = useMemo(() => {
-    if (allTodosData !== undefined) {
-      return allTodosData;
-    }
-    const activeLists = (lists ?? []).filter((l) => !l.isArchived);
-    const cached: GlobalSearchTodo[] = [];
-    for (const list of activeLists) {
-      const listTodos = queryClient.getQueryData<TodoItem[]>(["todos", list.id]) ?? [];
-      for (const t of listTodos) {
-        cached.push({
-          id: t.id,
-          listId: list.id,
-          listName: list.name,
-          text: t.text,
-          completed: t.completed,
-          priority: t.priority,
-          parentId: t.parentId,
-          reminderAt: t.reminderAt,
-        });
-      }
-    }
-    return cached;
-  }, [allTodosData, lists, queryClient]);
+  const searchableTodos: GlobalSearchTodo[] = useMemo(
+    () =>
+      smartViewSourceTodos.map((t) => ({
+        id: t.id,
+        listId: t.listId,
+        listName: t.listName,
+        text: t.text,
+        completed: t.completed,
+        priority: t.priority,
+        parentId: t.parentId,
+        reminderAt: t.reminderAt,
+        canEdit: t.canEdit,
+        isOwner: t.isOwner,
+        shareMode: t.shareMode,
+      })),
+    [smartViewSourceTodos]
+  );
 
   const globalSearchResults = useMemo(
     () =>
@@ -630,6 +645,49 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
       <OfflineQueueBanner />
 
+      {!isTwoPane && activeSmartView ? (
+        <>
+          <SmartViewPane
+            kind={activeSmartView}
+            tasks={smartViewGroups[activeSmartView]}
+            isLoading={allTodosLoading}
+            onBack={() => setSmartView(null)}
+            onSelectList={(listId) => {
+              setSmartView(null);
+              onSelectList(listId);
+            }}
+            onToggleComplete={(task) => void toggleSmartComplete(task)}
+            onEditTask={(task) => setEditingSmartTask(task)}
+            onToggleTimer={(task) => void toggleSmartTimer(task)}
+          />
+          <TaskModal
+            visible={!!editingSmartTask}
+            isEditing
+            isSubtask={Boolean(editingSmartTask?.parentId)}
+            taskId={editingSmartTask?.id}
+            currentListId={editingSmartTask?.listId}
+            availableLists={(lists ?? [])
+              .filter(
+                (l) =>
+                  !l.archivedAt &&
+                  (l.ownerId === user?.userId || l.shareMode === "public_edit")
+              )
+              .map((l) => ({ id: l.id, name: l.name }))}
+            initialText={editingSmartTask?.text}
+            initialPriority={(editingSmartTask?.priority as PriorityLevel) ?? "none"}
+            initialRecurrence={(editingSmartTask?.recurrence as RecurrencePattern) ?? "none"}
+            initialDurationMinutes={editingSmartTask?.durationMinutes ?? null}
+            initialReminderAt={editingSmartTask?.reminderAt ?? undefined}
+            onClose={() => setEditingSmartTask(null)}
+            onSave={async (updated, editMeta) => {
+              if (!editingSmartTask) return;
+              const payload = editMeta ? editMeta.payload : updated;
+              await saveSmartEditedTask(editingSmartTask, payload as Record<string, unknown>);
+            }}
+          />
+        </>
+      ) : (
+        <>
       <View
         style={[
           styles.searchBar,
@@ -658,6 +716,79 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           </TouchableOpacity>
         ) : null}
       </View>
+
+      {searchQuery.trim().length === 0 ? (
+        <View style={styles.smartViewsStrip} testID="lists-smart-views-strip">
+          {(
+            [
+              { kind: "today", label: "Today" },
+              { kind: "overdue", label: "Overdue" },
+              { kind: "upcoming", label: "Upcoming" },
+            ] as const
+          ).map(({ kind, label }) => {
+            const count = smartViewCounts[kind];
+            const selected = activeSmartView === kind;
+            const isOverdueAlert = kind === "overdue" && count > 0;
+            return (
+              <TouchableOpacity
+                key={kind}
+                testID={`smart-view-pill-${kind}`}
+                style={[
+                  styles.smartViewPill,
+                  {
+                    backgroundColor: selected
+                      ? theme.accent
+                      : isOverdueAlert
+                        ? theme.danger + "1A"
+                        : theme.cardBg,
+                    borderColor: selected
+                      ? theme.accent
+                      : isOverdueAlert
+                        ? theme.danger
+                        : theme.cardBorder,
+                  },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  setSmartView(selected ? null : kind);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${label} smart view, ${count} tasks`}
+              >
+                <Text
+                  style={[
+                    styles.smartViewPillLabel,
+                    {
+                      color: selected
+                        ? "#FFFFFF"
+                        : isOverdueAlert
+                          ? theme.danger
+                          : theme.textPrimary,
+                    },
+                  ]}
+                >
+                  {label}
+                </Text>
+                <Text
+                  style={[
+                    styles.smartViewPillCount,
+                    {
+                      color: selected
+                        ? "#FFFFFF"
+                        : isOverdueAlert
+                          ? theme.danger
+                          : theme.textMuted,
+                    },
+                  ]}
+                >
+                  {count}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
 
       {pickingPinnedList ? (
         <View
@@ -1333,6 +1464,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           </>,
           closeActivity
         )}
+        </>
+      )}
     </View>
   );
 };
@@ -1646,5 +1779,29 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typography.sm,
     paddingVertical: 8,
+  },
+  smartViewsStrip: {
+    flexDirection: "row",
+    gap: 8,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  smartViewPill: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  smartViewPillLabel: {
+    fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  smartViewPillCount: {
+    fontSize: typography.xs,
+    fontWeight: "800",
   },
 });
