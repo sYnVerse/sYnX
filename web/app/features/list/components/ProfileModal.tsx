@@ -78,6 +78,7 @@ interface ProfileModalProps {
   setSmartQuickAddEnabled: (enabled: boolean) => void;
   archiveSuggestionsEnabled?: boolean;
   setArchiveSuggestionsEnabled?: (enabled: boolean) => void;
+  onOpenKeyboardShortcuts?: () => void;
 }
 
 export function ProfileModal({
@@ -124,6 +125,7 @@ export function ProfileModal({
   setSmartQuickAddEnabled,
   archiveSuggestionsEnabled = true,
   setArchiveSuggestionsEnabled,
+  onOpenKeyboardShortcuts,
 }: ProfileModalProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
@@ -644,6 +646,23 @@ export function ProfileModal({
             </span>
             <span className="text-[10px] text-slate-500">Download</span>
           </button>
+
+          {onOpenKeyboardShortcuts && (
+            <button
+              type="button"
+              data-testid="open-keyboard-shortcuts-btn"
+              onClick={onOpenKeyboardShortcuts}
+              className="w-full flex items-center justify-between text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.05] rounded-xl px-4 py-3 transition-all duration-200 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <kbd className="inline-flex items-center justify-center w-5 h-5 text-[10px] font-mono font-bold text-themeAccentText bg-themeAccentBg border border-themeAccentRing/30 rounded">
+                  ?
+                </kbd>
+                Keyboard shortcuts
+              </span>
+              <span className="text-[10px] text-slate-500">View</span>
+            </button>
+          )}
 
           {isLoggedIn && (
             <button

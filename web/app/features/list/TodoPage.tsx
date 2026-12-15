@@ -64,6 +64,8 @@ import { TaskToolbar } from "./components/TaskToolbar";
 import { ProfileModal } from "./components/ProfileModal";
 import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
+import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
 import { GuestImportModal } from "./components/GuestImportModal";
 import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
@@ -181,6 +183,8 @@ export default function TodoPage({
   });
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const listNameInputRef = useRef<HTMLInputElement>(null);
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -590,6 +594,44 @@ export default function TodoPage({
   // Reminders and WebMCP hooks
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
+
+  useKeyboardShortcuts({
+    isCheatSheetOpen: showKeyboardShortcuts,
+    onFocusSearch: () => {
+      searchInputRef.current?.focus();
+    },
+    onFocusQuickAdd: () => {
+      inputRef.current?.focus();
+    },
+    onNavigateTask: (direction) => {
+      if (typeof document === "undefined") return;
+      const items = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]')
+      );
+      if (items.length === 0) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const currentIndex = activeEl
+        ? items.findIndex((el) => el === activeEl || el.contains(activeEl))
+        : -1;
+      const nextIndex =
+        direction === "next"
+          ? currentIndex < 0 || currentIndex >= items.length - 1
+            ? 0
+            : currentIndex + 1
+          : currentIndex <= 0
+            ? items.length - 1
+            : currentIndex - 1;
+      const target = items[nextIndex];
+      target?.focus();
+      target?.scrollIntoView?.({ block: "nearest" });
+    },
+    onToggleCheatSheet: () => {
+      setShowKeyboardShortcuts((prev) => !prev);
+    },
+    onCloseCheatSheet: () => {
+      setShowKeyboardShortcuts(false);
+    },
+  });
 
   const submitCompletionAction = completionActionFetcher.submit;
   const handleTaskCompletedFeedback = useCallback(
@@ -1462,6 +1504,7 @@ export default function TodoPage({
             activeListId={activeListId}
             ownDisplayName={ownDisplayName}
             showToast={showToast}
+            searchInputRef={searchInputRef}
           />
 
           {/* Todo List Area */}
@@ -1650,6 +1693,15 @@ export default function TodoPage({
           setSmartQuickAddEnabled={setSmartQuickAddEnabled}
           archiveSuggestionsEnabled={archiveSuggestionsEnabled}
           setArchiveSuggestionsEnabled={setArchiveSuggestionsEnabled}
+          onOpenKeyboardShortcuts={() => {
+            setIsProfileOpen(false);
+            setShowKeyboardShortcuts(true);
+          }}
+        />
+
+        <KeyboardShortcutsModal
+          open={showKeyboardShortcuts}
+          onClose={() => setShowKeyboardShortcuts(false)}
         />
 
         {/* ── Owner Activity Log Modal ──────────────────────── */}
