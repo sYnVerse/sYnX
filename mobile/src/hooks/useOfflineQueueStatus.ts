@@ -4,7 +4,7 @@ import * as apiClientModule from "../api/client";
 import {
   drainOfflineOutbox,
   getOfflineOutboxStatus,
-  readOfflineOutboxOps,
+  hydrateOfflineOutboxStatus,
   subscribeOfflineOutboxStatus,
   type OfflineOutboxStatus,
 } from "../services/offlineOutbox";
@@ -27,7 +27,7 @@ export function formatOfflineQueueBanner({
   hasReplayError,
   isDraining,
 }: OfflineQueueBannerState): string | null {
-  if (isOnline && pendingCount === 0 && !hasReplayError) {
+  if (isOnline && pendingCount === 0) {
     return null;
   }
 
@@ -39,7 +39,7 @@ export function formatOfflineQueueBanner({
       : "Syncing changes...";
   }
 
-  if (hasReplayError && pendingCount > 0) {
+  if (isOnline && hasReplayError && pendingCount > 0) {
     return "Sync failed · Tap to retry";
   }
 
@@ -72,13 +72,8 @@ export function useOfflineQueueStatus() {
 
   useEffect(() => {
     let active = true;
-    void readOfflineOutboxOps().then((ops) => {
-      if (!active) return;
-      setOutboxStatus((prev) => ({
-        ...prev,
-        pendingCount: ops.length,
-        hasReplayError: ops.length === 0 ? false : prev.hasReplayError,
-      }));
+    void hydrateOfflineOutboxStatus().then((status) => {
+      if (active) setOutboxStatus(status);
     });
 
     const unsubOutbox = subscribeOfflineOutboxStatus((next) => {

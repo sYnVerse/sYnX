@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export type ShortcutAction =
   | "focus_search"
@@ -88,6 +88,10 @@ export function resolveShortcutAction(
     return null;
   }
 
+  if (e.key === "?" && options.isCheatSheetOpen && !options.isModalOpen) {
+    return "toggle_cheat_sheet";
+  }
+
   if (options.isModalOpen || options.isCheatSheetOpen) {
     return null;
   }
@@ -117,8 +121,8 @@ export interface UseKeyboardShortcutsOptions {
   enabled?: boolean;
   isModalOpen?: boolean;
   isCheatSheetOpen?: boolean;
-  onFocusSearch?: () => void;
-  onFocusQuickAdd?: () => void;
+  onFocusSearch?: () => boolean | void;
+  onFocusQuickAdd?: () => boolean | void;
   onNavigateTask?: (direction: "next" | "prev") => void;
   onToggleCheatSheet?: () => void;
   onCloseCheatSheet?: () => void;
@@ -138,6 +142,24 @@ export function useKeyboardShortcuts({
   onToggleCheatSheet,
   onCloseCheatSheet,
 }: UseKeyboardShortcutsOptions): void {
+  const handlersRef = useRef({
+    onFocusSearch,
+    onFocusQuickAdd,
+    onNavigateTask,
+    onToggleCheatSheet,
+    onCloseCheatSheet,
+  });
+
+  useEffect(() => {
+    handlersRef.current = {
+      onFocusSearch,
+      onFocusQuickAdd,
+      onNavigateTask,
+      onToggleCheatSheet,
+      onCloseCheatSheet,
+    };
+  });
+
   useEffect(() => {
     if (!enabled || typeof document === "undefined") return;
 
@@ -149,25 +171,33 @@ export function useKeyboardShortcuts({
       });
       if (!action) return;
 
-      e.preventDefault();
+      const handlers = handlersRef.current;
       switch (action) {
         case "focus_search":
-          onFocusSearch?.();
+          if (handlers.onFocusSearch?.() !== false) {
+            e.preventDefault();
+          }
           break;
         case "focus_quick_add":
-          onFocusQuickAdd?.();
+          if (handlers.onFocusQuickAdd?.() !== false) {
+            e.preventDefault();
+          }
           break;
         case "next_task":
-          onNavigateTask?.("next");
+          e.preventDefault();
+          handlers.onNavigateTask?.("next");
           break;
         case "prev_task":
-          onNavigateTask?.("prev");
+          e.preventDefault();
+          handlers.onNavigateTask?.("prev");
           break;
         case "toggle_cheat_sheet":
-          onToggleCheatSheet?.();
+          e.preventDefault();
+          handlers.onToggleCheatSheet?.();
           break;
         case "close_cheat_sheet":
-          onCloseCheatSheet?.();
+          e.preventDefault();
+          handlers.onCloseCheatSheet?.();
           break;
       }
     };
@@ -176,14 +206,5 @@ export function useKeyboardShortcuts({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [
-    enabled,
-    isModalOpen,
-    isCheatSheetOpen,
-    onFocusSearch,
-    onFocusQuickAdd,
-    onNavigateTask,
-    onToggleCheatSheet,
-    onCloseCheatSheet,
-  ]);
+  }, [enabled, isModalOpen, isCheatSheetOpen]);
 }

@@ -598,10 +598,14 @@ export default function TodoPage({
   useKeyboardShortcuts({
     isCheatSheetOpen: showKeyboardShortcuts,
     onFocusSearch: () => {
-      searchInputRef.current?.focus();
+      if (!searchInputRef.current) return false;
+      searchInputRef.current.focus();
+      return true;
     },
     onFocusQuickAdd: () => {
-      inputRef.current?.focus();
+      if (!inputRef.current) return false;
+      inputRef.current.focus();
+      return true;
     },
     onNavigateTask: (direction) => {
       if (typeof document === "undefined") return;
@@ -1105,6 +1109,14 @@ export default function TodoPage({
     archiveSuggestionsEnabled &&
     !dismissedArchivePrompts.has(effectiveActiveListId);
 
+  const editableLists = lists
+    .filter(
+      (l) =>
+        !l.archived_at &&
+        (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
+    )
+    .map((l) => ({ id: l.id, name: l.name }));
+
   return (
     <GuestContext.Provider value={guestContextValue}>
       <div className="min-h-screen md:h-screen bg-themeBg text-slate-100 flex flex-col md:grid md:grid-cols-[minmax(0,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto md:overflow-hidden font-sans w-full max-w-[100vw]">
@@ -1526,13 +1538,7 @@ export default function TodoPage({
                 recoveredDraft={recoveredDraft}
                 recoveredDrafts={recoveredDrafts}
                 onDiscardDraft={clearRecoveredDraft}
-                availableLists={lists
-                  .filter(
-                    (l) =>
-                      !l.archived_at &&
-                      (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
-                  )
-                  .map((l) => ({ id: l.id, name: l.name }))}
+                availableLists={editableLists}
               />
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
@@ -1798,13 +1804,7 @@ export default function TodoPage({
               onBatchSave={submitBatchSave}
               recoveredDraft={detailsDraft}
               onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
-              availableLists={lists
-                .filter(
-                  (l) =>
-                    !l.archived_at &&
-                    (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
-                )
-                .map((l) => ({ id: l.id, name: l.name }))}
+              availableLists={editableLists}
               onClose={() => {
                 setDetailsTodoId(null);
                 notifyReopenedEditorClosed(detailsTodo.id);

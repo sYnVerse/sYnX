@@ -79,9 +79,15 @@ describe("Web global keyboard shortcuts (#398)", () => {
       resolveShortcutAction(makeKeyEvent("Escape"), { isModalOpen: true })
     ).toBeNull();
 
-    // When cheat sheet is open, only Escape closes it (even if target is inside an input)
+    // When cheat sheet is open without another modal, ? toggles it and Escape closes it
     expect(
-      resolveShortcutAction(makeKeyEvent("/"), { isCheatSheetOpen: true })
+      resolveShortcutAction(makeKeyEvent("/"), { isCheatSheetOpen: true, isModalOpen: false })
+    ).toBeNull();
+    expect(
+      resolveShortcutAction(makeKeyEvent("?"), { isCheatSheetOpen: true, isModalOpen: false })
+    ).toBe("toggle_cheat_sheet");
+    expect(
+      resolveShortcutAction(makeKeyEvent("?"), { isCheatSheetOpen: true, isModalOpen: true })
     ).toBeNull();
     expect(
       resolveShortcutAction(makeKeyEvent("Escape"), {

@@ -140,10 +140,12 @@ import {
   drainOfflineOutbox,
   enqueueOfflineOutboxOp,
   getOfflineOutboxStatus,
+  hydrateOfflineOutboxStatus,
   subscribeOfflineOutboxStatus,
   writeOfflineOutboxOps,
   type OfflineOutboxStatus,
 } from "../mobile/src/services/offlineOutbox";
+import { SYNX_OFFLINE_OUTBOX_KEY } from "../shared";
 import { formatOfflineQueueBanner } from "../mobile/src/hooks/useOfflineQueueStatus";
 import { OfflineQueueBanner } from "../mobile/src/components/OfflineQueueBanner";
 
@@ -208,11 +210,59 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
     expect(
       formatOfflineQueueBanner({
         isOnline: true,
+        pendingCount: 0,
+        hasReplayError: true,
+        isDraining: false,
+      })
+    ).toBeNull();
+
+    expect(
+      formatOfflineQueueBanner({
+        isOnline: false,
+        pendingCount: 2,
+        hasReplayError: true,
+        isDraining: false,
+      })
+    ).toBe("Offline · 2 changes waiting to sync");
+
+    expect(
+      formatOfflineQueueBanner({
+        isOnline: true,
         pendingCount: 2,
         hasReplayError: false,
         isDraining: true,
       })
     ).toBe("Syncing 2 changes...");
+  });
+
+  it("hydrates cold-start pendingCount from AsyncStorage so early drain failures set hasReplayError", async () => {
+    mocks.storage.set(
+      SYNX_OFFLINE_OUTBOX_KEY,
+      JSON.stringify([
+        {
+          opId: "cold-op-1",
+          kind: "complete",
+          todoId: "todo-cold",
+          listId: "list-1",
+          accountUserId: "user-1",
+          at: 1000,
+          payload: { completed: true },
+        },
+      ])
+    );
+
+    const hydrated = await hydrateOfflineOutboxStatus();
+    expect(hydrated.pendingCount).toBe(1);
+    expect(getOfflineOutboxStatus().pendingCount).toBe(1);
+
+    await drainOfflineOutbox(undefined, {
+      replayOp: async () => {
+        throw new Error("boom");
+      },
+    });
+
+    expect(getOfflineOutboxStatus().pendingCount).toBe(1);
+    expect(getOfflineOutboxStatus().hasReplayError).toBe(true);
   });
 
   it("tracks pending count, failed replay state, and clean reconnect drain in offlineOutbox", async () => {
