@@ -701,9 +701,8 @@ export default function TodoPage({
     }
   };
 
-  const handleSmartViewToggleTimer = async (task: SmartViewTask) => {
+  const handleSmartViewToggleTimer = async (task: SmartViewTask, nowMs: number) => {
     if (task.canEdit === false) return;
-    const nowMs = Date.now();
     setTimerNow(nowMs);
     if (!isLoggedIn) {
       if (task.startedAt != null) {
@@ -1677,7 +1676,7 @@ export default function TodoPage({
                 navigate(href("/:id", { id: targetId }));
               }}
               onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
-              onToggleTimer={(task) => void handleSmartViewToggleTimer(task)}
+              onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
               onEditTask={(task) => setEditingSmartViewTodo(task)}
             />
           ) : (

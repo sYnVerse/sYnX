@@ -61,6 +61,7 @@
     "test/mobile-device-id.test.ts",
     "test/mobile-realtime-sync.test.ts",
     "test/mobile-silent-sync-phase3.test.ts",
+    "test/mobile-smart-views.test.ts",
     "test/mobile-smarter-focus-keyboard.test.ts",
     "test/mobile-widget-purge-phase3.test.ts",
     "test/mobile-widget-unpinning.test.ts",

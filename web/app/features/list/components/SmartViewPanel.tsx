@@ -9,7 +9,7 @@ export interface SmartViewPanelProps {
   onBack: () => void;
   onJumpToList: (listId: string) => void;
   onToggleComplete: (task: SmartViewTask) => void;
-  onToggleTimer: (task: SmartViewTask) => void;
+  onToggleTimer: (task: SmartViewTask, nowMs: number) => void;
   onEditTask: (task: SmartViewTask) => void;
 }
 
@@ -186,7 +186,7 @@ export function SmartViewPanel({
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onToggleTimer(task)}
+                      onClick={() => onToggleTimer(task, Date.now())}
                       className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
                         isRunning
                           ? "bg-amber-500/20 text-amber-200 border-amber-400/40"
