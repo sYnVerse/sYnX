@@ -416,6 +416,19 @@ export const SetCompletionDurationSchema = v.object({
 
 export type SetCompletionDurationInput = v.InferOutput<typeof SetCompletionDurationSchema>;
 
+export const UpdateCompletionDurationSchema = v.object({
+  durationMinutes: v.nullable(
+    v.pipe(
+      v.number(),
+      v.integer("durationMinutes must be an integer"),
+      v.minValue(1, "durationMinutes must be at least 1"),
+      v.maxValue(720, "durationMinutes must be 720 or less")
+    )
+  ),
+});
+
+export type UpdateCompletionDurationInput = v.InferOutput<typeof UpdateCompletionDurationSchema>;
+
 export const UndoRepeatSchema = v.object({
   completionId: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
   baseFields: v.optional(UndoRepeatBaseFieldsSchema),
@@ -571,6 +584,8 @@ export * from "./task-progress";
 export * from "./task-sections";
 
 export * from "./time-zone";
+
+export * from "./time-stats";
 
 export * from "./time-tracking";
 
