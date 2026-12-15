@@ -931,6 +931,8 @@ export function TodoItem({
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
+                nowMs={nowMs}
+                timeZone={timeZone}
                 searchQuery={searchQuery}
                 sortBy={sortBy}
                 canMoveUp={subUp.canMove}
@@ -983,6 +985,8 @@ export function TodoItem({
                 completionStatsByTodoId={completionStatsByTodoId}
                 timerNow={timerNow}
                 onTimerTick={onTimerTick}
+                nowMs={nowMs}
+                timeZone={timeZone}
                 searchQuery={searchQuery}
               />
             ))}

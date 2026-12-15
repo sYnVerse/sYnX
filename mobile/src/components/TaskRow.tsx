@@ -163,17 +163,18 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     }
     return "default" as const;
   })();
+  const warningColor = theme.warning ?? "#F59E0B";
   const reminderPillBg =
     reminderTimingState === "overdue"
       ? `${theme.danger}22`
       : reminderTimingState === "passed_today"
-      ? "rgba(245, 158, 11, 0.16)"
+      ? `${warningColor}22`
       : theme.accentLight;
   const reminderPillColor =
     reminderTimingState === "overdue"
       ? theme.danger
       : reminderTimingState === "passed_today"
-      ? (theme.warning ?? "#F59E0B")
+      ? warningColor
       : theme.accent;
 
   return (

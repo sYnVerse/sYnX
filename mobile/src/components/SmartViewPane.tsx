@@ -181,6 +181,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
             onPress={() => void onRescheduleOverdue("today")}
             accessibilityRole="button"
             accessibilityLabel="Move all overdue tasks to Today"
+            hitSlop={6}
             style={[
               styles.triageBtn,
               {
@@ -200,6 +201,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
             onPress={() => void onRescheduleOverdue("tomorrow")}
             accessibilityRole="button"
             accessibilityLabel="Move all overdue tasks to Tomorrow"
+            hitSlop={6}
             style={[
               styles.triageBtn,
               {

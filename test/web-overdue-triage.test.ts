@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findFirst } from "./helpers/jsxTree";
+import { findAll, findFirst } from "./helpers/jsxTree";
 import type { SmartViewTask } from "../shared/smart-views";
 import type { Todo } from "../backend/services/to-do-manager";
 
@@ -326,5 +326,44 @@ describe("web overdue triage & Today cue (#397)", () => {
       (n) => n.props["data-testid"] === "task-badge-reminder"
     );
     expect(String(passedBadge!.props.className)).toContain("amber");
+  });
+
+  it("TodoItem forwards nowMs and timeZone to recursive subtask TodoItem renders", () => {
+    const nowMs = Date.UTC(2026, 11, 15, 14, 0, 0);
+    const parentTodo: Todo = {
+      id: "parent-1",
+      listId: "l1",
+      text: "Parent",
+      completed: false,
+      createdAt: 1000,
+      priority: "none",
+      reminderSent: false,
+    };
+    const activeSubtask: Todo = {
+      id: "sub-1",
+      listId: "l1",
+      parentId: "parent-1",
+      text: "Active subtask",
+      completed: false,
+      createdAt: 1001,
+      priority: "none",
+      reminderAt: Date.UTC(2026, 11, 14, 9, 0, 0),
+      reminderSent: false,
+    };
+
+    mocks.beginRender();
+    const tree = TodoItem({
+      todo: parentTodo,
+      subtasks: [activeSubtask],
+      canEdit: true,
+      nowMs,
+      timeZone: "America/Los_Angeles",
+    });
+
+    const childTodoItems = findAll(tree, (n) => n.type === TodoItem);
+    expect(childTodoItems).toHaveLength(1);
+    expect(childTodoItems[0].props.isSubtask).toBe(true);
+    expect(childTodoItems[0].props.nowMs).toBe(nowMs);
+    expect(childTodoItems[0].props.timeZone).toBe("America/Los_Angeles");
   });
 });

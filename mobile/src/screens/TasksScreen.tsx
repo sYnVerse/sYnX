@@ -1242,6 +1242,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               onPress={() => void handleRescheduleListOverdue("today")}
               accessibilityRole="button"
               accessibilityLabel="Move overdue tasks to Today"
+              hitSlop={6}
               style={[
                 styles.overdueTriageBtn,
                 {
@@ -1261,6 +1262,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               onPress={() => void handleRescheduleListOverdue("tomorrow")}
               accessibilityRole="button"
               accessibilityLabel="Move overdue tasks to Tomorrow"
+              hitSlop={6}
               style={[
                 styles.overdueTriageBtn,
                 {

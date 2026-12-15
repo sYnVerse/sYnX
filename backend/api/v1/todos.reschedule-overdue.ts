@@ -7,7 +7,7 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { getListAccess, type ListRow } from "../../services/api-helpers.server";
-import { getArchivedListMap } from "../../services/list-archives.server";
+import { getArchivedListMap, isListArchivedForUser } from "../../services/list-archives.server";
 import { listSharedWithMe } from "../../services/shared-lists.server";
 import {
   broadcastListUpdate,
@@ -60,6 +60,12 @@ export async function action({ request, context }: ApiRouteArgs) {
       }
       if (!access.canEdit) {
         return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
+      }
+      if ((await isListArchivedForUser(db, user.userId, listId)) !== null) {
+        return Response.json(
+          { error: "Cannot reschedule overdue tasks in an archived list" },
+          { status: 400 }
+        );
       }
       listMetaById.set(access.list.id, access.list);
 

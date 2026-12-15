@@ -1141,9 +1141,10 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
-  const activeOverdueCount = canEdit
-    ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
-    : 0;
+  const activeOverdueCount =
+    canEdit && canSetReminders
+      ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
+      : 0;
   const runningTimers = useMemo(() => {
     const byId = new Map<string, SmartViewTask>();
     const listNameById = new Map(lists.map((l) => [l.id, l.name]));

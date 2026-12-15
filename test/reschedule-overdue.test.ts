@@ -118,6 +118,28 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
     expect(forbiddenRes.status).toBe(403);
   });
 
+  it("returns 400 when listId points to a list archived by the user", async () => {
+    await db
+      .prepare(
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)"
+      )
+      .bind("archived-list", "Archived", userId, 1000, "private")
+      .run();
+    await db
+      .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
+      .bind(userId, "archived-list", 1000)
+      .run();
+
+    const archivedRes = await callReschedule("POST", {
+      target: "today",
+      listId: "archived-list",
+    });
+    expect(archivedRes.status).toBe(400);
+    expect(await archivedRes.json()).toEqual({
+      error: "Cannot reschedule overdue tasks in an archived list",
+    });
+  });
+
   it("reschedules only overdue incomplete reminder tasks in a single list, preserving today-earlier tasks and bumping version/revision", async () => {
     const zone = "America/Los_Angeles";
     const fixedNow = fromWallClock(
