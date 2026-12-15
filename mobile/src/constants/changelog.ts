@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-19",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Upcoming Mobile v5.4.0 release.",
+      },
+    ],
+  },
+  {
+    version: "v5.3.0",
     date: "2026-12-15",
     title: "What's new?",
     changes: [
