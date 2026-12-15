@@ -28,7 +28,7 @@ Tests that import mobile code (and so React Native) go in `test/tsconfig.mobile.
 The web end-to-end suite lives in `e2e/` and runs with `npm run test:e2e` against local `wrangler dev` (which serves the built Remix server bundle on loopback with local D1 migrations applied).
 
 - **CI Enforcement**:
-  - The `e2e` job in `.github/workflows/ci.yml` runs on every pull request that touches web or test code.
+  - The `Web (Playwright)` job in `.github/workflows/web-e2e.yml` (`E2E / Web (Playwright)`) runs on every pull request that touches web or test code.
   - It executes `npm run test:e2e` (all guest and signed-in suites). Any test failure fails the job and blocks merging.
 
 - **Suites**:

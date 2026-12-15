@@ -1,4 +1,4 @@
-name: Mobile E2E (Maestro)
+name: E2E
 
 # Required Android E2E suite running on standard hosted ubuntu-latest runners
 # with KVM enabled, against a local Wrangler + local D1 backend (zero EAS build
@@ -7,7 +7,7 @@ name: Mobile E2E (Maestro)
 # Architecture:
 # - Triggers on every pull_request (no trigger-level paths filter), push to main
 #   and release/**, and manual workflow_dispatch so the required
-#   "Mobile E2E (Maestro)" check always reports on every PR.
+#   "E2E / Mobile (Maestro)" check always reports on every PR.
 # - `changes` detects mobile/shared/Maestro/test-login/package changes via
 #   dorny/paths-filter@v4 (excluding **/*.md).
 # - `build-apk` computes a native cache key using @expo/fingerprint plus
@@ -24,7 +24,7 @@ name: Mobile E2E (Maestro)
 #     bytes only when a cached native APK was restored (skipped on cache miss).
 # - `maestro-shard` runs 4 parallel shards with fixed flow membership, isolated
 #   runners, fresh local D1 state, and 1 automatic retry for emulator boot errors.
-# - `Mobile E2E (Maestro)` gate job reports the required status check on every
+# - `Mobile (Maestro)` gate job reports the required status check on every
 #   PR (passes immediately when mobile == 'false'; fails if any build or shard
 #   fails, cancels, or is skipped when mobile changes were detected).
 # - Fork-PR safe: permissions stay contents: read (plus pull-requests: read on
@@ -171,7 +171,7 @@ jobs:
       - name: Repack cached debug APK (JS/assets/widgets)
         id: repack
         if: steps.apk_cache.outputs.cache-hit == 'true'
-        continue-on-error: true
+        continue-on-error: ${{ github.event_name != 'push' }}
         run: |
           WEB_PID=""
           if [ "${{ github.event_name }}" != "push" ]; then
@@ -180,6 +180,9 @@ jobs:
           fi
           REPACK_RC=0
           node .github/scripts/repack-debug-apk.mjs || REPACK_RC=$?
+          if [ "${REPACK_RC}" -ne 0 ] && [ "${{ github.event_name }}" = "push" ]; then
+            echo "::error::Cached debug APK repack failed on push (rc=${REPACK_RC}); failing push run instead of silently falling back to Gradle."
+          fi
           if [ -n "${WEB_PID}" ]; then
             WEB_RC=0
             wait "${WEB_PID}" || WEB_RC=$?
@@ -500,7 +503,7 @@ jobs:
           retention-days: 7
 
   gate:
-    name: Mobile E2E (Maestro)
+    name: Mobile (Maestro)
     needs: [changes, build-apk, maestro-shard]
     if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
@@ -526,7 +529,7 @@ jobs:
               echo "::error::Downstream job failed or was cancelled despite mobile=false."
               exit 1
             fi
-            echo "No mobile changes detected; Mobile E2E (Maestro) gate passed."
+            echo "No mobile changes detected; E2E / Mobile (Maestro) gate passed."
             exit 0
           fi
 
