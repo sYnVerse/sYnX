@@ -1,8 +1,23 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.1.1";
+export const WEB_VERSION = "v7.2.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.2.0",
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "You can now move tasks between lists from the Edit Task dialog, preserving subtasks, notes, reminders, and completion history.",
+      },
+      {
+        type: "NEW",
+        text: "Added global keyboard shortcuts (/, n/c, j/k, and ? to open the Keyboard Shortcuts cheat sheet) across list and calendar views.",
+      },
+    ],
+  },
   {
     version: "v7.1.1",
     date: "2026-12-13",

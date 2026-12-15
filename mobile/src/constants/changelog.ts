@@ -6,6 +6,25 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "You can now move tasks between lists directly from the task editor, preserving subtasks, notes, reminders, and completion history.",
+      },
+      {
+        type: "NEW",
+        text: "Added CSV completion log export in Settings using your device's native Share Sheet (with clipboard fallback).",
+      },
+      {
+        type: "IMPR",
+        text: "Added an offline queue status banner in Lists and Tasks showing pending changes and a one-tap retry button if syncing fails.",
+      },
+    ],
+  },
+  {
+    version: "v5.2.0",
     date: "2026-12-14",
     title: "What's new?",
     changes: [
