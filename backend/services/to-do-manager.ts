@@ -1006,6 +1006,30 @@ export class TodoManager {
   }
 
   /**
+   * Retrieves todos across multiple lists in batched `IN (...)` queries (chunked at 90 IDs).
+   */
+  static async listForLists(db: D1Database, listIds: readonly string[]): Promise<Todo[]> {
+    if (listIds.length === 0) return [];
+    const CHUNK_SIZE = 90;
+    const todos: Todo[] = [];
+    const mapper = new TodoManager(db, "");
+    for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
+      const chunk = listIds.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const { results } = await db
+        .prepare(
+          `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+        )
+        .bind(...chunk)
+        .all<TodoRow>();
+      for (const row of results) {
+        todos.push(mapper.mapRow(row));
+      }
+    }
+    return todos;
+  }
+
+  /**
    * Creates a new todo item and returns both the item and the updated list revision
    * bumped atomically inside the same `db.batch`.
    */

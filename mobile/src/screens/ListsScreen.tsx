@@ -614,39 +614,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             style={[
               styles.viewModeToggle,
               {
-                backgroundColor: activeTimeInsights ? theme.accent : theme.inputBg,
-                borderColor: activeTimeInsights ? theme.accent : theme.inputBorder,
-              },
-            ]}
-            onPress={() => {
-              triggerImpactHaptic();
-              if (!activeTimeInsights) {
-                setSmartView(null);
-              }
-              setTimeInsights(!activeTimeInsights);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Time Insights"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <BarChart3
-              size={16}
-              color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
-            />
-            <Text
-              style={[
-                styles.viewModeText,
-                { color: activeTimeInsights ? "#FFFFFF" : theme.textSecondary },
-              ]}
-            >
-              Insights
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.viewModeToggle,
-              {
                 backgroundColor: theme.inputBg,
                 borderColor: theme.inputBorder,
               },
@@ -849,6 +816,41 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               </TouchableOpacity>
             );
           })}
+          <TouchableOpacity
+            testID="smart-view-pill-insights"
+            style={[
+              styles.smartViewPill,
+              {
+                backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
+                borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
+              },
+            ]}
+            onPress={() => {
+              triggerImpactHaptic();
+              if (!activeTimeInsights) {
+                setSmartView(null);
+              }
+              setTimeInsights(!activeTimeInsights);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Time Insights"
+            accessibilityState={{ selected: activeTimeInsights }}
+          >
+            <BarChart3
+              size={14}
+              color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.smartViewPillLabel,
+                { color: activeTimeInsights ? "#FFFFFF" : theme.textPrimary },
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+            >
+              Insights
+            </Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 

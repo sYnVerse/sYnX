@@ -19,6 +19,7 @@ import { FloatingTabBar, TabType } from "../components/FloatingTabBar";
 import { SmartViewPane } from "../components/SmartViewPane";
 import { StickyActiveTimerBar } from "../components/StickyActiveTimerBar";
 import { TimeInsightsPane } from "../components/TimeInsightsPane";
+import { ForgottenTimerModal } from "../components/ForgottenTimerModal";
 import { syncActiveTimerNotifications } from "../services/activeTimerNotification";
 import { TaskModal } from "../components/TaskModal";
 import { useSmartViews } from "../hooks/useSmartViews";
@@ -26,7 +27,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { apiClient } from "../api/client";
 import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
@@ -149,6 +150,14 @@ const MainAppContent: React.FC = () => {
   const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
   const [activeTimeInsights, setActiveTimeInsights] = useState(false);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
+  const { data: allListsData = [] } = useQuery<TodoList[]>({
+    queryKey: ["lists", "all"],
+    queryFn: async () => {
+      const res = await apiClient.get("/api/v1/lists?scope=all");
+      return (res.data?.lists ?? []) as TodoList[];
+    },
+    enabled: Boolean(user?.userId),
+  });
   const {
     sourceTodos: allSmartSourceTodos,
     isLoading: smartViewsLoading,
@@ -1107,9 +1116,7 @@ const MainAppContent: React.FC = () => {
                         isSubtask={Boolean(editingSmartTask?.parentId)}
                         taskId={editingSmartTask?.id}
                         currentListId={editingSmartTask?.listId}
-                        availableLists={(
-                          queryClient.getQueryData<TodoList[]>(["lists", "all"]) ?? []
-                        )
+                        availableLists={allListsData
                           .filter(
                             (l) =>
                               !l.archivedAt &&
@@ -1188,6 +1195,8 @@ const MainAppContent: React.FC = () => {
             setOpenTaskRequest({ id: Date.now(), listId: task.listId, taskId: task.id });
           }}
         />
+
+        <ForgottenTimerModal />
 
         <FloatingTabBar
           activeTab={activeTab}

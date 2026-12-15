@@ -120,6 +120,7 @@ export function useSmartViews(options?: {
         await queryClient.invalidateQueries({ queryKey: ["todos", id] });
       }
       await queryClient.invalidateQueries({ queryKey: ["todos", "all"] });
+      await queryClient.invalidateQueries({ queryKey: ["time-stats"] });
       void import("../services/widgetSync")
         .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
         .catch(() => {});

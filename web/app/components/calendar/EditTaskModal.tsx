@@ -198,13 +198,6 @@ export function EditTaskModal({
     isRecurring,
     estimatedMinutes: todo.durationMinutes ?? null,
   });
-  const calibrationSuggestion = isRecurring
-    ? getEstimateCalibrationSuggestion({
-        timedCount: completionStats?.timedCount ?? 0,
-        avgSeconds: completionStats?.averageSeconds ?? null,
-        estimatedMinutes: todo.durationMinutes ?? null,
-      })
-    : null;
 
   const handleToggleTimer = (nowMs: number) => {
     if (!canEdit || todo.completed) return;
@@ -335,6 +328,13 @@ export function EditTaskModal({
   const [durationMinutes, setDurationMinutes] = useState<number | null>(
     initialSnapshot.durationMinutes
   );
+  const calibrationSuggestion = isRecurring
+    ? getEstimateCalibrationSuggestion({
+        timedCount: completionStats?.timedCount ?? 0,
+        avgSeconds: completionStats?.averageSeconds ?? null,
+        estimatedMinutes: durationMinutes,
+      })
+    : null;
   const [dateTime, setDateTime] = useState(initialSnapshot.dateTime);
   const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<

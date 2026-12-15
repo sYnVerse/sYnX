@@ -174,7 +174,15 @@ export function computeTimeStats(
   // Top-tasks aggregation.
   const taskMap = new Map<
     string,
-    { todoId: string; taskText: string; listId: string; listName: string; totalSeconds: number; timedCount: number }
+    {
+      todoId: string;
+      taskText: string;
+      listId: string;
+      listName: string;
+      totalSeconds: number;
+      timedCount: number;
+      latestCompletedAt: number;
+    }
   >();
 
   // Estimate accuracy counters.
@@ -254,11 +262,15 @@ export function computeTimeStats(
         listName: resolvedListName,
         totalSeconds: 0,
         timedCount: 0,
+        latestCompletedAt: completedAt,
       };
       taskEntry.totalSeconds += validDur;
       taskEntry.timedCount += 1;
-      taskEntry.taskText = row.taskText;
-      taskEntry.listName = resolvedListName;
+      if (completedAt >= taskEntry.latestCompletedAt) {
+        taskEntry.latestCompletedAt = completedAt;
+        taskEntry.taskText = row.taskText;
+        taskEntry.listName = resolvedListName;
+      }
       taskMap.set(taskKey, taskEntry);
 
       if (
@@ -350,7 +362,15 @@ export function computeTimeStats(
 
   const topTasks: TimeStatsTopTask[] = Array.from(taskMap.values())
     .sort((a, b) => b.totalSeconds - a.totalSeconds || b.timedCount - a.timedCount)
-    .slice(0, 5);
+    .slice(0, 5)
+    .map((t) => ({
+      todoId: t.todoId,
+      taskText: t.taskText,
+      listId: t.listId,
+      listName: t.listName,
+      totalSeconds: t.totalSeconds,
+      timedCount: t.timedCount,
+    }));
 
   const estimateAccuracy: TimeStatsEstimateAccuracy = {
     comparedCount,

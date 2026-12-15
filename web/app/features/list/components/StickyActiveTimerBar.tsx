@@ -80,7 +80,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
 
   return (
     <div
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-xl pointer-events-none"
+      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-2rem)] max-w-xl pointer-events-none"
       data-testid="sticky-active-timer-bar"
     >
       {isDrawerOpen && (

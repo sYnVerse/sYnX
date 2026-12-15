@@ -1089,21 +1089,22 @@ export default function TodoPage({
   const runningTimers = useMemo(() => {
     const byId = new Map<string, SmartViewTask>();
     const listNameById = new Map(lists.map((l) => [l.id, l.name]));
-    for (const t of smartViewSourceTodos) {
-      if (t.startedAt != null && !t.completed) {
-        byId.set(t.id, t);
-      }
-    }
     for (const t of optimisticTodos) {
-      if (t.startedAt != null && !t.completed && !byId.has(t.id)) {
+      if (t.startedAt != null && !t.completed) {
         byId.set(t.id, {
           ...t,
           listName: listNameById.get(t.listId) ?? "",
         });
       }
     }
+    for (const t of smartViewSourceTodos) {
+      if (t.listId === effectiveActiveListId) continue;
+      if (t.startedAt != null && !t.completed && !byId.has(t.id)) {
+        byId.set(t.id, t);
+      }
+    }
     return Array.from(byId.values()).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-  }, [lists, optimisticTodos, smartViewSourceTodos]);
+  }, [effectiveActiveListId, lists, optimisticTodos, smartViewSourceTodos]);
   const hasRunningTimer = runningTimers.length > 0;
   const timerTickIntervalMs = 1_000;
   useEffect(() => {

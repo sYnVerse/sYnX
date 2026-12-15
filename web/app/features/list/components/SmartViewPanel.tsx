@@ -163,7 +163,7 @@ export function SmartViewPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onEditTask(task)}
+                        onClick={() => (canEdit ? onEditTask(task) : onJumpToList(task.listId))}
                         className="text-left text-sm font-medium text-slate-100 hover:text-themeAccentText transition-colors cursor-pointer break-words"
                       >
                         {task.text}

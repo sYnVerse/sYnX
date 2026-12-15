@@ -1,7 +1,4 @@
-import { Alert } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
-import { apiClient } from "../api/client";
-import { formatCompletionDurationLabel } from "../shared";
 
 export interface ForgottenTimerPromptInput {
   completionId: string;
@@ -12,81 +9,41 @@ export interface ForgottenTimerPromptInput {
   queryClient: QueryClient;
 }
 
-/**
- * Prompts the user to adjust or clear an unusually long running timer completion
- * via PATCH /api/v1/completions/:id/duration so accidental overnight timers don't skew stats.
- */
-export function promptForgottenTimerAdjustment({
-  completionId,
-  todoId,
-  taskText,
-  elapsedSeconds,
-  estimatedMinutes,
-  queryClient,
-}: ForgottenTimerPromptInput): void {
-  const applyDuration = async (durationMinutes: number | null) => {
-    try {
-      await apiClient.patch(`/api/v1/completions/${completionId}/duration`, {
-        durationMinutes,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["time-stats"] });
-      void queryClient.invalidateQueries({ queryKey: ["todo-completions", todoId] });
-    } catch {
-      // Best-effort; keep completion intact if adjustment fails.
-    }
-  };
+type Listener = (prompt: ForgottenTimerPromptInput | null) => void;
 
-  const buttons: {
-    text: string;
-    style?: "default" | "cancel" | "destructive";
-    onPress?: () => void;
-  }[] = [
-    {
-      text: `Keep actual (${formatCompletionDurationLabel(elapsedSeconds)})`,
-      style: "cancel",
-    },
-  ];
+let currentPrompt: ForgottenTimerPromptInput | null = null;
+const listeners = new Set<Listener>();
 
-  if (estimatedMinutes != null && estimatedMinutes > 0) {
-    buttons.push({
-      text: `Use estimate (${estimatedMinutes}m)`,
-      onPress: () => {
-        void applyDuration(estimatedMinutes);
-      },
-    });
+function notify(): void {
+  for (const listener of listeners) {
+    listener(currentPrompt);
   }
+}
 
-  buttons.push(
-    {
-      text: "15m",
-      onPress: () => {
-        void applyDuration(15);
-      },
-    },
-    {
-      text: "30m",
-      onPress: () => {
-        void applyDuration(30);
-      },
-    },
-    {
-      text: "1h",
-      onPress: () => {
-        void applyDuration(60);
-      },
-    },
-    {
-      text: "Clear duration",
-      style: "destructive",
-      onPress: () => {
-        void applyDuration(null);
-      },
-    }
-  );
+export function getForgottenTimerPrompt(): ForgottenTimerPromptInput | null {
+  return currentPrompt;
+}
 
-  Alert.alert(
-    `Timer ran for ${formatCompletionDurationLabel(elapsedSeconds)}`,
-    `Adjust logged time for "${taskText}" if the timer was left running?`,
-    buttons
-  );
+export function subscribeForgottenTimerPrompt(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function closeForgottenTimerPrompt(): void {
+  if (currentPrompt === null) return;
+  currentPrompt = null;
+  notify();
+}
+
+/**
+ * Opens the ForgottenTimerModal so users on both iOS and Android see all
+ * duration adjustment options without Android's 3-button Alert.alert truncation.
+ */
+export function promptForgottenTimerAdjustment(
+  input: ForgottenTimerPromptInput
+): void {
+  currentPrompt = input;
+  notify();
 }

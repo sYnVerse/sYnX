@@ -132,9 +132,13 @@ export function restoreTodoInCache(
 ): void {
   if (baseline.itemSnapshot) {
     const saved = baseline.itemSnapshot;
-    queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-      old ? patchTodosCache(old, id, () => saved) : baseline.listSnapshot
-    );
+    queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) => {
+      if (!old) return baseline.listSnapshot;
+      if (!findTodoInCache(old, id) && !saved.parentId) {
+        return [saved, ...old];
+      }
+      return patchTodosCache(old, id, () => saved);
+    });
     return;
   }
   queryClient.setQueryData<TodoItem[] | undefined>(
@@ -271,6 +275,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
           durationMinutes,
         });
         await queryClient.invalidateQueries({ queryKey: ["todo-completions", todoId] });
+        await queryClient.invalidateQueries({ queryKey: ["time-stats"] });
         const label = durationMinutes === 60 ? "1h" : `${durationMinutes}m`;
         showSuccess(`Logged ${label}`);
       } catch (err) {
@@ -577,6 +582,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
         return;
       }
       const completion = data?.completion;
+      if (vars.completed) {
+        void queryClient.invalidateQueries({ queryKey: ["time-stats"] });
+      }
       if (
         vars.completed &&
         completion &&
