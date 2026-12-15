@@ -598,10 +598,14 @@ export default function TodoPage({
   useKeyboardShortcuts({
     isCheatSheetOpen: showKeyboardShortcuts,
     onFocusSearch: () => {
-      searchInputRef.current?.focus();
+      if (!searchInputRef.current) return false;
+      searchInputRef.current.focus();
+      return true;
     },
     onFocusQuickAdd: () => {
-      inputRef.current?.focus();
+      if (!inputRef.current) return false;
+      inputRef.current.focus();
+      return true;
     },
     onNavigateTask: (direction) => {
       if (typeof document === "undefined") return;
