@@ -95,6 +95,22 @@ function notifyOutboxCount(count: number): void {
   notifyOutboxStatus();
 }
 
+/**
+ * Hydrates `currentOutboxStatus` from AsyncStorage on cold start so listeners
+ * and early drain error handlers see the persisted pending operation count.
+ */
+export async function hydrateOfflineOutboxStatus(): Promise<OfflineOutboxStatus> {
+  const ops = await readOfflineOutboxOps();
+  const count = ops.length;
+  currentOutboxStatus = {
+    ...currentOutboxStatus,
+    pendingCount: count,
+    hasReplayError: count === 0 ? false : currentOutboxStatus.hasReplayError,
+  };
+  notifyOutboxStatus();
+  return getOfflineOutboxStatus();
+}
+
 function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string {
   return `${op.accountUserId ?? ""}::${op.todoId}`;
 }

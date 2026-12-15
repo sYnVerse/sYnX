@@ -1,5 +1,13 @@
 import React from "react";
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { AlertCircle, CloudOff, RefreshCw } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 import { useOfflineQueueStatus } from "../hooks/useOfflineQueueStatus";
@@ -7,7 +15,7 @@ import { spacing, typography } from "../theme/theme";
 import { triggerImpactHaptic } from "../utils/feedback";
 
 export interface OfflineQueueBannerProps {
-  style?: object;
+  style?: StyleProp<ViewStyle>;
 }
 
 export const OfflineQueueBanner: React.FC<OfflineQueueBannerProps> = ({ style }) => {
@@ -19,7 +27,7 @@ export const OfflineQueueBanner: React.FC<OfflineQueueBannerProps> = ({ style })
     return null;
   }
 
-  const canRetry = !isDraining && pendingCount > 0 && (hasReplayError || isOnline);
+  const canRetry = isOnline && !isDraining && pendingCount > 0;
   const borderColor = hasReplayError ? theme.danger : theme.cardBorder;
   const textColor = hasReplayError ? theme.danger : theme.textSecondary;
 
