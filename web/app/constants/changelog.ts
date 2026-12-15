@@ -10,11 +10,19 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
-        text: "You can now move tasks between lists from the Edit Task dialog, preserving subtasks, notes, reminders, and completion history.",
+        text: "Added Smart Views (Today, Overdue, and Upcoming) in the sidebar aggregating tasks across all lists (including Guest Mode) with source-list badges, timers, and inline editing.",
       },
       {
         type: "NEW",
-        text: "Added global keyboard shortcuts (/, n/c, j/k, and ? to open the Keyboard Shortcuts cheat sheet) across list and calendar views.",
+        text: "Added global cross-list search and a Cmd/Ctrl+K quick switcher to jump to any list or task or quick-add directly.",
+      },
+      {
+        type: "NEW",
+        text: "You can now move tasks between lists from the Edit Task dialog, preserving subtasks, reminders, recurrence, and completion history.",
+      },
+      {
+        type: "NEW",
+        text: "Added global keyboard shortcuts (/, n/c, j/k, ?, Esc) and the Keyboard Shortcuts cheat sheet across list and calendar views.",
       },
     ],
   },

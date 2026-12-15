@@ -11,7 +11,15 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
-        text: "You can now move tasks between lists directly from the task editor, preserving subtasks, notes, reminders, and completion history.",
+        text: "Added cross-list Smart Views (Today, Overdue, and Upcoming) in Lists (including tablet two-pane mode) with source-list badges, timers, and quick editing.",
+      },
+      {
+        type: "NEW",
+        text: "Added global cross-list search in Lists to find tasks and subtasks across all lists and jump straight to them.",
+      },
+      {
+        type: "NEW",
+        text: "You can now move tasks between lists directly from the task editor, preserving subtasks, reminders, recurrence, and completion history.",
       },
       {
         type: "NEW",
