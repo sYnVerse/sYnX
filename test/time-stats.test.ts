@@ -208,6 +208,45 @@ describe("Time Tracking & Focus Insights (#393)", () => {
       expect(stats.topTasks[0].todoId).toBe("t1");
       expect(stats.topTasks[4].todoId).toBe("t5");
     });
+
+    it("combines moved task focus time into a single topTasks entry while preserving historical byList", () => {
+      const tz = "UTC";
+      const nowMs = fromWallClock(
+        { year: 2026, month: 6, day: 15, hour: 15, minute: 0, second: 0, millisecond: 0 },
+        tz
+      );
+      const earlier = fromWallClock(
+        { year: 2026, month: 6, day: 14, hour: 10, minute: 0, second: 0, millisecond: 0 },
+        tz
+      );
+      const later = fromWallClock(
+        { year: 2026, month: 6, day: 15, hour: 10, minute: 0, second: 0, millisecond: 0 },
+        tz
+      );
+
+      const stats = computeTimeStats(
+        [
+          { todoId: "moved-1", taskText: "Old title", listId: "l1", listName: "List 1", completedAt: earlier, durationSeconds: 600, estimatedMinutes: null },
+          { todoId: "moved-1", taskText: "New title", listId: "l2", listName: "List 2", completedAt: later, durationSeconds: 1200, estimatedMinutes: null },
+        ],
+        { range: "7d", nowMs, timeZone: tz }
+      );
+
+      expect(stats.byList).toEqual([
+        { listId: "l2", listName: "List 2", totalSeconds: 1200, timedCount: 1, sharePercent: 66.7 },
+        { listId: "l1", listName: "List 1", totalSeconds: 600, timedCount: 1, sharePercent: 33.3 },
+      ]);
+      expect(stats.topTasks).toEqual([
+        {
+          todoId: "moved-1",
+          taskText: "New title",
+          listId: "l2",
+          listName: "List 2",
+          totalSeconds: 1800,
+          timedCount: 2,
+        },
+      ]);
+    });
   });
 
   describe("getEstimateCalibrationSuggestion & isForgottenTimer", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatElapsedTimerLabel } from "@synx/shared";
+import { formatElapsedTimerLabel, formatStickyElapsed } from "@synx/shared";
 
 export interface StickyActiveTimerItem {
   id: string;
@@ -19,18 +19,6 @@ interface StickyActiveTimerBarProps<T extends StickyActiveTimerItem> {
   onComplete: (task: T) => void;
   onStop: (task: T) => void;
   onOpenTask: (task: T) => void;
-}
-
-export function formatStickyElapsedCounter(startedAt: number, nowMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
-  if (totalSeconds < 3600) {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins}:${String(secs).padStart(2, "0")}`;
-  }
-  const hours = Math.floor(totalSeconds / 3600);
-  const mins = Math.floor((totalSeconds % 3600) / 60);
-  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 }
 
 export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
@@ -109,7 +97,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
                 )}
               </button>
               <span className="text-xs font-bold text-themeAccentText tabular-nums shrink-0">
-                {formatStickyElapsedCounter(task.startedAt, nowMs > 0 ? nowMs : task.startedAt)}
+                {formatStickyElapsed(task.startedAt, nowMs > 0 ? nowMs : task.startedAt)}
               </span>
               <button
                 type="button"
@@ -139,7 +127,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
         >
           <span className="inline-flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
           <span className="text-xs font-bold text-themeAccentText tabular-nums shrink-0">
-            {formatStickyElapsedCounter(primary.startedAt, effectiveNowMs)}
+            {formatStickyElapsed(primary.startedAt, effectiveNowMs)}
           </span>
           <span className="text-xs font-semibold text-white group-hover:text-themeAccentText truncate transition-colors">
             {primary.text}

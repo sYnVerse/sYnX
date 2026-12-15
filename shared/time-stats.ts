@@ -266,7 +266,7 @@ export function computeTimeStats(
       }
       listMap.set(row.listId, listEntry);
 
-      const taskKey = `${row.listId}::${row.todoId}`;
+      const taskKey = row.todoId;
       const taskEntry = taskMap.get(taskKey) ?? {
         todoId: row.todoId,
         taskText: row.taskText,
@@ -282,6 +282,7 @@ export function computeTimeStats(
       if (completedAt >= taskEntry.latestCompletedAt) {
         taskEntry.latestCompletedAt = completedAt;
         taskEntry.taskText = row.taskText;
+        taskEntry.listId = row.listId;
         taskEntry.listName = resolvedListName;
         taskEntry.listDeleted = isListDeleted;
       }
@@ -483,4 +484,42 @@ export function formatLoggedTodayBadge(
   const hours = Math.floor(totalMinutes / 60);
   const rem = totalMinutes % 60;
   return rem > 0 ? `⏱ ${hours}h ${rem}m logged today` : `⏱ ${hours}h logged today`;
+}
+
+/**
+ * Formats a duration in seconds into a compact summary string (e.g. "0m", "<1m", "24m", "1h 15m").
+ */
+export function formatDurationCompact(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe === 0) return "0m";
+  if (safe < 60) return "<1m";
+  const totalMinutes = Math.floor(safe / 60);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const rem = totalMinutes % 60;
+  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+}
+
+/**
+ * Formats an ISO YYYY-MM-DD date string into MM/DD for compact chart axes.
+ */
+export function formatShortDate(dateStr: string): string {
+  const parts = dateStr.split("-");
+  if (parts.length !== 3) return dateStr;
+  return `${parts[1]}/${parts[2]}`;
+}
+
+/**
+ * Formats live elapsed time for the sticky active timer bar (e.g. "4:12", "1h 5m").
+ */
+export function formatStickyElapsed(startedAt: number, nowMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+  if (totalSeconds < 3600) {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  }
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 }

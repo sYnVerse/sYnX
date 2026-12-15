@@ -163,4 +163,33 @@ describe("mobile useTaskMutations cross-list move (#396)", () => {
     expect(dest?.map((t) => t.id)).toEqual(["t2"]);
     expect(mocks.showError).toHaveBeenCalled();
   });
+
+  it("remaps subtask listId optimistically and restores original index on rollback", async () => {
+    const t0 = makeTodo("t0", "list-1");
+    const t1WithSub: TodoItem = {
+      ...makeTodo("t1", "list-1"),
+      subtasks: [{ ...makeTodo("s1", "list-1"), parentId: "t1" }],
+    };
+    const t2 = makeTodo("t2", "list-1");
+    activeQueryClient.setQueryData(["todos", "list-1"], [t0, t1WithSub, t2]);
+
+    let optimisticSubListId: string | undefined;
+    mocks.apiPut.mockImplementation(async () => {
+      const destDuringFlight = activeQueryClient.getQueryData<TodoItem[]>(["todos", "list-2"]);
+      optimisticSubListId = destDuringFlight?.find((t) => t.id === "t1")?.subtasks?.[0]?.listId;
+      throw new Error("Rollback check");
+    });
+
+    const { updateMutation } = useTaskMutations("list-1");
+    await expect(
+      updateMutation.mutateAsync({
+        id: "t1",
+        payload: { listId: "list-2" },
+      })
+    ).rejects.toThrow("Rollback check");
+
+    expect(optimisticSubListId).toBe("list-2");
+    const srcAfterRollback = activeQueryClient.getQueryData<TodoItem[]>(["todos", "list-1"]);
+    expect(srcAfterRollback?.map((t) => t.id)).toEqual(["t0", "t1", "t2"]);
+  });
 });

@@ -2218,9 +2218,13 @@ export default function TodoPage({
           activeListName={activeListName}
           canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
           onSelectList={(targetId) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
             navigate(href("/:id", { id: targetId }));
           }}
           onSelectTask={(todo) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
             if (todo.listId === effectiveActiveListId) {
               setDetailsTodoId(todo.id);
             } else {

@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, Square } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
+import { formatStickyElapsed } from "../shared";
 import { spacing } from "../theme/theme";
 
 export interface MobileStickyTimerItem {
@@ -22,18 +23,6 @@ export interface StickyActiveTimerBarProps<T extends MobileStickyTimerItem> {
   onStop: (task: T) => void;
   onOpenTask: (task: T) => void;
   bottomOffset?: number;
-}
-
-export function formatMobileStickyElapsed(startedAt: number, nowMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
-  if (totalSeconds < 3600) {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins}:${String(secs).padStart(2, "0")}`;
-  }
-  const hours = Math.floor(totalSeconds / 3600);
-  const mins = Math.floor((totalSeconds % 3600) / 60);
-  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 }
 
 export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
@@ -102,7 +91,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
                 </Text>
               </TouchableOpacity>
               <Text style={[styles.elapsedText, { color: theme.accent }]}>
-                {formatMobileStickyElapsed(task.startedAt, nowMs)}
+                {formatStickyElapsed(task.startedAt, nowMs)}
               </Text>
               <TouchableOpacity
                 style={[styles.smallActionBtn, { borderColor: theme.cardBorder }]}
@@ -142,7 +131,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
         >
           <View style={[styles.pulseDot, { backgroundColor: theme.success }]} />
           <Text style={[styles.elapsedText, { color: theme.accent }]}>
-            {formatMobileStickyElapsed(primary.startedAt, nowMs)}
+            {formatStickyElapsed(primary.startedAt, nowMs)}
           </Text>
           <Text
             style={[styles.taskTitle, { color: theme.textPrimary }]}

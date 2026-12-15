@@ -135,7 +135,9 @@ export function restoreTodoInCache(
     queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) => {
       if (!old) return baseline.listSnapshot;
       if (!findTodoInCache(old, id) && !saved.parentId) {
-        return [saved, ...old];
+        const origIdx = baseline.listSnapshot?.findIndex((t) => t.id === id) ?? -1;
+        const insertAt = origIdx >= 0 ? Math.min(origIdx, old.length) : 0;
+        return [...old.slice(0, insertAt), saved, ...old.slice(insertAt)];
       }
       return patchTodosCache(old, id, () => saved);
     });

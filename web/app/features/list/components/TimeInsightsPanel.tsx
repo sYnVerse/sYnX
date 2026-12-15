@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import type {
-  TimeStatsRangeKey,
-  TimeStatsResponse,
+import {
+  formatDurationCompact,
+  formatShortDate,
+  type TimeStatsRangeKey,
+  type TimeStatsResponse,
 } from "@synx/shared";
 
 interface TimeInsightsListOption {
@@ -24,23 +26,6 @@ const RANGE_OPTIONS: ReadonlyArray<{ key: TimeStatsRangeKey; label: string }> = 
   { key: "90d", label: "90D" },
   { key: "all", label: "All" },
 ];
-
-function formatDurationCompact(seconds: number): string {
-  const safe = Math.max(0, Math.round(seconds));
-  if (safe === 0) return "0m";
-  if (safe < 60) return "<1m";
-  const totalMinutes = Math.floor(safe / 60);
-  if (totalMinutes < 60) return `${totalMinutes}m`;
-  const hours = Math.floor(totalMinutes / 60);
-  const rem = totalMinutes % 60;
-  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
-}
-
-function formatShortDate(dateStr: string): string {
-  const parts = dateStr.split("-");
-  if (parts.length !== 3) return dateStr;
-  return `${parts[1]}/${parts[2]}`;
-}
 
 export function TimeInsightsPanel({
   isLoggedIn,
