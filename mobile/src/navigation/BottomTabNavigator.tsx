@@ -1017,6 +1017,10 @@ const MainAppContent: React.FC = () => {
                             })
                         : selectOwnedOrOtherList
                     }
+                    onSelectTask={(listId, taskId) => {
+                      selectOwnedOrOtherList(listId);
+                      setOpenTaskRequest({ id: Date.now(), listId, taskId });
+                    }}
                     pickPinnedListRequestId={pickPinnedListRequest}
                     onPickPinnedListHandled={clearPickPinnedListRequest}
                   />

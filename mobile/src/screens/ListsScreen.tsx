@@ -21,6 +21,7 @@ import {
   Pencil,
   Share2,
   Pin,
+  Search,
   X,
   History,
   List,
@@ -31,6 +32,7 @@ import {
   ChevronUp,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
+import { GlobalSearchResults } from "../components/GlobalSearchResults";
 import {
   getPinnedWidgetConfig,
   setPinnedWidgetConfig,
@@ -57,7 +59,9 @@ import {
   isListSummaryCompleted,
   resolveTaskSortMode,
   PRESET_CATEGORIES,
+  searchCrossList,
   type CategoryOption,
+  type GlobalSearchTodo,
   type ListActivityEntry,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
@@ -88,6 +92,7 @@ import {
 interface ListsScreenProps {
   activeListId: string;
   onSelectList: (id: string, options?: { stayOnListsTab?: boolean }) => void;
+  onSelectTask?: (listId: string, taskId: string) => void;
   /** Set when the Pinned List widget's switch button opened the app to choose its list. */
   pickPinnedListRequestId?: number | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
@@ -97,6 +102,7 @@ interface ListsScreenProps {
 export const ListsScreen: React.FC<ListsScreenProps> = ({
   activeListId,
   onSelectList,
+  onSelectTask,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
 }) => {
@@ -148,6 +154,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   const { archiveSuggestionsEnabled } = useArchivePreferences();
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],
@@ -570,6 +577,35 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       </View>
 
       <OfflineQueueBanner />
+
+      <View
+        style={[
+          styles.searchBar,
+          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+        ]}
+      >
+        <Search size={16} color={theme.inputPlaceholder} />
+        <TextInput
+          style={[styles.searchInput, { color: theme.textPrimary }]}
+          placeholder="Search tasks & lists..."
+          placeholderTextColor={theme.inputPlaceholder}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          accessibilityLabel="Search tasks and lists"
+          testID="lists-global-search-input"
+        />
+        {searchQuery.length > 0 ? (
+          <TouchableOpacity
+            onPress={() => setSearchQuery("")}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            testID="lists-global-search-clear"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <X size={16} color={theme.textMuted} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       {pickingPinnedList ? (
         <View
