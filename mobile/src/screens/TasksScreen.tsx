@@ -1363,8 +1363,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         availableLists={(queryClient.getQueryData<TodoList[]>(["lists", "all"]) ?? [])
           .filter(
             (l) =>
-              !l.archived_at &&
-              (l.owner_id === user?.userId || l.share_mode === "public_edit")
+              !l.archivedAt &&
+              (l.ownerId === user?.userId || l.shareMode === "public_edit")
           )
           .map((l) => ({ id: l.id, name: l.name }))}
         initialText={editingTask?.text}

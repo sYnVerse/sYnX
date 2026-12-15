@@ -43,28 +43,6 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
   const priority = priorityRaw as "low" | "medium" | "high" | "none";
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
-
-  const rawTargetListId = formData.get("targetListId");
-  const targetListId =
-    typeof rawTargetListId === "string" &&
-    rawTargetListId.trim() !== "" &&
-    rawTargetListId.trim() !== activeListId
-      ? rawTargetListId.trim()
-      : null;
-
-  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
-  if (targetListId) {
-    destAccess = await getListAccess(db, targetListId, userId);
-    if (!destAccess.list) {
-      return Response.json({ error: "Destination list not found" }, { status: 404 });
-    }
-    if (!destAccess.canEdit) {
-      return Response.json(
-        { error: "Edit permission denied for destination list" },
-        { status: 403 }
-      );
-    }
-  }
   let todo;
   try {
     todo = await todoManager.updateFields(
@@ -140,28 +118,6 @@ export async function handleUpdateText(ctx: ListActionContext) {
   }
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
-
-  const rawTargetListId = formData.get("targetListId");
-  const targetListId =
-    typeof rawTargetListId === "string" &&
-    rawTargetListId.trim() !== "" &&
-    rawTargetListId.trim() !== activeListId
-      ? rawTargetListId.trim()
-      : null;
-
-  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
-  if (targetListId) {
-    destAccess = await getListAccess(db, targetListId, userId);
-    if (!destAccess.list) {
-      return Response.json({ error: "Destination list not found" }, { status: 404 });
-    }
-    if (!destAccess.canEdit) {
-      return Response.json(
-        { error: "Edit permission denied for destination list" },
-        { status: 403 }
-      );
-    }
-  }
   let todo;
   try {
     todo = await todoManager.updateFields(
@@ -219,28 +175,6 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
-
-  const rawTargetListId = formData.get("targetListId");
-  const targetListId =
-    typeof rawTargetListId === "string" &&
-    rawTargetListId.trim() !== "" &&
-    rawTargetListId.trim() !== activeListId
-      ? rawTargetListId.trim()
-      : null;
-
-  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
-  if (targetListId) {
-    destAccess = await getListAccess(db, targetListId, userId);
-    if (!destAccess.list) {
-      return Response.json({ error: "Destination list not found" }, { status: 404 });
-    }
-    if (!destAccess.canEdit) {
-      return Response.json(
-        { error: "Edit permission denied for destination list" },
-        { status: 403 }
-      );
-    }
-  }
   try {
     await todoManager.updateFields(
       id,
@@ -308,28 +242,6 @@ export async function handleUpdateRecurrence(ctx: ListActionContext) {
   }
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
-
-  const rawTargetListId = formData.get("targetListId");
-  const targetListId =
-    typeof rawTargetListId === "string" &&
-    rawTargetListId.trim() !== "" &&
-    rawTargetListId.trim() !== activeListId
-      ? rawTargetListId.trim()
-      : null;
-
-  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
-  if (targetListId) {
-    destAccess = await getListAccess(db, targetListId, userId);
-    if (!destAccess.list) {
-      return Response.json({ error: "Destination list not found" }, { status: 404 });
-    }
-    if (!destAccess.canEdit) {
-      return Response.json(
-        { error: "Edit permission denied for destination list" },
-        { status: 403 }
-      );
-    }
-  }
   try {
     await todoManager.updateFields(
       id,
@@ -381,28 +293,6 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
-
-  const rawTargetListId = formData.get("targetListId");
-  const targetListId =
-    typeof rawTargetListId === "string" &&
-    rawTargetListId.trim() !== "" &&
-    rawTargetListId.trim() !== activeListId
-      ? rawTargetListId.trim()
-      : null;
-
-  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
-  if (targetListId) {
-    destAccess = await getListAccess(db, targetListId, userId);
-    if (!destAccess.list) {
-      return Response.json({ error: "Destination list not found" }, { status: 404 });
-    }
-    if (!destAccess.canEdit) {
-      return Response.json(
-        { error: "Edit permission denied for destination list" },
-        { status: 403 }
-      );
-    }
-  }
   try {
     await todoManager.updateFields(
       id,

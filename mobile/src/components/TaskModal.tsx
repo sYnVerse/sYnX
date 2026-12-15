@@ -100,7 +100,7 @@ interface TaskModalProps {
   recoveredDraft?: RecoveredTaskDraft | null;
   onDiscardDraft?: () => void;
   currentListId?: string;
-  availableLists?: Array<{ id: string; name: string }>;
+  availableLists?: { id: string; name: string }[];
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -130,6 +130,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
   const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
+  const listResetKey = `${visible}:${taskId ?? ""}:${currentListId ?? ""}`;
+  const [prevListResetKey, setPrevListResetKey] = useState(listResetKey);
+  if (listResetKey !== prevListResetKey) {
+    setPrevListResetKey(listResetKey);
+    setTargetListId(currentListId);
+  }
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const visibleRef = useRef(visible);
@@ -145,10 +151,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       copiedTaskTimerRef.current = null;
     }
   }, [visible]);
-
-  useEffect(() => {
-    setTargetListId(currentListId);
-  }, [currentListId, taskId, visible]);
 
   useEffect(() => {
     mountedRef.current = true;

@@ -14,7 +14,6 @@ import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { syncTaskToNativeCalendar, removeTaskFromNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
-import { syncAllWidgets } from "../services/widgetSync";
 import {
   getErrorMessage,
   triggerErrorHaptic,
@@ -529,7 +528,9 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
             });
           }
           queryClient.invalidateQueries({ queryKey: ["todos", movedToListId] });
-          syncAllWidgets(queryClient).catch(() => {});
+          void import("../services/widgetSync")
+            .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
+            .catch(() => {});
         } else {
           queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
             patchTodosCache(old, updatedTodo.id, (item) => ({
