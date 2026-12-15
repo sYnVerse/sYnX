@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   AppState,
   View,
@@ -17,6 +17,9 @@ import { ListsScreen } from "../screens/ListsScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { FloatingTabBar, TabType } from "../components/FloatingTabBar";
 import { SmartViewPane } from "../components/SmartViewPane";
+import { StickyActiveTimerBar } from "../components/StickyActiveTimerBar";
+import { TimeInsightsPane } from "../components/TimeInsightsPane";
+import { syncActiveTimerNotifications } from "../services/activeTimerNotification";
 import { TaskModal } from "../components/TaskModal";
 import { useSmartViews } from "../hooks/useSmartViews";
 import { useAuth } from "../context/AuthContext";
@@ -144,14 +147,31 @@ const MainAppContent: React.FC = () => {
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [settingsActions, setSettingsActions] = useState<{ save: () => Promise<boolean>; reset: () => void } | null>(null);
   const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
+  const [activeTimeInsights, setActiveTimeInsights] = useState(false);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
   const {
+    sourceTodos: allSmartSourceTodos,
     isLoading: smartViewsLoading,
     groups: smartViewGroups,
     toggleComplete: toggleSmartComplete,
     toggleTimer: toggleSmartTimer,
     saveEditedTask: saveSmartEditedTask,
   } = useSmartViews();
+
+  const runningTimers = useMemo(
+    () =>
+      allSmartSourceTodos
+        .filter(
+          (t): t is SmartViewTask & { startedAt: number } =>
+            t.startedAt != null && !t.completed
+        )
+        .sort((a, b) => b.startedAt - a.startedAt),
+    [allSmartSourceTodos]
+  );
+
+  useEffect(() => {
+    void syncActiveTimerNotifications(runningTimers);
+  }, [runningTimers]);
 
   /**
    * Survives logout/login so deep-linked shared lists are not overwritten by owned-list resolve.
@@ -1026,11 +1046,20 @@ const MainAppContent: React.FC = () => {
                     activeListId={activeListId}
                     isTwoPane={isTwoPane}
                     activeSmartView={activeSmartView}
-                    onSelectSmartView={setActiveSmartView}
+                    onSelectSmartView={(kind) => {
+                      if (kind !== null) setActiveTimeInsights(false);
+                      setActiveSmartView(kind);
+                    }}
+                    activeTimeInsights={activeTimeInsights}
+                    onSelectTimeInsights={(active) => {
+                      if (active) setActiveSmartView(null);
+                      setActiveTimeInsights(active);
+                    }}
                     onSelectList={
                       isTwoPane
                         ? (id, opts) => {
                             setActiveSmartView(null);
+                            setActiveTimeInsights(false);
                             selectOwnedOrOtherList(id, {
                               ...opts,
                               stayOnListsTab: opts?.stayOnListsTab ?? true,
@@ -1040,6 +1069,7 @@ const MainAppContent: React.FC = () => {
                     }
                     onSelectTask={(listId, taskId) => {
                       setActiveSmartView(null);
+                      setActiveTimeInsights(false);
                       selectOwnedOrOtherList(listId);
                       setOpenTaskRequest({ id: Date.now(), listId, taskId });
                     }}
@@ -1050,7 +1080,14 @@ const MainAppContent: React.FC = () => {
               ) : null}
               {isTwoPane || activeTab === "tasks" ? (
                 <View key="tasks-pane" style={styles.tasksMainPane}>
-                  {isTwoPane && activeSmartView ? (
+                  {isTwoPane && activeTimeInsights ? (
+                    <TimeInsightsPane
+                      onSelectList={(listId) => {
+                        setActiveTimeInsights(false);
+                        selectOwnedOrOtherList(listId, { stayOnListsTab: true });
+                      }}
+                    />
+                  ) : isTwoPane && activeSmartView ? (
                     <>
                       <SmartViewPane
                         kind={activeSmartView}
@@ -1139,6 +1176,18 @@ const MainAppContent: React.FC = () => {
             />
           )}
         </ScreenContainer>
+
+        <StickyActiveTimerBar<SmartViewTask & { startedAt: number }>
+          runningTimers={runningTimers}
+          onComplete={(task) => void toggleSmartComplete(task)}
+          onStop={(task) => void toggleSmartTimer(task)}
+          onOpenTask={(task) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
+            selectOwnedOrOtherList(task.listId);
+            setOpenTaskRequest({ id: Date.now(), listId: task.listId, taskId: task.id });
+          }}
+        />
 
         <FloatingTabBar
           activeTab={activeTab}

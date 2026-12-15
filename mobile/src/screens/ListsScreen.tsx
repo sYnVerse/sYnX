@@ -30,10 +30,12 @@ import {
   ArchiveRestore,
   ChevronDown,
   ChevronUp,
+  BarChart3,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import { GlobalSearchResults } from "../components/GlobalSearchResults";
 import { SmartViewPane } from "../components/SmartViewPane";
+import { TimeInsightsPane } from "../components/TimeInsightsPane";
 import { TaskModal } from "../components/TaskModal";
 import { useSmartViews } from "../hooks/useSmartViews";
 import {
@@ -102,6 +104,8 @@ interface ListsScreenProps {
   onSelectTask?: (listId: string, taskId: string) => void;
   activeSmartView?: SmartViewKind | null;
   onSelectSmartView?: (kind: SmartViewKind | null) => void;
+  activeTimeInsights?: boolean;
+  onSelectTimeInsights?: (active: boolean) => void;
   isTwoPane?: boolean;
   /** Set when the Pinned List widget's switch button opened the app to choose its list. */
   pickPinnedListRequestId?: number | null;
@@ -115,6 +119,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   onSelectTask,
   activeSmartView: controlledSmartView,
   onSelectSmartView,
+  activeTimeInsights: controlledTimeInsights,
+  onSelectTimeInsights,
   isTwoPane = false,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
@@ -170,8 +176,22 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [localSmartView, setLocalSmartView] = useState<SmartViewKind | null>(null);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
+  const [localTimeInsights, setLocalTimeInsights] = useState(false);
+  const activeTimeInsights = isTwoPane
+    ? Boolean(controlledTimeInsights)
+    : localTimeInsights;
+  const setTimeInsights = (active: boolean) => {
+    if (isTwoPane && onSelectTimeInsights) {
+      onSelectTimeInsights(active);
+    } else {
+      setLocalTimeInsights(active);
+    }
+  };
   const activeSmartView = isTwoPane ? (controlledSmartView ?? null) : localSmartView;
   const setSmartView = (kind: SmartViewKind | null) => {
+    if (kind !== null) {
+      setTimeInsights(false);
+    }
     if (isTwoPane && onSelectSmartView) {
       onSelectSmartView(kind);
     } else {
@@ -594,6 +614,39 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             style={[
               styles.viewModeToggle,
               {
+                backgroundColor: activeTimeInsights ? theme.accent : theme.inputBg,
+                borderColor: activeTimeInsights ? theme.accent : theme.inputBorder,
+              },
+            ]}
+            onPress={() => {
+              triggerImpactHaptic();
+              if (!activeTimeInsights) {
+                setSmartView(null);
+              }
+              setTimeInsights(!activeTimeInsights);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Time Insights"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <BarChart3
+              size={16}
+              color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.viewModeText,
+                { color: activeTimeInsights ? "#FFFFFF" : theme.textSecondary },
+              ]}
+            >
+              Insights
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.viewModeToggle,
+              {
                 backgroundColor: theme.inputBg,
                 borderColor: theme.inputBorder,
               },
@@ -645,7 +698,15 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
       <OfflineQueueBanner />
 
-      {!isTwoPane && activeSmartView ? (
+      {!isTwoPane && activeTimeInsights ? (
+        <TimeInsightsPane
+          onBack={() => setTimeInsights(false)}
+          onSelectList={(listId) => {
+            setTimeInsights(false);
+            onSelectList(listId);
+          }}
+        />
+      ) : !isTwoPane && activeSmartView ? (
         <>
           <SmartViewPane
             kind={activeSmartView}

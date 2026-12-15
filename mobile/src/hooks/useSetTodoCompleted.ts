@@ -15,6 +15,7 @@ import {
   formatRescheduledToast,
   formatSubtaskCompletionPrompt,
   getIncompleteSubtasks,
+  isForgottenTimer,
   isRecurring,
   shouldPromptSubtaskCompletion,
   type SetTodoCompletedBaseFields,
@@ -25,6 +26,7 @@ import { useTheme } from "../context/ThemeContext";
 import { syncTaskToNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
+import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
 import { isTempTodoId } from "../utils/optimisticIds";
 
 export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
@@ -575,6 +577,21 @@ export function useSetTodoCompleted(listId: string | undefined) {
         return;
       }
       const completion = data?.completion;
+      if (
+        vars.completed &&
+        completion &&
+        completion.durationSeconds != null &&
+        isForgottenTimer(completion.durationSeconds, data.todo.durationMinutes)
+      ) {
+        promptForgottenTimerAdjustment({
+          completionId: completion.id,
+          todoId: data.todo.id,
+          taskText: data.todo.text,
+          elapsedSeconds: completion.durationSeconds,
+          estimatedMinutes: data.todo.durationMinutes ?? null,
+          queryClient,
+        });
+      }
       const quickPickActions: ToastAction[] = [];
       if (vars.completed && completion && completion.durationSeconds === null) {
         for (const mins of QUICK_PICK_DURATION_MINUTES) {

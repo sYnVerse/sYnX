@@ -8,11 +8,13 @@ import {
   getLocalTimeZone,
   getSmartViewCounts,
   groupSmartViewTasks,
+  isForgottenTimer,
   type PriorityLevel,
   type RecurrencePattern,
   type SmartViewTask,
 } from "../shared";
 import { getErrorMessage } from "../utils/feedback";
+import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
 
 export function useSmartViews(options?: {
   fallbackLists?: {
@@ -129,19 +131,37 @@ export function useSmartViews(options?: {
     async (task: SmartViewTask) => {
       if (task.canEdit === false) return;
       try {
-        await apiClient.put(`/api/v1/todos/${task.id}/completed`, {
+        const res = await apiClient.put(`/api/v1/todos/${task.id}/completed`, {
           completed: !task.completed,
           ...(task.recurrence && task.recurrence !== "none"
             ? { expectedReminderAt: task.reminderAt ?? null }
             : {}),
           source: "app",
         });
+        const completion = res.data?.completion as
+          | { id?: string; durationSeconds?: number | null }
+          | undefined;
+        if (
+          !task.completed &&
+          completion?.id &&
+          completion.durationSeconds != null &&
+          isForgottenTimer(completion.durationSeconds, task.durationMinutes)
+        ) {
+          promptForgottenTimerAdjustment({
+            completionId: completion.id,
+            todoId: task.id,
+            taskText: task.text,
+            elapsedSeconds: completion.durationSeconds,
+            estimatedMinutes: task.durationMinutes ?? null,
+            queryClient,
+          });
+        }
         await syncCachesAndWidgets([task.listId]);
       } catch (err) {
         showError(getErrorMessage(err, "Couldn't update task"));
       }
     },
-    [showError, syncCachesAndWidgets]
+    [queryClient, showError, syncCachesAndWidgets]
   );
 
   const toggleTimer = useCallback(
