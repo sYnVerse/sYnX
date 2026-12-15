@@ -28,6 +28,7 @@ import {
   formatElapsedTimerLabel,
   formatRecurrenceLabel,
   formatTaskCompletionStatsLine,
+  getEstimateCalibrationSuggestion,
   getFieldDisplayLabel,
   isCustomRecurrence,
   normalizeCustomRecurrence,
@@ -327,6 +328,13 @@ export function EditTaskModal({
   const [durationMinutes, setDurationMinutes] = useState<number | null>(
     initialSnapshot.durationMinutes
   );
+  const calibrationSuggestion = isRecurring
+    ? getEstimateCalibrationSuggestion({
+        timedCount: completionStats?.timedCount ?? 0,
+        avgSeconds: completionStats?.averageSeconds ?? null,
+        estimatedMinutes: durationMinutes,
+      })
+    : null;
   const [dateTime, setDateTime] = useState(initialSnapshot.dateTime);
   const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<
@@ -1088,9 +1096,19 @@ export function EditTaskModal({
               {statsLine && (
                 <div
                   data-testid="edit-modal-completion-stats"
-                  className="text-xs text-slate-300 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2"
+                  className="text-xs text-slate-300 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2 space-y-1.5"
                 >
-                  📊 {statsLine}
+                  <div>📊 {statsLine}</div>
+                  {canEdit && calibrationSuggestion !== null && (
+                    <button
+                      type="button"
+                      data-testid="estimate-calibration-chip"
+                      onClick={() => setDurationMinutes(calibrationSuggestion)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-themeAccentText bg-themeAccentBg/60 hover:bg-themeAccentBg border border-themeAccentRing/30 rounded-lg px-2.5 py-1 transition-colors cursor-pointer"
+                    >
+                      Usually takes ~{calibrationSuggestion}m — update estimate?
+                    </button>
+                  )}
                 </div>
               )}
             </div>

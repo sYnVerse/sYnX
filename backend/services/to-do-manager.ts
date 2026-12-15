@@ -206,6 +206,75 @@ export async function setCompletionDuration(
 }
 
 /**
+ * Updates or clears `duration_seconds` on a non-voided completion entry belonging to `userId`.
+ * Used by the forgotten-timer guardrail (`PATCH /api/v1/completions/:id/duration`).
+ */
+export async function updateCompletionDuration(
+  db: D1Database,
+  completionId: string,
+  userId: string,
+  durationMinutes: number | null
+): Promise<{ id: string; todoId: string; listId: string; durationSeconds: number | null } | null> {
+  const maxMinutes = MAX_STAT_DURATION_SECONDS / 60;
+  if (
+    durationMinutes !== null &&
+    (typeof durationMinutes !== "number" ||
+      !Number.isInteger(durationMinutes) ||
+      durationMinutes < 1 ||
+      durationMinutes > maxMinutes)
+  ) {
+    throw new Error(`Invalid durationMinutes: must be an integer between 1 and ${maxMinutes} or null`);
+  }
+
+  const row = await db
+    .prepare(
+      `SELECT id, todo_id, list_id, user_id, started_by, voided_at
+       FROM task_completions
+       WHERE id = ?`
+    )
+    .bind(completionId)
+    .first<{
+      id: string;
+      todo_id: string;
+      list_id: string;
+      user_id: string;
+      started_by: string | null;
+      voided_at: number | null;
+    }>();
+
+  if (!row || row.voided_at != null) {
+    return null;
+  }
+  if ((row.started_by || row.user_id) !== userId) {
+    return null;
+  }
+
+  const durationSeconds = durationMinutes !== null ? Math.round(durationMinutes * 60) : null;
+  const updateStmt = db
+    .prepare(
+      `UPDATE task_completions
+       SET duration_seconds = ?
+       WHERE id = ? AND voided_at IS NULL`
+    )
+    .bind(durationSeconds, completionId);
+  const results = await runD1Batch(db, [
+    updateStmt,
+    prepareBumpListRevision(db, row.list_id, { onlyIfPreviousChanged: true }),
+  ]);
+
+  if (!hasStatementChanged(results[0])) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    todoId: row.todo_id,
+    listId: row.list_id,
+    durationSeconds,
+  };
+}
+
+/**
  * Loads non-voided completion rows attributed to `userId` (newest first) for CSV export.
  */
 export async function getUserCompletionsForExport(
@@ -934,6 +1003,30 @@ export class TodoManager {
       .bind(this.listId)
       .all<TodoRow>();
     return results.map((t) => this.mapRow(t));
+  }
+
+  /**
+   * Retrieves todos across multiple lists in batched `IN (...)` queries (chunked at 90 IDs).
+   */
+  static async listForLists(db: D1Database, listIds: readonly string[]): Promise<Todo[]> {
+    if (listIds.length === 0) return [];
+    const CHUNK_SIZE = 90;
+    const todos: Todo[] = [];
+    const mapper = new TodoManager(db, "");
+    for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
+      const chunk = listIds.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const { results } = await db
+        .prepare(
+          `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+        )
+        .bind(...chunk)
+        .all<TodoRow>();
+      for (const row of results) {
+        todos.push(mapper.mapRow(row));
+      }
+    }
+    return todos;
   }
 
   /**

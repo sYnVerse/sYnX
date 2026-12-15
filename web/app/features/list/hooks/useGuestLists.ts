@@ -294,8 +294,10 @@ export function useGuestLists({
           ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
         });
 
-        if (nextTargetListId && destinationExists) {
-          const sourceList = prevLists.find((l) => l.id === targetListId);
+        const sourceList = prevLists.find((l) => l.id === targetListId);
+        const targetItem = (sourceList?.todos ?? []).find((t) => t.id === payload.id);
+
+        if (nextTargetListId && destinationExists && targetItem && !targetItem.parentId) {
           const movedItems = (sourceList?.todos ?? [])
             .filter((t) => t.id === payload.id || t.parentId === payload.id)
             .map((t) =>

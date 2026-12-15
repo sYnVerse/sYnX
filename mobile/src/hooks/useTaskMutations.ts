@@ -451,6 +451,10 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
               ...baselineItem,
               ...patchObj,
               listId: targetMoveListId,
+              subtasks: baselineItem.subtasks?.map((s) => ({
+                ...s,
+                listId: targetMoveListId,
+              })),
               reminderAt:
                 patchObj.reminderAt === null
                   ? undefined

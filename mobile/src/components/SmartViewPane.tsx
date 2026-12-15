@@ -8,8 +8,14 @@ import {
   View,
 } from "react-native";
 import { ArrowLeft, Check, Play, Square } from "lucide-react-native";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import type { SmartViewKind, SmartViewTask } from "../shared";
+import { useTimeStats } from "../hooks/useTimeStats";
+import {
+  formatLoggedTodayBadge,
+  type SmartViewKind,
+  type SmartViewTask,
+} from "../shared";
 import { MIN_TOUCH_TARGET, spacing, typography } from "../theme/theme";
 
 export interface SmartViewPaneProps {
@@ -69,7 +75,18 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   onToggleTimer,
 }) => {
   const { theme } = useTheme();
+  const { user } = useAuth();
   const meta = VIEW_LABELS[kind];
+  const { data: timeStats } = useTimeStats({
+    range: "7d",
+    enabled: kind === "today" && Boolean(user?.userId),
+  });
+  const todaySeconds =
+    kind === "today" && timeStats?.dailySeries?.length
+      ? timeStats.dailySeries[timeStats.dailySeries.length - 1]?.totalSeconds ?? 0
+      : 0;
+  const loggedTodayBadge =
+    kind === "today" ? formatLoggedTodayBadge(todaySeconds) : null;
 
   return (
     <View
@@ -126,6 +143,18 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
             {tasks.length}
           </Text>
         </View>
+        {loggedTodayBadge ? (
+          <View
+            style={[
+              styles.loggedTodayPill,
+              { backgroundColor: `${theme.accent}22`, borderColor: `${theme.accent}44` },
+            ]}
+          >
+            <Text style={[styles.loggedTodayText, { color: theme.accent }]}>
+              {loggedTodayBadge}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {isLoading && tasks.length === 0 ? (
@@ -298,6 +327,16 @@ const styles = StyleSheet.create({
   countText: {
     fontSize: typography.xs,
     fontWeight: "800",
+  },
+  loggedTodayPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  loggedTodayText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
   },
   scroll: {
     flex: 1,

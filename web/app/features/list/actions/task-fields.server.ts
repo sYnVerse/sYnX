@@ -428,26 +428,6 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
       ? rawTargetListId.trim()
       : null;
 
-  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
-  if (targetListId) {
-    destAccess = await getListAccess(db, targetListId, userId);
-    if (!destAccess.list) {
-      return Response.json({ error: "Destination list not found" }, { status: 404 });
-    }
-    if (!destAccess.canEdit) {
-      return Response.json(
-        { error: "Edit permission denied for destination list" },
-        { status: 403 }
-      );
-    }
-    if ((await isListArchivedForUser(db, userId, targetListId)) != null) {
-      return Response.json(
-        { error: "Cannot move tasks to an archived list" },
-        { status: 400 }
-      );
-    }
-  }
-
   const existing = await db
     .prepare(
       "SELECT parent_id, text, priority, reminder_at, reminder_user_id, recurrence, duration_minutes, version FROM todos WHERE id = ? AND list_id = ?"
@@ -473,6 +453,26 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
       { error: "Subtasks cannot be moved independently" },
       { status: 400 }
     );
+  }
+
+  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
+  if (targetListId) {
+    destAccess = await getListAccess(db, targetListId, userId);
+    if (!destAccess.list) {
+      return Response.json({ error: "Destination list not found" }, { status: 404 });
+    }
+    if (!destAccess.canEdit) {
+      return Response.json(
+        { error: "Edit permission denied for destination list" },
+        { status: 403 }
+      );
+    }
+    if ((await isListArchivedForUser(db, userId, targetListId)) != null) {
+      return Response.json(
+        { error: "Cannot move tasks to an archived list" },
+        { status: 400 }
+      );
+    }
   }
 
   const textChanged = text !== undefined && text !== existing.text.trim();

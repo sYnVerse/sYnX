@@ -1,4 +1,8 @@
-import type { SmartViewKind, SmartViewTask } from "@synx/shared";
+import {
+  formatLoggedTodayBadge,
+  type SmartViewKind,
+  type SmartViewTask,
+} from "@synx/shared";
 import { priorityConfig } from "../format";
 
 export interface SmartViewPanelProps {
@@ -11,6 +15,7 @@ export interface SmartViewPanelProps {
   onToggleComplete: (task: SmartViewTask) => void;
   onToggleTimer: (task: SmartViewTask, nowMs: number) => void;
   onEditTask: (task: SmartViewTask) => void;
+  loggedTodaySeconds?: number;
 }
 
 const VIEW_META: Record<
@@ -68,8 +73,11 @@ export function SmartViewPanel({
   onToggleComplete,
   onToggleTimer,
   onEditTask,
+  loggedTodaySeconds = 0,
 }: SmartViewPanelProps) {
   const meta = VIEW_META[kind];
+  const loggedTodayBadge =
+    kind === "today" ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
 
   return (
     <section
@@ -92,6 +100,14 @@ export function SmartViewPanel({
             >
               {tasks.length}
             </span>
+            {loggedTodayBadge && (
+              <span
+                data-testid="smart-view-logged-today"
+                className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-themeAccentBg/60 text-themeAccentText border border-themeAccentRing/25 tabular-nums"
+              >
+                {loggedTodayBadge}
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 mt-0.5">{meta.subtitle}</p>
         </div>
@@ -147,7 +163,7 @@ export function SmartViewPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onEditTask(task)}
+                        onClick={() => (canEdit ? onEditTask(task) : onJumpToList(task.listId))}
                         className="text-left text-sm font-medium text-slate-100 hover:text-themeAccentText transition-colors cursor-pointer break-words"
                       >
                         {task.text}

@@ -22,6 +22,7 @@ import * as settingsDisplayNameSuggestion from "./v1/settings.display-name-sugge
 import * as settingsTimeZone from "./v1/settings.time-zone";
 import * as sessions from "./v1/sessions";
 import * as sessionsRevoke from "./v1/sessions.revoke";
+import * as statsTime from "./v1/stats.time";
 import * as syncWs from "./v1/sync.ws";
 import * as todos from "./v1/todos";
 import * as todosClearCompleted from "./v1/todos.clear-completed";
@@ -140,6 +141,8 @@ const API_ROUTES: RegisteredApiRoute[] = [
 
   staticRoute("/api/v1/sessions/revoke", sessionsRevoke),
   staticRoute("/api/v1/sessions", sessions),
+
+  staticRoute("/api/v1/stats/time", statsTime),
 
   staticRoute("/api/v1/sync/ws", syncWs),
 

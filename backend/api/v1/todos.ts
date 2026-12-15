@@ -61,28 +61,30 @@ export async function loader({  request, context  }: ApiRouteArgs) {
     const activeLists = rows.filter((r) => !archivedAtByListId.has(r.id));
     const rawQ = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
 
-    const perListTodos = await Promise.all(
-      activeLists.map(async (listRow) => {
-        const isOwner = listRow.owner_id === user.userId;
-        const shareMode = listRow.share_mode || "private";
-        const canEdit = isOwner || shareMode === "public_edit";
-        const manager = new TodoManager(db, listRow.id);
-        const listTodos = await manager.list();
-        return listTodos
-          .filter((t) => !rawQ || t.text.toLowerCase().includes(rawQ))
-          .map((t) => ({
-            ...t,
-            listName: listRow.name,
-            canEdit,
-            isOwner,
-            shareMode,
-          }));
-      })
+    const listById = new Map(activeLists.map((l) => [l.id, l]));
+    const allListTodos = await TodoManager.listForLists(
+      db,
+      activeLists.map((l) => l.id)
     );
+    const enrichedTodos = allListTodos
+      .filter((t) => !rawQ || t.text.toLowerCase().includes(rawQ))
+      .map((t) => {
+        const listRow = listById.get(t.listId);
+        const isOwner = listRow ? listRow.owner_id === user.userId : false;
+        const shareMode = listRow?.share_mode || "private";
+        const canEdit = isOwner || shareMode === "public_edit";
+        return {
+          ...t,
+          listName: listRow?.name ?? "",
+          canEdit,
+          isOwner,
+          shareMode,
+        };
+      });
 
     return Response.json({
       success: true,
-      todos: perListTodos.flat(),
+      todos: enrichedTodos,
     });
   }
 

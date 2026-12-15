@@ -11,6 +11,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Added Time Tracking & Focus Insights (daily focus chart, list breakdown, estimate accuracy, streaks, and CSV export), a persistent sticky active timer bar with local notification sync, estimate calibration coaching, and a forgotten-timer adjustment prompt.",
+      },
+      {
+        type: "NEW",
         text: "Added cross-list Smart Views (Today, Overdue, and Upcoming) in Lists (including tablet two-pane mode) with source-list badges, timers, and quick editing.",
       },
       {

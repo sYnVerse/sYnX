@@ -31,6 +31,11 @@ const mocks = vi.hoisted(() => {
   const IconMock = function IconMock() {
     return null;
   };
+  const useTimeStats = vi.fn((): { data: unknown; isLoading: boolean; error: unknown } => ({
+    data: undefined,
+    isLoading: false,
+    error: null,
+  }));
 
   return {
     jsxRuntime,
@@ -41,6 +46,7 @@ const mocks = vi.hoisted(() => {
     TouchableOpacity,
     ActivityIndicator,
     IconMock,
+    useTimeStats,
   };
 });
 
@@ -60,6 +66,12 @@ vi.mock("lucide-react-native", () => ({
   Check: mocks.IconMock,
   Play: mocks.IconMock,
   Square: mocks.IconMock,
+}));
+vi.mock("../mobile/src/context/AuthContext", () => ({
+  useAuth: () => ({ user: { userId: "user-1", email: "u@example.com" } }),
+}));
+vi.mock("../mobile/src/hooks/useTimeStats", () => ({
+  useTimeStats: mocks.useTimeStats,
 }));
 vi.mock("../mobile/src/context/ThemeContext", () => ({
   useTheme: () => ({
@@ -151,5 +163,24 @@ describe("mobile SmartViewPane (#394)", () => {
     const empty = findFirst(tree, (n) => n.props.testID === "smart-view-empty");
     expect(empty).toBeTruthy();
     expect(collectText(tree)).toContain("All caught up");
+  });
+
+  it("renders the logged today badge on Today when tracked seconds > 0", () => {
+    mocks.useTimeStats.mockReturnValue({
+      data: {
+        dailySeries: [{ date: "2026-12-15", totalSeconds: 4500, timedCount: 2, untimedCount: 0 }],
+      },
+      isLoading: false,
+      error: null,
+    });
+    const tree = SmartViewPane({
+      kind: "today",
+      tasks: [],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+    });
+    expect(collectText(tree)).toContain("⏱ 1h 15m logged today");
   });
 });

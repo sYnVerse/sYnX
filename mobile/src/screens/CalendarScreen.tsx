@@ -15,7 +15,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from "lucide-react-native";
 import { apiClient } from "../api/client";
 import { TodoItem, TodoList, type PriorityLevel } from "../shared";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useTimeStats } from "../hooks/useTimeStats";
+import { formatLoggedTodayBadge } from "../shared";
 import { TaskModal } from "../components/TaskModal";
 import { ListPermissionBanner } from "../components/ListPermissionBanner";
 import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding } from "../theme/theme";
@@ -36,6 +39,15 @@ const getLocalDateString = (dateInput: Date | number = new Date()) => {
 
 export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { theme, resolvedMode, hapticsEnabled } = useTheme();
+  const { user } = useAuth();
+  const { data: timeStats } = useTimeStats({
+    range: "7d",
+    enabled: Boolean(user?.userId),
+  });
+  const todaySeconds = timeStats?.dailySeries?.length
+    ? timeStats.dailySeries[timeStats.dailySeries.length - 1]?.totalSeconds ?? 0
+    : 0;
+  const loggedTodayBadge = formatLoggedTodayBadge(todaySeconds);
   const insets = useSafeAreaInsets();
   const { width, isTwoPane, isTabletop, paneGap } = useResponsiveLayout();
   const fabBottom = getFabBottomOffset(insets.bottom);
@@ -166,6 +178,18 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
         <Text style={[styles.scheduleTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
           Schedule for {formatFriendlyDate(selectedDate)}
         </Text>
+        {loggedTodayBadge ? (
+          <View
+            style={[
+              styles.loggedTodayBadge,
+              { backgroundColor: `${theme.accent}22`, borderColor: `${theme.accent}44` },
+            ]}
+          >
+            <Text style={[styles.loggedTodayBadgeText, { color: theme.accent }]}>
+              {loggedTodayBadge}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {isError && !todos ? (
@@ -444,6 +468,17 @@ const styles = StyleSheet.create({
   },
   scheduleTitle: {
     fontSize: typography.md,
+    fontWeight: "700",
+    flex: 1,
+  },
+  loggedTodayBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  loggedTodayBadgeText: {
+    fontSize: typography.xs,
     fontWeight: "700",
   },
   emptyContainer: {
