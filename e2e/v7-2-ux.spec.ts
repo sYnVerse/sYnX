@@ -29,7 +29,7 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
 
     // 2. Create a second guest list and add a task to the first list
     await page.getByRole("button", { name: "Create New List" }).click();
-    await page.getByPlaceholder("e.g., Groceries, Reading, Work...").fill("Target List");
+    await page.locator("#create-list-name").fill("Target List");
     await page.getByRole("button", { name: "Create List", exact: true }).click();
     await expect(page.locator("aside").getByText("Target List")).toBeVisible();
 
@@ -50,10 +50,11 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
     // 4. #395 Cmd/Ctrl+K quick switcher finds tasks across lists and jumps to them
     const modKey = process.platform === "darwin" ? "Meta" : "Control";
     await page.keyboard.press(`${modKey}+k`);
-    const quickInput = page.getByPlaceholder(/search tasks|jump to/i);
+    const searchDialog = page.getByRole("dialog");
+    const quickInput = searchDialog.getByPlaceholder(/search tasks across lists/i);
     await expect(quickInput).toBeVisible();
     await quickInput.fill("Portable Task");
-    await page.getByRole("button", { name: /Portable Task/i }).first().click();
+    await searchDialog.getByRole("button", { name: /Portable Task/i }).first().click();
     await expect(page.locator("li", { hasText: "Portable Task" })).toBeVisible();
 
     // 5. #394 Smart Views in Sidebar
