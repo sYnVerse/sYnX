@@ -8,10 +8,11 @@ import {
 } from "../../services/to-do-manager";
 import { CreateTodoSchema, canDeleteTaskDirectly } from "@synx/shared";
 
-import { getListAccess } from "../../services/api-helpers.server";
+import { getListAccess, type ListRow } from "../../services/api-helpers.server";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { isListFull } from "../../services/guest-access.server";
-import { unarchiveListIfArchivedOnTaskAdd } from "../../services/list-archives.server";
+import { getArchivedListMap, unarchiveListIfArchivedOnTaskAdd } from "../../services/list-archives.server";
+import { listSharedWithMe } from "../../services/shared-lists.server";
 import { logListActivity } from "../../services/list-activity.server";
 import {
   listPendingDeletesForList,
@@ -35,6 +36,56 @@ export async function loader({  request, context  }: ApiRouteArgs) {
   }
 
   const url = new URL(request.url);
+  const scope = url.searchParams.get("scope");
+  if (scope === "all") {
+    const { results } = await db
+      .prepare(
+        `SELECT * FROM lists
+         WHERE owner_id = ?
+         ORDER BY created_at DESC`
+      )
+      .bind(user.userId)
+      .all<ListRow>();
+    const rows: ListRow[] = [...(results || [])];
+    const ownedIds = new Set(rows.map((r) => r.id));
+    const shared = await listSharedWithMe(db, user.userId);
+    for (const row of shared) {
+      if (!ownedIds.has(row.id)) rows.push(row);
+    }
+
+    const archivedAtByListId = await getArchivedListMap(
+      db,
+      user.userId,
+      rows.map((r) => r.id)
+    );
+    const activeLists = rows.filter((r) => !archivedAtByListId.has(r.id));
+    const rawQ = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
+
+    const perListTodos = await Promise.all(
+      activeLists.map(async (listRow) => {
+        const isOwner = listRow.owner_id === user.userId;
+        const shareMode = listRow.share_mode || "private";
+        const canEdit = isOwner || shareMode === "public_edit";
+        const manager = new TodoManager(db, listRow.id);
+        const listTodos = await manager.list();
+        return listTodos
+          .filter((t) => !rawQ || t.text.toLowerCase().includes(rawQ))
+          .map((t) => ({
+            ...t,
+            listName: listRow.name,
+            canEdit,
+            isOwner,
+            shareMode,
+          }));
+      })
+    );
+
+    return Response.json({
+      success: true,
+      todos: perListTodos.flat(),
+    });
+  }
+
   const listId = url.searchParams.get("listId");
   if (!listId) {
     return Response.json({ error: "listId query parameter is required" }, { status: 400 });

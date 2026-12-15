@@ -535,6 +535,7 @@ export type DevTestLoginInput = v.InferOutput<typeof DevTestLoginSchema>;
 export * from "./categories";
 
 export * from "./changelog";
+export * from "./global-search";
 
 export * from "./deep-link";
 
