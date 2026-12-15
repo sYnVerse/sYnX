@@ -149,6 +149,7 @@ export interface EditTaskBatchSaveInput {
   dirtyFields: EditableTodoField[];
   changes: UpdateTodoInput;
   baseFields: TodoBaseFields;
+  targetListId?: string;
   fromDraftSavedAt?: number;
 }
 
@@ -846,7 +847,7 @@ export function useEditTaskBatchSave({
   const submitBatchSave = useCallback(
     (input: EditTaskBatchSaveInput) => {
       const targetStorageKey = storageKeyRef.current;
-      if (input.dirtyFields.length === 0) {
+      if (input.dirtyFields.length === 0 && !input.targetListId) {
         if (draftsByTodoId[input.todo.id]) {
           clearRecoveredDraft(input.todo.id);
         }
@@ -857,6 +858,7 @@ export function useEditTaskBatchSave({
         const guestPayload: GuestActionPayload = {
           id: input.todo.id,
           listId: input.todo.listId,
+          ...(input.targetListId ? { targetListId: input.targetListId } : {}),
         };
         if (input.dirtyFields.includes("text") && input.changes.text !== undefined) {
           guestPayload.text = input.changes.text;
@@ -926,6 +928,9 @@ export function useEditTaskBatchSave({
       if (input.dirtyFields.includes("durationMinutes")) {
         formPayload.durationMinutes =
           input.changes.durationMinutes != null ? String(input.changes.durationMinutes) : "";
+      }
+      if (input.targetListId) {
+        formPayload.targetListId = input.targetListId;
       }
 
       const seq = ++seqCounterRef.current;

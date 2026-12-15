@@ -45,6 +45,7 @@ interface CalendarViewProps {
   recoveredDraft?: RecoveredTaskDraft | null;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   onDiscardDraft?: (todoId?: string) => void;
+  availableLists?: Array<{ id: string; name: string }>;
 }
 
 export function CalendarView({
@@ -63,6 +64,7 @@ export function CalendarView({
   recoveredDraft,
   recoveredDrafts,
   onDiscardDraft,
+  availableLists,
 }: CalendarViewProps) {
   const fetcher = useFetcher<{
     success?: boolean;
@@ -781,6 +783,7 @@ export function CalendarView({
             onBatchSave={onBatchSave}
             recoveredDraft={editingDraft}
             onDiscardDraft={() => onDiscardDraft?.(editingTodo.id)}
+            availableLists={availableLists}
             onClose={() => setEditingTodoId(null)}
           />
         );

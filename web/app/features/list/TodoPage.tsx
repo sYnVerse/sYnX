@@ -1526,6 +1526,13 @@ export default function TodoPage({
                 recoveredDraft={recoveredDraft}
                 recoveredDrafts={recoveredDrafts}
                 onDiscardDraft={clearRecoveredDraft}
+                availableLists={lists
+                  .filter(
+                    (l) =>
+                      !l.archived_at &&
+                      (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
+                  )
+                  .map((l) => ({ id: l.id, name: l.name }))}
               />
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
@@ -1791,6 +1798,13 @@ export default function TodoPage({
               onBatchSave={submitBatchSave}
               recoveredDraft={detailsDraft}
               onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
+              availableLists={lists
+                .filter(
+                  (l) =>
+                    !l.archived_at &&
+                    (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
+                )
+                .map((l) => ({ id: l.id, name: l.name }))}
               onClose={() => {
                 setDetailsTodoId(null);
                 notifyReopenedEditorClosed(detailsTodo.id);
