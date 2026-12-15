@@ -254,6 +254,51 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     }
   }, [activeListId, refetch, refetchPreview]);
 
+  const { data: allTodosData, isLoading: allTodosLoading } = useQuery<GlobalSearchTodo[]>({
+    queryKey: ["todos", "all"],
+    queryFn: async () => {
+      const res = await apiClient.get("/api/v1/todos?scope=all");
+      return (res.data.todos ?? []) as GlobalSearchTodo[];
+    },
+    enabled: Boolean(user?.userId),
+  });
+
+  const searchableTodos: GlobalSearchTodo[] = useMemo(() => {
+    if (allTodosData && allTodosData.length > 0) {
+      return allTodosData;
+    }
+    const activeLists = (lists ?? []).filter((l) => !l.isArchived);
+    const cached: GlobalSearchTodo[] = [];
+    for (const list of activeLists) {
+      const listTodos = queryClient.getQueryData<TodoItem[]>(["todos", list.id]) ?? [];
+      for (const t of listTodos) {
+        cached.push({
+          id: t.id,
+          listId: list.id,
+          listName: list.name,
+          text: t.text,
+          completed: t.completed,
+          priority: t.priority,
+          parentId: t.parentId,
+          reminderAt: t.reminderAt,
+        });
+      }
+    }
+    return cached;
+  }, [allTodosData, lists, queryClient]);
+
+  const globalSearchResults = useMemo(
+    () =>
+      searchCrossList({
+        lists: (lists ?? [])
+          .filter((l) => !l.isArchived)
+          .map((l) => ({ id: l.id, name: l.name })),
+        todos: searchableTodos,
+        query: searchQuery,
+      }),
+    [lists, searchableTodos, searchQuery]
+  );
+
   const handleRefresh = () => {
     refetch();
     void refetchArchivedLists();
@@ -690,6 +735,24 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
+      ) : searchQuery.trim().length > 0 ? (
+        <GlobalSearchResults
+          query={searchQuery}
+          results={globalSearchResults}
+          isLoading={allTodosLoading}
+          onSelectList={(list) => {
+            setSearchQuery("");
+            onSelectList(list.id);
+          }}
+          onSelectTask={(todo) => {
+            setSearchQuery("");
+            if (onSelectTask) {
+              onSelectTask(todo.listId, todo.id);
+            } else {
+              onSelectList(todo.listId);
+            }
+          }}
+        />
       ) : (
         <SectionList
           sections={listSections}
@@ -1560,5 +1623,21 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     lineHeight: 16,
     marginTop: 6,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: typography.sm,
+    paddingVertical: 8,
   },
 });
