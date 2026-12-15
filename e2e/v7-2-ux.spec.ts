@@ -56,6 +56,9 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
     await quickInput.fill("Portable Task");
     await searchDialog.getByRole("button", { name: /Portable Task/i }).first().click();
     await expect(page.locator("li", { hasText: "Portable Task" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Edit Task" })).not.toBeVisible();
 
     // 5. #394 Smart Views in Sidebar
     await expect(page.getByTestId("sidebar-smart-view-today")).toBeVisible();
