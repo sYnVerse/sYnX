@@ -9,6 +9,7 @@ const SHORTCUT_ITEMS: ReadonlyArray<{
   keys: readonly string[];
   description: string;
 }> = [
+  { keys: ["⌘K", "Ctrl+K"], description: "Open quick switcher & cross-list search" },
   { keys: ["/"], description: "Focus task search" },
   { keys: ["n", "c"], description: "Focus quick-add task input" },
   { keys: ["j", "k"], description: "Navigate visible tasks (next / previous)" },

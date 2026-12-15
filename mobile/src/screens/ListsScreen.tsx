@@ -21,6 +21,7 @@ import {
   Pencil,
   Share2,
   Pin,
+  Search,
   X,
   History,
   List,
@@ -31,6 +32,7 @@ import {
   ChevronUp,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
+import { GlobalSearchResults } from "../components/GlobalSearchResults";
 import {
   getPinnedWidgetConfig,
   setPinnedWidgetConfig,
@@ -57,7 +59,9 @@ import {
   isListSummaryCompleted,
   resolveTaskSortMode,
   PRESET_CATEGORIES,
+  searchCrossList,
   type CategoryOption,
+  type GlobalSearchTodo,
   type ListActivityEntry,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
@@ -88,6 +92,7 @@ import {
 interface ListsScreenProps {
   activeListId: string;
   onSelectList: (id: string, options?: { stayOnListsTab?: boolean }) => void;
+  onSelectTask?: (listId: string, taskId: string) => void;
   /** Set when the Pinned List widget's switch button opened the app to choose its list. */
   pickPinnedListRequestId?: number | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
@@ -97,6 +102,7 @@ interface ListsScreenProps {
 export const ListsScreen: React.FC<ListsScreenProps> = ({
   activeListId,
   onSelectList,
+  onSelectTask,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
 }) => {
@@ -148,6 +154,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   const { archiveSuggestionsEnabled } = useArchivePreferences();
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],
@@ -247,9 +254,61 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     }
   }, [activeListId, refetch, refetchPreview]);
 
+  const {
+    data: allTodosData,
+    isLoading: allTodosLoading,
+    refetch: refetchAllTodos,
+  } = useQuery<GlobalSearchTodo[]>({
+    queryKey: ["todos", "all"],
+    queryFn: async () => {
+      const res = await apiClient.get("/api/v1/todos?scope=all");
+      return (res.data.todos ?? []) as GlobalSearchTodo[];
+    },
+    enabled: Boolean(user?.userId),
+  });
+
+  const searchableTodos: GlobalSearchTodo[] = useMemo(() => {
+    if (allTodosData !== undefined) {
+      return allTodosData;
+    }
+    const activeLists = (lists ?? []).filter((l) => !l.isArchived);
+    const cached: GlobalSearchTodo[] = [];
+    for (const list of activeLists) {
+      const listTodos = queryClient.getQueryData<TodoItem[]>(["todos", list.id]) ?? [];
+      for (const t of listTodos) {
+        cached.push({
+          id: t.id,
+          listId: list.id,
+          listName: list.name,
+          text: t.text,
+          completed: t.completed,
+          priority: t.priority,
+          parentId: t.parentId,
+          reminderAt: t.reminderAt,
+        });
+      }
+    }
+    return cached;
+  }, [allTodosData, lists, queryClient]);
+
+  const globalSearchResults = useMemo(
+    () =>
+      searchCrossList({
+        lists: (lists ?? [])
+          .filter((l) => !l.isArchived)
+          .map((l) => ({ id: l.id, name: l.name })),
+        todos: searchableTodos,
+        query: searchQuery,
+      }),
+    [lists, searchableTodos, searchQuery]
+  );
+
   const handleRefresh = () => {
     refetch();
     void refetchArchivedLists();
+    if (user?.userId) {
+      void refetchAllTodos();
+    }
     if (activeListId) {
       refetchPreview();
     }
@@ -571,6 +630,35 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
       <OfflineQueueBanner />
 
+      <View
+        style={[
+          styles.searchBar,
+          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+        ]}
+      >
+        <Search size={16} color={theme.inputPlaceholder} />
+        <TextInput
+          style={[styles.searchInput, { color: theme.textPrimary }]}
+          placeholder="Search tasks & lists..."
+          placeholderTextColor={theme.inputPlaceholder}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          accessibilityLabel="Search tasks and lists"
+          testID="lists-global-search-input"
+        />
+        {searchQuery.length > 0 ? (
+          <TouchableOpacity
+            onPress={() => setSearchQuery("")}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            testID="lists-global-search-clear"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <X size={16} color={theme.textMuted} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
       {pickingPinnedList ? (
         <View
           style={[styles.pickBanner, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
@@ -654,6 +742,24 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
+      ) : searchQuery.trim().length > 0 ? (
+        <GlobalSearchResults
+          query={searchQuery}
+          results={globalSearchResults}
+          isLoading={allTodosLoading}
+          onSelectList={(list) => {
+            setSearchQuery("");
+            onSelectList(list.id);
+          }}
+          onSelectTask={(todo) => {
+            setSearchQuery("");
+            if (onSelectTask) {
+              onSelectTask(todo.listId, todo.id);
+            } else {
+              onSelectList(todo.listId);
+            }
+          }}
+        />
       ) : (
         <SectionList
           sections={listSections}
@@ -1524,5 +1630,21 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     lineHeight: 16,
     marginTop: 6,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: typography.sm,
+    paddingVertical: 8,
   },
 });

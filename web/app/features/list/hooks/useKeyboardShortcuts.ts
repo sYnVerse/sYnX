@@ -6,7 +6,8 @@ export type ShortcutAction =
   | "next_task"
   | "prev_task"
   | "toggle_cheat_sheet"
-  | "close_cheat_sheet";
+  | "close_cheat_sheet"
+  | "toggle_global_search";
 
 export interface ShortcutKeyEventLike {
   key: string;
@@ -19,6 +20,7 @@ export interface ShortcutKeyEventLike {
 export interface ResolveShortcutOptions {
   isModalOpen?: boolean;
   isCheatSheetOpen?: boolean;
+  isGlobalSearchOpen?: boolean;
 }
 
 const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
@@ -71,11 +73,21 @@ export function hasOpenModalInDom(doc: Document | undefined): boolean {
 
 /**
  * Resolves a keydown event into a global shortcut action, or null when suppressed.
+ *
+ * `Cmd/Ctrl+K` (without `Alt`) toggles the global quick switcher even when focus is in
+ * an input, unless another non-switcher modal is open.
  */
 export function resolveShortcutAction(
   e: ShortcutKeyEventLike,
   options: ResolveShortcutOptions = {}
 ): ShortcutAction | null {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+    if (options.isModalOpen && !options.isGlobalSearchOpen) {
+      return null;
+    }
+    return "toggle_global_search";
+  }
+
   if (e.ctrlKey || e.metaKey || e.altKey) {
     return null;
   }
@@ -88,11 +100,11 @@ export function resolveShortcutAction(
     return null;
   }
 
-  if (e.key === "?" && options.isCheatSheetOpen && !options.isModalOpen) {
+  if (e.key === "?" && options.isCheatSheetOpen && !options.isModalOpen && !options.isGlobalSearchOpen) {
     return "toggle_cheat_sheet";
   }
 
-  if (options.isModalOpen || options.isCheatSheetOpen) {
+  if (options.isModalOpen || options.isCheatSheetOpen || options.isGlobalSearchOpen) {
     return null;
   }
 
@@ -121,11 +133,13 @@ export interface UseKeyboardShortcutsOptions {
   enabled?: boolean;
   isModalOpen?: boolean;
   isCheatSheetOpen?: boolean;
+  isGlobalSearchOpen?: boolean;
   onFocusSearch?: () => boolean | void;
   onFocusQuickAdd?: () => boolean | void;
   onNavigateTask?: (direction: "next" | "prev") => void;
   onToggleCheatSheet?: () => void;
   onCloseCheatSheet?: () => void;
+  onToggleGlobalSearch?: () => void;
 }
 
 /**
@@ -136,11 +150,13 @@ export function useKeyboardShortcuts({
   enabled = true,
   isModalOpen = false,
   isCheatSheetOpen = false,
+  isGlobalSearchOpen = false,
   onFocusSearch,
   onFocusQuickAdd,
   onNavigateTask,
   onToggleCheatSheet,
   onCloseCheatSheet,
+  onToggleGlobalSearch,
 }: UseKeyboardShortcutsOptions): void {
   const handlersRef = useRef({
     onFocusSearch,
@@ -148,6 +164,7 @@ export function useKeyboardShortcuts({
     onNavigateTask,
     onToggleCheatSheet,
     onCloseCheatSheet,
+    onToggleGlobalSearch,
   });
 
   useEffect(() => {
@@ -157,6 +174,7 @@ export function useKeyboardShortcuts({
       onNavigateTask,
       onToggleCheatSheet,
       onCloseCheatSheet,
+      onToggleGlobalSearch,
     };
   });
 
@@ -166,8 +184,11 @@ export function useKeyboardShortcuts({
     const handleKeyDown = (e: KeyboardEvent) => {
       const domModalOpen = hasOpenModalInDom(document);
       const action = resolveShortcutAction(e, {
-        isModalOpen: isModalOpen || (!isCheatSheetOpen && domModalOpen),
+        isModalOpen:
+          isModalOpen ||
+          (!isCheatSheetOpen && !isGlobalSearchOpen && domModalOpen),
         isCheatSheetOpen,
+        isGlobalSearchOpen,
       });
       if (!action) return;
 
@@ -199,6 +220,10 @@ export function useKeyboardShortcuts({
           e.preventDefault();
           handlers.onCloseCheatSheet?.();
           break;
+        case "toggle_global_search":
+          e.preventDefault();
+          handlers.onToggleGlobalSearch?.();
+          break;
       }
     };
 
@@ -206,5 +231,5 @@ export function useKeyboardShortcuts({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [enabled, isModalOpen, isCheatSheetOpen]);
+  }, [enabled, isModalOpen, isCheatSheetOpen, isGlobalSearchOpen]);
 }
