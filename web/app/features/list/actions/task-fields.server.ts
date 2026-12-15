@@ -14,6 +14,7 @@ import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { broadcastListUpdate } from "@synx/backend/services/list-sync-broadcast.server";
 import { getListAccess } from "@synx/backend/services/api-helpers.server";
+import { isListArchivedForUser } from "@synx/backend/services/list-archives.server";
 
 const VALID_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 
@@ -433,6 +434,12 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     if (!destAccess.list) {
       return Response.json({ error: "Destination list not found" }, { status: 404 });
     }
+    if ((await isListArchivedForUser(db, userId, targetListId)) != null) {
+      return Response.json(
+        { error: "Cannot move tasks to an archived list" },
+        { status: 400 }
+      );
+    }
     if (!destAccess.canEdit) {
       return Response.json(
         { error: "Edit permission denied for destination list" },
@@ -443,10 +450,11 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
 
   const existing = await db
     .prepare(
-      "SELECT text, priority, reminder_at, reminder_user_id, recurrence, duration_minutes, version FROM todos WHERE id = ? AND list_id = ?"
+      "SELECT parent_id, text, priority, reminder_at, reminder_user_id, recurrence, duration_minutes, version FROM todos WHERE id = ? AND list_id = ?"
     )
     .bind(id, activeListId)
     .first<{
+      parent_id: string | null;
       text: string;
       priority: string | null;
       reminder_at: number | null;
@@ -458,6 +466,13 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
 
   if (!existing) {
     return Response.json({ error: "Task not found", code: "not_found" }, { status: 404 });
+  }
+
+  if (targetListId && existing.parent_id != null) {
+    return Response.json(
+      { error: "Subtasks cannot be moved independently" },
+      { status: 400 }
+    );
   }
 
   const textChanged = text !== undefined && text !== existing.text.trim();

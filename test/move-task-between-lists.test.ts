@@ -88,6 +88,7 @@ describe("Move tasks between lists API (#396)", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await db.exec("DELETE FROM task_completions");
+    await db.exec("DELETE FROM list_archives");
     await db.exec("DELETE FROM list_activity");
     await db.exec("DELETE FROM todos");
     await db.exec("DELETE FROM lists");
@@ -141,6 +142,68 @@ describe("Move tasks between lists API (#396)", () => {
 
     const resMissing = await putTodo("todo-1", { listId: "list-does-not-exist" });
     expect(resMissing.status).toBe(404);
+
+    const stillInSrc = await db
+      .prepare("SELECT list_id FROM todos WHERE id = 'todo-1'")
+      .first<{ list_id: string }>();
+    expect(stillInSrc?.list_id).toBe("list-src");
+  });
+
+  it("increments lists.revision on both source and destination lists when moving a task with no subtasks", async () => {
+    const now = Date.now();
+    await db
+      .prepare("INSERT INTO todos (id, list_id, text, completed, created_at, version) VALUES (?, ?, ?, 0, ?, 1)")
+      .bind("solo-1", "list-src", "Solo task", now)
+      .run();
+
+    const beforeSrc = await db
+      .prepare("SELECT revision FROM lists WHERE id = 'list-src'")
+      .first<{ revision: number }>();
+    const beforeDest = await db
+      .prepare("SELECT revision FROM lists WHERE id = 'list-dest'")
+      .first<{ revision: number }>();
+
+    const res = await putTodo("solo-1", { listId: "list-dest" });
+    expect(res.status).toBe(200);
+
+    const afterSrc = await db
+      .prepare("SELECT revision FROM lists WHERE id = 'list-src'")
+      .first<{ revision: number }>();
+    const afterDest = await db
+      .prepare("SELECT revision FROM lists WHERE id = 'list-dest'")
+      .first<{ revision: number }>();
+
+    expect(Number(afterSrc?.revision)).toBe(Number(beforeSrc?.revision ?? 0) + 1);
+    expect(Number(afterDest?.revision)).toBe(Number(beforeDest?.revision ?? 0) + 1);
+  });
+
+  it("rejects moving a subtask independently (400) and leaves it in source list", async () => {
+    const res = await putTodo("sub-1", { listId: "list-dest" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Subtasks cannot be moved independently" });
+
+    const stillInSrc = await db
+      .prepare("SELECT list_id FROM todos WHERE id = 'sub-1'")
+      .first<{ list_id: string }>();
+    expect(stillInSrc?.list_id).toBe("list-src");
+  });
+
+  it("rejects moving a task into an archived destination list (400) and leaves it in source list", async () => {
+    const now = Date.now();
+    await db
+      .prepare(
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')"
+      )
+      .bind("list-archived", "Archived List", OWNER_ID, now)
+      .run();
+    await db
+      .prepare("INSERT INTO list_archives (list_id, user_id, archived_at) VALUES (?, ?, ?)")
+      .bind("list-archived", OWNER_ID, now)
+      .run();
+
+    const res = await putTodo("todo-1", { listId: "list-archived" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Cannot move tasks to an archived list" });
 
     const stillInSrc = await db
       .prepare("SELECT list_id FROM todos WHERE id = 'todo-1'")

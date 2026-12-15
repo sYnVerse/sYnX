@@ -267,6 +267,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     },
   });
 
+  const { data: allLists = [] } = useQuery<TodoList[]>({
+    queryKey: ["lists", "all"],
+    queryFn: async () => {
+      const res = await apiClient.get("/api/v1/lists?scope=all");
+      return res.data.lists as TodoList[];
+    },
+    enabled: Boolean(user?.userId),
+  });
+
   const canEdit = listMeta?.canEdit === true;
   const isOwner = listMeta?.isOwner === true;
   const shareMode = listMeta?.shareMode ?? "private";
@@ -1358,9 +1367,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <TaskModal
         visible={!!editingTask}
         isEditing
+        isSubtask={Boolean(editingTask?.parentId)}
         taskId={editingTask?.id}
         currentListId={listId}
-        availableLists={(queryClient.getQueryData<TodoList[]>(["lists", "all"]) ?? [])
+        availableLists={allLists
           .filter(
             (l) =>
               !l.archivedAt &&

@@ -3,6 +3,7 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { TodoManager } from "../../services/to-do-manager";
 import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
+import { isListArchivedForUser } from "../../services/list-archives.server";
 import {
   deleteRequestActivitySummary,
   logListActivity,
@@ -34,6 +35,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
 
   let todoRow: {
     list_id: string;
+    parent_id: string | null;
     text: string;
     reminder_at: number | null;
     reminder_user_id: string | null;
@@ -42,10 +44,13 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   let access: Awaited<ReturnType<typeof getListAccess>>;
   try {
     todoRow = await db
-      .prepare("SELECT list_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?")
+      .prepare(
+        "SELECT list_id, parent_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?"
+      )
       .bind(todoId)
       .first<{
         list_id: string;
+        parent_id: string | null;
         text: string;
         reminder_at: number | null;
         reminder_user_id: string | null;
@@ -102,6 +107,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         : null;
     let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
     if (targetListId) {
+      if (todoRow.parent_id != null) {
+        return Response.json(
+          { error: "Subtasks cannot be moved independently" },
+          { status: 400 }
+        );
+      }
       try {
         destAccess = await getListAccess(db, targetListId, user.userId);
       } catch (err: unknown) {
@@ -109,6 +120,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       }
       if (!destAccess.list) {
         return Response.json({ error: "Destination list not found" }, { status: 404 });
+      }
+      if ((await isListArchivedForUser(db, user.userId, targetListId)) != null) {
+        return Response.json(
+          { error: "Cannot move tasks to an archived list" },
+          { status: 400 }
+        );
       }
       if (!destAccess.canEdit) {
         return Response.json(
@@ -172,6 +189,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         const combinedLogs = Promise.all([sourceLog, destLog]);
         if (waitUntil) waitUntil(combinedLogs); else await combinedLogs;
 
+        const movePushUrgency =
+          todoRow.reminder_at != null || reminderChanged ? "high" : "normal";
         broadcastListUpdate(cfCtx, env, {
           listId: todoRow.list_id,
           ownerId: access.list?.owner_id,
@@ -179,7 +198,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           actorClientId,
           actorDeviceId,
           reason: "task_edited",
-          pushUrgency: "normal",
+          pushUrgency: movePushUrgency,
         });
         broadcastListUpdate(cfCtx, env, {
           listId: targetListId,
@@ -188,7 +207,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           actorClientId,
           actorDeviceId,
           reason: "task_edited",
-          pushUrgency: todoRow.reminder_at != null || reminderChanged ? "high" : "normal",
+          pushUrgency: movePushUrgency,
         });
       } else if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
         const logPromise = logListActivity(db, {

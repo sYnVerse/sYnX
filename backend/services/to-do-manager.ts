@@ -2327,9 +2327,9 @@ export class TodoManager {
 
     const results = await this.runBatch([
       moveTaskStmt,
-      moveSubtasksStmt,
       prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
       prepareBumpListRevision(this.db, targetListId, { onlyIfPreviousChanged: true }),
+      moveSubtasksStmt,
     ]);
 
     if (!hasStatementChanged(results[0])) {

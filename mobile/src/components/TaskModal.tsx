@@ -101,6 +101,7 @@ interface TaskModalProps {
   onDiscardDraft?: () => void;
   currentListId?: string;
   availableLists?: { id: string; name: string }[];
+  isSubtask?: boolean;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -121,6 +122,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   onDiscardDraft,
   currentListId,
   availableLists,
+  isSubtask = false,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -599,7 +601,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         EDITABLE_TODO_FIELDS
       );
       const listChanged = Boolean(
-        isEditing && currentListId && targetListId && targetListId !== currentListId
+        isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
       );
       editMeta = {
         dirtyFields,
@@ -657,7 +659,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   };
 
   const listChanged = Boolean(
-    isEditing && currentListId && targetListId && targetListId !== currentListId
+    isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
   );
   const isDirty = isEditing
     ? listChanged ||
@@ -878,7 +880,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </Text>
             ) : null}
 
-            {isEditing && availableLists && availableLists.length > 1 ? (
+            {isEditing && !isSubtask && availableLists && availableLists.length > 1 ? (
               <View style={{ marginBottom: spacing.sm }}>
                 <Text style={[styles.label, { color: theme.textMuted }]}>Move to list</Text>
                 <ScrollView
