@@ -211,8 +211,17 @@ export function TimeInsightsPanel({
     return (
       <div className="py-2" data-testid="time-insights-panel">
         {header}
-        <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-5 text-xs text-rose-200">
-          {error}
+        <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-5 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          {selectedListId && (
+            <button
+              type="button"
+              onClick={() => setSelectedListId(null)}
+              className="shrink-0 font-semibold text-themeAccentText hover:underline cursor-pointer"
+            >
+              Clear filter
+            </button>
+          )}
         </div>
       </div>
     );
@@ -397,6 +406,13 @@ export function TimeInsightsPanel({
                           {`${pt.date}: ${formatDurationCompact(pt.totalSeconds)} (${pt.timedCount} timed)`}
                         </title>
                         <rect
+                          x={idx * barSlot}
+                          y={0}
+                          width={barSlot}
+                          height={90}
+                          fill="transparent"
+                        />
+                        <rect
                           x={x}
                           y={y}
                           width={barWidth}
@@ -451,18 +467,24 @@ export function TimeInsightsPanel({
               ) : (
                 <div className="space-y-2.5">
                   {byList.map((item) => {
-                    const isFiltered = selectedListId === item.listId;
+                    const isDeleted = Boolean(item.listDeleted);
+                    const isFiltered = !isDeleted && selectedListId === item.listId;
                     return (
                       <button
                         key={item.listId}
                         type="button"
-                        onClick={() =>
-                          setSelectedListId(isFiltered ? null : item.listId)
-                        }
-                        className={`w-full text-left rounded-xl p-2 transition-all cursor-pointer border ${
-                          isFiltered
-                            ? "bg-themeAccentBg/40 border-themeAccentRing/40"
-                            : "bg-white/[0.02] hover:bg-white/[0.05] border-transparent"
+                        disabled={isDeleted}
+                        onClick={() => {
+                          if (!isDeleted) {
+                            setSelectedListId(isFiltered ? null : item.listId);
+                          }
+                        }}
+                        className={`w-full text-left rounded-xl p-2 transition-all border ${
+                          isDeleted
+                            ? "bg-white/[0.02] border-transparent opacity-70 cursor-default"
+                            : isFiltered
+                              ? "bg-themeAccentBg/40 border-themeAccentRing/40 cursor-pointer"
+                              : "bg-white/[0.02] hover:bg-white/[0.05] border-transparent cursor-pointer"
                         }`}
                       >
                         <div className="flex items-center justify-between text-xs mb-1">
@@ -566,7 +588,7 @@ export function TimeInsightsPanel({
                       <span className="text-xs font-bold text-white tabular-nums">
                         {formatDurationCompact(task.totalSeconds)}
                       </span>
-                      {onJumpToList && (
+                      {onJumpToList && !task.listDeleted && (
                         <button
                           type="button"
                           onClick={() => onJumpToList(task.listId)}

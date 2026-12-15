@@ -29,6 +29,7 @@ export interface TimeStatsDailyPoint {
 export interface TimeStatsListBreakdown {
   listId: string;
   listName: string;
+  listDeleted?: boolean;
   totalSeconds: number;
   timedCount: number;
   sharePercent: number;
@@ -47,6 +48,7 @@ export interface TimeStatsTopTask {
   taskText: string;
   listId: string;
   listName: string;
+  listDeleted?: boolean;
   totalSeconds: number;
   timedCount: number;
 }
@@ -169,7 +171,10 @@ export function computeTimeStats(
   >();
 
   // By-list aggregation.
-  const listMap = new Map<string, { listName: string; totalSeconds: number; timedCount: number }>();
+  const listMap = new Map<
+    string,
+    { listName: string; listDeleted: boolean; totalSeconds: number; timedCount: number }
+  >();
 
   // Top-tasks aggregation.
   const taskMap = new Map<
@@ -179,6 +184,7 @@ export function computeTimeStats(
       taskText: string;
       listId: string;
       listName: string;
+      listDeleted: boolean;
       totalSeconds: number;
       timedCount: number;
       latestCompletedAt: number;
@@ -234,6 +240,7 @@ export function computeTimeStats(
       untimedCount: 0,
     };
 
+    const isListDeleted = row.listName == null;
     const resolvedListName = row.listName?.trim() || "Deleted list";
 
     if (validDur != null) {
@@ -247,11 +254,16 @@ export function computeTimeStats(
 
       const listEntry = listMap.get(row.listId) ?? {
         listName: resolvedListName,
+        listDeleted: isListDeleted,
         totalSeconds: 0,
         timedCount: 0,
       };
       listEntry.totalSeconds += validDur;
       listEntry.timedCount += 1;
+      if (!isListDeleted) {
+        listEntry.listDeleted = false;
+        listEntry.listName = resolvedListName;
+      }
       listMap.set(row.listId, listEntry);
 
       const taskKey = `${row.listId}::${row.todoId}`;
@@ -260,6 +272,7 @@ export function computeTimeStats(
         taskText: row.taskText,
         listId: row.listId,
         listName: resolvedListName,
+        listDeleted: isListDeleted,
         totalSeconds: 0,
         timedCount: 0,
         latestCompletedAt: completedAt,
@@ -270,6 +283,7 @@ export function computeTimeStats(
         taskEntry.latestCompletedAt = completedAt;
         taskEntry.taskText = row.taskText;
         taskEntry.listName = resolvedListName;
+        taskEntry.listDeleted = isListDeleted;
       }
       taskMap.set(taskKey, taskEntry);
 
@@ -353,6 +367,7 @@ export function computeTimeStats(
     .map(([listId, item]) => ({
       listId,
       listName: item.listName,
+      ...(item.listDeleted ? { listDeleted: true } : {}),
       totalSeconds: item.totalSeconds,
       timedCount: item.timedCount,
       sharePercent:
@@ -368,6 +383,7 @@ export function computeTimeStats(
       taskText: t.taskText,
       listId: t.listId,
       listName: t.listName,
+      ...(t.listDeleted ? { listDeleted: true } : {}),
       totalSeconds: t.totalSeconds,
       timedCount: t.timedCount,
     }));

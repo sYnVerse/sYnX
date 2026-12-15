@@ -87,6 +87,14 @@ export function CalendarView({
   const { isLoggedIn, canSetReminders, onGuestAction } = useContext(GuestContext);
   const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
 
+  const completedTasksSignature = useMemo(() => {
+    const completedIds = todos
+      .filter((t) => t.completed)
+      .map((t) => t.id)
+      .sort();
+    return `${completedIds.length}|${completedIds.join(",")}`;
+  }, [todos]);
+
   useEffect(() => {
     if (!isLoggedIn) return;
     const controller = new AbortController();
@@ -106,7 +114,7 @@ export function CalendarView({
       cancelled = true;
       controller.abort();
     };
-  }, [isLoggedIn, todos]);
+  }, [isLoggedIn, completedTasksSignature]);
 
   const loggedTodayBadge = formatLoggedTodayBadge(loggedTodaySeconds);
   

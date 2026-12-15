@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { apiClient } from "../api/client";
 import { useTheme } from "../context/ThemeContext";
+import { useToast } from "../context/ToastContext";
 import {
   formatCompletionDurationLabel,
   QUICK_PICK_DURATION_MINUTES,
@@ -17,6 +18,7 @@ import { MobileModal } from "./MobileModal";
 
 export const ForgottenTimerModal: React.FC = () => {
   const { theme } = useTheme();
+  const { showError } = useToast();
   const [prompt, setPrompt] = useState<ForgottenTimerPromptInput | null>(() =>
     getForgottenTimerPrompt()
   );
@@ -40,11 +42,11 @@ export const ForgottenTimerModal: React.FC = () => {
       void prompt.queryClient.invalidateQueries({
         queryKey: ["todo-completions", prompt.todoId],
       });
-    } catch {
-      // Best-effort; keep completion intact if adjustment fails.
-    } finally {
       setSaving(false);
       closeForgottenTimerPrompt();
+    } catch {
+      showError("Couldn't update logged duration");
+      setSaving(false);
     }
   };
 

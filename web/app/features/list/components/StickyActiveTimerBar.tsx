@@ -45,6 +45,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
 
   const primary = runningTimers[0] ?? null;
   const extraCount = Math.max(0, runningTimers.length - 1);
+  const effectiveNowMs = nowMs > 0 ? nowMs : (primary?.startedAt ?? 0);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -59,11 +60,11 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
     if (originalTitleRef.current === null) {
       originalTitleRef.current = document.title;
     }
-    const elapsedBadge = formatElapsedTimerLabel(primary.startedAt, nowMs);
+    const elapsedBadge = formatElapsedTimerLabel(primary.startedAt, effectiveNowMs);
     const shortText =
       primary.text.length > 36 ? `${primary.text.slice(0, 35)}…` : primary.text;
     document.title = `${elapsedBadge} — ${shortText} · sYnX`;
-  }, [primary, nowMs]);
+  }, [primary, effectiveNowMs]);
 
   useEffect(() => {
     return () => {
@@ -108,7 +109,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
                 )}
               </button>
               <span className="text-xs font-bold text-themeAccentText tabular-nums shrink-0">
-                {formatStickyElapsedCounter(task.startedAt, nowMs)}
+                {formatStickyElapsedCounter(task.startedAt, nowMs > 0 ? nowMs : task.startedAt)}
               </span>
               <button
                 type="button"
@@ -138,7 +139,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
         >
           <span className="inline-flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
           <span className="text-xs font-bold text-themeAccentText tabular-nums shrink-0">
-            {formatStickyElapsedCounter(primary.startedAt, nowMs)}
+            {formatStickyElapsedCounter(primary.startedAt, effectiveNowMs)}
           </span>
           <span className="text-xs font-semibold text-white group-hover:text-themeAccentText truncate transition-colors">
             {primary.text}

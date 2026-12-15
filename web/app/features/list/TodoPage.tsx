@@ -56,6 +56,7 @@ import { useRealtimeSync } from "./hooks/useRealtimeSync";
 
 import { CalendarView } from "~/components/calendar-view";
 import { EditTaskModal } from "~/components/calendar/EditTaskModal";
+import { WebModal } from "~/components/WebModal";
 import {
   CompletedSectionToggle,
   Confetti,
@@ -2120,15 +2121,21 @@ export default function TodoPage({
           onClose={() => setShowKeyboardShortcuts(false)}
         />
 
-        {forgottenTimerPrompt && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-            data-testid="forgotten-timer-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="forgotten-timer-title"
-          >
-            <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/[0.12] shadow-2xl p-5 space-y-4">
+        <WebModal
+          open={Boolean(forgottenTimerPrompt)}
+          onRequestClose={() => {
+            if (!forgottenTimerSaving) {
+              setForgottenTimerPrompt(null);
+            }
+          }}
+          dismissible={!forgottenTimerSaving}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forgotten-timer-title"
+          panelClassName="max-w-md w-full p-5"
+        >
+          {forgottenTimerPrompt && (
+            <div data-testid="forgotten-timer-modal" className="space-y-4">
               <div>
                 <h3 id="forgotten-timer-title" className="text-base font-bold text-white">
                   Timer ran for {formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)}
@@ -2182,8 +2189,8 @@ export default function TodoPage({
                 </button>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </WebModal>
 
         <GlobalSearchModal
           open={showGlobalSearch}

@@ -104,9 +104,21 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({
             { backgroundColor: theme.cardBg, borderColor: theme.danger },
           ]}
         >
-          <Text style={[styles.cardTitle, { color: theme.danger }]}>
-            Could not load time insights
-          </Text>
+          <View style={styles.cardHeaderRow}>
+            <Text style={[styles.cardTitle, { color: theme.danger }]}>
+              Could not load time insights
+            </Text>
+            {selectedListId && (
+              <TouchableOpacity
+                onPress={() => setSelectedListId(null)}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.clearFilter, { color: theme.accent }]}>
+                  Clear filter
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <Text style={[styles.mutedText, { color: theme.textSecondary }]}>
             {error instanceof Error ? error.message : "Please try again."}
           </Text>
@@ -311,6 +323,13 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({
                           }
                         >
                           <Rect
+                            x={idx * slot}
+                            y={0}
+                            width={slot}
+                            height={96}
+                            fill="transparent"
+                          />
+                          <Rect
                             x={x}
                             y={y}
                             width={barW}
@@ -383,15 +402,20 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({
                 ) : (
                   <View style={styles.listBars}>
                     {byList.map((item) => {
-                      const isFiltered = selectedListId === item.listId;
+                      const isDeleted = Boolean(item.listDeleted);
+                      const isFiltered = !isDeleted && selectedListId === item.listId;
                       return (
                         <TouchableOpacity
                           key={item.listId}
-                          onPress={() =>
-                            setSelectedListId(isFiltered ? null : item.listId)
-                          }
+                          disabled={isDeleted}
+                          onPress={() => {
+                            if (!isDeleted) {
+                              setSelectedListId(isFiltered ? null : item.listId);
+                            }
+                          }}
                           style={[
                             styles.listBarItem,
+                            isDeleted && { opacity: 0.7 },
                             isFiltered && {
                               borderColor: theme.accent,
                               borderWidth: 1,
@@ -554,8 +578,12 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({
                     <TouchableOpacity
                       key={`${task.listId}:${task.todoId}`}
                       onPress={() => onSelectList?.(task.listId)}
-                      disabled={!onSelectList}
-                      style={[styles.topTaskRow, { borderBottomColor: theme.cardBorder }]}
+                      disabled={!onSelectList || Boolean(task.listDeleted)}
+                      style={[
+                        styles.topTaskRow,
+                        { borderBottomColor: theme.cardBorder },
+                        task.listDeleted && { opacity: 0.75 },
+                      ]}
                       accessibilityRole="button"
                     >
                       <View style={styles.topTaskInfo}>

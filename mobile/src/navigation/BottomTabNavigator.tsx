@@ -20,7 +20,10 @@ import { SmartViewPane } from "../components/SmartViewPane";
 import { StickyActiveTimerBar } from "../components/StickyActiveTimerBar";
 import { TimeInsightsPane } from "../components/TimeInsightsPane";
 import { ForgottenTimerModal } from "../components/ForgottenTimerModal";
-import { syncActiveTimerNotifications } from "../services/activeTimerNotification";
+import {
+  clearAllActiveTimerNotifications,
+  syncActiveTimerNotifications,
+} from "../services/activeTimerNotification";
 import { TaskModal } from "../components/TaskModal";
 import { useSmartViews } from "../hooks/useSmartViews";
 import { useAuth } from "../context/AuthContext";
@@ -181,6 +184,12 @@ const MainAppContent: React.FC = () => {
   useEffect(() => {
     void syncActiveTimerNotifications(runningTimers);
   }, [runningTimers]);
+
+  useEffect(() => {
+    return () => {
+      void clearAllActiveTimerNotifications();
+    };
+  }, []);
 
   /**
    * Survives logout/login so deep-linked shared lists are not overwritten by owned-list resolve.

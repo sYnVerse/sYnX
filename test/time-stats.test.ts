@@ -149,7 +149,7 @@ describe("Time Tracking & Focus Insights (#393)", () => {
       expect(body.summary.longestSessionSeconds).toBe(1800);
       expect(body.byList).toEqual([
         { listId: "list-work", listName: "Work", totalSeconds: 1800, timedCount: 1, sharePercent: 66.7 },
-        { listId: "deleted-list", listName: "Deleted list", totalSeconds: 900, timedCount: 1, sharePercent: 33.3 },
+        { listId: "deleted-list", listName: "Deleted list", listDeleted: true, totalSeconds: 900, timedCount: 1, sharePercent: 33.3 },
       ]);
       expect(body.estimateAccuracy.comparedCount).toBe(2);
       expect(body.estimateAccuracy.onTargetCount).toBe(1);

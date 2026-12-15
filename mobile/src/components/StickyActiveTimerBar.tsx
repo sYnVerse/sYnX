@@ -43,8 +43,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
   onOpenTask,
   bottomOffset,
 }: StickyActiveTimerBarProps<T>) {
-  const { theme } = useTheme();
-  const { hapticsEnabled } = useTheme();
+  const { theme, hapticsEnabled } = useTheme();
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
