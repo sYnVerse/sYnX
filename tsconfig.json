@@ -29,6 +29,7 @@
     "test/mobile-dev-test-auth.test.ts",
     "test/mobile-edit-task-draft-recovery.test.ts",
     "test/mobile-native-update-ui.test.ts",
+    "test/mobile-offline-queue-banner.test.ts",
     "test/mobile-optimistic-mutations.test.ts",
     "test/mobile-optimistic-perf-303.test.ts",
     "test/mobile-sign-out-cleanup.test.ts",

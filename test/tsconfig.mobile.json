@@ -41,6 +41,7 @@
     "mobile-changelog-seen.test.ts",
     "mobile-csv-export.test.ts",
     "mobile-ota-toast-and-badge.test.ts",
+    "mobile-offline-queue-banner.test.ts",
     "mobile-orientation-and-toast.test.ts",
     "mobile-responsive-layout.test.ts",
     "mobile-device-id.test.ts",

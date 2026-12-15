@@ -11,7 +11,7 @@ export interface OfflineQueueBannerProps {
 }
 
 export const OfflineQueueBanner: React.FC<OfflineQueueBannerProps> = ({ style }) => {
-  const { theme } = useTheme();
+  const { theme, hapticsEnabled } = useTheme();
   const { isOnline, pendingCount, hasReplayError, isDraining, bannerText, retrySync } =
     useOfflineQueueStatus();
 
@@ -60,7 +60,7 @@ export const OfflineQueueBanner: React.FC<OfflineQueueBannerProps> = ({ style })
           style,
         ]}
         onPress={() => {
-          triggerImpactHaptic();
+          triggerImpactHaptic(hapticsEnabled);
           void retrySync();
         }}
         accessibilityRole="button"
