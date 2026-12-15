@@ -19,8 +19,9 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
     await expect(page.getByRole("heading", { name: "Keyboard Shortcuts" })).not.toBeVisible();
 
     await page.locator("body").press("n");
-    await expect(page.getByPlaceholder("What needs to be done?")).toBeFocused();
-    await page.keyboard.press("Escape");
+    const quickAddInput = page.getByPlaceholder("What needs to be done?");
+    await expect(quickAddInput).toBeFocused();
+    await quickAddInput.blur();
 
     await page.locator("body").press("/");
     await expect(page.getByPlaceholder("Search tasks...")).toBeFocused();
@@ -33,14 +34,14 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
     await expect(page.locator("aside").getByText("Target List")).toBeVisible();
 
     // Switch back to the default list and add a task
-    await page.locator("aside").locator("a", { hasText: "My List" }).first().click();
+    await page.locator("aside nav").getByText("My Tasks").first().click();
     await addTask(page, "Portable Task");
 
     // 3. #396 Move task between two guest lists via task edit modal
     const taskRow = page.locator("li", { hasText: "Portable Task" });
-    await taskRow.getByRole("button", { name: "Portable Task" }).click();
+    await taskRow.locator('[data-testid="task-title"]').click();
     await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
-    const listSelect = page.getByLabel("Move to list");
+    const listSelect = page.getByTestId("edit-task-move-list");
     await listSelect.selectOption({ label: "Target List" });
     await page.getByRole("button", { name: "Save Changes" }).click();
     await expect(page.getByRole("heading", { name: "Edit Task" })).not.toBeVisible();
@@ -70,7 +71,7 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
 
     const movedTaskRow = page.locator("li", { hasText: "Portable Task" });
     await movedTaskRow.hover();
-    await movedTaskRow.getByRole("button", { name: /start/i }).click();
+    await movedTaskRow.locator('[data-testid="task-timer-start"]').click();
     const stickyBar = page.getByTestId("sticky-active-timer-bar");
     await expect(stickyBar).toBeVisible();
     await expect(stickyBar).toContainText("Portable Task");

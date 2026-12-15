@@ -2016,6 +2016,14 @@ export default function TodoPage({
             </>
           )}
 
+          <StickyActiveTimerBar
+            runningTimers={runningTimers as Array<SmartViewTask & { startedAt: number }>}
+            nowMs={timerNow}
+            onComplete={(task) => void handleSmartViewToggleComplete(task)}
+            onStop={(task) => void handleSmartViewToggleTimer(task, Date.now())}
+            onOpenTask={(task) => setEditingSmartViewTodo(task)}
+          />
+
           {/* Footer */}
           <footer className="mt-auto pt-6 border-t border-white/[0.04] text-center max-w-lg mx-auto w-full flex flex-col items-center gap-1">
             <p className="text-slate-500 text-[11px] font-medium flex items-center gap-1.5 justify-center">
@@ -2110,14 +2118,6 @@ export default function TodoPage({
         <KeyboardShortcutsModal
           open={showKeyboardShortcuts}
           onClose={() => setShowKeyboardShortcuts(false)}
-        />
-
-        <StickyActiveTimerBar
-          runningTimers={runningTimers as Array<SmartViewTask & { startedAt: number }>}
-          nowMs={timerNow}
-          onComplete={(task) => void handleSmartViewToggleComplete(task)}
-          onStop={(task) => void handleSmartViewToggleTimer(task, Date.now())}
-          onOpenTask={(task) => setEditingSmartViewTodo(task)}
         />
 
         {forgottenTimerPrompt && (
