@@ -2,7 +2,7 @@
 /**
  * Repacks a cached native Android debug APK with freshly compiled JS (Hermes
  * bytecode), Metro-exported assets, and expo-widgets bundles, then zipaligns
- * and signs with the debug keystore (v1/v2/v3 via apksigner).
+ * and signs with the debug keystore (v2/v3 via apksigner; v1 disabled).
  *
  * Designed to fail fast on any mismatch (e.g. a newly added unindexed Metro
  * asset) so the workflow falls back cleanly to a full Gradle build.
@@ -293,7 +293,7 @@ print(f"[repack] Replaced bundle, app.manifest, 2 widget resources, and {matched
     fs.writeFileSync(pyPath, pyScript, "utf8");
     run("python3", [pyPath, opts.baseApk, unalignedApk, hbcPath, appManifestOut, widgetsBundleOut, widgetsRegistryOut, assetsDest], repoRoot);
 
-    // 5. Zipalign and sign with debug keystore (v1/v2/v3)
+    // 5. Zipalign and sign with debug keystore (v2/v3; v1 disabled)
     console.log("[repack] Zipaligning and signing APK with debug.keystore...");
     run(zipalign, ["-p", "-f", "4", unalignedApk, alignedApk], repoRoot);
     fs.mkdirSync(path.dirname(opts.outApk), { recursive: true });
@@ -310,7 +310,7 @@ print(f"[repack] Replaced bundle, app.manifest, 2 widget resources, and {matched
         "--key-pass",
         "pass:android",
         "--v1-signing-enabled",
-        "true",
+        "false",
         "--v2-signing-enabled",
         "true",
         "--v3-signing-enabled",

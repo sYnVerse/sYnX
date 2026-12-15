@@ -210,7 +210,7 @@ Tests live in [`test/`](test/) (Vitest), [`e2e/`](e2e/) (Playwright), and [`.mae
 * **Web End-to-End Tests** (`e2e/`) run in real Chromium via Playwright against a local `wrangler dev` Worker instance backed by a local D1 database. They cover guest workflows, guest-list import prompts, synthetic test authentication, multi-user list sharing, permissions, and live WebSocket sync (`e2e/realtime-sync.spec.ts`).
 * **Mobile End-to-End Tests** (`.maestro/`) run on Android emulators via Maestro in [`.github/workflows/mobile-e2e.yml`](.github/workflows/mobile-e2e.yml) across four parallel shards (`smoke-tasks`, `smoke-lists-calendar`, `tour-and-widget`, `account-switcher`) with an always-reporting gate job. Pure JS/TS changes repack a cached debug APK (`.github/scripts/repack-debug-apk.mjs`) instead of recompiling Gradle from scratch. Flows cover live 409 conflict detection and recovery, offline completion and reconnect, subtask prompts, widget check-offs, and multi-account switching.
 
-[GitHub Actions](.github/workflows/ci.yml) runs parallel CI jobs (`Backend`, `Web`, `E2E`, `Mobile`) plus `Mobile E2E (Maestro)` and `CodeQL` on every pull request (branch protection gates merge on all checks passing):
+[GitHub Actions](.github/workflows/ci.yml) runs parallel CI jobs (`Backend`, `Web`, `Mobile`) plus `E2E / Web (Playwright)` ([`.github/workflows/web-e2e.yml`](.github/workflows/web-e2e.yml)), `E2E / Mobile (Maestro)` ([`.github/workflows/mobile-e2e.yml`](.github/workflows/mobile-e2e.yml)), and `CodeQL` on every pull request (branch protection gates merge on all checks passing):
 
 ```bash
 # Backend checks
