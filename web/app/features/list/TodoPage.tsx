@@ -27,9 +27,11 @@ import {
   serializeDismissedArchivePrompts,
   shouldSuggestArchivingList,
   taskSortStorageKey,
+  getEditableOverdueTasks,
   getSmartViewCounts,
   groupSmartViewTasks,
   type ListActivityEntry,
+  type OverdueRescheduleTarget,
   type PendingDeleteRequest,
   type SmartViewKind,
   type SmartViewTask,
@@ -187,6 +189,7 @@ export default function TodoPage({
     canSetReminders,
     guestContextValue,
     handleGuestAction,
+    rescheduleOverdue,
   } = useGuestLists({
     isLoggedIn,
     userId,
@@ -213,6 +216,7 @@ export default function TodoPage({
   const [serverSmartViewTodos, setServerSmartViewTodos] = useState<SmartViewTask[]>([]);
   const [smartViewLoading, setSmartViewLoading] = useState(false);
   const [smartViewRefreshSeq, setSmartViewRefreshSeq] = useState(0);
+  const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
   const [prevSmartListId, setPrevSmartListId] = useState(effectiveActiveListId);
   if (effectiveActiveListId !== prevSmartListId) {
     setPrevSmartListId(effectiveActiveListId);
@@ -816,6 +820,56 @@ export default function TodoPage({
     }
   };
 
+  const handleRescheduleOverdue = async (
+    target: OverdueRescheduleTarget,
+    scopedListId?: string
+  ) => {
+    if (isReschedulingOverdue) return;
+    const targetLabel = target === "today" ? "Today" : "Tomorrow";
+
+    if (!isLoggedIn) {
+      if (isSharedServerList) return;
+      const count = rescheduleOverdue(target, scopedListId);
+      showToast(
+        count > 0
+          ? `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+          : "No overdue tasks to reschedule"
+      );
+      return;
+    }
+
+    setIsReschedulingOverdue(true);
+    try {
+      const res = await fetch("/api/v1/todos/reschedule-overdue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target,
+          timeZone: smartViewTimeZone,
+          ...(scopedListId ? { listId: scopedListId } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        showToast(errData?.error || "Couldn't reschedule overdue tasks");
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { updatedCount?: number } | null;
+      const count = data?.updatedCount ?? 0;
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+      showToast(
+        count > 0
+          ? `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+          : "No overdue tasks to reschedule"
+      );
+    } catch {
+      showToast("Couldn't reschedule overdue tasks");
+    } finally {
+      setIsReschedulingOverdue(false);
+    }
+  };
+
   // Reminders and WebMCP hooks
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
@@ -1087,6 +1141,9 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
+  const activeOverdueCount = canEdit
+    ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
+    : 0;
   const runningTimers = useMemo(() => {
     const byId = new Map<string, SmartViewTask>();
     const listNameById = new Map(lists.map((l) => [l.id, l.name]));
@@ -1834,6 +1891,8 @@ export default function TodoPage({
               tasks={smartViewGroups[activeSmartView]}
               isLoading={smartViewLoading}
               timerNow={timerNow || undefined}
+              nowMs={smartViewNow}
+              timeZone={smartViewTimeZone}
               loggedTodaySeconds={loggedTodaySeconds}
               onBack={() => setActiveSmartView(null)}
               onJumpToList={(targetId) => {
@@ -1843,6 +1902,8 @@ export default function TodoPage({
               onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
               onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
               onEditTask={(task) => setEditingSmartViewTodo(task)}
+              onRescheduleOverdue={(target) => void handleRescheduleOverdue(target)}
+              isReschedulingOverdue={isReschedulingOverdue}
             />
           ) : (
             <>
@@ -1909,6 +1970,38 @@ export default function TodoPage({
             searchInputRef={searchInputRef}
           />
 
+          {/* Inline Overdue Triage Banner */}
+          {activeOverdueCount > 0 && (
+            <div
+              data-testid="list-overdue-triage-banner"
+              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs"
+            >
+              <span className="font-semibold text-rose-200">
+                {activeOverdueCount} overdue
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isReschedulingOverdue}
+                  onClick={() => void handleRescheduleOverdue("today", effectiveActiveListId)}
+                  data-testid="list-overdue-move-today"
+                  className="font-semibold px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-500/30 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  Move to Today
+                </button>
+                <button
+                  type="button"
+                  disabled={isReschedulingOverdue}
+                  onClick={() => void handleRescheduleOverdue("tomorrow", effectiveActiveListId)}
+                  data-testid="list-overdue-move-tomorrow"
+                  className="font-semibold px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.1] disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  Tomorrow
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Todo List Area */}
           <div className="flex-1 min-h-0 mb-6 flex flex-col">
             {viewMode === "calendar" ? (
@@ -1963,6 +2056,8 @@ export default function TodoPage({
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
+                      nowMs={smartViewNow}
+                      timeZone={smartViewTimeZone}
                       searchQuery={searchQuery}
                       sortBy={sortBy}
                       canMoveUp={upInfo.canMove}
@@ -2008,6 +2103,8 @@ export default function TodoPage({
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
+                      nowMs={smartViewNow}
+                      timeZone={smartViewTimeZone}
                       searchQuery={searchQuery}
                     />
                   ))}

@@ -9,6 +9,8 @@ import {
 
 export type SmartViewKind = "today" | "overdue" | "upcoming";
 
+export type OverdueRescheduleTarget = "today" | "tomorrow";
+
 export interface SmartViewTask {
   id: string;
   listId: string;
@@ -55,9 +57,7 @@ export function getSmartViewBounds(
   nowMs: number,
   timeZone?: string
 ): SmartViewBounds {
-  const resolvedZone = isValidTimeZone(timeZone)
-    ? timeZone
-    : getLocalTimeZone() ?? "UTC";
+  const resolvedZone = resolveSmartViewTimeZone(timeZone);
 
   const todayWall = toWallClock(nowMs, resolvedZone);
   const startOfToday = fromWallClock(
@@ -181,4 +181,140 @@ export function getSmartViewCounts(
     }
   }
   return counts;
+}
+
+function resolveSmartViewTimeZone(timeZone?: string): string {
+  return isValidTimeZone(timeZone) ? timeZone : getLocalTimeZone() ?? "UTC";
+}
+
+/**
+ * Computes a rescheduled `reminderAt` epoch ms for an overdue task on either
+ * today's or tomorrow's local calendar date in `timeZone`, preserving the
+ * original local wall-clock hour and minute when possible.
+ *
+ * When `target === "today"` and the preserved time today is already `<= nowMs`,
+ * advances to the next top-of-the-hour today (`nowWall.hour + 1`, `minute: 0`),
+ * capping at `23:59` today when `nowWall.hour === 23` (or `nowMs + 15m` if `23:59 <= nowMs`).
+ */
+export function computeRescheduledReminderAt(
+  originalReminderAt: number,
+  target: OverdueRescheduleTarget,
+  nowMs: number,
+  timeZone?: string
+): number {
+  const resolvedZone = resolveSmartViewTimeZone(timeZone);
+  const origWall = toWallClock(originalReminderAt, resolvedZone);
+  const nowWall = toWallClock(nowMs, resolvedZone);
+
+  if (target === "tomorrow") {
+    const todayMidnight = fromWallClock(
+      {
+        year: nowWall.year,
+        month: nowWall.month,
+        day: nowWall.day,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+      },
+      resolvedZone
+    );
+    const tomorrowMidnight = addCalendarInterval(todayMidnight, "day", 1, resolvedZone);
+    const tomorrowWall = toWallClock(tomorrowMidnight, resolvedZone);
+    return fromWallClock(
+      {
+        year: tomorrowWall.year,
+        month: tomorrowWall.month,
+        day: tomorrowWall.day,
+        hour: origWall.hour,
+        minute: origWall.minute,
+        second: 0,
+        millisecond: 0,
+      },
+      resolvedZone
+    );
+  }
+
+  const todayPreserved = fromWallClock(
+    {
+      year: nowWall.year,
+      month: nowWall.month,
+      day: nowWall.day,
+      hour: origWall.hour,
+      minute: origWall.minute,
+      second: 0,
+      millisecond: 0,
+    },
+    resolvedZone
+  );
+  if (todayPreserved > nowMs) {
+    return todayPreserved;
+  }
+
+  if (nowWall.hour < 23) {
+    return fromWallClock(
+      {
+        year: nowWall.year,
+        month: nowWall.month,
+        day: nowWall.day,
+        hour: nowWall.hour + 1,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+      },
+      resolvedZone
+    );
+  }
+
+  const endOfToday = fromWallClock(
+    {
+      year: nowWall.year,
+      month: nowWall.month,
+      day: nowWall.day,
+      hour: 23,
+      minute: 59,
+      second: 0,
+      millisecond: 0,
+    },
+    resolvedZone
+  );
+  if (endOfToday > nowMs) {
+    return endOfToday;
+  }
+  return nowMs + 15 * 60 * 1000;
+}
+
+/**
+ * Returns incomplete, editable tasks whose `reminderAt` is strictly before `startOfToday`.
+ */
+export function getEditableOverdueTasks<
+  T extends { completed?: boolean; reminderAt?: number | null; canEdit?: boolean }
+>(tasks: readonly T[], nowMs: number, timeZone?: string): T[] {
+  const bounds = getSmartViewBounds(nowMs, timeZone);
+  return tasks.filter(
+    (task) =>
+      !task.completed &&
+      task.reminderAt != null &&
+      Number.isFinite(task.reminderAt) &&
+      task.reminderAt < bounds.startOfToday &&
+      task.canEdit !== false
+  );
+}
+
+/**
+ * Returns `true` when an incomplete task's reminder was scheduled earlier today
+ * (`>= bounds.startOfToday && < nowMs`), i.e. due earlier today while still in Today.
+ */
+export function isReminderTimePassedToday(
+  todo: { completed?: boolean; reminderAt?: number | null },
+  nowMs: number,
+  timeZone?: string,
+  precomputedBounds?: SmartViewBounds
+): boolean {
+  if (todo.completed) return false;
+  if (todo.reminderAt == null || !Number.isFinite(todo.reminderAt)) {
+    return false;
+  }
+  const bounds = precomputedBounds ?? getSmartViewBounds(nowMs, timeZone);
+  return todo.reminderAt >= bounds.startOfToday && todo.reminderAt < nowMs;
 }

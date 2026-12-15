@@ -10,6 +10,7 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  AppState,
   ScrollView,
   Keyboard,
 } from "react-native";
@@ -17,7 +18,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Search, Plus, FolderKanban, Pencil, X, Archive } from "lucide-react-native";
-import { apiClient } from "../api/client";
+import { apiClient, getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import {
   TodoItem,
@@ -28,6 +29,8 @@ import {
   canDragTaskToReorder,
   applyOptimisticTaskPriority,
   describeListActivityAction,
+  getEditableOverdueTasks,
+  getLocalTimeZone,
   hasNonExpiredRecoveredDraftForTodo,
   isListCompleted,
   isTaskOrderFixedBySort,
@@ -39,6 +42,7 @@ import {
   splitCompletedTasks,
   type ListAccessDenialCode,
   type ListActivityEntry,
+  type OverdueRescheduleTarget,
   type PendingDeleteRequest,
   type PriorityLevel,
 } from "../shared";
@@ -75,9 +79,10 @@ import { useStartTodo } from "../hooks/useStartTodo";
 import { useListMutations } from "../hooks/useListMutations";
 import { useTaskMutations } from "../hooks/useTaskMutations";
 import { useModalDraftRecovery } from "../hooks/useModalDraftRecovery";
-import { syncActiveList, syncPinnedList } from "../services/widgetSync";
+import { syncActiveList, syncAllWidgets, syncPinnedList } from "../services/widgetSync";
 import { getPinnedWidgetConfig, setPinnedWidgetConfig, type PinnedWidgetConfig } from "../services/widgetPreferences";
 import { useToast } from "../context/ToastContext";
+import { getErrorMessage } from "../utils/feedback";
 import { isTempTodoId } from "../utils/optimisticIds";
 
 export interface TasksScreenProps {
@@ -577,9 +582,24 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     isSlowPendingId: isSlowStartPendingId,
   } = useStartTodo(listId);
   const [timerNow, setTimerNow] = useState(() => Date.now());
+  const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
+  const localTimeZone = getLocalTimeZone();
   const hasRunningTimer = Boolean(
     rawTodos?.some((t) => Boolean(t.startedAt) && !t.completed)
   );
+  React.useEffect(() => {
+    const updateNow = () => setTimerNow(Date.now());
+    const intervalId = setInterval(updateNow, 60_000);
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        updateNow();
+      }
+    });
+    return () => {
+      clearInterval(intervalId);
+      subscription.remove();
+    };
+  }, []);
   React.useEffect(() => {
     if (!hasRunningTimer) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -590,6 +610,52 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     tick();
     return () => clearTimeout(timer);
   }, [hasRunningTimer]);
+  const editableOverdueCount = useMemo(
+    () =>
+      canEdit && rawTodos
+        ? getEditableOverdueTasks(rawTodos, timerNow, localTimeZone).length
+        : 0,
+    [canEdit, rawTodos, timerNow, localTimeZone]
+  );
+  const handleRescheduleListOverdue = React.useCallback(
+    async (target: OverdueRescheduleTarget) => {
+      if (!canEdit || isReschedulingOverdue) return;
+      if (!getMobileOnlineStatus()) {
+        showToast("You're offline. Connect to reschedule overdue tasks.", "error");
+        return;
+      }
+      setIsReschedulingOverdue(true);
+      try {
+        const result = await rescheduleOverdue({
+          target,
+          timeZone: localTimeZone,
+          listId,
+        });
+        const count = result?.updatedCount ?? 0;
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["todos", listId] }),
+          queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
+          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+          queryClient.invalidateQueries({ queryKey: ["lists"] }),
+        ]);
+        void syncAllWidgets(queryClient).catch(() => {});
+        const targetLabel = target === "today" ? "Today" : "Tomorrow";
+        if (count > 0) {
+          showToast(
+            `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`,
+            "success"
+          );
+        } else {
+          showToast("No overdue tasks to reschedule", "info");
+        }
+      } catch (err) {
+        showToast(getErrorMessage(err, "Couldn't reschedule overdue tasks"), "error");
+      } finally {
+        setIsReschedulingOverdue(false);
+      }
+    },
+    [canEdit, isReschedulingOverdue, listId, localTimeZone, queryClient, showToast]
+  );
   const handleToggleStart = React.useCallback(
     (task: TodoItem, at: number) => {
       if (isTempTodoId(task.id)) return;
@@ -1155,6 +1221,63 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         </View>
       ) : null}
 
+      {editableOverdueCount > 0 ? (
+        <View
+          testID="tasks-overdue-triage-banner"
+          style={[
+            styles.overdueTriageBanner,
+            {
+              backgroundColor: `${theme.danger}18`,
+              borderColor: `${theme.danger}44`,
+            },
+          ]}
+        >
+          <Text style={[styles.overdueTriageLabel, { color: theme.danger }]}>
+            {editableOverdueCount} overdue
+          </Text>
+          <View style={styles.overdueTriageActions}>
+            <TouchableOpacity
+              testID="tasks-overdue-move-today"
+              disabled={isReschedulingOverdue}
+              onPress={() => void handleRescheduleListOverdue("today")}
+              accessibilityRole="button"
+              accessibilityLabel="Move overdue tasks to Today"
+              style={[
+                styles.overdueTriageBtn,
+                {
+                  backgroundColor: `${theme.danger}22`,
+                  borderColor: theme.danger,
+                  opacity: isReschedulingOverdue ? 0.55 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.overdueTriageBtnText, { color: theme.danger }]}>
+                Move to Today
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="tasks-overdue-move-tomorrow"
+              disabled={isReschedulingOverdue}
+              onPress={() => void handleRescheduleListOverdue("tomorrow")}
+              accessibilityRole="button"
+              accessibilityLabel="Move overdue tasks to Tomorrow"
+              style={[
+                styles.overdueTriageBtn,
+                {
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  opacity: isReschedulingOverdue ? 0.55 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.overdueTriageBtnText, { color: theme.textPrimary }]}>
+                Tomorrow
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+
       {draggingTask ? (
         <View
           pointerEvents="none"
@@ -1326,6 +1449,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 onToggleCompleted={(task) => setCompleted(task)}
                 onToggleStart={canEdit ? handleToggleStart : undefined}
                 now={timerNow}
+                timeZone={localTimeZone}
                 onEdit={(task) => {
                   if (isTempTodoId(task.id)) return;
                   setEditingTask(task);
@@ -1979,5 +2103,39 @@ const styles = StyleSheet.create({
   archiveBannerDismissText: {
     fontSize: typography.sm,
     fontWeight: "600",
+  },
+  overdueTriageBanner: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.xs,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 8,
+    marginBottom: spacing.sm,
+  },
+  overdueTriageLabel: {
+    fontSize: typography.xs,
+    fontWeight: "800",
+  },
+  overdueTriageActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  overdueTriageBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    minHeight: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  overdueTriageBtnText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
   },
 });

@@ -33,6 +33,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Added an offline queue status banner in Lists and Tasks showing pending changes and a one-tap retry button if syncing fails.",
       },
+      {
+        type: "IMPR",
+        text: "Added one-tap overdue task rescheduling to Today or Tomorrow from Overdue Smart View and list headers, plus amber highlighting for missed reminder times earlier today.",
+      },
     ],
   },
   {

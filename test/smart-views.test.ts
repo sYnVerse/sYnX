@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   classifySmartViewTask,
+  computeRescheduledReminderAt,
+  getEditableOverdueTasks,
   getSmartViewBounds,
   getSmartViewCounts,
   groupSmartViewTasks,
+  isReminderTimePassedToday,
   type SmartViewTask,
 } from "../shared/smart-views";
-import { fromWallClock } from "../shared/time-zone";
+import { fromWallClock, toWallClock } from "../shared/time-zone";
 
 function makeTask(
   id: string,
@@ -112,5 +115,169 @@ describe("Cross-list Smart Views aggregation (#394)", () => {
 
     const empty = groupSmartViewTasks([], now, "UTC");
     expect(empty).toEqual({ overdue: [], today: [], upcoming: [] });
+  });
+});
+
+describe("Overdue triage helpers (#397)", () => {
+  const zone = "America/Los_Angeles";
+
+  it("computeRescheduledReminderAt preserves wall-clock time on today when still in the future", () => {
+    const now = fromWallClock(
+      { year: 2026, month: 6, day: 15, hour: 9, minute: 15, second: 0, millisecond: 0 },
+      zone
+    );
+    const original = fromWallClock(
+      { year: 2026, month: 6, day: 12, hour: 16, minute: 45, second: 0, millisecond: 0 },
+      zone
+    );
+    const rescheduled = computeRescheduledReminderAt(original, "today", now, zone);
+    expect(toWallClock(rescheduled, zone)).toMatchObject({
+      year: 2026,
+      month: 6,
+      day: 15,
+      hour: 16,
+      minute: 45,
+    });
+  });
+
+  it("computeRescheduledReminderAt bumps to next top-of-the-hour today when preserved time already passed", () => {
+    const now = fromWallClock(
+      { year: 2026, month: 6, day: 15, hour: 14, minute: 20, second: 0, millisecond: 0 },
+      zone
+    );
+    const original = fromWallClock(
+      { year: 2026, month: 6, day: 10, hour: 9, minute: 30, second: 0, millisecond: 0 },
+      zone
+    );
+    const rescheduled = computeRescheduledReminderAt(original, "today", now, zone);
+    expect(toWallClock(rescheduled, zone)).toMatchObject({
+      year: 2026,
+      month: 6,
+      day: 15,
+      hour: 15,
+      minute: 0,
+    });
+  });
+
+  it("computeRescheduledReminderAt caps at 23:59 during the 23:xx hour and falls back to +15m after 23:59", () => {
+    const original = fromWallClock(
+      { year: 2026, month: 6, day: 10, hour: 9, minute: 0, second: 0, millisecond: 0 },
+      zone
+    );
+
+    const now2310 = fromWallClock(
+      { year: 2026, month: 6, day: 15, hour: 23, minute: 10, second: 0, millisecond: 0 },
+      zone
+    );
+    const capped = computeRescheduledReminderAt(original, "today", now2310, zone);
+    expect(toWallClock(capped, zone)).toMatchObject({
+      year: 2026,
+      month: 6,
+      day: 15,
+      hour: 23,
+      minute: 59,
+    });
+
+    const now2359 = fromWallClock(
+      { year: 2026, month: 6, day: 15, hour: 23, minute: 59, second: 30, millisecond: 0 },
+      zone
+    );
+    const fallback = computeRescheduledReminderAt(original, "today", now2359, zone);
+    expect(fallback).toBe(now2359 + 15 * 60 * 1000);
+  });
+
+  it("computeRescheduledReminderAt preserves original hour and minute on tomorrow across DST", () => {
+    // 2026-03-07 -> 2026-03-08 (US spring-forward)
+    const now = fromWallClock(
+      { year: 2026, month: 3, day: 7, hour: 20, minute: 0, second: 0, millisecond: 0 },
+      zone
+    );
+    const original = fromWallClock(
+      { year: 2026, month: 3, day: 5, hour: 9, minute: 30, second: 0, millisecond: 0 },
+      zone
+    );
+    const rescheduled = computeRescheduledReminderAt(original, "tomorrow", now, zone);
+    expect(toWallClock(rescheduled, zone)).toMatchObject({
+      year: 2026,
+      month: 3,
+      day: 8,
+      hour: 9,
+      minute: 30,
+    });
+  });
+
+  it("getEditableOverdueTasks enforces strict < startOfToday boundary and excludes completed, unscheduled, and read-only tasks", () => {
+    const now = fromWallClock(
+      { year: 2026, month: 6, day: 15, hour: 12, minute: 0, second: 0, millisecond: 0 },
+      zone
+    );
+    const bounds = getSmartViewBounds(now, zone);
+
+    const tasks: SmartViewTask[] = [
+      makeTask("overdue-editable", { reminderAt: bounds.startOfToday - 1, canEdit: true }),
+      makeTask("overdue-implicit-edit", { reminderAt: bounds.startOfToday - 60_000 }),
+      makeTask("overdue-readonly", { reminderAt: bounds.startOfToday - 1, canEdit: false }),
+      makeTask("overdue-completed", { completed: true, reminderAt: bounds.startOfToday - 1 }),
+      makeTask("no-reminder", { reminderAt: null }),
+      makeTask("today-start", { reminderAt: bounds.startOfToday }),
+      makeTask("today-earlier", { reminderAt: now - 1000 }),
+    ];
+
+    expect(getEditableOverdueTasks(tasks, now, zone).map((t) => t.id)).toEqual([
+      "overdue-editable",
+      "overdue-implicit-edit",
+    ]);
+  });
+
+  it("isReminderTimePassedToday returns true only for incomplete tasks due earlier today", () => {
+    const now = fromWallClock(
+      { year: 2026, month: 6, day: 15, hour: 12, minute: 0, second: 0, millisecond: 0 },
+      zone
+    );
+    const bounds = getSmartViewBounds(now, zone);
+
+    expect(
+      isReminderTimePassedToday(
+        { completed: false, reminderAt: bounds.startOfToday },
+        now,
+        zone,
+        bounds
+      )
+    ).toBe(true);
+    expect(
+      isReminderTimePassedToday(
+        { completed: false, reminderAt: now - 1 },
+        now,
+        zone,
+        bounds
+      )
+    ).toBe(true);
+    expect(
+      isReminderTimePassedToday(
+        { completed: false, reminderAt: now },
+        now,
+        zone,
+        bounds
+      )
+    ).toBe(false);
+    expect(
+      isReminderTimePassedToday(
+        { completed: false, reminderAt: bounds.startOfToday - 1 },
+        now,
+        zone,
+        bounds
+      )
+    ).toBe(false);
+    expect(
+      isReminderTimePassedToday(
+        { completed: true, reminderAt: now - 60_000 },
+        now,
+        zone,
+        bounds
+      )
+    ).toBe(false);
+    expect(
+      isReminderTimePassedToday({ completed: false, reminderAt: null }, now, zone, bounds)
+    ).toBe(false);
   });
 });

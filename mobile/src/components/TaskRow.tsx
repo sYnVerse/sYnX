@@ -14,6 +14,8 @@ import {
   UNSAVED_EDIT_BADGE_LABEL,
   formatElapsedTimerLabel,
   formatRecurrenceLabel,
+  getSmartViewBounds,
+  isReminderTimePassedToday,
   resolvePriorityFromVerticalOffset,
   type PriorityLevel,
   type TodoItem,
@@ -49,6 +51,7 @@ export interface TaskRowProps {
   onToggleCompleted: (item: TodoItem) => void;
   onToggleStart?: (item: TodoItem, at: number) => void;
   now?: number;
+  timeZone?: string;
   onEdit: (item: TodoItem) => void;
   onOpenSubtasks: (item: TodoItem) => void;
   hasUnsavedDraft?: boolean;
@@ -77,6 +80,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onToggleCompleted,
   onToggleStart,
   now,
+  timeZone,
   onEdit,
   onOpenSubtasks,
   hasUnsavedDraft = false,
@@ -139,6 +143,38 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       : item.priority || "none"
   ) as PriorityLevel;
   const hasPriorityStripe = prio !== "none";
+  const reminderTimingState = (() => {
+    if (item.completed || !item.reminderAt || now == null) {
+      return "default" as const;
+    }
+    const bounds = getSmartViewBounds(now, timeZone);
+    if (item.reminderAt < bounds.startOfToday) {
+      return "overdue" as const;
+    }
+    if (
+      isReminderTimePassedToday(
+        { completed: item.completed, reminderAt: item.reminderAt },
+        now,
+        timeZone,
+        bounds
+      )
+    ) {
+      return "passed_today" as const;
+    }
+    return "default" as const;
+  })();
+  const reminderPillBg =
+    reminderTimingState === "overdue"
+      ? `${theme.danger}22`
+      : reminderTimingState === "passed_today"
+      ? "rgba(245, 158, 11, 0.16)"
+      : theme.accentLight;
+  const reminderPillColor =
+    reminderTimingState === "overdue"
+      ? theme.danger
+      : reminderTimingState === "passed_today"
+      ? (theme.warning ?? "#F59E0B")
+      : theme.accent;
 
   return (
     <Animated.View
@@ -230,9 +266,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           ) : null}
 
           {item.reminderAt ? (
-            <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-              <Bell size={11} color={theme.accent} />
-              <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+            <View style={[styles.pillBadge, { backgroundColor: reminderPillBg }]}>
+              <Bell size={11} color={reminderPillColor} />
+              <Text style={[styles.pillBadgeText, { color: reminderPillColor }]}>
                 {formatReminderPillLabel(item.reminderAt)}
               </Text>
             </View>

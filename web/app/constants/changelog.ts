@@ -28,6 +28,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "NEW",
         text: "Added global keyboard shortcuts (/, n/c, j/k, ?, Esc) and the Keyboard Shortcuts cheat sheet across list and calendar views.",
       },
+      {
+        type: "IMPR",
+        text: "Added one-tap overdue task rescheduling to Today or Tomorrow from Overdue Smart View and list headers, plus amber highlighting for missed reminder times earlier today.",
+      },
     ],
   },
   {

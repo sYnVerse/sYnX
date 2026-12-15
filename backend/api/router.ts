@@ -27,6 +27,7 @@ import * as syncWs from "./v1/sync.ws";
 import * as todos from "./v1/todos";
 import * as todosClearCompleted from "./v1/todos.clear-completed";
 import * as todosReorder from "./v1/todos.reorder";
+import * as todosRescheduleOverdue from "./v1/todos.reschedule-overdue";
 import * as todoById from "./v1/todos.$id";
 import * as todoCompleted from "./v1/todos.$id.completed";
 import * as todoCompletions from "./v1/todos.$id.completions";
@@ -120,6 +121,7 @@ const API_ROUTES: RegisteredApiRoute[] = [
 
   staticRoute("/api/v1/todos/clear-completed", todosClearCompleted),
   staticRoute("/api/v1/todos/reorder", todosReorder),
+  staticRoute("/api/v1/todos/reschedule-overdue", todosRescheduleOverdue),
   staticRoute("/api/v1/todos", todos),
   idRoute("/api/v1/todos/:id/completed", todoCompleted),
   idRoute("/api/v1/todos/:id/completions", todoCompletions),

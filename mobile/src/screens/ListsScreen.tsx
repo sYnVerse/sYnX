@@ -301,11 +301,15 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     sourceTodos: smartViewSourceTodos,
     isLoading: allTodosLoading,
     refetchAllTodos,
+    nowMs: smartViewNowMs,
+    timeZone: smartViewTimeZone,
     counts: smartViewCounts,
     groups: smartViewGroups,
     toggleComplete: toggleSmartComplete,
     toggleTimer: toggleSmartTimer,
     saveEditedTask: saveSmartEditedTask,
+    rescheduleOverdue: rescheduleSmartOverdue,
+    isReschedulingOverdue,
   } = useSmartViews({ fallbackLists: lists });
 
   const searchableTodos: GlobalSearchTodo[] = useMemo(
@@ -679,6 +683,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             kind={activeSmartView}
             tasks={smartViewGroups[activeSmartView]}
             isLoading={allTodosLoading}
+            nowMs={smartViewNowMs}
+            timeZone={smartViewTimeZone}
             onBack={() => setSmartView(null)}
             onSelectList={(listId) => {
               setSmartView(null);
@@ -687,6 +693,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             onToggleComplete={(task) => void toggleSmartComplete(task)}
             onEditTask={(task) => setEditingSmartTask(task)}
             onToggleTimer={(task) => void toggleSmartTimer(task)}
+            onRescheduleOverdue={(target) => void rescheduleSmartOverdue(target)}
+            isReschedulingOverdue={isReschedulingOverdue}
           />
           <TaskModal
             visible={!!editingSmartTask}
