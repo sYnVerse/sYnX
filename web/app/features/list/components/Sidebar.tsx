@@ -39,6 +39,8 @@ interface SidebarProps {
   activeSmartView?: SmartViewKind | null;
   onSelectSmartView?: (kind: SmartViewKind | null) => void;
   smartViewCounts?: Record<SmartViewKind, number>;
+  activeTimeInsights?: boolean;
+  onSelectTimeInsights?: (active: boolean) => void;
 }
 
 export function Sidebar({
@@ -68,6 +70,8 @@ export function Sidebar({
   activeSmartView = null,
   onSelectSmartView,
   smartViewCounts,
+  activeTimeInsights = false,
+  onSelectTimeInsights,
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
@@ -416,6 +420,26 @@ export function Sidebar({
                         </button>
                       );
                     })}
+                    {onSelectTimeInsights && (
+                      <button
+                        type="button"
+                        data-testid="sidebar-time-insights"
+                        onClick={() => {
+                          onSelectTimeInsights(!activeTimeInsights);
+                          setIsSidebarOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          activeTimeInsights
+                            ? "bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30"
+                            : "text-slate-300 hover:bg-white/[0.04] border border-transparent"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <span className="text-xs leading-none">📊</span>
+                          <span>Insights</span>
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}

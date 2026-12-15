@@ -13,9 +13,11 @@ import {
   canMoveTaskInDirection,
   clearArchivePromptDismissed,
   describeDeleteTarget,
+  formatCompletionDurationLabel,
   formatRescheduledToast,
   getCategoryTagEmoji,
   hasNonExpiredRecoveredDraftForTodo,
+  isForgottenTimer,
   isListCompleted,
   isPresetCategory,
   getLocalTimeZone,
@@ -31,6 +33,7 @@ import {
   type PendingDeleteRequest,
   type SmartViewKind,
   type SmartViewTask,
+  type TimeStatsResponse,
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
@@ -71,6 +74,8 @@ import { WhatsNewModal } from "./components/WhatsNewModal";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { GlobalSearchModal } from "./components/GlobalSearchModal";
 import { SmartViewPanel } from "./components/SmartViewPanel";
+import { StickyActiveTimerBar } from "./components/StickyActiveTimerBar";
+import { TimeInsightsPanel } from "./components/TimeInsightsPanel";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
 import { GuestImportModal } from "./components/GuestImportModal";
@@ -194,6 +199,15 @@ export default function TodoPage({
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
+  const [activeTimeInsights, setActiveTimeInsights] = useState(false);
+  const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
+  const [forgottenTimerPrompt, setForgottenTimerPrompt] = useState<{
+    completionId: string;
+    taskText: string;
+    elapsedSeconds: number;
+    estimatedMinutes: number | null;
+  } | null>(null);
+  const [forgottenTimerSaving, setForgottenTimerSaving] = useState(false);
   const [editingSmartViewTodo, setEditingSmartViewTodo] = useState<SmartViewTask | null>(null);
   const [serverSmartViewTodos, setServerSmartViewTodos] = useState<SmartViewTask[]>([]);
   const [smartViewLoading, setSmartViewLoading] = useState(false);
@@ -203,6 +217,9 @@ export default function TodoPage({
     setPrevSmartListId(effectiveActiveListId);
     if (activeSmartView !== null) {
       setActiveSmartView(null);
+    }
+    if (activeTimeInsights) {
+      setActiveTimeInsights(false);
     }
   }
   const listNameInputRef = useRef<HTMLInputElement>(null);
@@ -707,6 +724,21 @@ export default function TodoPage({
         showToast("Couldn't update task");
         return;
       }
+      const data = (await res.json().catch(() => null)) as {
+        completion?: CompletionSummary | null;
+      } | null;
+      if (
+        !task.completed &&
+        data?.completion?.durationSeconds != null &&
+        isForgottenTimer(data.completion.durationSeconds, task.durationMinutes)
+      ) {
+        setForgottenTimerPrompt({
+          completionId: data.completion.id,
+          taskText: task.text,
+          elapsedSeconds: data.completion.durationSeconds,
+          estimatedMinutes: task.durationMinutes ?? null,
+        });
+      }
       setSmartViewRefreshSeq((s) => s + 1);
       revalidator.revalidate();
     } catch {
@@ -858,6 +890,40 @@ export default function TodoPage({
     },
   });
 
+  const handleAdjustForgottenDuration = useCallback(
+    async (durationMinutes: number | null) => {
+      if (!forgottenTimerPrompt || forgottenTimerSaving) return;
+      setForgottenTimerSaving(true);
+      try {
+        const res = await fetch(
+          `/api/v1/completions/${encodeURIComponent(forgottenTimerPrompt.completionId)}/duration`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ durationMinutes }),
+          }
+        );
+        if (!res.ok) {
+          showToast("Couldn't update logged duration");
+          return;
+        }
+        setForgottenTimerPrompt(null);
+        setSmartViewRefreshSeq((s) => s + 1);
+        revalidator.revalidate();
+        showToast(
+          durationMinutes === null
+            ? "Cleared logged duration"
+            : `Updated logged duration to ${durationMinutes}m`
+        );
+      } catch {
+        showToast("Couldn't update logged duration");
+      } finally {
+        setForgottenTimerSaving(false);
+      }
+    },
+    [forgottenTimerPrompt, forgottenTimerSaving, revalidator, showToast]
+  );
+
   const submitCompletionAction = completionActionFetcher.submit;
   const handleTaskCompletedFeedback = useCallback(
     ({
@@ -869,6 +935,19 @@ export default function TodoPage({
       rescheduled: boolean;
       completion?: CompletionSummary | null;
     }) => {
+      if (
+        isLoggedIn &&
+        completion &&
+        completion.durationSeconds != null &&
+        isForgottenTimer(completion.durationSeconds, todo.durationMinutes)
+      ) {
+        setForgottenTimerPrompt({
+          completionId: completion.id,
+          taskText: todo.text,
+          elapsedSeconds: completion.durationSeconds,
+          estimatedMinutes: todo.durationMinutes ?? null,
+        });
+      }
       const actions: WebToastAction[] = [];
       const needsQuickPick = Boolean(
         isLoggedIn && completion && completion.durationSeconds === null
@@ -1007,10 +1086,26 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
-  const hasRunningTimer =
-    optimisticTodos.some((t) => t.startedAt != null && !t.completed) ||
-    smartViewSourceTodos.some((t) => t.startedAt != null && !t.completed);
-  const timerTickIntervalMs = activeSmartView ? 1_000 : 60_000;
+  const runningTimers = useMemo(() => {
+    const byId = new Map<string, SmartViewTask>();
+    const listNameById = new Map(lists.map((l) => [l.id, l.name]));
+    for (const t of smartViewSourceTodos) {
+      if (t.startedAt != null && !t.completed) {
+        byId.set(t.id, t);
+      }
+    }
+    for (const t of optimisticTodos) {
+      if (t.startedAt != null && !t.completed && !byId.has(t.id)) {
+        byId.set(t.id, {
+          ...t,
+          listName: listNameById.get(t.listId) ?? "",
+        });
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  }, [lists, optimisticTodos, smartViewSourceTodos]);
+  const hasRunningTimer = runningTimers.length > 0;
+  const timerTickIntervalMs = 1_000;
   useEffect(() => {
     if (!hasRunningTimer) return;
     let timerId: number;
@@ -1028,6 +1123,27 @@ export default function TodoPage({
       window.clearTimeout(timerId);
     };
   }, [hasRunningTimer, timerTickIntervalMs]);
+
+  useEffect(() => {
+    if (!isLoggedIn || activeSmartView !== "today") return;
+    const controller = new AbortController();
+    let cancelled = false;
+    const tz = getLocalTimeZone();
+    const params = new URLSearchParams({ range: "7d" });
+    if (tz) params.set("tz", tz);
+    fetch(`/api/v1/stats/time?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
+      .then((data) => {
+        if (cancelled || !data?.dailySeries?.length) return;
+        const last = data.dailySeries[data.dailySeries.length - 1];
+        setLoggedTodaySeconds(last?.totalSeconds ?? 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isLoggedIn, activeSmartView, smartViewRefreshSeq]);
 
   // Surface server-side rejections (too long, list full, rate limited) and pending-approval notices.
   useFetcherToast(createFetcher, showToast);
@@ -1421,9 +1537,15 @@ export default function TodoPage({
             if (kind && isLoggedIn && serverSmartViewTodos.length === 0) {
               setSmartViewLoading(true);
             }
+            setActiveTimeInsights(false);
             setActiveSmartView(kind);
           }}
           smartViewCounts={smartViewCounts}
+          activeTimeInsights={activeTimeInsights}
+          onSelectTimeInsights={(active) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(active);
+          }}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -1692,12 +1814,25 @@ export default function TodoPage({
             </div>
           )}
 
-          {activeSmartView ? (
+          {activeTimeInsights ? (
+            <TimeInsightsPanel
+              isLoggedIn={isLoggedIn}
+              lists={lists.map((l) => ({ id: l.id, name: l.name }))}
+              onBack={() => setActiveTimeInsights(false)}
+              onExportCsv={handleExportCompletionsCsv}
+              onJumpToList={(targetId) => {
+                setActiveTimeInsights(false);
+                navigate(href("/:id", { id: targetId }));
+              }}
+              refreshSignal={smartViewRefreshSeq}
+            />
+          ) : activeSmartView ? (
             <SmartViewPanel
               kind={activeSmartView}
               tasks={smartViewGroups[activeSmartView]}
               isLoading={smartViewLoading}
               timerNow={timerNow || undefined}
+              loggedTodaySeconds={loggedTodaySeconds}
               onBack={() => setActiveSmartView(null)}
               onJumpToList={(targetId) => {
                 setActiveSmartView(null);
@@ -1965,12 +2100,89 @@ export default function TodoPage({
             setIsProfileOpen(false);
             setShowKeyboardShortcuts(true);
           }}
+          onOpenTimeInsights={() => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(true);
+          }}
         />
 
         <KeyboardShortcutsModal
           open={showKeyboardShortcuts}
           onClose={() => setShowKeyboardShortcuts(false)}
         />
+
+        <StickyActiveTimerBar
+          runningTimers={runningTimers as Array<SmartViewTask & { startedAt: number }>}
+          nowMs={timerNow}
+          onComplete={(task) => void handleSmartViewToggleComplete(task)}
+          onStop={(task) => void handleSmartViewToggleTimer(task, Date.now())}
+          onOpenTask={(task) => setEditingSmartViewTodo(task)}
+        />
+
+        {forgottenTimerPrompt && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            data-testid="forgotten-timer-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forgotten-timer-title"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/[0.12] shadow-2xl p-5 space-y-4">
+              <div>
+                <h3 id="forgotten-timer-title" className="text-base font-bold text-white">
+                  Timer ran for {formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)}
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Adjust logged time for{" "}
+                  <strong className="text-slate-200">{forgottenTimerPrompt.taskText}</strong>{" "}
+                  if you left the timer running.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={forgottenTimerSaving}
+                  onClick={() => setForgottenTimerPrompt(null)}
+                  className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 cursor-pointer"
+                >
+                  Keep actual ({formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)})
+                </button>
+                {forgottenTimerPrompt.estimatedMinutes != null &&
+                  forgottenTimerPrompt.estimatedMinutes > 0 && (
+                    <button
+                      type="button"
+                      disabled={forgottenTimerSaving}
+                      onClick={() =>
+                        void handleAdjustForgottenDuration(forgottenTimerPrompt.estimatedMinutes)
+                      }
+                      className="text-xs font-semibold px-3 py-2 rounded-xl bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30 cursor-pointer"
+                    >
+                      Use estimate ({forgottenTimerPrompt.estimatedMinutes}m)
+                    </button>
+                  )}
+                {QUICK_PICK_DURATION_MINUTES.map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    disabled={forgottenTimerSaving}
+                    onClick={() => void handleAdjustForgottenDuration(mins)}
+                    className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-slate-200 cursor-pointer"
+                  >
+                    {mins === 60 ? "1h" : `${mins}m`}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={forgottenTimerSaving}
+                  onClick={() => void handleAdjustForgottenDuration(null)}
+                  className="text-xs font-semibold px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 cursor-pointer"
+                >
+                  Clear duration
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <GlobalSearchModal
           open={showGlobalSearch}
