@@ -13,6 +13,8 @@ import {
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { broadcastListUpdate } from "@synx/backend/services/list-sync-broadcast.server";
+import { getListAccess } from "@synx/backend/services/api-helpers.server";
+import { isListArchivedForUser } from "@synx/backend/services/list-archives.server";
 
 const VALID_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 
@@ -418,12 +420,21 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
 
+  const rawTargetListId = formData.get("targetListId");
+  const targetListId =
+    typeof rawTargetListId === "string" &&
+    rawTargetListId.trim() !== "" &&
+    rawTargetListId.trim() !== activeListId
+      ? rawTargetListId.trim()
+      : null;
+
   const existing = await db
     .prepare(
-      "SELECT text, priority, reminder_at, reminder_user_id, recurrence, duration_minutes, version FROM todos WHERE id = ? AND list_id = ?"
+      "SELECT parent_id, text, priority, reminder_at, reminder_user_id, recurrence, duration_minutes, version FROM todos WHERE id = ? AND list_id = ?"
     )
     .bind(id, activeListId)
     .first<{
+      parent_id: string | null;
       text: string;
       priority: string | null;
       reminder_at: number | null;
@@ -435,6 +446,33 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
 
   if (!existing) {
     return Response.json({ error: "Task not found", code: "not_found" }, { status: 404 });
+  }
+
+  if (targetListId && existing.parent_id != null) {
+    return Response.json(
+      { error: "Subtasks cannot be moved independently" },
+      { status: 400 }
+    );
+  }
+
+  let destAccess: Awaited<ReturnType<typeof getListAccess>> | null = null;
+  if (targetListId) {
+    destAccess = await getListAccess(db, targetListId, userId);
+    if (!destAccess.list) {
+      return Response.json({ error: "Destination list not found" }, { status: 404 });
+    }
+    if (!destAccess.canEdit) {
+      return Response.json(
+        { error: "Edit permission denied for destination list" },
+        { status: 403 }
+      );
+    }
+    if ((await isListArchivedForUser(db, userId, targetListId)) != null) {
+      return Response.json(
+        { error: "Cannot move tasks to an archived list" },
+        { status: 400 }
+      );
+    }
   }
 
   const textChanged = text !== undefined && text !== existing.text.trim();
@@ -473,6 +511,9 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
         baseFields: concurrency.baseFields,
       }
     );
+    if (targetListId) {
+      todo = await todoManager.moveToList(id, targetListId);
+    }
   } catch (err) {
     const mapped = mapConcurrencyError(err);
     if (mapped) return mapped;
@@ -513,6 +554,46 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
         shareMode: activeShareMode,
         summary: summaryParts.join(", "),
       });
+    }
+
+    if (targetListId && destAccess?.list) {
+      const sourceRow = await db
+        .prepare("SELECT name FROM lists WHERE id = ?")
+        .bind(activeListId)
+        .first<{ name: string }>();
+      const sourceName = sourceRow?.name ?? "another list";
+      scheduleActivityLog({
+        listId: activeListId,
+        taskId: id,
+        action: "task_edited",
+        actorId: userId,
+        isOwner: hasOwnership,
+        shareMode: activeShareMode,
+        summary: `Moved to "${destAccess.list.name}"`,
+      });
+      scheduleActivityLog({
+        listId: targetListId,
+        taskId: id,
+        action: "task_edited",
+        actorId: userId,
+        isOwner: destAccess.isOwner,
+        shareMode: destAccess.list.share_mode,
+        summary: `Moved from "${sourceName}"`,
+      });
+      broadcastListUpdate(
+        waitUntil ? { waitUntil } : undefined,
+        env,
+        {
+          listId: targetListId,
+          ownerId: destAccess.list.owner_id,
+          shareMode: destAccess.list.share_mode,
+          actorClientId,
+          actorDeviceId,
+          reason: "task_edited",
+          pushUrgency:
+            existing.reminder_at != null || reminderChanged ? "high" : "normal",
+        }
+      );
     }
 
     const reminderAffected =

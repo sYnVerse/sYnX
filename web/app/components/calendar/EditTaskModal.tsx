@@ -28,6 +28,7 @@ import {
   formatElapsedTimerLabel,
   formatRecurrenceLabel,
   formatTaskCompletionStatsLine,
+  getEstimateCalibrationSuggestion,
   getFieldDisplayLabel,
   isCustomRecurrence,
   normalizeCustomRecurrence,
@@ -60,6 +61,7 @@ export interface EditTaskModalProps {
   onBatchSave?: (input: EditTaskBatchSaveInput) => void;
   recoveredDraft?: RecoveredTaskDraft | null;
   onDiscardDraft?: () => void;
+  availableLists?: Array<{ id: string; name: string }>;
 }
 
 const RECURRENCE_OPTIONS = RECURRENCE_PRESETS;
@@ -174,6 +176,7 @@ export function EditTaskModal({
   onBatchSave,
   recoveredDraft,
   onDiscardDraft,
+  availableLists,
 }: EditTaskModalProps) {
   const deleteFetcher = useFetcher({ key: EDIT_TASK_FETCHER_KEYS.delete });
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } =
@@ -325,7 +328,15 @@ export function EditTaskModal({
   const [durationMinutes, setDurationMinutes] = useState<number | null>(
     initialSnapshot.durationMinutes
   );
+  const calibrationSuggestion = isRecurring
+    ? getEstimateCalibrationSuggestion({
+        timedCount: completionStats?.timedCount ?? 0,
+        avgSeconds: completionStats?.averageSeconds ?? null,
+        estimatedMinutes: durationMinutes,
+      })
+    : null;
   const [dateTime, setDateTime] = useState(initialSnapshot.dateTime);
+  const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
   >({});
@@ -352,6 +363,7 @@ export function EditTaskModal({
     setCustomRecurrenceUnit(nextSnap.customRecurrenceUnit);
     setDurationMinutes(nextSnap.durationMinutes);
     setDateTime(nextSnap.dateTime);
+    setTargetListId(todo.listId);
     setConflictChoices({});
   }
 
@@ -363,7 +375,9 @@ export function EditTaskModal({
     canSetReminders &&
     (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
     !normalizeCustomRecurrence(parsedCustomRecurrenceNum, customRecurrenceUnit);
+  const listChanged = !isSubtask && canEdit && targetListId !== todo.listId;
   const isDirty =
+    listChanged ||
     text.trim() !== openSaveBaseValues.text.trim() ||
     priority !== openSaveBaseValues.priority ||
     durationMinutes !== openSaveBaseValues.durationMinutes ||
@@ -573,12 +587,14 @@ export function EditTaskModal({
         dirtyFields,
         changes,
         baseFields,
+        targetListId: listChanged ? targetListId : undefined,
         fromDraftSavedAt: openDraftSavedAt,
       });
-    } else if (dirtyFields.length > 0 && !isLoggedIn) {
+    } else if ((dirtyFields.length > 0 || listChanged) && !isLoggedIn) {
       onGuestAction("updateTodo", {
         id: todo.id,
         listId: todo.listId,
+        ...(listChanged ? { targetListId } : {}),
         ...changes,
       });
     }
@@ -736,6 +752,34 @@ export function EditTaskModal({
             </div>
             {renderConflictControls("priority")}
           </div>
+
+          {!isSubtask && canEdit && availableLists && availableLists.length > 1 && (
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="edit-task-move-list"
+                className="text-[10px] font-bold text-slate-500 uppercase tracking-wider"
+              >
+                Move to list
+              </label>
+              <select
+                id="edit-task-move-list"
+                data-testid="edit-task-move-list"
+                value={targetListId}
+                onChange={(e) => setTargetListId(e.target.value)}
+                className="rounded-lg bg-slate-950 border border-white/[0.08] text-slate-200 text-xs px-3 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 cursor-pointer"
+              >
+                {availableLists.map((list) => (
+                  <option
+                    key={list.id}
+                    value={list.id}
+                    className="bg-slate-900 text-slate-100"
+                  >
+                    {list.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div
             data-testid={
@@ -1052,9 +1096,19 @@ export function EditTaskModal({
               {statsLine && (
                 <div
                   data-testid="edit-modal-completion-stats"
-                  className="text-xs text-slate-300 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2"
+                  className="text-xs text-slate-300 rounded-xl bg-white/[0.02] border border-white/[0.06] px-3.5 py-2 space-y-1.5"
                 >
-                  📊 {statsLine}
+                  <div>📊 {statsLine}</div>
+                  {canEdit && calibrationSuggestion !== null && (
+                    <button
+                      type="button"
+                      data-testid="estimate-calibration-chip"
+                      onClick={() => setDurationMinutes(calibrationSuggestion)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-themeAccentText bg-themeAccentBg/60 hover:bg-themeAccentBg border border-themeAccentRing/30 rounded-lg px-2.5 py-1 transition-colors cursor-pointer"
+                    >
+                      Usually takes ~{calibrationSuggestion}m — update estimate?
+                    </button>
+                  )}
                 </div>
               )}
             </div>

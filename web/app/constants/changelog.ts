@@ -1,8 +1,39 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.1.1";
+export const WEB_VERSION = "v7.2.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.2.0",
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added Time Tracking & Focus Insights dashboard (daily focus chart, list breakdown, estimate accuracy, streaks, and CSV export) plus a persistent sticky active timer bar with live tab-title timer, estimate calibration coaching, and forgotten-timer adjustment.",
+      },
+      {
+        type: "NEW",
+        text: "Added Smart Views (Today, Overdue, and Upcoming) in the sidebar aggregating tasks across all lists (including Guest Mode) with source-list badges, timers, and inline editing.",
+      },
+      {
+        type: "NEW",
+        text: "Added global cross-list search and a Cmd/Ctrl+K quick switcher to jump to any list or task or quick-add directly.",
+      },
+      {
+        type: "NEW",
+        text: "You can now move tasks between lists from the Edit Task dialog, preserving subtasks, reminders, recurrence, and completion history.",
+      },
+      {
+        type: "NEW",
+        text: "Added global keyboard shortcuts (/, n/c, j/k, ?, Esc) and the Keyboard Shortcuts cheat sheet across list and calendar views.",
+      },
+      {
+        type: "IMPR",
+        text: "Added one-tap overdue task rescheduling to Today or Tomorrow from Overdue Smart View and list headers, plus amber highlighting for missed reminder times earlier today.",
+      },
+    ],
+  },
   {
     version: "v7.1.1",
     date: "2026-12-13",

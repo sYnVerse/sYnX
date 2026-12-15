@@ -1,0 +1,87 @@
+import { test, expect } from "@playwright/test";
+import { addTask, suppressWhatsNew, waitForHydration } from "./helpers";
+
+test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressWhatsNew(page);
+  });
+
+  test("covers keyboard shortcuts (#398), cross-list move (#396), Cmd/Ctrl+K (#395), Smart Views (#394), and Insights + Sticky Timer (#393)", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+
+    // 1. #398 Global keyboard shortcuts: ? opens cheat sheet, Escape closes, n focuses quick-add, / focuses search
+    await page.locator("body").press("?");
+    await expect(page.getByRole("heading", { name: "Keyboard Shortcuts" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Keyboard Shortcuts" })).not.toBeVisible();
+
+    await page.locator("body").press("n");
+    const quickAddInput = page.getByPlaceholder("What needs to be done?");
+    await expect(quickAddInput).toBeFocused();
+    await quickAddInput.blur();
+
+    await page.locator("body").press("/");
+    await expect(page.getByPlaceholder("Search tasks...")).toBeFocused();
+    await page.keyboard.press("Escape");
+
+    // 2. Create a second guest list and add a task to the first list
+    await page.getByRole("button", { name: "Create New List" }).click();
+    await page.locator("#create-list-name").fill("Target List");
+    await page.getByRole("button", { name: "Create List", exact: true }).click();
+    await expect(page.locator("aside").getByText("Target List")).toBeVisible();
+
+    // Switch back to the default list and add a task
+    await page.locator("aside nav").getByText("My Tasks").first().click();
+    await addTask(page, "Portable Task");
+
+    // 3. #396 Move task between two guest lists via task edit modal
+    const taskRow = page.locator("li", { hasText: "Portable Task" });
+    await taskRow.locator('[data-testid="task-title"]').click();
+    await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
+    const listSelect = page.getByTestId("edit-task-move-list");
+    await listSelect.selectOption({ label: "Target List" });
+    await page.getByRole("button", { name: "Save Changes" }).click();
+    await expect(page.getByRole("heading", { name: "Edit Task" })).not.toBeVisible();
+    await expect(page.locator("li", { hasText: "Portable Task" })).not.toBeVisible();
+
+    // 4. #395 Cmd/Ctrl+K quick switcher finds tasks across lists and jumps to them
+    const modKey = process.platform === "darwin" ? "Meta" : "Control";
+    await page.keyboard.press(`${modKey}+k`);
+    const searchDialog = page.getByRole("dialog");
+    const quickInput = searchDialog.getByPlaceholder(/search tasks across lists/i);
+    await expect(quickInput).toBeVisible();
+    await quickInput.fill("Portable Task");
+    await searchDialog.getByRole("button", { name: /Portable Task/i }).first().click();
+    await expect(page.locator("li", { hasText: "Portable Task" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Edit Task" })).not.toBeVisible();
+
+    // 5. #394 Smart Views in Sidebar
+    await expect(page.getByTestId("sidebar-smart-view-today")).toBeVisible();
+    await expect(page.getByTestId("sidebar-smart-view-overdue")).toBeVisible();
+    await expect(page.getByTestId("sidebar-smart-view-upcoming")).toBeVisible();
+    await page.getByTestId("sidebar-smart-view-today").click();
+    await expect(page.getByTestId("smart-view-panel-today")).toBeVisible();
+
+    // 6. #393 Sidebar Insights opens TimeInsightsPanel (Guest Mode prompt) + StickyActiveTimerBar
+    await page.getByTestId("sidebar-time-insights").click();
+    await expect(page.getByTestId("time-insights-panel")).toBeVisible();
+    await expect(page.getByText("Sign in to unlock Time Insights")).toBeVisible();
+    await page.getByTestId("time-insights-back").click();
+
+    const movedTaskRow = page.locator("li", { hasText: "Portable Task" });
+    await movedTaskRow.hover();
+    await movedTaskRow.locator('[data-testid="task-timer-start"]').click();
+    const stickyBar = page.getByTestId("sticky-active-timer-bar");
+    await expect(stickyBar).toBeVisible();
+    await expect(stickyBar).toContainText("Portable Task");
+    await expect(page.getByTestId("sticky-timer-stop")).toBeVisible();
+    await expect(page.getByTestId("sticky-timer-complete")).toBeVisible();
+    await page.getByTestId("sticky-timer-stop").click();
+    await expect(stickyBar).not.toBeVisible();
+  });
+});

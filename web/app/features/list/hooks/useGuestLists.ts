@@ -11,7 +11,11 @@ import {
   applySetCompletedLocal,
   applySetCompletedWithSubtasksLocal,
   applyStartTodoLocal,
+  computeRescheduledReminderAt,
+  getLocalTimeZone,
+  getSmartViewBounds,
   normalizeRecurrence,
+  type OverdueRescheduleTarget,
 } from "@synx/shared";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import type { GuestActionPayload } from "~/guest-context";
@@ -272,28 +276,58 @@ export function useGuestLists({
         const nextRecurrence = hasRecurrence
           ? (normalizeRecurrence(payload.recurrence || "none") ?? "none")
           : undefined;
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) => {
-              if (t.id !== payload.id) return t;
-              return {
-                ...t,
-                ...(hasText ? { text: payload.text!.trim() } : {}),
-                ...(hasPriority ? { priority: payload.priority || "none" } : {}),
-                ...(hasReminder
-                  ? {
-                      reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
-                      reminderSent: payload.reminderAt ? false : undefined,
-                    }
-                  : {}),
-                ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
-                ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
-              };
-            }),
-          };
+        const nextTargetListId =
+          payload.targetListId && payload.targetListId !== targetListId
+            ? payload.targetListId
+            : null;
+        const destinationExists = nextTargetListId
+          ? prevLists.some((l) => l.id === nextTargetListId)
+          : false;
+
+        const applyTodoUpdates = (t: GuestList["todos"][number]) => ({
+          ...t,
+          ...(hasText ? { text: payload.text!.trim() } : {}),
+          ...(hasPriority ? { priority: payload.priority || "none" } : {}),
+          ...(hasReminder
+            ? {
+                reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
+                reminderSent: payload.reminderAt ? false : undefined,
+              }
+            : {}),
+          ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
+          ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
         });
+
+        const sourceList = prevLists.find((l) => l.id === targetListId);
+        const targetItem = (sourceList?.todos ?? []).find((t) => t.id === payload.id);
+
+        if (nextTargetListId && destinationExists && targetItem && !targetItem.parentId) {
+          const movedItems = (sourceList?.todos ?? [])
+            .filter((t) => t.id === payload.id || t.parentId === payload.id)
+            .map((t) =>
+              t.id === payload.id
+                ? { ...applyTodoUpdates(t), listId: nextTargetListId }
+                : { ...t, listId: nextTargetListId }
+            );
+          const movedIds = new Set(movedItems.map((t) => t.id));
+          updatedLists = prevLists.map((l) => {
+            if (l.id === targetListId) {
+              return { ...l, todos: l.todos.filter((t) => !movedIds.has(t.id)) };
+            }
+            if (l.id === nextTargetListId) {
+              return { ...l, todos: [...l.todos, ...movedItems] };
+            }
+            return l;
+          });
+        } else {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) => (t.id === payload.id ? applyTodoUpdates(t) : t)),
+            };
+          });
+        }
         return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
       }
       case "reorderTasks": {
@@ -361,6 +395,45 @@ export function useGuestLists({
     return true;
   }, [isLoggedIn, isSharedServerList, effectiveActiveListId, userId]);
 
+  const rescheduleOverdue = useCallback(
+    (target: OverdueRescheduleTarget, listId?: string): number => {
+      const nowMs = Date.now();
+      const timeZone = getLocalTimeZone();
+      const { startOfToday } = getSmartViewBounds(nowMs, timeZone);
+      const prevLists = parseGuestLists(readStoredValue(GUEST_STORAGE_KEY), userId);
+
+      let updatedCount = 0;
+      const updatedLists = prevLists.map((list) => {
+        if (listId && list.id !== listId) return list;
+        let listChanged = false;
+        const nextTodos = list.todos.map((t) => {
+          if (
+            t.completed ||
+            t.reminderAt == null ||
+            !Number.isFinite(t.reminderAt) ||
+            t.reminderAt >= startOfToday
+          ) {
+            return t;
+          }
+          updatedCount += 1;
+          listChanged = true;
+          return {
+            ...t,
+            reminderAt: computeRescheduledReminderAt(t.reminderAt, target, nowMs, timeZone),
+            reminderSent: false,
+          };
+        });
+        return listChanged ? { ...list, todos: nextTodos } : list;
+      });
+
+      if (updatedCount > 0) {
+        writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+      }
+      return updatedCount;
+    },
+    [userId]
+  );
+
   // Guests on someone else's shared list can edit tasks but not reminders.
   const canSetReminders = isLoggedIn || !isSharedServerList;
   const activeListOwnerId = activeListMeta?.owner_id;
@@ -388,5 +461,6 @@ export function useGuestLists({
     activeListOwnerId,
     guestContextValue,
     handleGuestAction,
+    rescheduleOverdue,
   };
 }

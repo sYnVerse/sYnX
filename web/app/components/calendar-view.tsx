@@ -7,9 +7,11 @@ import {
   applySetCompletedLocal,
   applyStartTodoLocal,
   formatElapsedTimerLabel,
+  formatLoggedTodayBadge,
   formatRescheduledToast,
   type RecoveredTaskDraft,
   type TaskCompletionStats,
+  type TimeStatsResponse,
 } from "@synx/shared";
 import {
   resolveRecoveredTodoForModal,
@@ -45,6 +47,7 @@ interface CalendarViewProps {
   recoveredDraft?: RecoveredTaskDraft | null;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   onDiscardDraft?: (todoId?: string) => void;
+  availableLists?: Array<{ id: string; name: string }>;
 }
 
 export function CalendarView({
@@ -63,6 +66,7 @@ export function CalendarView({
   recoveredDraft,
   recoveredDrafts,
   onDiscardDraft,
+  availableLists,
 }: CalendarViewProps) {
   const fetcher = useFetcher<{
     success?: boolean;
@@ -81,6 +85,38 @@ export function CalendarView({
   // onGuestAction as well as the server (which ignores them). Guests on
   // someone else's shared list can't schedule tasks there.
   const { isLoggedIn, canSetReminders, onGuestAction } = useContext(GuestContext);
+  const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
+
+  const completedTasksSignature = useMemo(() => {
+    const completedIds = todos
+      .filter((t) => t.completed)
+      .map((t) => t.id)
+      .sort();
+    return `${completedIds.length}|${completedIds.join(",")}`;
+  }, [todos]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const params = new URLSearchParams({ range: "7d" });
+    if (tz) params.set("tz", tz);
+    fetch(`/api/v1/stats/time?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
+      .then((data) => {
+        if (cancelled || !data?.dailySeries?.length) return;
+        const last = data.dailySeries[data.dailySeries.length - 1];
+        setLoggedTodaySeconds(last?.totalSeconds ?? 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isLoggedIn, completedTasksSignature]);
+
+  const loggedTodayBadge = formatLoggedTodayBadge(loggedTodaySeconds);
   
   // Navigation states
   const [currentDate, setCurrentDate] = useState(() => new Date());
@@ -454,9 +490,19 @@ export function CalendarView({
             </button>
           </div>
 
-          <h2 className="font-display font-bold text-base sm:text-lg text-slate-100 uppercase tracking-wide">
-            {monthName} {currentYear}
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="font-display font-bold text-base sm:text-lg text-slate-100 uppercase tracking-wide">
+              {monthName} {currentYear}
+            </h2>
+            {loggedTodayBadge && (
+              <span
+                data-testid="calendar-logged-today"
+                className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-themeAccentBg/60 text-themeAccentText border border-themeAccentRing/25 tabular-nums"
+              >
+                {loggedTodayBadge}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Day of Week Headers */}
@@ -566,6 +612,7 @@ export function CalendarView({
 
                           <button
                             type="button"
+                            data-task-nav-item="true"
                             onClick={() => setEditingTodoId(todo.id)}
                             className={`flex-1 min-w-0 text-left text-[10px] md:text-xs truncate text-slate-355 group-hover/task:text-white cursor-pointer
                               ${todo.completed ? "line-through text-slate-500 italic" : ""}`}
@@ -704,6 +751,7 @@ export function CalendarView({
 
                         <button
                           type="button"
+                          data-task-nav-item="true"
                           onClick={() => setEditingTodoId(todo.id)}
                           className={`text-left text-xs truncate text-slate-350 group-hover:text-white cursor-pointer
                             ${todo.completed ? "line-through text-slate-600 italic" : ""}`}
@@ -779,6 +827,7 @@ export function CalendarView({
             onBatchSave={onBatchSave}
             recoveredDraft={editingDraft}
             onDiscardDraft={() => onDiscardDraft?.(editingTodo.id)}
+            availableLists={availableLists}
             onClose={() => setEditingTodoId(null)}
           />
         );

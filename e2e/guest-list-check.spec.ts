@@ -117,16 +117,16 @@ test.describe("List page smoke tests", () => {
     await gotoGuestList(page);
 
     // Calendar elements should not be visible in list view
-    await expect(page.getByRole("button", { name: "Today" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Today", exact: true })).not.toBeVisible();
 
     // Switch to calendar view
     await page.getByRole("button", { name: "📅 Calendar" }).click();
-    await expect(page.getByRole("button", { name: "Today" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Today", exact: true })).toBeVisible();
     await expect(page.getByText("Sun", { exact: true })).toBeVisible();
 
     // Switch back to list view
     await page.getByRole("button", { name: "📝 List" }).click();
-    await expect(page.getByRole("button", { name: "Today" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Today", exact: true })).not.toBeVisible();
   });
 
   test("opens overflow menu on the bottom-most item without getting clipped inside the scrolling list (#140)", async ({ page }) => {

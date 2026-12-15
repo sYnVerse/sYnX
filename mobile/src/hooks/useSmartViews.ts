@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiClient, getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import {
+  getLocalTimeZone,
+  getSmartViewCounts,
+  groupSmartViewTasks,
+  isForgottenTimer,
+  type OverdueRescheduleTarget,
+  type PriorityLevel,
+  type RecurrencePattern,
+  type SmartViewTask,
+} from "../shared";
+import { getErrorMessage } from "../utils/feedback";
+import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
+
+export function useSmartViews(options?: {
+  fallbackLists?: {
+    id: string;
+    name: string;
+    isArchived?: boolean;
+    ownerId?: string;
+    shareMode?: string;
+  }[];
+}) {
+  const { user } = useAuth();
+  const { showError, showSuccess, showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
+
+  useEffect(() => {
+    const updateNow = () => setNowMs(Date.now());
+    const intervalId = setInterval(updateNow, 60_000);
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        updateNow();
+      }
+    });
+    return () => {
+      clearInterval(intervalId);
+      subscription.remove();
+    };
+  }, []);
+
+  const {
+    data: allTodosData,
+    isLoading,
+    refetch,
+  } = useQuery<SmartViewTask[]>({
+    queryKey: ["todos", "all"],
+    queryFn: async () => {
+      const res = await apiClient.get("/api/v1/todos?scope=all");
+      return (res.data.todos ?? []) as SmartViewTask[];
+    },
+    enabled: Boolean(user?.userId),
+  });
+
+  const sourceTodos: SmartViewTask[] = useMemo(() => {
+    if (allTodosData !== undefined) {
+      return allTodosData;
+    }
+    const activeLists = (options?.fallbackLists ?? []).filter(
+      (l) => !l.isArchived
+    );
+    const cached: SmartViewTask[] = [];
+    for (const list of activeLists) {
+      const listTodos =
+        queryClient.getQueryData<
+          {
+            id: string;
+            text: string;
+            completed: boolean;
+            priority?: PriorityLevel;
+            recurrence?: RecurrencePattern;
+            reminderAt?: number;
+            durationMinutes?: number;
+            startedAt?: number;
+            parentId?: string;
+            createdAt?: number;
+          }[]
+        >(["todos", list.id]) ?? [];
+      for (const t of listTodos) {
+        cached.push({
+          id: t.id,
+          listId: list.id,
+          listName: list.name,
+          text: t.text,
+          completed: t.completed,
+          priority: t.priority,
+          recurrence: t.recurrence,
+          reminderAt: t.reminderAt ?? null,
+          durationMinutes: t.durationMinutes ?? null,
+          startedAt: t.startedAt ?? null,
+          parentId: t.parentId ?? null,
+          createdAt: t.createdAt,
+          canEdit:
+            list.ownerId === user?.userId ||
+            list.shareMode === "public_edit",
+        });
+      }
+    }
+    return cached;
+  }, [allTodosData, options?.fallbackLists, queryClient, user?.userId]);
+
+  const timeZone = getLocalTimeZone();
+  const counts = useMemo(
+    () => getSmartViewCounts(sourceTodos, nowMs, timeZone),
+    [nowMs, sourceTodos, timeZone]
+  );
+  const groups = useMemo(
+    () => groupSmartViewTasks(sourceTodos, nowMs, timeZone),
+    [nowMs, sourceTodos, timeZone]
+  );
+
+  const syncCachesAndWidgets = useCallback(
+    async (listIds: string[]) => {
+      for (const id of listIds) {
+        await queryClient.invalidateQueries({ queryKey: ["todos", id] });
+      }
+      await queryClient.invalidateQueries({ queryKey: ["todos", "all"] });
+      await queryClient.invalidateQueries({ queryKey: ["time-stats"] });
+      void import("../services/widgetSync")
+        .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
+        .catch(() => {});
+    },
+    [queryClient]
+  );
+
+  const toggleComplete = useCallback(
+    async (task: SmartViewTask) => {
+      if (task.canEdit === false) return;
+      try {
+        const res = await apiClient.put(`/api/v1/todos/${task.id}/completed`, {
+          completed: !task.completed,
+          ...(task.recurrence && task.recurrence !== "none"
+            ? { expectedReminderAt: task.reminderAt ?? null }
+            : {}),
+          source: "app",
+        });
+        const completion = res.data?.completion as
+          | { id?: string; durationSeconds?: number | null }
+          | undefined;
+        if (
+          !task.completed &&
+          completion?.id &&
+          completion.durationSeconds != null &&
+          isForgottenTimer(completion.durationSeconds, task.durationMinutes)
+        ) {
+          promptForgottenTimerAdjustment({
+            completionId: completion.id,
+            todoId: task.id,
+            taskText: task.text,
+            elapsedSeconds: completion.durationSeconds,
+            estimatedMinutes: task.durationMinutes ?? null,
+            queryClient,
+          });
+        }
+        await syncCachesAndWidgets([task.listId]);
+      } catch (err) {
+        showError(getErrorMessage(err, "Couldn't update task"));
+      }
+    },
+    [queryClient, showError, syncCachesAndWidgets]
+  );
+
+  const toggleTimer = useCallback(
+    async (task: SmartViewTask) => {
+      if (task.canEdit === false) return;
+      try {
+        if (task.startedAt != null) {
+          await apiClient.delete(`/api/v1/todos/${task.id}/start`);
+        } else {
+          await apiClient.post(`/api/v1/todos/${task.id}/start`, {
+            startedAt: Date.now(),
+          });
+        }
+        await syncCachesAndWidgets([task.listId]);
+      } catch (err) {
+        showError(getErrorMessage(err, "Couldn't update timer"));
+      }
+    },
+    [showError, syncCachesAndWidgets]
+  );
+
+  const saveEditedTask = useCallback(
+    async (task: SmartViewTask, payload: Record<string, unknown>) => {
+      try {
+        await apiClient.put(`/api/v1/todos/${task.id}`, payload);
+        const targetListId =
+          typeof payload.listId === "string" && payload.listId !== task.listId
+            ? payload.listId
+            : null;
+        await syncCachesAndWidgets(
+          targetListId ? [task.listId, targetListId] : [task.listId]
+        );
+      } catch (err) {
+        showError(getErrorMessage(err, "Couldn't save task"));
+        throw err;
+      }
+    },
+    [showError, syncCachesAndWidgets]
+  );
+
+  const rescheduleOverdue = useCallback(
+    async (target: OverdueRescheduleTarget) => {
+      if (isReschedulingOverdue) return;
+      if (!getMobileOnlineStatus()) {
+        showError("You're offline. Connect to reschedule overdue tasks.");
+        return;
+      }
+      setIsReschedulingOverdue(true);
+      try {
+        const result = await apiRescheduleOverdue({ target, timeZone });
+        const count = result?.updatedCount ?? 0;
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["todos"] }),
+          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+          queryClient.invalidateQueries({ queryKey: ["lists"] }),
+        ]);
+        void import("../services/widgetSync")
+          .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
+          .catch(() => {});
+        const targetLabel = target === "today" ? "Today" : "Tomorrow";
+        if (count > 0) {
+          showSuccess(
+            `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+          );
+        } else {
+          showToast("No overdue tasks to reschedule", "info");
+        }
+      } catch (err) {
+        showError(getErrorMessage(err, "Couldn't reschedule overdue tasks"));
+      } finally {
+        setIsReschedulingOverdue(false);
+      }
+    },
+    [isReschedulingOverdue, queryClient, showError, showSuccess, showToast, timeZone]
+  );
+
+  return {
+    sourceTodos,
+    isLoading,
+    refetchAllTodos: refetch,
+    nowMs,
+    timeZone,
+    counts,
+    groups,
+    toggleComplete,
+    toggleTimer,
+    saveEditedTask,
+    rescheduleOverdue,
+    isReschedulingOverdue,
+  };
+}

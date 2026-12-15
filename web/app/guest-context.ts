@@ -7,6 +7,7 @@ export const GUEST_REMINDER_HINT = "Sign in to set reminders";
 export interface GuestActionPayload {
   id?: string;
   listId?: string;
+  targetListId?: string;
   name?: string;
   newName?: string;
   category?: string;

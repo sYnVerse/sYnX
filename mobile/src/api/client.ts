@@ -4,7 +4,11 @@ import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { X_SYNX_CLIENT_ID_HEADER, X_SYNX_DEVICE_ID_HEADER } from "../shared";
+import {
+  X_SYNX_CLIENT_ID_HEADER,
+  X_SYNX_DEVICE_ID_HEADER,
+  type OverdueRescheduleTarget,
+} from "../shared";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   MOBILE_ACCESS_TOKEN_KEY,
@@ -47,6 +51,11 @@ let processSyncClientId: string | null = null;
 
 type NetworkStatusListener = (isOnline: boolean) => void;
 const networkStatusListeners = new Set<NetworkStatusListener>();
+let lastMobileOnlineStatus = true;
+
+export function getMobileOnlineStatus(): boolean {
+  return lastMobileOnlineStatus;
+}
 
 export function subscribeMobileNetworkStatus(listener: NetworkStatusListener): () => void {
   networkStatusListeners.add(listener);
@@ -56,6 +65,7 @@ export function subscribeMobileNetworkStatus(listener: NetworkStatusListener): (
 }
 
 export function emitMobileNetworkStatus(isOnline: boolean): void {
+  lastMobileOnlineStatus = isOnline;
   for (const listener of networkStatusListeners) {
     try {
       listener(isOnline);
@@ -876,4 +886,26 @@ export async function revokeMobileSession(overrides?: {
   } catch {
     // Best-effort network revocation; local cleanup still clears device credentials.
   }
+}
+
+export interface RescheduleOverduePayload {
+  target: OverdueRescheduleTarget;
+  timeZone?: string;
+  listId?: string;
+}
+
+export interface RescheduleOverdueResponse {
+  updatedCount: number;
+  updatedListIds: string[];
+  target: OverdueRescheduleTarget;
+}
+
+export async function rescheduleOverdue(
+  payload: RescheduleOverduePayload
+): Promise<RescheduleOverdueResponse> {
+  const res = await apiClient.post<RescheduleOverdueResponse>(
+    "/api/v1/todos/reschedule-overdue",
+    payload
+  );
+  return res.data;
 }

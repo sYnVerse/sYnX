@@ -35,6 +35,7 @@ import {
   formatReminderPillLabel,
   formatReminderPreview,
   formatTaskCompletionStatsLine,
+  getEstimateCalibrationSuggestion,
   getFieldDisplayLabel,
   initialReminderSelection,
   isCustomRecurrence,
@@ -99,6 +100,9 @@ interface TaskModalProps {
   smartEnabled?: boolean;
   recoveredDraft?: RecoveredTaskDraft | null;
   onDiscardDraft?: () => void;
+  currentListId?: string;
+  availableLists?: { id: string; name: string }[];
+  isSubtask?: boolean;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -117,6 +121,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   smartEnabled,
   recoveredDraft,
   onDiscardDraft,
+  currentListId,
+  availableLists,
+  isSubtask = false,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -125,6 +132,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
+  const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
+  const listResetKey = `${visible}:${taskId ?? ""}:${currentListId ?? ""}`;
+  const [prevListResetKey, setPrevListResetKey] = useState(listResetKey);
+  if (listResetKey !== prevListResetKey) {
+    setPrevListResetKey(listResetKey);
+    setTargetListId(currentListId);
+  }
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const visibleRef = useRef(visible);
@@ -345,13 +359,22 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     enabled: Boolean(visible && isEditing && taskId && !isTempTodoId(taskId)),
   });
   const parsedEst = parseInt(durationMinutes.trim().replace(/\D/g, ""), 10);
+  const currentEstimatedMinutes =
+    !isNaN(parsedEst) && parsedEst > 0 ? parsedEst : null;
   const statsLine = isEditing
     ? formatTaskCompletionStatsLine(statsQuery.data, {
         isRecurring: recurrence !== "none",
-        estimatedMinutes:
-          !isNaN(parsedEst) && parsedEst > 0 ? parsedEst : initialDurationMinutes ?? null,
+        estimatedMinutes: currentEstimatedMinutes ?? initialDurationMinutes ?? null,
       })
     : null;
+  const calibrationSuggestion =
+    isEditing && recurrence !== "none"
+      ? getEstimateCalibrationSuggestion({
+          timedCount: statsQuery.data?.timedCount ?? 0,
+          avgSeconds: statsQuery.data?.averageSeconds ?? null,
+          estimatedMinutes: currentEstimatedMinutes,
+        })
+      : null;
 
   const triggerHaptic = () => {
     if (hapticsEnabled && Platform.OS !== "web") {
@@ -587,10 +610,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         openSaveBaseValues,
         EDITABLE_TODO_FIELDS
       );
+      const listChanged = Boolean(
+        isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
+      );
       editMeta = {
         dirtyFields,
         payload: {
           ...changes,
+          ...(listChanged && targetListId ? { listId: targetListId } : {}),
           ...(dirtyFields.length > 0 ? { baseFields } : {}),
         },
         draftValues: changes,
@@ -641,8 +668,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     }
   };
 
+  const listChanged = Boolean(
+    isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
+  );
   const isDirty = isEditing
-    ? text.trim() !== openSaveBaseValues.text.trim() ||
+    ? listChanged ||
+      text.trim() !== openSaveBaseValues.text.trim() ||
       manualPriority != null ||
       manualRecurrence != null ||
       manualDurationText != null ||
@@ -857,6 +888,73 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               >
                 📊 {statsLine}
               </Text>
+            ) : null}
+            {calibrationSuggestion !== null ? (
+              <TouchableOpacity
+                onPress={() => setManualDurationText(String(calibrationSuggestion))}
+                style={[
+                  styles.calibrationChip,
+                  {
+                    backgroundColor: `${theme.accent}1A`,
+                    borderColor: `${theme.accent}55`,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Usually takes about ${calibrationSuggestion} minutes, tap to update estimate`}
+              >
+                <Text style={[styles.calibrationChipText, { color: theme.accent }]}>
+                  Usually takes ~{calibrationSuggestion}m — update estimate?
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {isEditing && !isSubtask && availableLists && availableLists.length > 1 ? (
+              <View style={{ marginBottom: spacing.sm }}>
+                <Text style={[styles.label, { color: theme.textMuted }]}>Move to list</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="Move to list"
+                >
+                  {availableLists.map((list) => {
+                    const selected = (targetListId ?? currentListId) === list.id;
+                    return (
+                      <TouchableOpacity
+                        key={list.id}
+                        testID={`task-move-list-${list.id}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        style={[
+                          styles.pill,
+                          {
+                            backgroundColor: selected ? theme.accent : theme.inputBg,
+                            borderColor: selected ? theme.accent : theme.inputBorder,
+                          },
+                        ]}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          triggerHaptic();
+                          setTargetListId(list.id);
+                        }}
+                        disabled={saving}
+                      >
+                        <Text
+                          style={[
+                            styles.pillText,
+                            { color: selected ? "#FFFFFF" : theme.textSecondary },
+                            selected && { fontWeight: "700" },
+                          ]}
+                          maxFontSizeMultiplier={1.3}
+                        >
+                          {list.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
             ) : null}
 
             <View
@@ -1382,6 +1480,18 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     fontWeight: "600",
     marginTop: 6,
+  },
+  calibrationChip: {
+    alignSelf: "flex-start",
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  calibrationChipText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
   },
   pillWithIcon: {
     flexDirection: "row",

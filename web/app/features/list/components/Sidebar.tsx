@@ -1,7 +1,7 @@
 import { Suspense, useState, type Dispatch, type SetStateAction } from "react";
 import { Await, href, Link, type FetcherWithComponents } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
-import { isListCompleted, type PendingDeleteRequest } from "@synx/shared";
+import { isListCompleted, type PendingDeleteRequest, type SmartViewKind } from "@synx/shared";
 import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import type { GuestList } from "../guest-lists";
 
@@ -35,6 +35,12 @@ interface SidebarProps {
   onArchiveList?: (listId: string) => void;
   onUnarchiveList?: (listId: string) => void;
   draftCountsByList?: Record<string, number>;
+  onOpenGlobalSearch?: () => void;
+  activeSmartView?: SmartViewKind | null;
+  onSelectSmartView?: (kind: SmartViewKind | null) => void;
+  smartViewCounts?: Record<SmartViewKind, number>;
+  activeTimeInsights?: boolean;
+  onSelectTimeInsights?: (active: boolean) => void;
 }
 
 export function Sidebar({
@@ -60,6 +66,12 @@ export function Sidebar({
   onArchiveList,
   onUnarchiveList,
   draftCountsByList,
+  onOpenGlobalSearch,
+  activeSmartView = null,
+  onSelectSmartView,
+  smartViewCounts,
+  activeTimeInsights = false,
+  onSelectTimeInsights,
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
@@ -324,6 +336,28 @@ export function Sidebar({
             <span className="font-extrabold text-xl bg-gradient-to-r from-white to-slate-350 bg-clip-text text-transparent tracking-tight font-display">sYnX</span>
           </div>
 
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              data-testid="sidebar-global-search-btn"
+              onClick={() => {
+                setIsSidebarOpen(false);
+                onOpenGlobalSearch();
+              }}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 mb-4 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <span className="truncate">Search &amp; jump...</span>
+              </span>
+              <kbd className="hidden sm:inline-flex px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-900 border border-white/10 rounded shrink-0">
+                ⌘K
+              </kbd>
+            </button>
+          )}
+
           {isCreatingList && (
             <div className="text-[10px] text-slate-500 flex items-center gap-1.5 px-1 mb-4">
               <svg className="w-3.5 h-3.5 animate-spin text-themeAccentFrom" fill="none" viewBox="0 0 24 24">
@@ -334,9 +368,81 @@ export function Sidebar({
             </div>
           )}
 
-          {/* Lists Section — My lists vs Shared with me */}
+          {/* Lists Section — Smart Views + My lists vs Shared with me */}
           <div className="flex-1 flex flex-col min-h-0">
             <nav className="space-y-4 overflow-y-auto flex-1 min-h-0 pr-1 scrollbar-thin overscroll-contain">
+              {onSelectSmartView && (
+                <div>
+                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-1 mb-1.5">
+                    Smart Views
+                  </h3>
+                  <div className="space-y-1">
+                    {(
+                      [
+                        { kind: "today", label: "Today", icon: "☀️" },
+                        { kind: "overdue", label: "Overdue", icon: "⚠️" },
+                        { kind: "upcoming", label: "Upcoming", icon: "📆" },
+                      ] as const
+                    ).map(({ kind, label, icon }) => {
+                      const count = smartViewCounts?.[kind] ?? 0;
+                      const isSelected = activeSmartView === kind;
+                      const isOverdueAlert = kind === "overdue" && count > 0;
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          data-testid={`sidebar-smart-view-${kind}`}
+                          onClick={() => {
+                            onSelectSmartView(isSelected ? null : kind);
+                            setIsSidebarOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                            isSelected
+                              ? "bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30"
+                              : isOverdueAlert
+                                ? "bg-rose-500/10 text-rose-200 border border-rose-500/20 hover:bg-rose-500/15"
+                                : "text-slate-300 hover:bg-white/[0.04] border border-transparent"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 truncate">
+                            <span className="text-xs leading-none">{icon}</span>
+                            <span>{label}</span>
+                          </span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold tabular-nums ${
+                              isOverdueAlert
+                                ? "bg-rose-500/20 text-rose-300"
+                                : "bg-white/[0.06] text-slate-400"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {onSelectTimeInsights && (
+                      <button
+                        type="button"
+                        data-testid="sidebar-time-insights"
+                        onClick={() => {
+                          onSelectTimeInsights(!activeTimeInsights);
+                          setIsSidebarOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          activeTimeInsights
+                            ? "bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30"
+                            : "text-slate-300 hover:bg-white/[0.04] border border-transparent"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <span className="text-xs leading-none">📊</span>
+                          <span>Insights</span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div>
                 <div className="flex items-center justify-between mb-2 px-1">
                   <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500">My lists</h3>

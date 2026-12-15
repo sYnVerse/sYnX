@@ -6,6 +6,41 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added Time Tracking & Focus Insights (daily focus chart, list breakdown, estimate accuracy, streaks, and CSV export), a persistent sticky active timer bar with local notification sync, estimate calibration coaching, and a forgotten-timer adjustment prompt.",
+      },
+      {
+        type: "NEW",
+        text: "Added cross-list Smart Views (Today, Overdue, and Upcoming) in Lists (including tablet two-pane mode) with source-list badges, timers, and quick editing.",
+      },
+      {
+        type: "NEW",
+        text: "Added global cross-list search in Lists to find tasks and subtasks across all lists and jump straight to them.",
+      },
+      {
+        type: "NEW",
+        text: "You can now move tasks between lists directly from the task editor, preserving subtasks, reminders, recurrence, and completion history.",
+      },
+      {
+        type: "NEW",
+        text: "Added CSV completion log export in Settings using your device's native Share Sheet (with clipboard fallback).",
+      },
+      {
+        type: "IMPR",
+        text: "Added an offline queue status banner in Lists and Tasks showing pending changes and a one-tap retry button if syncing fails.",
+      },
+      {
+        type: "IMPR",
+        text: "Added one-tap overdue task rescheduling to Today or Tomorrow from Overdue Smart View and list headers, plus amber highlighting for missed reminder times earlier today.",
+      },
+    ],
+  },
+  {
+    version: "v5.2.0",
     date: "2026-12-14",
     title: "What's new?",
     changes: [

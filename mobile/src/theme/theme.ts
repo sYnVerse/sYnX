@@ -19,6 +19,7 @@ export interface ThemeColors {
   inputBorder: string;
   inputPlaceholder: string;
   danger: string;
+  warning?: string;
   success: string;
   shadowColor: string;
   /** Version / status badge — WCAG AA on card surfaces */
@@ -71,6 +72,7 @@ export const darkTheme: ThemeColors = {
   inputBorder: "rgba(255, 255, 255, 0.1)",
   inputPlaceholder: "#94A3B8",
   danger: "#F43F5E",
+  warning: "#F59E0B",
   success: "#34D399",
   shadowColor: "#000000",
   badgeSuccessBg: "rgba(16, 185, 129, 0.2)",
@@ -97,6 +99,7 @@ export const lightTheme: ThemeColors = {
   inputBorder: "rgba(0, 0, 0, 0.08)",
   inputPlaceholder: "#5B6B7C",
   danger: "#E11D48",
+  warning: "#D97706",
   success: "#047857",
   shadowColor: "#64748B",
   badgeSuccessBg: "rgba(4, 120, 87, 0.12)",

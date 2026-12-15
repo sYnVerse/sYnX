@@ -422,6 +422,7 @@ vi.mock("lucide-react-native", () => mocks.icons);
 vi.mock("../node_modules/lucide-react-native", () => mocks.icons);
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => mocks.queryClient,
+  useQuery: () => ({ data: [], isLoading: false, error: null }),
 }));
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
@@ -485,6 +486,27 @@ vi.mock("../mobile/src/screens/TasksScreen", () => ({
 }));
 vi.mock("../mobile/src/screens/CalendarScreen", () => ({ CalendarScreen: () => null }));
 vi.mock("../mobile/src/screens/ListsScreen", () => ({ ListsScreen: () => null }));
+vi.mock("../mobile/src/components/SmartViewPane", () => ({ SmartViewPane: () => null }));
+vi.mock("../mobile/src/components/TimeInsightsPane", () => ({ TimeInsightsPane: () => null }));
+vi.mock("../mobile/src/components/StickyActiveTimerBar", () => ({ StickyActiveTimerBar: () => null }));
+vi.mock("../mobile/src/components/ForgottenTimerModal", () => ({ ForgottenTimerModal: () => null }));
+vi.mock("../mobile/src/services/activeTimerNotification", () => ({
+  syncActiveTimerNotifications: vi.fn(async () => {}),
+  clearActiveTimerNotification: vi.fn(async () => {}),
+  clearAllActiveTimerNotifications: vi.fn(async () => {}),
+}));
+vi.mock("../mobile/src/components/TaskModal", () => ({ TaskModal: () => null }));
+vi.mock("../mobile/src/hooks/useSmartViews", () => ({
+  useSmartViews: () => ({
+    sourceTodos: [],
+    isLoading: false,
+    groups: { today: [], overdue: [], upcoming: [] },
+    counts: { today: 0, overdue: 0, upcoming: 0 },
+    toggleComplete: vi.fn(),
+    toggleTimer: vi.fn(),
+    saveEditedTask: vi.fn(),
+  }),
+}));
 vi.mock("../mobile/src/screens/SettingsScreen", () => ({
   SettingsScreen: ({ onDirtyChange, onRegisterActions }: any) => {
     mocks.settingsBridge.setDirty = onDirtyChange;

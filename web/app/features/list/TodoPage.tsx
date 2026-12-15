@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, useFetcher, useLoaderData, useLocation, useNavigate } from "react-router";
+import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
 import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
@@ -13,9 +13,11 @@ import {
   canMoveTaskInDirection,
   clearArchivePromptDismissed,
   describeDeleteTarget,
+  formatCompletionDurationLabel,
   formatRescheduledToast,
   getCategoryTagEmoji,
   hasNonExpiredRecoveredDraftForTodo,
+  isForgottenTimer,
   isListCompleted,
   isPresetCategory,
   getLocalTimeZone,
@@ -25,8 +27,15 @@ import {
   serializeDismissedArchivePrompts,
   shouldSuggestArchivingList,
   taskSortStorageKey,
+  getEditableOverdueTasks,
+  getSmartViewCounts,
+  groupSmartViewTasks,
   type ListActivityEntry,
+  type OverdueRescheduleTarget,
   type PendingDeleteRequest,
+  type SmartViewKind,
+  type SmartViewTask,
+  type TimeStatsResponse,
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
@@ -49,6 +58,7 @@ import { useRealtimeSync } from "./hooks/useRealtimeSync";
 
 import { CalendarView } from "~/components/calendar-view";
 import { EditTaskModal } from "~/components/calendar/EditTaskModal";
+import { WebModal } from "~/components/WebModal";
 import {
   CompletedSectionToggle,
   Confetti,
@@ -64,6 +74,12 @@ import { TaskToolbar } from "./components/TaskToolbar";
 import { ProfileModal } from "./components/ProfileModal";
 import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
+import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
+import { GlobalSearchModal } from "./components/GlobalSearchModal";
+import { SmartViewPanel } from "./components/SmartViewPanel";
+import { StickyActiveTimerBar } from "./components/StickyActiveTimerBar";
+import { TimeInsightsPanel } from "./components/TimeInsightsPanel";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
 import { GuestImportModal } from "./components/GuestImportModal";
 import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
@@ -106,6 +122,7 @@ export default function TodoPage({
   });
 
   const navigate = useNavigate();
+  const revalidator = useRevalidator();
   const createFetcher = useFetcher<{ error?: string }>();
   const clearFetcher = useFetcher<{
     success?: boolean;
@@ -172,6 +189,7 @@ export default function TodoPage({
     canSetReminders,
     guestContextValue,
     handleGuestAction,
+    rescheduleOverdue,
   } = useGuestLists({
     isLoggedIn,
     userId,
@@ -181,6 +199,34 @@ export default function TodoPage({
   });
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
+  const [activeTimeInsights, setActiveTimeInsights] = useState(false);
+  const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
+  const [forgottenTimerPrompt, setForgottenTimerPrompt] = useState<{
+    completionId: string;
+    taskText: string;
+    elapsedSeconds: number;
+    estimatedMinutes: number | null;
+  } | null>(null);
+  const [forgottenTimerSaving, setForgottenTimerSaving] = useState(false);
+  const [editingSmartViewTodo, setEditingSmartViewTodo] = useState<SmartViewTask | null>(null);
+  const [serverSmartViewTodos, setServerSmartViewTodos] = useState<SmartViewTask[]>([]);
+  const [smartViewLoading, setSmartViewLoading] = useState(false);
+  const [smartViewRefreshSeq, setSmartViewRefreshSeq] = useState(0);
+  const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
+  const [prevSmartListId, setPrevSmartListId] = useState(effectiveActiveListId);
+  if (effectiveActiveListId !== prevSmartListId) {
+    setPrevSmartListId(effectiveActiveListId);
+    if (activeSmartView !== null) {
+      setActiveSmartView(null);
+    }
+    if (activeTimeInsights) {
+      setActiveTimeInsights(false);
+    }
+  }
   const listNameInputRef = useRef<HTMLInputElement>(null);
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -587,9 +633,351 @@ export default function TodoPage({
     prevIsCreatingList.current = isCreatingList;
   }, [isCreatingList]);
 
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    fetch("/api/v1/todos?scope=all")
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { todos?: SmartViewTask[] };
+      })
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.todos)) {
+          setServerSmartViewTodos(data.todos);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSmartViewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, smartViewRefreshSeq, todos]);
+
+  const smartViewSourceTodos: SmartViewTask[] = useMemo(() => {
+    if (isLoggedIn) {
+      return serverSmartViewTodos;
+    }
+    return lists.flatMap((l) =>
+      (l.todos || []).map((t) => ({
+        id: t.id,
+        listId: l.id,
+        listName: l.name,
+        text: t.text,
+        completed: t.completed,
+        priority: t.priority,
+        recurrence: t.recurrence,
+        reminderAt: t.reminderAt ?? null,
+        durationMinutes: t.durationMinutes ?? null,
+        startedAt: t.startedAt ?? null,
+        parentId: t.parentId ?? null,
+        createdAt: t.createdAt,
+        canEdit: true,
+      }))
+    );
+  }, [isLoggedIn, lists, serverSmartViewTodos]);
+
+  const [smartViewNow, setSmartViewNow] = useState(() => Date.now());
+  const smartViewTimeZone = settings?.timeZone || getLocalTimeZone();
+  useEffect(() => {
+    const updateNow = () => setSmartViewNow(Date.now());
+    const intervalId = window.setInterval(updateNow, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        updateNow();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
+  const smartViewCounts = useMemo(
+    () => getSmartViewCounts(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
+    [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
+  );
+  const smartViewGroups = useMemo(
+    () => groupSmartViewTasks(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
+    [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
+  );
+
+  const handleSmartViewToggleComplete = async (task: SmartViewTask) => {
+    if (task.canEdit === false) return;
+    if (!isLoggedIn) {
+      handleGuestAction("setCompleted", {
+        id: task.id,
+        listId: task.listId,
+        completed: !task.completed,
+      });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/todos/${task.id}/completed`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          completed: !task.completed,
+          ...(task.recurrence && task.recurrence !== "none"
+            ? { expectedReminderAt: task.reminderAt ?? null }
+            : {}),
+          source: "web",
+        }),
+      });
+      if (!res.ok) {
+        showToast("Couldn't update task");
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as {
+        completion?: CompletionSummary | null;
+      } | null;
+      if (
+        !task.completed &&
+        data?.completion?.durationSeconds != null &&
+        isForgottenTimer(data.completion.durationSeconds, task.durationMinutes)
+      ) {
+        setForgottenTimerPrompt({
+          completionId: data.completion.id,
+          taskText: task.text,
+          elapsedSeconds: data.completion.durationSeconds,
+          estimatedMinutes: task.durationMinutes ?? null,
+        });
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+    } catch {
+      showToast("Couldn't update task");
+    }
+  };
+
+  const handleSmartViewToggleTimer = async (task: SmartViewTask, nowMs: number) => {
+    if (task.canEdit === false) return;
+    setTimerNow(nowMs);
+    if (!isLoggedIn) {
+      if (task.startedAt != null) {
+        handleGuestAction("cancelStart", { id: task.id, listId: task.listId });
+      } else {
+        handleGuestAction("start", { id: task.id, listId: task.listId, startedAt: nowMs });
+      }
+      return;
+    }
+    try {
+      const isRunning = task.startedAt != null;
+      const res = await fetch(`/api/v1/todos/${task.id}/start`, {
+        method: isRunning ? "DELETE" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isRunning ? {} : { startedAt: nowMs }),
+      });
+      if (!res.ok) {
+        showToast("Couldn't update timer");
+        return;
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+    } catch {
+      showToast("Couldn't update timer");
+    }
+  };
+
+  const handleSmartViewBatchSave = async (input: {
+    todo: Todo;
+    dirtyFields: string[];
+    changes: Record<string, unknown>;
+    baseFields: Record<string, unknown>;
+    targetListId?: string;
+  }) => {
+    if (input.dirtyFields.length === 0 && !input.targetListId) {
+      return;
+    }
+    if (!isLoggedIn) {
+      handleGuestAction("updateTodo", {
+        id: input.todo.id,
+        listId: input.todo.listId,
+        ...(input.targetListId ? { targetListId: input.targetListId } : {}),
+        ...(input.changes as Record<string, unknown>),
+      });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/todos/${input.todo.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input.changes,
+          ...(input.targetListId ? { listId: input.targetListId } : {}),
+          baseFields: input.baseFields,
+        }),
+      });
+      if (!res.ok) {
+        showToast("Couldn't save task");
+        return;
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+    } catch {
+      showToast("Couldn't save task");
+    }
+  };
+
+  const handleRescheduleOverdue = async (
+    target: OverdueRescheduleTarget,
+    scopedListId?: string
+  ) => {
+    if (isReschedulingOverdue) return;
+    const targetLabel = target === "today" ? "Today" : "Tomorrow";
+
+    if (!isLoggedIn) {
+      if (isSharedServerList) return;
+      const count = rescheduleOverdue(target, scopedListId);
+      showToast(
+        count > 0
+          ? `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+          : "No overdue tasks to reschedule"
+      );
+      return;
+    }
+
+    setIsReschedulingOverdue(true);
+    try {
+      const res = await fetch("/api/v1/todos/reschedule-overdue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target,
+          timeZone: smartViewTimeZone,
+          ...(scopedListId ? { listId: scopedListId } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        showToast(errData?.error || "Couldn't reschedule overdue tasks");
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { updatedCount?: number } | null;
+      const count = data?.updatedCount ?? 0;
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+      showToast(
+        count > 0
+          ? `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+          : "No overdue tasks to reschedule"
+      );
+    } catch {
+      showToast("Couldn't reschedule overdue tasks");
+    } finally {
+      setIsReschedulingOverdue(false);
+    }
+  };
+
   // Reminders and WebMCP hooks
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
+
+  const taskParam = location.search
+    ? new URLSearchParams(location.search).get("task")
+    : null;
+  const [handledTaskParam, setHandledTaskParam] = useState<string | null>(null);
+  if (!taskParam && handledTaskParam !== null) {
+    setHandledTaskParam(null);
+  } else if (
+    taskParam &&
+    taskParam !== handledTaskParam &&
+    todos.some((t) => t.id === taskParam)
+  ) {
+    setHandledTaskParam(taskParam);
+    setDetailsTodoId(taskParam);
+  }
+
+  useEffect(() => {
+    if (!taskParam || handledTaskParam !== taskParam) return;
+    const params = new URLSearchParams(location.search);
+    params.delete("task");
+    const nextSearch = params.toString();
+    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
+      replace: true,
+    });
+  }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
+
+  useKeyboardShortcuts({
+    isCheatSheetOpen: showKeyboardShortcuts,
+    isGlobalSearchOpen: showGlobalSearch,
+    onFocusSearch: () => {
+      if (!searchInputRef.current) return false;
+      searchInputRef.current.focus();
+      return true;
+    },
+    onFocusQuickAdd: () => {
+      if (!inputRef.current) return false;
+      inputRef.current.focus();
+      return true;
+    },
+    onNavigateTask: (direction) => {
+      if (typeof document === "undefined") return;
+      const items = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]')
+      );
+      if (items.length === 0) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const currentIndex = activeEl
+        ? items.findIndex((el) => el === activeEl || el.contains(activeEl))
+        : -1;
+      const nextIndex =
+        direction === "next"
+          ? currentIndex < 0 || currentIndex >= items.length - 1
+            ? 0
+            : currentIndex + 1
+          : currentIndex <= 0
+            ? items.length - 1
+            : currentIndex - 1;
+      const target = items[nextIndex];
+      target?.focus();
+      target?.scrollIntoView?.({ block: "nearest" });
+    },
+    onToggleCheatSheet: () => {
+      setShowKeyboardShortcuts((prev) => !prev);
+    },
+    onCloseCheatSheet: () => {
+      setShowKeyboardShortcuts(false);
+    },
+    onToggleGlobalSearch: () => {
+      setShowGlobalSearch((prev) => !prev);
+    },
+  });
+
+  const handleAdjustForgottenDuration = useCallback(
+    async (durationMinutes: number | null) => {
+      if (!forgottenTimerPrompt || forgottenTimerSaving) return;
+      setForgottenTimerSaving(true);
+      try {
+        const res = await fetch(
+          `/api/v1/completions/${encodeURIComponent(forgottenTimerPrompt.completionId)}/duration`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ durationMinutes }),
+          }
+        );
+        if (!res.ok) {
+          showToast("Couldn't update logged duration");
+          return;
+        }
+        setForgottenTimerPrompt(null);
+        setSmartViewRefreshSeq((s) => s + 1);
+        revalidator.revalidate();
+        showToast(
+          durationMinutes === null
+            ? "Cleared logged duration"
+            : `Updated logged duration to ${durationMinutes}m`
+        );
+      } catch {
+        showToast("Couldn't update logged duration");
+      } finally {
+        setForgottenTimerSaving(false);
+      }
+    },
+    [forgottenTimerPrompt, forgottenTimerSaving, revalidator, showToast]
+  );
 
   const submitCompletionAction = completionActionFetcher.submit;
   const handleTaskCompletedFeedback = useCallback(
@@ -602,6 +990,19 @@ export default function TodoPage({
       rescheduled: boolean;
       completion?: CompletionSummary | null;
     }) => {
+      if (
+        isLoggedIn &&
+        completion &&
+        completion.durationSeconds != null &&
+        isForgottenTimer(completion.durationSeconds, todo.durationMinutes)
+      ) {
+        setForgottenTimerPrompt({
+          completionId: completion.id,
+          taskText: todo.text,
+          elapsedSeconds: completion.durationSeconds,
+          estimatedMinutes: todo.durationMinutes ?? null,
+        });
+      }
       const actions: WebToastAction[] = [];
       const needsQuickPick = Boolean(
         isLoggedIn && completion && completion.durationSeconds === null
@@ -740,21 +1141,70 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
-  const hasRunningTimer = optimisticTodos.some(
-    (t) => t.startedAt != null && !t.completed
-  );
+  const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
+  const activeOverdueCount =
+    canEdit && canSetReminders && !isActiveListArchived
+      ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
+      : 0;
+  const runningTimers = useMemo(() => {
+    const byId = new Map<string, SmartViewTask>();
+    const listNameById = new Map(lists.map((l) => [l.id, l.name]));
+    for (const t of optimisticTodos) {
+      if (t.startedAt != null && !t.completed) {
+        byId.set(t.id, {
+          ...t,
+          listName: listNameById.get(t.listId) ?? "",
+        });
+      }
+    }
+    for (const t of smartViewSourceTodos) {
+      if (t.listId === effectiveActiveListId) continue;
+      if (t.startedAt != null && !t.completed && !byId.has(t.id)) {
+        byId.set(t.id, t);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  }, [effectiveActiveListId, lists, optimisticTodos, smartViewSourceTodos]);
+  const hasRunningTimer = runningTimers.length > 0;
+  const timerTickIntervalMs = 1_000;
   useEffect(() => {
     if (!hasRunningTimer) return;
     let timerId: number;
     const tick = () => {
-      setTimerNow(Date.now());
-      timerId = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+      const now = Date.now();
+      setTimerNow(now);
+      const delay =
+        timerTickIntervalMs === 1_000
+          ? 1_000 - (now % 1_000) + 50
+          : 60_000 - (now % 60_000) + 50;
+      timerId = window.setTimeout(tick, delay);
     };
     timerId = window.setTimeout(tick, 0);
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [hasRunningTimer]);
+  }, [hasRunningTimer, timerTickIntervalMs]);
+
+  useEffect(() => {
+    if (!isLoggedIn || activeSmartView !== "today") return;
+    const controller = new AbortController();
+    let cancelled = false;
+    const tz = getLocalTimeZone();
+    const params = new URLSearchParams({ range: "7d" });
+    if (tz) params.set("tz", tz);
+    fetch(`/api/v1/stats/time?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
+      .then((data) => {
+        if (cancelled || !data?.dailySeries?.length) return;
+        const last = data.dailySeries[data.dailySeries.length - 1];
+        setLoggedTodaySeconds(last?.totalSeconds ?? 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isLoggedIn, activeSmartView, smartViewRefreshSeq]);
 
   // Surface server-side rejections (too long, list full, rate limited) and pending-approval notices.
   useFetcherToast(createFetcher, showToast);
@@ -941,7 +1391,6 @@ export default function TodoPage({
     isOwner,
     hasSharedAccess: isLoggedIn && isSharedServerList,
   });
-  const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
   const [savedDismissedArchivePrompts, setSavedDismissedArchivePrompts] = useStoredValue(
     ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY
   );
@@ -1063,6 +1512,14 @@ export default function TodoPage({
     archiveSuggestionsEnabled &&
     !dismissedArchivePrompts.has(effectiveActiveListId);
 
+  const editableLists = lists
+    .filter(
+      (l) =>
+        !l.archived_at &&
+        (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
+    )
+    .map((l) => ({ id: l.id, name: l.name }));
+
   return (
     <GuestContext.Provider value={guestContextValue}>
       <div className="min-h-screen md:h-screen bg-themeBg text-slate-100 flex flex-col md:grid md:grid-cols-[minmax(0,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto md:overflow-hidden font-sans w-full max-w-[100vw]">
@@ -1134,6 +1591,21 @@ export default function TodoPage({
           onArchiveList={handleArchiveList}
           onUnarchiveList={handleUnarchiveList}
           draftCountsByList={draftCountsByList}
+          onOpenGlobalSearch={() => setShowGlobalSearch(true)}
+          activeSmartView={activeSmartView}
+          onSelectSmartView={(kind) => {
+            if (kind && isLoggedIn && serverSmartViewTodos.length === 0) {
+              setSmartViewLoading(true);
+            }
+            setActiveTimeInsights(false);
+            setActiveSmartView(kind);
+          }}
+          smartViewCounts={smartViewCounts}
+          activeTimeInsights={activeTimeInsights}
+          onSelectTimeInsights={(active) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(active);
+          }}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -1402,6 +1874,42 @@ export default function TodoPage({
             </div>
           )}
 
+          {activeTimeInsights ? (
+            <TimeInsightsPanel
+              isLoggedIn={isLoggedIn}
+              lists={lists.map((l) => ({ id: l.id, name: l.name }))}
+              onBack={() => setActiveTimeInsights(false)}
+              onExportCsv={handleExportCompletionsCsv}
+              onJumpToList={(targetId) => {
+                setActiveTimeInsights(false);
+                navigate(href("/:id", { id: targetId }));
+              }}
+              refreshSignal={smartViewRefreshSeq}
+            />
+          ) : activeSmartView ? (
+            <SmartViewPanel
+              kind={activeSmartView}
+              tasks={smartViewGroups[activeSmartView]}
+              isLoading={smartViewLoading}
+              timerNow={timerNow || undefined}
+              nowMs={smartViewNow}
+              timeZone={smartViewTimeZone}
+              loggedTodaySeconds={loggedTodaySeconds}
+              onBack={() => setActiveSmartView(null)}
+              onJumpToList={(targetId) => {
+                setActiveSmartView(null);
+                navigate(href("/:id", { id: targetId }));
+              }}
+              onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
+              onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
+              onEditTask={(task) => setEditingSmartViewTodo(task)}
+              onRescheduleOverdue={
+                canSetReminders ? (target) => void handleRescheduleOverdue(target) : undefined
+              }
+              isReschedulingOverdue={isReschedulingOverdue}
+            />
+          ) : (
+            <>
           {/* Create Task Form / View Only Banner */}
           <CreateTaskForm
             canEdit={canEdit}
@@ -1462,7 +1970,40 @@ export default function TodoPage({
             activeListId={activeListId}
             ownDisplayName={ownDisplayName}
             showToast={showToast}
+            searchInputRef={searchInputRef}
           />
+
+          {/* Inline Overdue Triage Banner */}
+          {activeOverdueCount > 0 && (
+            <div
+              data-testid="list-overdue-triage-banner"
+              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs"
+            >
+              <span className="font-semibold text-rose-200">
+                {activeOverdueCount} overdue
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isReschedulingOverdue}
+                  onClick={() => void handleRescheduleOverdue("today", effectiveActiveListId)}
+                  data-testid="list-overdue-move-today"
+                  className="font-semibold px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-500/30 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  Move to Today
+                </button>
+                <button
+                  type="button"
+                  disabled={isReschedulingOverdue}
+                  onClick={() => void handleRescheduleOverdue("tomorrow", effectiveActiveListId)}
+                  data-testid="list-overdue-move-tomorrow"
+                  className="font-semibold px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.1] disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  Tomorrow
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Todo List Area */}
           <div className="flex-1 min-h-0 mb-6 flex flex-col">
@@ -1483,6 +2024,7 @@ export default function TodoPage({
                 recoveredDraft={recoveredDraft}
                 recoveredDrafts={recoveredDrafts}
                 onDiscardDraft={clearRecoveredDraft}
+                availableLists={editableLists}
               />
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
@@ -1517,6 +2059,8 @@ export default function TodoPage({
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
+                      nowMs={smartViewNow}
+                      timeZone={smartViewTimeZone}
                       searchQuery={searchQuery}
                       sortBy={sortBy}
                       canMoveUp={upInfo.canMove}
@@ -1562,12 +2106,24 @@ export default function TodoPage({
                       completionStatsByTodoId={completionStatsByTodoId}
                       timerNow={timerNow}
                       onTimerTick={setTimerNow}
+                      nowMs={smartViewNow}
+                      timeZone={smartViewTimeZone}
                       searchQuery={searchQuery}
                     />
                   ))}
               </ul>
             )}
           </div>
+            </>
+          )}
+
+          <StickyActiveTimerBar
+            runningTimers={runningTimers as Array<SmartViewTask & { startedAt: number }>}
+            nowMs={timerNow}
+            onComplete={(task) => void handleSmartViewToggleComplete(task)}
+            onStop={(task) => void handleSmartViewToggleTimer(task, Date.now())}
+            onOpenTask={(task) => setEditingSmartViewTodo(task)}
+          />
 
           {/* Footer */}
           <footer className="mt-auto pt-6 border-t border-white/[0.04] text-center max-w-lg mx-auto w-full flex flex-col items-center gap-1">
@@ -1650,6 +2206,153 @@ export default function TodoPage({
           setSmartQuickAddEnabled={setSmartQuickAddEnabled}
           archiveSuggestionsEnabled={archiveSuggestionsEnabled}
           setArchiveSuggestionsEnabled={setArchiveSuggestionsEnabled}
+          onOpenKeyboardShortcuts={() => {
+            setIsProfileOpen(false);
+            setShowKeyboardShortcuts(true);
+          }}
+          onOpenTimeInsights={() => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(true);
+          }}
+        />
+
+        <KeyboardShortcutsModal
+          open={showKeyboardShortcuts}
+          onClose={() => setShowKeyboardShortcuts(false)}
+        />
+
+        <WebModal
+          open={Boolean(forgottenTimerPrompt)}
+          onRequestClose={() => {
+            if (!forgottenTimerSaving) {
+              setForgottenTimerPrompt(null);
+            }
+          }}
+          dismissible={!forgottenTimerSaving}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forgotten-timer-title"
+          panelClassName="max-w-md w-full p-5"
+        >
+          {forgottenTimerPrompt && (
+            <div data-testid="forgotten-timer-modal" className="space-y-4">
+              <div>
+                <h3 id="forgotten-timer-title" className="text-base font-bold text-white">
+                  Timer ran for {formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)}
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Adjust logged time for{" "}
+                  <strong className="text-slate-200">{forgottenTimerPrompt.taskText}</strong>{" "}
+                  if you left the timer running.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={forgottenTimerSaving}
+                  onClick={() => setForgottenTimerPrompt(null)}
+                  className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 cursor-pointer"
+                >
+                  Keep actual ({formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)})
+                </button>
+                {forgottenTimerPrompt.estimatedMinutes != null &&
+                  forgottenTimerPrompt.estimatedMinutes > 0 && (
+                    <button
+                      type="button"
+                      disabled={forgottenTimerSaving}
+                      onClick={() =>
+                        void handleAdjustForgottenDuration(forgottenTimerPrompt.estimatedMinutes)
+                      }
+                      className="text-xs font-semibold px-3 py-2 rounded-xl bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30 cursor-pointer"
+                    >
+                      Use estimate ({forgottenTimerPrompt.estimatedMinutes}m)
+                    </button>
+                  )}
+                {QUICK_PICK_DURATION_MINUTES.map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    disabled={forgottenTimerSaving}
+                    onClick={() => void handleAdjustForgottenDuration(mins)}
+                    className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-slate-200 cursor-pointer"
+                  >
+                    {mins === 60 ? "1h" : `${mins}m`}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={forgottenTimerSaving}
+                  onClick={() => void handleAdjustForgottenDuration(null)}
+                  className="text-xs font-semibold px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 cursor-pointer"
+                >
+                  Clear duration
+                </button>
+              </div>
+            </div>
+          )}
+        </WebModal>
+
+        <GlobalSearchModal
+          open={showGlobalSearch}
+          onClose={() => setShowGlobalSearch(false)}
+          isLoggedIn={isLoggedIn}
+          lists={lists
+            .filter((l) => !l.archived_at)
+            .map((l) => ({ id: l.id, name: l.name }))}
+          guestTodos={
+            !isLoggedIn
+              ? lists.flatMap((l) =>
+                  (l.todos || []).map((t) => ({
+                    id: t.id,
+                    listId: l.id,
+                    listName: l.name,
+                    text: t.text,
+                    completed: t.completed,
+                    priority: t.priority,
+                    parentId: t.parentId,
+                    reminderAt: t.reminderAt,
+                  }))
+                )
+              : []
+          }
+          activeListName={activeListName}
+          canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
+          onSelectList={(targetId) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
+            navigate(href("/:id", { id: targetId }));
+          }}
+          onSelectTask={(todo) => {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
+            if (todo.listId === effectiveActiveListId) {
+              setDetailsTodoId(todo.id);
+            } else {
+              navigate(`${href("/:id", { id: todo.listId })}?task=${encodeURIComponent(todo.id)}`);
+            }
+          }}
+          onQuickAdd={(text) => {
+            if (!canEdit || !effectiveActiveListId) return;
+            if (!isLoggedIn && !isSharedServerList) {
+              handleGuestAction("create", {
+                id: crypto.randomUUID(),
+                listId: effectiveActiveListId,
+                text,
+                priority: "none",
+                recurrence: "none",
+              });
+              return;
+            }
+            createFetcher.submit(
+              {
+                intent: "create",
+                text,
+                priority: "none",
+                recurrence: "none",
+              },
+              { method: "post" }
+            );
+          }}
         />
 
         {/* ── Owner Activity Log Modal ──────────────────────── */}
@@ -1739,6 +2442,7 @@ export default function TodoPage({
               onBatchSave={submitBatchSave}
               recoveredDraft={detailsDraft}
               onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
+              availableLists={editableLists}
               onClose={() => {
                 setDetailsTodoId(null);
                 notifyReopenedEditorClosed(detailsTodo.id);
@@ -1746,6 +2450,33 @@ export default function TodoPage({
             />
           );
         })()}
+
+        {editingSmartViewTodo && (
+          <EditTaskModal
+            todo={{
+              id: editingSmartViewTodo.id,
+              listId: editingSmartViewTodo.listId,
+              text: editingSmartViewTodo.text,
+              completed: editingSmartViewTodo.completed,
+              priority: (editingSmartViewTodo.priority as Todo["priority"]) ?? "none",
+              recurrence: (editingSmartViewTodo.recurrence as Todo["recurrence"]) ?? "none",
+              reminderAt: editingSmartViewTodo.reminderAt ?? undefined,
+              reminderUserId: editingSmartViewTodo.reminderUserId ?? undefined,
+              durationMinutes: editingSmartViewTodo.durationMinutes ?? undefined,
+              startedAt: editingSmartViewTodo.startedAt ?? undefined,
+              parentId: editingSmartViewTodo.parentId ?? undefined,
+              createdAt: editingSmartViewTodo.createdAt ?? 0,
+              version: editingSmartViewTodo.version ?? undefined,
+            }}
+            canEdit={editingSmartViewTodo.canEdit !== false}
+            timerNow={timerNow}
+            onTimerTick={setTimerNow}
+            onNotify={showToast}
+            availableLists={editableLists}
+            onBatchSave={(input) => void handleSmartViewBatchSave(input)}
+            onClose={() => setEditingSmartViewTodo(null)}
+          />
+        )}
 
         <BatchSaveRunners
           submissions={pendingSubmissions}
