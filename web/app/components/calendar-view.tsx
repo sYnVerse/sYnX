@@ -566,6 +566,7 @@ export function CalendarView({
 
                           <button
                             type="button"
+                            data-task-nav-item="true"
                             onClick={() => setEditingTodoId(todo.id)}
                             className={`flex-1 min-w-0 text-left text-[10px] md:text-xs truncate text-slate-355 group-hover/task:text-white cursor-pointer
                               ${todo.completed ? "line-through text-slate-500 italic" : ""}`}
@@ -704,6 +705,7 @@ export function CalendarView({
 
                         <button
                           type="button"
+                          data-task-nav-item="true"
                           onClick={() => setEditingTodoId(todo.id)}
                           className={`text-left text-xs truncate text-slate-350 group-hover:text-white cursor-pointer
                             ${todo.completed ? "line-through text-slate-600 italic" : ""}`}

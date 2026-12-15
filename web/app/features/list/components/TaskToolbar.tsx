@@ -59,6 +59,7 @@ interface TaskToolbarProps {
   activeListId?: string;
   ownDisplayName: string | null | undefined;
   showToast: (msg: string) => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
 }
 
 export function TaskToolbar({
@@ -93,6 +94,7 @@ export function TaskToolbar({
   activeListId,
   ownDisplayName,
   showToast,
+  searchInputRef,
 }: TaskToolbarProps) {
   return (
     <div className="flex flex-col gap-3.5 mb-5 border-b border-white/[0.04] pb-5 min-w-0">
@@ -100,6 +102,7 @@ export function TaskToolbar({
         {/* Search Box */}
         <div className="relative flex-1 max-w-sm min-w-0">
           <input
+            ref={searchInputRef}
             type="text"
             placeholder="Search tasks..."
             value={searchQuery}
