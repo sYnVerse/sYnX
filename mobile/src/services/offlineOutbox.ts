@@ -34,8 +34,25 @@ let outboxQueueLock: Promise<unknown> = Promise.resolve();
 let isDrainingOutbox = false;
 let drainOutboxRequestedWhileBusy = false;
 const inFlightSnoozeByScope = new Map<string, Extract<OutboxOp, { kind: "snooze" }>>();
+export interface OfflineOutboxStatus {
+  pendingCount: number;
+  hasReplayError: boolean;
+  isDraining: boolean;
+}
+
 type OutboxCountListener = (count: number) => void;
+type OutboxStatusListener = (status: OfflineOutboxStatus) => void;
 const outboxCountListeners = new Set<OutboxCountListener>();
+const outboxStatusListeners = new Set<OutboxStatusListener>();
+let currentOutboxStatus: OfflineOutboxStatus = {
+  pendingCount: 0,
+  hasReplayError: false,
+  isDraining: false,
+};
+
+export function getOfflineOutboxStatus(): OfflineOutboxStatus {
+  return { ...currentOutboxStatus };
+}
 
 export function subscribeOfflineOutbox(listener: OutboxCountListener): () => void {
   outboxCountListeners.add(listener);
@@ -44,7 +61,30 @@ export function subscribeOfflineOutbox(listener: OutboxCountListener): () => voi
   };
 }
 
+export function subscribeOfflineOutboxStatus(listener: OutboxStatusListener): () => void {
+  outboxStatusListeners.add(listener);
+  return () => {
+    outboxStatusListeners.delete(listener);
+  };
+}
+
+function notifyOutboxStatus(): void {
+  const snapshot = getOfflineOutboxStatus();
+  for (const listener of outboxStatusListeners) {
+    try {
+      listener(snapshot);
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
 function notifyOutboxCount(count: number): void {
+  currentOutboxStatus = {
+    ...currentOutboxStatus,
+    pendingCount: count,
+    hasReplayError: count === 0 ? false : currentOutboxStatus.hasReplayError,
+  };
   for (const listener of outboxCountListeners) {
     try {
       listener(count);
@@ -52,6 +92,7 @@ function notifyOutboxCount(count: number): void {
       // Ignore listener errors
     }
   }
+  notifyOutboxStatus();
 }
 
 function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string {
@@ -456,12 +497,17 @@ export async function drainOfflineOutbox(
   const allOutcomes: OutboxReplayOutcome[] = [];
   const replay = options?.replayOp ?? replayOutboxOp;
   isDrainingOutbox = true;
+  currentOutboxStatus = { ...currentOutboxStatus, isDraining: true };
+  notifyOutboxStatus();
   try {
     do {
       drainOutboxRequestedWhileBusy = false;
 
       const snapshot = await withOutboxQueueLock(() => readOfflineOutboxOps());
-      if (snapshot.length === 0) continue;
+      if (snapshot.length === 0) {
+        currentOutboxStatus = { ...currentOutboxStatus, pendingCount: 0, hasReplayError: false };
+        continue;
+      }
 
       const groups = reconcileOutboxOpGroups(snapshot);
       const reconciled = groups.map((g) => g.op);
@@ -471,14 +517,22 @@ export async function drainOfflineOutbox(
         }
       }
       const outcomes: OutboxReplayOutcome[] = [];
+      let hadReplayError = false;
       try {
         try {
           for (const op of reconciled) {
             const outcome = await replay(op);
-            if (!outcome) break;
+            if (!outcome) {
+              hadReplayError = true;
+              break;
+            }
             outcomes.push(outcome);
+            if (outcome.status === "retry") {
+              hadReplayError = true;
+            }
           }
         } catch (err) {
+          hadReplayError = true;
           console.warn("[offlineOutbox] Replay aborted early:", err);
         }
         allOutcomes.push(...outcomes);
@@ -487,12 +541,20 @@ export async function drainOfflineOutbox(
           outcomes[idx] != null && outcomes[idx].status !== "retry" ? group.sourceOps : []
         );
 
+        let remainingCount = snapshot.length;
         if (handled.length > 0) {
-          await withOutboxQueueLock(async () => {
+          remainingCount = await withOutboxQueueLock(async () => {
             const latest = await readOfflineOutboxOps();
-            await writeOfflineOutboxOps(removeHandledOutboxOps(latest, handled));
+            const remaining = removeHandledOutboxOps(latest, handled);
+            await writeOfflineOutboxOps(remaining);
+            return remaining.length;
           });
         }
+        currentOutboxStatus = {
+          ...currentOutboxStatus,
+          pendingCount: remainingCount,
+          hasReplayError: remainingCount > 0 && hadReplayError,
+        };
       } finally {
         for (const op of reconciled) {
           if (op.kind === "snooze" && inFlightSnoozeByScope.get(outboxScopeKey(op))?.opId === op.opId) {
@@ -507,9 +569,15 @@ export async function drainOfflineOutbox(
       });
     } while (drainOutboxRequestedWhileBusy);
   } catch (e) {
+    currentOutboxStatus = {
+      ...currentOutboxStatus,
+      hasReplayError: currentOutboxStatus.pendingCount > 0,
+    };
     console.warn("[offlineOutbox] Error draining offline outbox:", e);
   } finally {
     isDrainingOutbox = false;
+    currentOutboxStatus = { ...currentOutboxStatus, isDraining: false };
+    notifyOutboxStatus();
   }
   return allOutcomes;
 }

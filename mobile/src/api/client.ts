@@ -47,6 +47,11 @@ let processSyncClientId: string | null = null;
 
 type NetworkStatusListener = (isOnline: boolean) => void;
 const networkStatusListeners = new Set<NetworkStatusListener>();
+let lastMobileOnlineStatus = true;
+
+export function getMobileOnlineStatus(): boolean {
+  return lastMobileOnlineStatus;
+}
 
 export function subscribeMobileNetworkStatus(listener: NetworkStatusListener): () => void {
   networkStatusListeners.add(listener);
@@ -56,6 +61,7 @@ export function subscribeMobileNetworkStatus(listener: NetworkStatusListener): (
 }
 
 export function emitMobileNetworkStatus(isOnline: boolean): void {
+  lastMobileOnlineStatus = isOnline;
   for (const listener of networkStatusListeners) {
     try {
       listener(isOnline);
