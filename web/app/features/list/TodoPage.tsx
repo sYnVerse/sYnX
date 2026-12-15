@@ -715,7 +715,7 @@ export default function TodoPage({
     }
     try {
       const res = await fetch(`/api/v1/todos/${task.id}/completed`, {
-        method: "PUT",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           completed: !task.completed,

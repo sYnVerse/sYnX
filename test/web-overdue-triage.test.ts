@@ -106,6 +106,7 @@ vi.mock("../web/app/client-storage", () => ({
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
 import { SmartViewPanel } from "../web/app/features/list/components/SmartViewPanel";
 import { TodoItem } from "../web/app/features/list/components/TodoItem";
+import todoPageSource from "../web/app/features/list/TodoPage.tsx?raw";
 
 describe("web overdue triage & Today cue (#397)", () => {
   beforeEach(() => {
@@ -365,5 +366,17 @@ describe("web overdue triage & Today cue (#397)", () => {
     expect(childTodoItems[0].props.isSubtask).toBe(true);
     expect(childTodoItems[0].props.nowMs).toBe(nowMs);
     expect(childTodoItems[0].props.timeZone).toBe("America/Los_Angeles");
+  });
+
+  it("signed-in Web handleSmartViewToggleComplete uses POST /api/v1/todos/:id/completed", () => {
+    const start = todoPageSource.indexOf("const handleSmartViewToggleComplete =");
+    expect(start).toBeGreaterThan(-1);
+    const end = todoPageSource.indexOf("const handleSmartView", start + 1);
+    expect(end).toBeGreaterThan(start);
+    const handlerSource = todoPageSource.slice(start, end);
+
+    expect(handlerSource).toContain("fetch(`/api/v1/todos/${task.id}/completed`");
+    expect(handlerSource).toContain('method: "POST"');
+    expect(handlerSource).not.toContain('method: "PUT"');
   });
 });

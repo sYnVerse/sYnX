@@ -4,13 +4,37 @@ import type { SmartViewTask } from "../shared/smart-views";
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
+  let hookStates: unknown[] = [];
+  let hookIndex = 0;
+
+  const resetHooks = () => {
+    hookStates = [];
+    hookIndex = 0;
+  };
+
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
-  const react: Record<string, unknown> = { ...jsxRuntime };
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState: <T>(initial: T | (() => T)) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hookStates[idx] =
+          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+      };
+      return [hookStates[idx] as T, setState] as const;
+    },
+    useMemo: <T>(factory: () => T) => factory(),
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useEffect: () => {},
+  };
   react.default = react;
 
   const View = function View() {
@@ -36,10 +60,20 @@ const mocks = vi.hoisted(() => {
     isLoading: false,
     error: null,
   }));
+  const apiClient = {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+  };
+  const invalidateQueries = vi.fn().mockResolvedValue(undefined);
+  const showError = vi.fn();
+  const showSuccess = vi.fn();
+  const showToast = vi.fn();
 
   return {
     jsxRuntime,
     react,
+    resetHooks,
     View,
     Text,
     ScrollView,
@@ -47,6 +81,11 @@ const mocks = vi.hoisted(() => {
     ActivityIndicator,
     IconMock,
     useTimeStats,
+    apiClient,
+    invalidateQueries,
+    showError,
+    showSuccess,
+    showToast,
   };
 });
 
@@ -59,7 +98,33 @@ vi.mock("react-native", () => ({
   ScrollView: mocks.ScrollView,
   TouchableOpacity: mocks.TouchableOpacity,
   ActivityIndicator: mocks.ActivityIndicator,
+  AppState: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
   StyleSheet: { create: <T,>(styles: T) => styles },
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+}));
+vi.mock("../mobile/src/api/client", () => ({
+  apiClient: mocks.apiClient,
+  getMobileOnlineStatus: () => true,
+  rescheduleOverdue: vi.fn(),
+}));
+vi.mock("../mobile/src/context/ToastContext", () => ({
+  useToast: () => ({
+    showError: mocks.showError,
+    showSuccess: mocks.showSuccess,
+    showToast: mocks.showToast,
+  }),
+}));
+vi.mock("../mobile/src/utils/feedback", () => ({
+  getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
+}));
+vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
+  promptForgottenTimerAdjustment: vi.fn(),
+}));
+vi.mock("../mobile/src/services/widgetSync", () => ({
+  syncAllWidgets: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("lucide-react-native", () => ({
   ArrowLeft: mocks.IconMock,
@@ -92,6 +157,7 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
 }));
 
 import { SmartViewPane } from "../mobile/src/components/SmartViewPane";
+import { useSmartViews } from "../mobile/src/hooks/useSmartViews";
 
 describe("mobile SmartViewPane (#394)", () => {
   beforeEach(() => {
@@ -287,5 +353,38 @@ describe("mobile SmartViewPane (#394)", () => {
     expect(
       findFirst(tree, (n) => n.props.testID === "smart-view-reminder-t-later")
     ).toBeTruthy();
+  });
+});
+
+describe("mobile useSmartViews", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.resetHooks();
+  });
+
+  it("toggleComplete calls apiClient.post (not apiClient.put) on /api/v1/todos/:id/completed", async () => {
+    mocks.apiClient.post.mockResolvedValue({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "task-123",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Check off from Smart View",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/task-123/completed",
+      expect.objectContaining({
+        completed: true,
+        source: "app",
+      })
+    );
+    expect(mocks.apiClient.put).not.toHaveBeenCalled();
   });
 });

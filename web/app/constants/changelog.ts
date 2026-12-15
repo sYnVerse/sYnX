@@ -1,8 +1,19 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.2.0";
+export const WEB_VERSION = "v7.2.1";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: "v7.2.1",
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Fixed checking off tasks from Smart Views (Today, Overdue, Upcoming) failing with a Method not allowed error.",
+      },
+    ],
+  },
   {
     version: "v7.2.0",
     date: "2026-12-15",
