@@ -1141,8 +1141,9 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
+  const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
   const activeOverdueCount =
-    canEdit && canSetReminders
+    canEdit && canSetReminders && !isActiveListArchived
       ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
       : 0;
   const runningTimers = useMemo(() => {
@@ -1390,7 +1391,6 @@ export default function TodoPage({
     isOwner,
     hasSharedAccess: isLoggedIn && isSharedServerList,
   });
-  const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
   const [savedDismissedArchivePrompts, setSavedDismissedArchivePrompts] = useStoredValue(
     ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY
   );
@@ -1903,7 +1903,9 @@ export default function TodoPage({
               onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
               onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
               onEditTask={(task) => setEditingSmartViewTodo(task)}
-              onRescheduleOverdue={(target) => void handleRescheduleOverdue(target)}
+              onRescheduleOverdue={
+                canSetReminders ? (target) => void handleRescheduleOverdue(target) : undefined
+              }
               isReschedulingOverdue={isReschedulingOverdue}
             />
           ) : (

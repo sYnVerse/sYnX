@@ -612,14 +612,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [hasRunningTimer]);
   const editableOverdueCount = useMemo(
     () =>
-      canEdit && rawTodos
+      canEdit && !listMeta?.isArchived && rawTodos
         ? getEditableOverdueTasks(rawTodos, timerNow, localTimeZone).length
         : 0,
-    [canEdit, rawTodos, timerNow, localTimeZone]
+    [canEdit, listMeta?.isArchived, rawTodos, timerNow, localTimeZone]
   );
   const handleRescheduleListOverdue = React.useCallback(
     async (target: OverdueRescheduleTarget) => {
-      if (!canEdit || isReschedulingOverdue) return;
+      if (!canEdit || listMeta?.isArchived || isReschedulingOverdue) return;
       if (!getMobileOnlineStatus()) {
         showToast("You're offline. Connect to reschedule overdue tasks.", "error");
         return;
@@ -654,7 +654,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         setIsReschedulingOverdue(false);
       }
     },
-    [canEdit, isReschedulingOverdue, listId, localTimeZone, queryClient, showToast]
+    [canEdit, isReschedulingOverdue, listId, listMeta?.isArchived, localTimeZone, queryClient, showToast]
   );
   const handleToggleStart = React.useCallback(
     (task: TodoItem, at: number) => {
