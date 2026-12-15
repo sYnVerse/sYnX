@@ -14,6 +14,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { syncTaskToNativeCalendar, removeTaskFromNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
+import { syncAllWidgets } from "../services/widgetSync";
 import {
   getErrorMessage,
   triggerErrorHaptic,
@@ -433,9 +434,39 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       totalUpdateInFlightRef.current += 1;
       startSlowTimer(id);
 
+      const targetMoveListId =
+        typeof payload?.listId === "string" && payload.listId && payload.listId !== listId
+          ? payload.listId
+          : null;
+
       const applyOptimistic = () => {
         if (!listId) return;
         const patchObj = (payload || {}) as Partial<TodoItem> & { reminderAt?: number | null };
+        if (targetMoveListId) {
+          const baselineItem = baselineByIdRef.current.get(id)?.itemSnapshot;
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            removeTaskFromTodosCache(old, id)
+          );
+          if (baselineItem && queryClient.getQueryData<TodoItem[]>(["todos", targetMoveListId])) {
+            const movedItem: TodoItem = {
+              ...baselineItem,
+              ...patchObj,
+              listId: targetMoveListId,
+              reminderAt:
+                patchObj.reminderAt === null
+                  ? undefined
+                  : (patchObj.reminderAt ?? baselineItem.reminderAt),
+            };
+            queryClient.setQueryData<TodoItem[]>(["todos", targetMoveListId], (old) => {
+              const existing = old ?? [];
+              if (existing.some((t) => t.id === id)) {
+                return patchTodosCache(existing, id, () => movedItem);
+              }
+              return [...existing, movedItem];
+            });
+          }
+          return;
+        }
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
           patchTodosCache(old, id, (item) => ({
             ...item,
@@ -451,6 +482,9 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       applyOptimistic();
       if (listId) {
         await queryClient.cancelQueries({ queryKey: ["todos", listId] });
+        if (targetMoveListId) {
+          await queryClient.cancelQueries({ queryKey: ["todos", targetMoveListId] });
+        }
         if (seqByIdRef.current.get(id) === seq) {
           applyOptimistic();
         }
@@ -469,14 +503,42 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         });
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
+      const movedToListId =
+        typeof vars.payload?.listId === "string" &&
+        vars.payload.listId &&
+        vars.payload.listId !== listId
+          ? vars.payload.listId
+          : null;
+
       if (updatedTodo && listId) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          patchTodosCache(old, updatedTodo.id, (item) => ({
-            ...item,
-            ...updatedTodo,
-            subtasks: item.subtasks ?? updatedTodo.subtasks,
-          }))
-        );
+        if (movedToListId) {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            removeTaskFromTodosCache(old, updatedTodo.id)
+          );
+          if (queryClient.getQueryData<TodoItem[]>(["todos", movedToListId])) {
+            queryClient.setQueryData<TodoItem[]>(["todos", movedToListId], (old) => {
+              const existing = old ?? [];
+              if (existing.some((t) => t.id === updatedTodo.id)) {
+                return patchTodosCache(existing, updatedTodo.id, (item) => ({
+                  ...item,
+                  ...updatedTodo,
+                  subtasks: item.subtasks ?? updatedTodo.subtasks,
+                }));
+              }
+              return [...existing, updatedTodo];
+            });
+          }
+          queryClient.invalidateQueries({ queryKey: ["todos", movedToListId] });
+          syncAllWidgets(queryClient).catch(() => {});
+        } else {
+          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            patchTodosCache(old, updatedTodo.id, (item) => ({
+              ...item,
+              ...updatedTodo,
+              subtasks: item.subtasks ?? updatedTodo.subtasks,
+            }))
+          );
+        }
         syncTaskToNativeCalendar(updatedTodo, {
           listName: getCachedListName(queryClient, updatedTodo.listId),
         }).catch(() => {});
@@ -488,6 +550,21 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
     onError: (error, vars, context) => {
       if (context?.skipped) return;
       const isLatestSeq = context?.seq === seqByIdRef.current.get(vars.id);
+      const movedToListId =
+        typeof vars.payload?.listId === "string" &&
+        vars.payload.listId &&
+        vars.payload.listId !== listId
+          ? vars.payload.listId
+          : null;
+      const rollbackMovedList = () => {
+        if (movedToListId) {
+          queryClient.setQueryData<TodoItem[]>(["todos", movedToListId], (old) =>
+            removeTaskFromTodosCache(old, vars.id)
+          );
+          queryClient.invalidateQueries({ queryKey: ["todos", movedToListId] });
+        }
+      };
+
       if (vars.modalDraft) {
         const metaWithSeq: ModalDraftSaveMeta = {
           ...vars.modalDraft,
@@ -535,6 +612,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           const baseline = baselineByIdRef.current.get(vars.id);
           if (listId && baseline) {
             restoreTodoInCache(queryClient, listId, vars.id, baseline);
+            rollbackMovedList();
             if (baseline.itemSnapshot) {
               if (baseline.itemSnapshot.reminderAt) {
                 syncTaskToNativeCalendar(baseline.itemSnapshot, {
@@ -561,6 +639,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       const baseline = baselineByIdRef.current.get(vars.id);
       if (listId && baseline) {
         restoreTodoInCache(queryClient, listId, vars.id, baseline);
+        rollbackMovedList();
         if (baseline.itemSnapshot) {
           if (baseline.itemSnapshot.reminderAt) {
             syncTaskToNativeCalendar(baseline.itemSnapshot, {

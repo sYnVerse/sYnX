@@ -99,6 +99,8 @@ interface TaskModalProps {
   smartEnabled?: boolean;
   recoveredDraft?: RecoveredTaskDraft | null;
   onDiscardDraft?: () => void;
+  currentListId?: string;
+  availableLists?: Array<{ id: string; name: string }>;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -117,6 +119,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   smartEnabled,
   recoveredDraft,
   onDiscardDraft,
+  currentListId,
+  availableLists,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -125,6 +129,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
+  const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const visibleRef = useRef(visible);
@@ -140,6 +145,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       copiedTaskTimerRef.current = null;
     }
   }, [visible]);
+
+  useEffect(() => {
+    setTargetListId(currentListId);
+  }, [currentListId, taskId, visible]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -587,10 +596,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         openSaveBaseValues,
         EDITABLE_TODO_FIELDS
       );
+      const listChanged = Boolean(
+        isEditing && currentListId && targetListId && targetListId !== currentListId
+      );
       editMeta = {
         dirtyFields,
         payload: {
           ...changes,
+          ...(listChanged && targetListId ? { listId: targetListId } : {}),
           ...(dirtyFields.length > 0 ? { baseFields } : {}),
         },
         draftValues: changes,
@@ -641,8 +654,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     }
   };
 
+  const listChanged = Boolean(
+    isEditing && currentListId && targetListId && targetListId !== currentListId
+  );
   const isDirty = isEditing
-    ? text.trim() !== openSaveBaseValues.text.trim() ||
+    ? listChanged ||
+      text.trim() !== openSaveBaseValues.text.trim() ||
       manualPriority != null ||
       manualRecurrence != null ||
       manualDurationText != null ||
@@ -857,6 +874,55 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               >
                 📊 {statsLine}
               </Text>
+            ) : null}
+
+            {isEditing && availableLists && availableLists.length > 1 ? (
+              <View style={{ marginBottom: spacing.sm }}>
+                <Text style={[styles.label, { color: theme.textMuted }]}>Move to list</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="Move to list"
+                >
+                  {availableLists.map((list) => {
+                    const selected = (targetListId ?? currentListId) === list.id;
+                    return (
+                      <TouchableOpacity
+                        key={list.id}
+                        testID={`task-move-list-${list.id}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        style={[
+                          styles.pill,
+                          {
+                            backgroundColor: selected ? theme.accent : theme.inputBg,
+                            borderColor: selected ? theme.accent : theme.inputBorder,
+                          },
+                        ]}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          triggerHaptic();
+                          setTargetListId(list.id);
+                        }}
+                        disabled={saving}
+                      >
+                        <Text
+                          style={[
+                            styles.pillText,
+                            { color: selected ? "#FFFFFF" : theme.textSecondary },
+                            selected && { fontWeight: "700" },
+                          ]}
+                          maxFontSizeMultiplier={1.3}
+                        >
+                          {list.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
             ) : null}
 
             <View

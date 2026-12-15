@@ -1359,6 +1359,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         visible={!!editingTask}
         isEditing
         taskId={editingTask?.id}
+        currentListId={listId}
+        availableLists={(queryClient.getQueryData<TodoList[]>(["lists", "all"]) ?? [])
+          .filter(
+            (l) =>
+              !l.archived_at &&
+              (l.owner_id === user?.userId || l.share_mode === "public_edit")
+          )
+          .map((l) => ({ id: l.id, name: l.name }))}
         initialText={editingTask?.text}
         initialPriority={editingTask?.priority}
         initialRecurrence={editingTask?.recurrence}
@@ -1374,7 +1382,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onSave={(updated, editMeta) => {
           if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
             if (editMeta) {
-              if (editMeta.dirtyFields.length === 0) {
+              const hasListMove = Boolean(
+                editMeta.payload.listId && editMeta.payload.listId !== listId
+              );
+              if (editMeta.dirtyFields.length === 0 && !hasListMove) {
                 if (recoveredDrafts[editingTask.id]) {
                   clearModalDraft(editingTask.id);
                 }
