@@ -39,6 +39,7 @@
     "mobile-welcome-tutorial.test.ts",
     "mobile-changelog-modal.test.ts",
     "mobile-changelog-seen.test.ts",
+    "mobile-csv-export.test.ts",
     "mobile-ota-toast-and-badge.test.ts",
     "mobile-orientation-and-toast.test.ts",
     "mobile-responsive-layout.test.ts",
