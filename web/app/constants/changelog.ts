@@ -10,6 +10,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Added Time Tracking & Focus Insights dashboard (daily focus chart, list breakdown, estimate accuracy, streaks, and CSV export) plus a persistent sticky active timer bar with live tab-title timer, estimate calibration coaching, and forgotten-timer adjustment.",
+      },
+      {
+        type: "NEW",
         text: "Added Smart Views (Today, Overdue, and Upcoming) in the sidebar aggregating tasks across all lists (including Guest Mode) with source-list badges, timers, and inline editing.",
       },
       {
