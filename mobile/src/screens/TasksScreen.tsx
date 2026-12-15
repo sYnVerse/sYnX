@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Search, Plus, FolderKanban, Pencil, X, Archive } from "lucide-react-native";
 import { apiClient } from "../api/client";
+import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import {
   TodoItem,
   TodoList,
@@ -965,6 +966,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           </TouchableOpacity>
         </View>
       </View>
+
+      <OfflineQueueBanner />
 
       {/* Expandable Search Input Row */}
       {searchVisible ? (

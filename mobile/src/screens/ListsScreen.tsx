@@ -30,6 +30,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react-native";
+import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import {
   getPinnedWidgetConfig,
   setPinnedWidgetConfig,
@@ -567,6 +568,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           </TouchableOpacity>
         </View>
       </View>
+
+      <OfflineQueueBanner />
 
       {pickingPinnedList ? (
         <View
