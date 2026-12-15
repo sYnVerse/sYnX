@@ -127,15 +127,21 @@ export function GlobalSearchModal({
   const [serverTodos, setServerTodos] = useState<GlobalSearchTodo[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setQuery("");
       setSelectedIndex(0);
       setLoadError(null);
-      return;
+      setIsLoading(false);
     }
+  }
+
+  useEffect(() => {
+    if (!open) return;
 
     const focusTimer = setTimeout(() => {
       inputRef.current?.focus();
@@ -146,30 +152,33 @@ export function GlobalSearchModal({
     }
 
     let cancelled = false;
-    setIsLoading(true);
-    setLoadError(null);
-    fetch("/api/v1/todos?scope=all")
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error("Failed to load tasks");
-        }
-        return (await res.json()) as { todos?: GlobalSearchTodo[] };
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setServerTodos(Array.isArray(data.todos) ? data.todos : []);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadError("Couldn't load all tasks");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      });
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setIsLoading(true);
+      setLoadError(null);
+      return fetch("/api/v1/todos?scope=all")
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error("Failed to load tasks");
+          }
+          return (await res.json()) as { todos?: GlobalSearchTodo[] };
+        })
+        .then((data) => {
+          if (!cancelled) {
+            setServerTodos(Array.isArray(data.todos) ? data.todos : []);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setLoadError("Couldn't load all tasks");
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setIsLoading(false);
+          }
+        });
+    });
 
     return () => {
       cancelled = true;
@@ -188,6 +197,14 @@ export function GlobalSearchModal({
     () => buildGlobalSearchItems(results, query, { canQuickAdd }),
     [results, query, canQuickAdd]
   );
+
+  const navIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    navItems.forEach((item, index) => {
+      map.set(item.id, index);
+    });
+    return map;
+  }, [navItems]);
 
   const clampedIndex =
     navItems.length === 0
@@ -229,8 +246,7 @@ export function GlobalSearchModal({
   const trimmedQuery = query.trim();
   const hasListOrTaskMatches =
     results.lists.length > 0 || results.taskGroups.length > 0;
-
-  let itemCursor = -1;
+  const quickAddIdx = navIndexById.get("quick_add") ?? -1;
 
   return (
     <WebModal
@@ -291,8 +307,7 @@ export function GlobalSearchModal({
             </h3>
             <ul className="space-y-1">
               {results.lists.map((entry) => {
-                itemCursor += 1;
-                const idx = itemCursor;
+                const idx = navIndexById.get(`list:${entry.list.id}`) ?? -1;
                 const isSelected = idx === clampedIndex;
                 return (
                   <li key={entry.list.id}>
@@ -335,8 +350,7 @@ export function GlobalSearchModal({
             </div>
             <ul className="space-y-1">
               {group.tasks.map((taskMatch) => {
-                itemCursor += 1;
-                const idx = itemCursor;
+                const idx = navIndexById.get(`task:${taskMatch.item.id}`) ?? -1;
                 const isSelected = idx === clampedIndex;
                 return (
                   <li key={taskMatch.item.id}>
@@ -389,30 +403,23 @@ export function GlobalSearchModal({
 
         {trimmedQuery && canQuickAdd && (
           <div className="pt-1 border-t border-white/[0.06]">
-            {(() => {
-              itemCursor += 1;
-              const idx = itemCursor;
-              const isSelected = idx === clampedIndex;
-              return (
-                <button
-                  type="button"
-                  data-testid="global-search-quick-add"
-                  onClick={() => activateItem(navItems[idx])}
-                  className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-themeAccentBg text-themeAccentText"
-                      : "text-slate-200 hover:bg-white/[0.04]"
-                  }`}
-                >
-                  <span className="truncate font-medium">
-                    + Quick-add &ldquo;{trimmedQuery}&rdquo; to {activeListName}
-                  </span>
-                  <span className="text-[10px] text-slate-500 shrink-0">
-                    Enter
-                  </span>
-                </button>
-              );
-            })()}
+            <button
+              type="button"
+              data-testid="global-search-quick-add"
+              onClick={() => activateItem(navItems[quickAddIdx])}
+              className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                quickAddIdx === clampedIndex
+                  ? "bg-themeAccentBg text-themeAccentText"
+                  : "text-slate-200 hover:bg-white/[0.04]"
+              }`}
+            >
+              <span className="truncate font-medium">
+                + Quick-add &ldquo;{trimmedQuery}&rdquo; to {activeListName}
+              </span>
+              <span className="text-[10px] text-slate-500 shrink-0">
+                Enter
+              </span>
+            </button>
           </div>
         )}
       </div>

@@ -597,20 +597,24 @@ export default function TodoPage({
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
 
+  const taskParam = location.search
+    ? new URLSearchParams(location.search).get("task")
+    : null;
+  const [handledTaskParam, setHandledTaskParam] = useState<string | null>(null);
+  if (taskParam && taskParam !== handledTaskParam && todos.some((t) => t.id === taskParam)) {
+    setHandledTaskParam(taskParam);
+    setDetailsTodoId(taskParam);
+  }
+
   useEffect(() => {
-    if (!location.search) return;
+    if (!taskParam || handledTaskParam !== taskParam) return;
     const params = new URLSearchParams(location.search);
-    const taskId = params.get("task");
-    if (!taskId) return;
-    if (todos.some((t) => t.id === taskId)) {
-      setDetailsTodoId(taskId);
-      params.delete("task");
-      const nextSearch = params.toString();
-      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
-        replace: true,
-      });
-    }
-  }, [location.pathname, location.search, navigate, todos]);
+    params.delete("task");
+    const nextSearch = params.toString();
+    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
+      replace: true,
+    });
+  }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
 
   useKeyboardShortcuts({
     isCheatSheetOpen: showKeyboardShortcuts,
