@@ -26,6 +26,7 @@
     "mobile-resume-draft-preservation.test.ts",
     "mobile-reminder-notification-actions.test.ts",
     "mobile-task-priority-drag.test.ts",
+    "mobile-task-cross-list-move.test.ts",
     "mobile-drag-handle-gesture.test.ts",
     "mobile-complete-subtasks-prompt.test.ts",
     "mobile-quick-add.test.ts",

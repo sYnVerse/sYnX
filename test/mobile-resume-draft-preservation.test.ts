@@ -803,6 +803,20 @@ vi.mock("../mobile/src/screens/ListsScreen", () => ({
 vi.mock("../mobile/src/screens/SettingsScreen", () => ({
   SettingsScreen: () => null,
 }));
+vi.mock("../mobile/src/components/TimeInsightsPane", () => ({
+  TimeInsightsPane: () => null,
+}));
+vi.mock("../mobile/src/components/StickyActiveTimerBar", () => ({
+  StickyActiveTimerBar: () => null,
+}));
+vi.mock("../mobile/src/components/ForgottenTimerModal", () => ({
+  ForgottenTimerModal: () => null,
+}));
+vi.mock("../mobile/src/services/activeTimerNotification", () => ({
+  syncActiveTimerNotifications: vi.fn(async () => {}),
+  clearActiveTimerNotification: vi.fn(async () => {}),
+  clearAllActiveTimerNotifications: vi.fn(async () => {}),
+}));
 
 import { QueryClient, QueryClientProvider } from "../node_modules/@tanstack/react-query/build/modern/index.js";
 import { ThemeProvider } from "../mobile/src/context/ThemeContext";
