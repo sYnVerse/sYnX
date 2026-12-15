@@ -108,23 +108,41 @@ function readWorkflowBuildSpec() {
   if (!buildJob) {
     throw new Error("build-apk job not found in .github/workflows/mobile-e2e.yml");
   }
-  const nativeStepNames = new Set([
+  const steps = buildJob.steps || [];
+  const nativeStepNames = [
     "Sync shared modules and version",
     "Ensure dummy google-services.json for prebuild",
     "Prebuild Android project",
     "Embed JS bundle and enable Gradle build cache",
     "Build Android debug APK (x86_64)",
-  ]);
-  const nativeSteps = (buildJob.steps || [])
-    .filter((s) => nativeStepNames.has(s.name))
+  ];
+  const stepByName = new Map(steps.filter((s) => s.name).map((s) => [s.name, s]));
+  const missingSteps = nativeStepNames.filter((name) => !stepByName.has(name));
+  if (missingSteps.length > 0) {
+    throw new Error(
+      `Missing expected build-apk steps in .github/workflows/mobile-e2e.yml: ${missingSteps.join(", ")}`
+    );
+  }
+  const nativeStepSet = new Set(nativeStepNames);
+  const nativeSteps = steps
+    .filter((s) => nativeStepSet.has(s.name))
     .map((s) => ({
       name: s.name,
       workingDirectory: s["working-directory"] || null,
       env: s.env || null,
       run: s.run || null,
     }));
+  const setupNodeStep = steps.find((s) => typeof s.uses === "string" && s.uses.startsWith("actions/setup-node@"));
+  const setupJavaStep = steps.find((s) => typeof s.uses === "string" && s.uses.startsWith("actions/setup-java@"));
+  if (!setupNodeStep || !setupJavaStep) {
+    throw new Error("Expected actions/setup-node and actions/setup-java steps in build-apk");
+  }
   return {
     jobEnv: buildJob.env || null,
+    toolchain: {
+      setupNode: { uses: setupNodeStep.uses, with: setupNodeStep.with || null },
+      setupJava: { uses: setupJavaStep.uses, with: setupJavaStep.with || null },
+    },
     nativeSteps,
   };
 }
