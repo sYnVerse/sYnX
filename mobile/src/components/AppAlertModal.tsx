@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTheme } from "../context/ThemeContext";
 import { MIN_TOUCH_TARGET, spacing, typography } from "../theme/theme";
@@ -8,7 +8,6 @@ import {
   selectAppAlertButton,
   subscribeAppAlert,
   type AppAlertButton,
-  type AppAlertRequest,
 } from "../utils/appAlert";
 import { MobileModal } from "./MobileModal";
 
@@ -16,24 +15,24 @@ const LONG_BUTTON_LABEL_THRESHOLD = 14;
 
 export const AppAlertModal: React.FC = () => {
   const { theme } = useTheme();
-  const [alert, setAlert] = useState<AppAlertRequest | null>(() =>
-    getCurrentAppAlert()
+  const alert = useSyncExternalStore(
+    subscribeAppAlert,
+    getCurrentAppAlert,
+    getCurrentAppAlert
   );
-
-  useEffect(() => {
-    return subscribeAppAlert((next) => {
-      setAlert(next);
-    });
-  }, []);
 
   const handleRequestClose = () => {
     if (!alert || !alert.cancelable) return;
+    if (alert.onDismiss) {
+      dismissCurrentAppAlert(true);
+      return;
+    }
     const cancelButton = alert.buttons.find((btn) => btn.style === "cancel");
     if (cancelButton) {
       selectAppAlertButton(cancelButton);
       return;
     }
-    dismissCurrentAppAlert(true);
+    dismissCurrentAppAlert(false);
   };
 
   const useVerticalStack =
@@ -119,6 +118,7 @@ export const AppAlertModal: React.FC = () => {
                     btnStyles.container,
                   ]}
                   accessibilityRole="button"
+                  accessibilityLabel={button.text}
                 >
                   <Text style={[styles.buttonText, btnStyles.text]}>
                     {button.text}

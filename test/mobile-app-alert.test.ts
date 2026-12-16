@@ -58,6 +58,10 @@ const mocks = vi.hoisted(() => {
       return [hookStates[idx] as T, setState];
     },
     useEffect: () => {},
+    useSyncExternalStore: <T,>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T
+    ): T => getSnapshot(),
   };
 
   const jsxRuntime = {
@@ -324,7 +328,7 @@ describe("AppAlertModal component", () => {
     expect(getCurrentAppAlert()).not.toBeNull();
     expect(onCancel).not.toHaveBeenCalled();
 
-    // cancelable: true with a cancel button invokes cancel button's onPress
+    // cancelable: true with both a cancel button and onDismiss invokes onDismiss only
     resetAppAlertsForTest();
     showAppAlert(
       "Cancelable",
@@ -338,11 +342,29 @@ describe("AppAlertModal component", () => {
     tree = renderModal();
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     (modal.props.onRequestClose as () => void)();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(getCurrentAppAlert()).toBeNull();
+
+    // cancelable: true with a cancel button and NO onDismiss invokes cancel button's onPress
+    resetAppAlertsForTest();
+    showAppAlert(
+      "Cancelable No Dismiss",
+      undefined,
+      [
+        { text: "Cancel", style: "cancel", onPress: onCancel },
+        { text: "OK", onPress: vi.fn() },
+      ],
+      { cancelable: true }
+    );
+    tree = renderModal();
+    modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
+    (modal.props.onRequestClose as () => void)();
     expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onDismiss).not.toHaveBeenCalled();
     expect(getCurrentAppAlert()).toBeNull();
 
     // cancelable: true without a cancel button invokes onDismiss
+    onDismiss.mockClear();
     showAppAlert("Info", "Tap outside", [{ text: "OK" }], {
       cancelable: true,
       onDismiss,
