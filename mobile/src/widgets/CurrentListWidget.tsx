@@ -220,6 +220,7 @@ export function CurrentListWidget(
                     priority: t.priority,
                     recurrence: t.recurrence,
                   };
+                  if (t.recurrenceAnchorAt != null) restored.recurrenceAnchorAt = t.recurrenceAnchorAt;
                   if (t.reminderAt != null) restored.reminderAt = t.reminderAt;
                   if (t.reminderLabel != null) restored.reminderLabel = t.reminderLabel;
                   if (t.isOverdue != null) restored.isOverdue = t.isOverdue;

@@ -83,7 +83,9 @@ describe("setCompleted / mark-done idempotency", () => {
     const now = 1_700_000_000_000;
     const local = applySetCompletedLocal(
       { completed: false, reminderAt: now, reminderSent: false, recurrence: "weekly" },
-      true
+      true,
+      undefined,
+      now
     );
     expect(local.rescheduled).toBe(true);
     expect(local.todo.completed).toBe(false);
@@ -132,7 +134,7 @@ describe("setCompleted / mark-done idempotency", () => {
   });
 
   it("prevents double-advancing a repeating task when completed twice or replayed late (#286)", async () => {
-    const startReminder = Date.UTC(2026, 11, 1, 9, 0, 0);
+    const startReminder = Date.now() - 120_000;
     const todo = await manager.create(
       "Standup",
       "none",
@@ -144,7 +146,7 @@ describe("setCompleted / mark-done idempotency", () => {
       "user-1"
     );
 
-    const t1 = Date.now() - 60_000;
+    const t1 = startReminder + 60_000;
     const first = await manager.setCompleted(todo.id, true, {
       userId: "user-1",
       completedAt: t1,
@@ -186,7 +188,7 @@ describe("setCompleted / mark-done idempotency", () => {
   });
 
   it("handles concurrent completions of the same repeating occurrence cleanly (#286)", async () => {
-    const startReminder = Date.UTC(2026, 11, 2, 9, 0, 0);
+    const startReminder = Date.now() - 60_000;
     const todo = await manager.create(
       "Concurrent repeat",
       "none",

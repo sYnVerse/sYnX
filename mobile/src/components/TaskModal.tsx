@@ -238,6 +238,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       nextCustomUnit: customParts.unit,
       nextManualDuration,
       nextManualReminder,
+      nextUpdateRecurrenceAnchor: activeDraft?.draftValues.updateRecurrenceAnchor ?? true,
     };
   };
 
@@ -264,7 +265,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [manualReminder, setManualReminder] = useState<ReminderSelection | null>(
     initialSetup.nextManualReminder
   );
-  const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(true);
+  const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(
+    initialSetup.nextUpdateRecurrenceAnchor
+  );
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
   >({});
@@ -306,7 +309,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setCustomUnit(next.nextCustomUnit);
       setManualDurationText(next.nextManualDuration);
       setManualReminder(next.nextManualReminder);
-      setUpdateRecurrenceAnchor(true);
+      setUpdateRecurrenceAnchor(next.nextUpdateRecurrenceAnchor);
       setConflictChoices({});
       setPickerStep(null);
       setSaving(false);
@@ -355,6 +358,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const reminderPreview = formatReminderPreview(effectiveReminderAt, now);
   const showAnchorScope =
     isEditing &&
+    !isSubtask &&
     openBaseValues.recurrence !== "none" &&
     recurrence !== "none" &&
     effectiveReminderAt != null &&
@@ -626,6 +630,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
       );
       const showSaveAnchorScope =
+        !isSubtask &&
         openBaseValues.recurrence !== "none" &&
         recurrence !== "none" &&
         reminderAt != null &&
@@ -640,7 +645,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           ...(listChanged && targetListId ? { listId: targetListId } : {}),
           ...(dirtyFields.length > 0 ? { baseFields } : {}),
         },
-        draftValues: changes,
+        draftValues: {
+          ...changes,
+          ...(showSaveAnchorScope ? { updateRecurrenceAnchor } : {}),
+        },
         baseFields,
         fromDraftSavedAt: openDraftSavedAt,
       };
@@ -1319,12 +1327,16 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             {showAnchorScope && (
               <View style={styles.anchorScopeContainer} testID="recurrence-anchor-scope">
                 <Text style={[styles.label, { color: theme.textMuted }]}>Reschedule Scope</Text>
-                <View style={styles.anchorScopeRow}>
+                <View
+                  style={styles.anchorScopeRow}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="Reschedule scope"
+                >
                   <TouchableOpacity
                     onPress={() => setUpdateRecurrenceAnchor(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Update schedule"
-                    accessibilityState={{ selected: updateRecurrenceAnchor }}
+                    accessibilityRole="radio"
+                    accessibilityLabel="Update recurring schedule"
+                    accessibilityState={{ checked: updateRecurrenceAnchor }}
                     style={[
                       styles.anchorScopeButton,
                       {
@@ -1338,16 +1350,17 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                         styles.anchorScopeText,
                         { color: updateRecurrenceAnchor ? "#FFFFFF" : theme.textSecondary },
                       ]}
+                      numberOfLines={2}
                       maxFontSizeMultiplier={1.25}
                     >
-                      Update schedule
+                      Update recurring schedule
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => setUpdateRecurrenceAnchor(false)}
-                    accessibilityRole="button"
+                    accessibilityRole="radio"
                     accessibilityLabel="This occurrence only"
-                    accessibilityState={{ selected: !updateRecurrenceAnchor }}
+                    accessibilityState={{ checked: !updateRecurrenceAnchor }}
                     style={[
                       styles.anchorScopeButton,
                       {
@@ -1361,6 +1374,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                         styles.anchorScopeText,
                         { color: !updateRecurrenceAnchor ? "#FFFFFF" : theme.textSecondary },
                       ]}
+                      numberOfLines={2}
                       maxFontSizeMultiplier={1.25}
                     >
                       This occurrence only

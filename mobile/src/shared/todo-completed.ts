@@ -24,12 +24,14 @@ export function nextReminderAt(
   currentReminderAt: number | undefined | null,
   recurrence: string,
   timeZone?: string | null,
-  recurrenceAnchorAt?: number | null
+  recurrenceAnchorAt?: number | null,
+  nowMs?: number
 ): number {
-  const current = (recurrenceAnchorAt ?? currentReminderAt) || Date.now();
+  const effectiveNow = nowMs ?? Date.now();
+  const anchor = recurrenceAnchorAt ?? currentReminderAt ?? effectiveNow;
   const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
   const parsed = parseRecurrence(recurrence);
-  if (!parsed || parsed.kind !== "interval") return current;
+  if (!parsed || parsed.kind !== "interval") return anchor;
   const step: { unit: "day" | "month"; amount: number } =
     parsed.unit === "days"
       ? { unit: "day", amount: parsed.interval }
@@ -38,16 +40,37 @@ export function nextReminderAt(
         : parsed.unit === "months"
           ? { unit: "month", amount: parsed.interval }
           : { unit: "month", amount: parsed.interval * 12 };
-  try {
-    return addCalendarInterval(current, step.unit, step.amount, zone);
-  } catch {
-    // Runtime without Intl time zone data: fixed-interval fallback.
-    const oneDay = 24 * 60 * 60 * 1000;
-    if (step.unit === "day") return current + step.amount * oneDay;
-    const date = new Date(current);
-    date.setUTCMonth(date.getUTCMonth() + step.amount);
-    return date.getTime();
+
+  const threshold = Math.max(currentReminderAt ?? 0, effectiveNow);
+  const oneDay = 24 * 60 * 60 * 1000;
+  const advanceFromAnchor = (k: number): number => {
+    const totalAmount = step.amount * k;
+    try {
+      return addCalendarInterval(anchor, step.unit, totalAmount, zone);
+    } catch {
+      // Runtime without Intl time zone data: fixed-interval fallback.
+      if (step.unit === "day") return anchor + totalAmount * oneDay;
+      const date = new Date(anchor);
+      date.setUTCMonth(date.getUTCMonth() + totalAmount);
+      return date.getTime();
+    }
+  };
+
+  const maxUnitMs =
+    step.unit === "day"
+      ? step.amount * oneDay
+      : step.amount * 31 * oneDay;
+  let k =
+    threshold > anchor
+      ? Math.max(1, Math.floor((threshold - anchor) / maxUnitMs))
+      : 1;
+  while (k > 1 && advanceFromAnchor(k - 1) > threshold) {
+    k -= 1;
   }
+  while (advanceFromAnchor(k) <= threshold) {
+    k += 1;
+  }
+  return advanceFromAnchor(k);
 }
 
 export type SetCompletedFields = {
@@ -75,21 +98,23 @@ export type SetCompletedLocalResult<T extends SetCompletedFields> = {
 export function applySetCompletedLocal<T extends SetCompletedFields>(
   todo: T,
   completed: boolean,
-  timeZone: string | undefined = getLocalTimeZone()
+  timeZone: string | undefined = getLocalTimeZone(),
+  nowMs: number = Date.now()
 ): SetCompletedLocalResult<T> {
   if (completed && isRecurring(todo.recurrence)) {
     const next = nextReminderAt(
       todo.reminderAt,
       String(todo.recurrence),
       timeZone,
-      todo.recurrenceAnchorAt
+      todo.recurrenceAnchorAt,
+      nowMs
     );
     return {
       todo: {
         ...todo,
         completed: false,
         reminderAt: next,
-        recurrenceAnchorAt: next,
+        recurrenceAnchorAt: todo.recurrenceAnchorAt ?? todo.reminderAt,
         reminderSent: false,
         startedAt: undefined,
         startedBy: undefined,

@@ -803,7 +803,12 @@ export function useEditTaskBatchSave({
         isGuest: submission.isGuest,
         isSubtask: Boolean(input.todo.parentId),
         dirtyFields: input.dirtyFields,
-        draftValues: input.changes,
+        draftValues: {
+          ...input.changes,
+          ...(input.updateRecurrenceAnchor !== undefined
+            ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+            : {}),
+        },
         baseFields: input.baseFields,
         isConflict,
         conflictingFields,
@@ -900,7 +905,12 @@ export function useEditTaskBatchSave({
           isGuest: true,
           isSubtask: Boolean(input.todo.parentId),
           dirtyFields: input.dirtyFields,
-          draftValues: input.changes,
+          draftValues: {
+            ...input.changes,
+            ...(input.updateRecurrenceAnchor !== undefined
+              ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+              : {}),
+          },
           baseFields: input.baseFields,
           isConflict: false,
           conflictingFields: [],

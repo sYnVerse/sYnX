@@ -34,6 +34,12 @@ vi.mock("~/client-storage", () => ({
 
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
 import { saveSmartViewBatchEdit } from "../web/app/features/list/smart-view-actions";
+import {
+  computeRescheduledReminderAt,
+  parseRecoveredTaskDraft,
+  serializeRecoveredTaskDraft,
+  type RecoveredTaskDraft,
+} from "../shared";
 
 function readGuestTodos(): Todo[] {
   const raw = mocks.store.get(GUEST_STORAGE_KEY);
@@ -78,7 +84,7 @@ describe("useGuestLists recurrence anchor", () => {
     const updatedCount = guest.rescheduleOverdue("today");
     expect(updatedCount).toBe(1);
     todos = readGuestTodos();
-    expect(todos[0].reminderAt).toBeGreaterThan(dec1);
+    expect(todos[0].reminderAt).toBe(computeRescheduledReminderAt(dec1, "today", Date.now()));
     expect(todos[0].recurrenceAnchorAt).toBe(dec1);
 
     // One-off updateTodo (updateRecurrenceAnchor: false) preserves anchor
@@ -92,11 +98,11 @@ describe("useGuestLists recurrence anchor", () => {
     expect(todos[0].reminderAt).toBe(dec18);
     expect(todos[0].recurrenceAnchorAt).toBe(dec1);
 
-    // Completing advances +1 month from Dec 1 anchor -> Jan 1 (in local TZ; check month/day)
+    // Completing advances +1 month from Dec 1 anchor -> Jan 1, keeping Dec 1 anchor
     guest.handleGuestAction("toggle", { id });
     todos = readGuestTodos();
     expect(todos[0].completed).toBe(false);
-    expect(todos[0].recurrenceAnchorAt).toBe(todos[0].reminderAt);
+    expect(todos[0].recurrenceAnchorAt).toBe(dec1);
     const nextDate = new Date(todos[0].reminderAt!);
     expect(nextDate.getUTCFullYear()).toBe(2027);
     expect(nextDate.getUTCMonth()).toBe(0);
@@ -188,5 +194,31 @@ describe("useGuestLists recurrence anchor", () => {
       reminderAt: dec18,
       updateRecurrenceAnchor: false,
     });
+  });
+
+  it("preserves updateRecurrenceAnchor: false in Guest Mode recovered drafts", () => {
+    const dec1 = Date.parse("2026-12-01T09:00:00Z");
+    const dec18 = Date.parse("2026-12-18T11:00:00Z");
+    const draft: RecoveredTaskDraft = {
+      version: 1,
+      kind: "modal",
+      todoId: "guest-todo-1",
+      listId: "guest_default",
+      isGuest: true,
+      dirtyFields: ["reminderAt"],
+      draftValues: {
+        reminderAt: dec18,
+        updateRecurrenceAnchor: false,
+      },
+      baseFields: { reminderAt: dec1 },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: Date.now(),
+    };
+
+    const parsed = parseRecoveredTaskDraft(serializeRecoveredTaskDraft(draft), Date.now());
+    expect(parsed).not.toBeNull();
+    expect(parsed?.draftValues.reminderAt).toBe(dec18);
+    expect(parsed?.draftValues.updateRecurrenceAnchor).toBe(false);
   });
 });

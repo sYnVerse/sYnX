@@ -167,6 +167,13 @@ vi.mock("../mobile/src/components/MobileModal", () => ({
 }));
 
 import { TaskModal } from "../mobile/src/components/TaskModal";
+import {
+  applyWidgetTaskCompletion,
+  buildListWidgetSnapshot,
+  type RecoveredTaskDraft,
+  type TodoItem,
+  type TodoList,
+} from "../shared";
 
 describe("mobile TaskModal recurrence anchor scope toggle (#435)", () => {
   beforeEach(() => {
@@ -204,16 +211,26 @@ describe("mobile TaskModal recurrence anchor scope toggle (#435)", () => {
     expect(preset15).toBeTruthy();
     (preset15!.props.onPress as () => void)();
 
-    // Scope toggle is now visible with "Update schedule" and "This occurrence only"
+    // Scope toggle is now visible with "Update recurring schedule" and "This occurrence only"
     const tree2 = renderModal();
     const scopeBox = findFirst(tree2, (n) => n.props.testID === "recurrence-anchor-scope");
     expect(scopeBox).toBeTruthy();
+
+    const updateScheduleBtn = findFirst(
+      tree2,
+      (n) => n.props.accessibilityLabel === "Update recurring schedule"
+    );
+    expect(updateScheduleBtn).toBeTruthy();
+    expect(updateScheduleBtn!.props.accessibilityRole).toBe("radio");
+    expect(updateScheduleBtn!.props.accessibilityState).toEqual({ checked: true });
 
     const oneOffBtn = findFirst(
       tree2,
       (n) => n.props.accessibilityLabel === "This occurrence only"
     );
     expect(oneOffBtn).toBeTruthy();
+    expect(oneOffBtn!.props.accessibilityRole).toBe("radio");
+    expect(oneOffBtn!.props.accessibilityState).toEqual({ checked: false });
     (oneOffBtn!.props.onPress as () => void)();
 
     const tree3 = renderModal();
@@ -224,5 +241,159 @@ describe("mobile TaskModal recurrence anchor scope toggle (#435)", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
     expect(editMeta?.payload.updateRecurrenceAnchor).toBe(false);
+    expect(editMeta?.draftValues.updateRecurrenceAnchor).toBe(false);
+  });
+
+  it("omits updateRecurrenceAnchor: false when saving with default 'Update recurring schedule'", () => {
+    const onSave = vi.fn();
+    const initialReminder = Date.parse("2026-12-01T09:00:00Z");
+    const renderModal = () => {
+      mocks.resetState();
+      return TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: "todo-rec-default",
+        initialText: "Pay rent",
+        initialPriority: "none",
+        initialRecurrence: "monthly",
+        initialReminderAt: initialReminder,
+        onClose: vi.fn(),
+        onSave,
+      });
+    };
+
+    const tree1 = renderModal();
+    const preset15 = findFirst(
+      tree1,
+      (n) => n.props.accessibilityLabel === "Push reminder back 15 minutes"
+    );
+    (preset15!.props.onPress as () => void)();
+
+    const tree2 = renderModal();
+    const saveBtn = findFirst(tree2, (n) => n.props.accessibilityLabel === "Save task");
+    (saveBtn!.props.onPress as () => void)();
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
+    expect(editMeta?.payload.updateRecurrenceAnchor).toBeUndefined();
+    expect(editMeta?.draftValues.updateRecurrenceAnchor).toBe(true);
+  });
+
+  it("hides reschedule scope toggle for subtasks even when reminder changes", () => {
+    const initialReminder = Date.parse("2026-12-01T09:00:00Z");
+    const renderModal = () => {
+      mocks.resetState();
+      return TaskModal({
+        visible: true,
+        isEditing: true,
+        isSubtask: true,
+        taskId: "subtask-rec-1",
+        initialText: "Subtask",
+        initialPriority: "none",
+        initialRecurrence: "monthly",
+        initialReminderAt: initialReminder,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+      });
+    };
+
+    const tree1 = renderModal();
+    const preset15 = findFirst(
+      tree1,
+      (n) => n.props.accessibilityLabel === "Push reminder back 15 minutes"
+    );
+    if (preset15) {
+      (preset15.props.onPress as () => void)();
+    }
+
+    const tree2 = renderModal();
+    expect(findFirst(tree2, (n) => n.props.testID === "recurrence-anchor-scope")).toBeNull();
+  });
+
+  it("restores updateRecurrenceAnchor: false when reopening a recovered draft", () => {
+    const onSave = vi.fn();
+    const initialReminder = Date.parse("2026-12-01T09:00:00Z");
+    const draftReminder = Date.parse("2026-12-16T09:00:00Z");
+    const recoveredDraft: RecoveredTaskDraft = {
+      version: 1,
+      kind: "modal",
+      todoId: "todo-rec-draft",
+      listId: "list-1",
+      dirtyFields: ["reminderAt"],
+      draftValues: {
+        reminderAt: draftReminder,
+        updateRecurrenceAnchor: false,
+      },
+      baseFields: { reminderAt: initialReminder },
+      isConflict: false,
+      conflictingFields: [],
+      savedAt: Date.now(),
+    };
+
+    mocks.resetState();
+    const tree = TaskModal({
+      visible: true,
+      isEditing: true,
+      taskId: "todo-rec-draft",
+      initialText: "Pay rent",
+      initialPriority: "none",
+      initialRecurrence: "monthly",
+      initialReminderAt: initialReminder,
+      recoveredDraft,
+      onClose: vi.fn(),
+      onSave,
+    });
+
+    const oneOffBtn = findFirst(
+      tree,
+      (n) => n.props.accessibilityLabel === "This occurrence only"
+    );
+    expect(oneOffBtn).toBeTruthy();
+    expect(oneOffBtn!.props.accessibilityState).toEqual({ checked: true });
+
+    const saveBtn = findFirst(tree, (n) => n.props.accessibilityLabel === "Save task");
+    (saveBtn!.props.onPress as () => void)();
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
+    expect(editMeta?.payload.updateRecurrenceAnchor).toBe(false);
+  });
+
+  it("widget snapshot includes recurrenceAnchorAt and optimistic completion preserves the anchor", () => {
+    const dec1 = Date.parse("2026-12-01T09:00:00Z");
+    const dec16 = Date.parse("2026-12-16T09:00:00Z");
+    const listMeta: TodoList = {
+      id: "list-w1",
+      name: "Bills",
+      ownerId: "user-1",
+      shareMode: "private",
+      createdAt: dec1,
+    };
+    const todos: TodoItem[] = [
+      {
+        id: "todo-w1",
+        listId: "list-w1",
+        text: "Rent",
+        completed: false,
+        createdAt: dec1,
+        priority: "none",
+        recurrence: "monthly",
+        reminderAt: dec16,
+        reminderSent: false,
+        recurrenceAnchorAt: dec1,
+      },
+    ];
+
+    const snapshot = buildListWidgetSnapshot(listMeta, todos, { now: dec16 });
+    expect(snapshot.tasks).toHaveLength(1);
+    expect(snapshot.tasks[0].recurrenceAnchorAt).toBe(dec1);
+
+    const { updatedTasks } = applyWidgetTaskCompletion(snapshot.tasks, "todo-w1", dec16, "en-US");
+    expect(updatedTasks).toHaveLength(1);
+    expect(updatedTasks[0].recurrenceAnchorAt).toBe(dec1);
+    const nextDate = new Date(updatedTasks[0].reminderAt!);
+    expect(nextDate.getUTCFullYear()).toBe(2027);
+    expect(nextDate.getUTCMonth()).toBe(0);
+    expect(nextDate.getUTCDate()).toBe(1);
   });
 });

@@ -43,45 +43,77 @@ describe("recurrence anchor shared math", () => {
         recurrenceAnchorAt: dec1,
       },
       true,
-      LA
+      LA,
+      dec16
     );
     expect(first.rescheduled).toBe(true);
     expect(wall(first.todo.reminderAt!)).toBe("Jan 1, 2027, 09:00");
-    expect(first.todo.recurrenceAnchorAt).toBe(first.todo.reminderAt);
+    expect(first.todo.recurrenceAnchorAt).toBe(dec1);
 
-    const second = applySetCompletedLocal(first.todo, true, LA);
+    const jan1 = first.todo.reminderAt!;
+    const second = applySetCompletedLocal(first.todo, true, LA, jan1);
     expect(second.rescheduled).toBe(true);
     expect(wall(second.todo.reminderAt!)).toBe("Feb 1, 2027, 09:00");
-    expect(second.todo.recurrenceAnchorAt).toBe(second.todo.reminderAt);
+    expect(second.todo.recurrenceAnchorAt).toBe(dec1);
   });
 
-  it("weekly task anchored 3 weeks ago cycles once (+1 week from anchor)", () => {
-    const threeWeeksAgo = Date.parse("2026-11-23T09:00:00-08:00");
-    const today = Date.parse("2026-12-14T09:00:00-08:00");
-    const next = nextReminderAt(today, "weekly", LA, threeWeeksAgo);
-    expect(wall(next)).toBe("Nov 30, 2026, 09:00");
+  it("multi-cycle overdue weekly task (Nov 23 completed on Dec 14) advances to Dec 21", () => {
+    const nov23 = Date.parse("2026-11-23T09:00:00-08:00");
+    const dec14 = Date.parse("2026-12-14T10:00:00-08:00");
+    const next = nextReminderAt(nov23, "weekly", LA, nov23, dec14);
+    expect(wall(next)).toBe("Dec 21, 2026, 09:00");
+  });
+
+  it("early completion (weekly due Dec 21, completed Dec 16) advances to Dec 28", () => {
+    const dec21 = Date.parse("2026-12-21T09:00:00-08:00");
+    const dec16 = Date.parse("2026-12-16T09:00:00-08:00");
+    const next = nextReminderAt(dec21, "weekly", LA, dec21, dec16);
+    expect(wall(next)).toBe("Dec 28, 2026, 09:00");
+  });
+
+  it("one-off reschedule pushed past next cycle (Dec 1 -> Feb 10) advances to Mar 1 without jumping backward", () => {
+    const dec1 = Date.parse("2026-12-01T09:00:00-08:00");
+    const feb10 = Date.parse("2027-02-10T09:00:00-08:00");
+    const next = nextReminderAt(feb10, "monthly", LA, dec1, feb10);
+    expect(wall(next)).toBe("Mar 1, 2027, 09:00");
   });
 
   it("preserves local wall-clock time across DST spring-forward and fall-back when using anchor", () => {
     const anchorBeforeSpring = Date.parse("2027-03-08T09:00:00-08:00");
     const movedSpring = Date.parse("2027-03-10T14:00:00-08:00");
-    const nextSpring = nextReminderAt(movedSpring, "weekly", LA, anchorBeforeSpring);
+    const nextSpring = nextReminderAt(movedSpring, "weekly", LA, anchorBeforeSpring, movedSpring);
     expect(wall(nextSpring)).toBe("Mar 15, 2027, 09:00");
 
     const anchorBeforeFall = Date.parse("2026-10-26T09:00:00-07:00");
     const movedFall = Date.parse("2026-10-29T15:00:00-07:00");
-    const nextFall = nextReminderAt(movedFall, "weekly", LA, anchorBeforeFall);
+    const nextFall = nextReminderAt(movedFall, "weekly", LA, anchorBeforeFall, movedFall);
     expect(wall(nextFall)).toBe("Nov 2, 2026, 09:00");
   });
 
-  it("clamps short months (Jan 31 -> Feb 28/29) when advancing from anchor", () => {
+  it("clamps short months and recovers month-end day (Jan 31 -> Feb 28/29 -> Mar 31)", () => {
     const jan31NonLeap = Date.parse("2027-01-31T09:00:00-08:00");
-    const moved = Date.parse("2027-02-05T09:00:00-08:00");
-    expect(wall(nextReminderAt(moved, "monthly", LA, jan31NonLeap))).toBe("Feb 28, 2027, 09:00");
+    const feb28 = nextReminderAt(jan31NonLeap, "monthly", LA, jan31NonLeap, jan31NonLeap);
+    expect(wall(feb28)).toBe("Feb 28, 2027, 09:00");
+    const mar31 = nextReminderAt(feb28, "monthly", LA, jan31NonLeap, feb28);
+    expect(wall(mar31)).toBe("Mar 31, 2027, 09:00");
 
     const jan31Leap = Date.parse("2028-01-31T09:00:00-08:00");
-    const movedLeap = Date.parse("2028-02-05T09:00:00-08:00");
-    expect(wall(nextReminderAt(movedLeap, "monthly", LA, jan31Leap))).toBe("Feb 29, 2028, 09:00");
+    const feb29Leap = nextReminderAt(jan31Leap, "monthly", LA, jan31Leap, jan31Leap);
+    expect(wall(feb29Leap)).toBe("Feb 29, 2028, 09:00");
+    const mar31Leap = nextReminderAt(feb29Leap, "monthly", LA, jan31Leap, feb29Leap);
+    expect(wall(mar31Leap)).toBe("Mar 31, 2028, 09:00");
+  });
+
+  it("yearly leap-day anchor (Feb 29, 2024) stays pinned across non-leap years and returns to Feb 29, 2028", () => {
+    const feb29_2024 = Date.parse("2024-02-29T09:00:00-08:00");
+    const y2025 = nextReminderAt(feb29_2024, "every:1:years", LA, feb29_2024, feb29_2024);
+    expect(wall(y2025)).toBe("Feb 28, 2025, 09:00");
+    const y2026 = nextReminderAt(y2025, "every:1:years", LA, feb29_2024, y2025);
+    expect(wall(y2026)).toBe("Feb 28, 2026, 09:00");
+    const y2027 = nextReminderAt(y2026, "every:1:years", LA, feb29_2024, y2026);
+    expect(wall(y2027)).toBe("Feb 28, 2027, 09:00");
+    const y2028 = nextReminderAt(y2027, "every:1:years", LA, feb29_2024, y2027);
+    expect(wall(y2028)).toBe("Feb 29, 2028, 09:00");
   });
 });
 
@@ -148,7 +180,7 @@ describe("recurrence anchor backend integration", () => {
     });
     expect(completed.rescheduled).toBe(true);
     expect(wall(completed.todo.reminderAt!)).toBe("Jan 1, 2027, 09:00");
-    expect(completed.todo.recurrenceAnchorAt).toBe(completed.todo.reminderAt);
+    expect(completed.todo.recurrenceAnchorAt).toBe(dec1);
   });
 
   it("PUT /api/v1/todos/:id respects updateRecurrenceAnchor false vs true and undoRepeatCompletion restores both", async () => {
@@ -175,13 +207,13 @@ describe("recurrence anchor backend integration", () => {
     expect(bodyOneOff.todo.reminderAt).toBe(dec16);
     expect(bodyOneOff.todo.recurrenceAnchorAt).toBe(dec1);
 
-    // Complete -> schedules Jan 1 from Dec 1 anchor
+    // Complete -> schedules Jan 1 from Dec 1 anchor, while keeping immutable Dec 1 anchor
     const completed = await manager.setCompleted(created.id, true, {
       userId,
       timeZone: LA,
     });
     expect(wall(completed.todo.reminderAt!)).toBe("Jan 1, 2027, 09:00");
-    expect(completed.todo.recurrenceAnchorAt).toBe(completed.todo.reminderAt);
+    expect(completed.todo.recurrenceAnchorAt).toBe(dec1);
 
     // Undo repeat completion -> restores Dec 16 reminderAt AND Dec 1 recurrenceAnchorAt
     const undoRes = await handleApiRequest(
@@ -239,5 +271,27 @@ describe("recurrence anchor backend integration", () => {
     // Setting recurrence to none clears anchor
     const becameNone = await manager.updateFields(oneOff.id, { recurrence: "none" });
     expect(becameNone.recurrenceAnchorAt).toBeUndefined();
+  });
+
+  it("undoRepeatCompletion falls back to restored reminder_at when pre-migration previous_recurrence_anchor_at is NULL", async () => {
+    const dec1 = Date.parse("2026-12-01T09:00:00-08:00");
+    const jan1 = Date.parse("2027-01-01T09:00:00-08:00");
+    const manager = new TodoManager(db, listId);
+    const created = await manager.create("Legacy repeat", "none", jan1, undefined, "monthly", null, userId, userId);
+
+    const completionId = "legacy-comp-1";
+    await db
+      .prepare(
+        `INSERT INTO task_completions (
+          id, todo_id, list_id, task_text, user_id, completed_at, reminder_at,
+          previous_reminder_sent, previous_recurrence_anchor_at, source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'app')`
+      )
+      .bind(completionId, created.id, listId, created.text, userId, dec1, dec1, 0)
+      .run();
+
+    const undone = await manager.undoRepeatCompletion(created.id, { completionId, userId });
+    expect(undone.todo.reminderAt).toBe(dec1);
+    expect(undone.todo.recurrenceAnchorAt).toBe(dec1);
   });
 });

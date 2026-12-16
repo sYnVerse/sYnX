@@ -10,7 +10,7 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
-        text: "Upcoming Web v7.3.0 release.",
+        text: "Recurring tasks now keep their original schedule anchor when you reschedule a single occurrence or triage overdue tasks, with a choice in the task editor to update only this occurrence or the recurring schedule.",
       },
     ],
   },
