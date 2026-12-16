@@ -1599,14 +1599,14 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       await flushAsync();
       expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/lists/list-1/archive");
 
-      getHooks().startApi.mutate({ id: "todo-1", action: "start", startedAt: 1000 });
+      getHooks().startApi.startTodo("todo-1", 1000);
       await flushAsync();
       expect(mocks.apiClient.post).toHaveBeenCalledWith(
         "/api/v1/todos/todo-1/start",
         expect.objectContaining({ startedAt: 1000 })
       );
 
-      getHooks().startApi.mutate({ id: "todo-1", action: "cancel" });
+      getHooks().startApi.cancelStartTodo("todo-1");
       await flushAsync();
       expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/todos/todo-1/start");
     });
