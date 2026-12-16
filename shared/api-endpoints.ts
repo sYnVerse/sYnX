@@ -62,6 +62,10 @@ export const API_ENDPOINTS = {
       method: "POST",
       path: "/api/v1/todos/reschedule-overdue",
     }),
+    batch: (): ApiEndpoint => ({
+      method: "POST",
+      path: "/api/v1/todos/batch",
+    }),
     markReminderSent: (id: string): ApiEndpoint => ({
       method: "POST",
       path: `/api/v1/todos/${encodeURIComponent(id)}/mark-reminder-sent`,
