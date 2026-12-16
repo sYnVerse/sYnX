@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { callMobileApi } from "../api/callMobileApi";
@@ -15,9 +15,11 @@ import {
   type PriorityLevel,
   type RecurrencePattern,
   type SmartViewTask,
+  type SubtaskCompletionAction,
 } from "../shared";
 import { getErrorMessage } from "../utils/feedback";
 import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
+import { parseOpenSubtasksConflict, promptOpenSubtasksAlert } from "./useSetTodoCompleted";
 
 export function useSmartViews(options?: {
   fallbackLists?: {
@@ -33,6 +35,7 @@ export function useSmartViews(options?: {
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
+  const inFlightSubtaskRetryIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const updateNow = () => setNowMs(Date.now());
@@ -132,9 +135,14 @@ export function useSmartViews(options?: {
     [queryClient]
   );
 
-  const toggleComplete = useCallback(
-    async (task: SmartViewTask) => {
-      if (task.canEdit === false) return;
+  const submitToggleComplete = useCallback(
+    async (task: SmartViewTask, subtaskAction?: SubtaskCompletionAction) => {
+      if (subtaskAction && inFlightSubtaskRetryIdsRef.current.has(task.id)) {
+        return;
+      }
+      if (subtaskAction) {
+        inFlightSubtaskRetryIdsRef.current.add(task.id);
+      }
       try {
         const res = await callMobileApi<{ completion?: { id?: string; durationSeconds?: number | null } }>(
           API_ENDPOINTS.todos.setCompleted(task.id),
@@ -143,6 +151,7 @@ export function useSmartViews(options?: {
             ...(task.recurrence && task.recurrence !== "none"
               ? { expectedReminderAt: task.reminderAt ?? null }
               : {}),
+            ...(subtaskAction ? { subtaskAction } : {}),
             source: "app",
           }
         );
@@ -166,10 +175,43 @@ export function useSmartViews(options?: {
         }
         await syncCachesAndWidgets([task.listId]);
       } catch (err) {
+        if (!subtaskAction) {
+          throw err;
+        }
         showError(getErrorMessage(err, "Couldn't update task"));
+      } finally {
+        if (subtaskAction) {
+          inFlightSubtaskRetryIdsRef.current.delete(task.id);
+        }
       }
     },
     [queryClient, showError, syncCachesAndWidgets]
+  );
+
+  const toggleComplete = useCallback(
+    async (task: SmartViewTask) => {
+      if (task.canEdit === false) return;
+      try {
+        await submitToggleComplete(task);
+      } catch (err) {
+        if (!task.completed) {
+          const conflict = parseOpenSubtasksConflict(err, queryClient, task.listId, task.id);
+          if (conflict) {
+            queryClient.invalidateQueries({ queryKey: ["todos", task.listId] }).catch(() => {});
+            promptOpenSubtasksAlert(
+              conflict.openCount,
+              (selectedAction) => {
+                void submitToggleComplete(task, selectedAction);
+              },
+              conflict.pendingDeleteCount
+            );
+            return;
+          }
+        }
+        showError(getErrorMessage(err, "Couldn't update task"));
+      }
+    },
+    [queryClient, showError, submitToggleComplete]
   );
 
   const toggleTimer = useCallback(
