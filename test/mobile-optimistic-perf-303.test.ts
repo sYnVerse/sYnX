@@ -1584,5 +1584,31 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       expect(archiveHandlerMatch![1]).not.toContain("onGoToMyLists");
       expect(TasksScreenSource).toContain("isMountedRef.current");
     });
+
+    it("selects distinct HTTP methods for shared-path endpoints (archive/unarchive and start/cancelStart)", async () => {
+      mocks.apiClient.post.mockResolvedValue({ data: { archivedAt: 1234, success: true } });
+      mocks.apiClient.delete.mockResolvedValue({ data: { success: true } });
+
+      const getHooks = mountAllHooks();
+
+      getHooks().listApi.archiveListMutation.mutate("list-1");
+      await flushAsync();
+      expect(mocks.apiClient.post).toHaveBeenCalledWith("/api/v1/lists/list-1/archive");
+
+      getHooks().listApi.unarchiveListMutation.mutate("list-1");
+      await flushAsync();
+      expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/lists/list-1/archive");
+
+      getHooks().startApi.mutate({ id: "todo-1", action: "start", startedAt: 1000 });
+      await flushAsync();
+      expect(mocks.apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/todos/todo-1/start",
+        expect.objectContaining({ startedAt: 1000 })
+      );
+
+      getHooks().startApi.mutate({ id: "todo-1", action: "cancel" });
+      await flushAsync();
+      expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/todos/todo-1/start");
+    });
   });
 });

@@ -64,6 +64,7 @@ const mocks = vi.hoisted(() => {
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    delete: vi.fn(),
   };
   const invalidateQueries = vi.fn().mockResolvedValue(undefined);
   const syncAllWidgets = vi.fn().mockResolvedValue(undefined);
@@ -561,5 +562,42 @@ describe("mobile useSmartViews", () => {
     await vi.waitFor(() => {
       expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("toggleTimer picks todos.start (POST) vs todos.cancelStart (DELETE) on the shared /start path", async () => {
+    mocks.apiClient.post.mockResolvedValue({ data: { ok: true } });
+    mocks.apiClient.delete.mockResolvedValue({ data: { ok: true } });
+
+    const { toggleTimer } = useSmartViews();
+
+    await toggleTimer({
+      id: "task-timer-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Start me",
+      completed: false,
+      startedAt: null,
+      canEdit: true,
+    });
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/task-timer-1/start",
+      expect.objectContaining({ startedAt: expect.any(Number) })
+    );
+    expect(mocks.apiClient.delete).not.toHaveBeenCalled();
+
+    await toggleTimer({
+      id: "task-timer-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Stop me",
+      completed: false,
+      startedAt: 1734278400000,
+      canEdit: true,
+    });
+
+    expect(mocks.apiClient.delete).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/todos/task-timer-1/start");
   });
 });
