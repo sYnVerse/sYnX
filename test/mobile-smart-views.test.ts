@@ -907,7 +907,7 @@ describe("mobile useSmartViews", () => {
     });
   });
 
-  it("ignores 'No, keep open' while 'Yes, complete all' retry is pending, shares lock across hook instances, and clears lock on failure", async () => {
+  it("blocks second prompt and retry across hook instances while prompt or retry is active, and clears lock on failure", async () => {
     let rejectFirstRetry!: (err: Error) => void;
     const firstRetryPromise = new Promise<{ data: { ok: boolean } }>((_resolve, reject) => {
       rejectFirstRetry = reject;
@@ -923,8 +923,10 @@ describe("mobile useSmartViews", () => {
 
     mocks.apiClient.post
       .mockRejectedValueOnce(conflict409)
-      .mockRejectedValueOnce(conflict409)
       .mockReturnValueOnce(firstRetryPromise)
+      .mockResolvedValueOnce({ data: { ok: true } })
+      .mockRejectedValueOnce(conflict409)
+      .mockResolvedValueOnce({ data: { ok: true } })
       .mockResolvedValueOnce({ data: { ok: true } });
 
     const task: SmartViewTask = {
@@ -935,45 +937,68 @@ describe("mobile useSmartViews", () => {
       completed: false,
       canEdit: true,
     };
+    const otherTask: SmartViewTask = {
+      id: "other-unblocked-task",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Other task",
+      completed: false,
+      canEdit: true,
+    };
 
     const listsScreenHook = useSmartViews();
     const stickyBarHook = useSmartViews();
 
+    // Hook 1 triggers 409 and opens prompt 1
     await listsScreenHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+
+    // Second check-off from hook 2 while prompt 1 is unanswered is ignored
     await stickyBarHook.toggleComplete(task);
-    expect(mocks.alert).toHaveBeenCalledTimes(2);
-    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
 
     const firstPromptButtons = mocks.alert.mock.calls[0][2] as {
       text: string;
       onPress?: () => void;
     }[];
-    const secondPromptButtons = mocks.alert.mock.calls[1][2] as {
-      text: string;
-      onPress?: () => void;
-    }[];
 
-    // Start retry with "Yes, complete all" on first prompt
+    // Start retry with "Yes, complete all" on hook 1's prompt
     firstPromptButtons.find((b) => b.text === "Yes, complete all")!.onPress!();
-    // Choose "No, keep open" on same prompt and on second hook instance's prompt while retry is pending
+    // Choosing "No, keep open" while retry is pending is ignored
     firstPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
-    secondPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
 
-    // Only one retry request should have been sent (2 initial 409s + 1 retry = 3)
+    // New check-off of the same task from hook 2 while retry is pending is ignored
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    // Completing a different task is not blocked
+    await listsScreenHook.toggleComplete(otherTask);
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
 
-    // Fail the first retry and verify lock clears so a subsequent retry succeeds
+    // Fail the first retry and verify lock clears so hook 2 can complete and pick "No, keep open"
     rejectFirstRetry(new Error("Temporary failure"));
     await vi.waitFor(() => {
       expect(mocks.showError).toHaveBeenCalledWith("Temporary failure");
     });
 
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+
+    const secondPromptButtons = mocks.alert.mock.calls[1][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
     secondPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
     await vi.waitFor(() => {
-      expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(5);
     });
     expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
-      4,
+      5,
       "/api/v1/todos/parent-cross-instance-retry/completed",
       expect.objectContaining({
         completed: true,
@@ -981,9 +1006,75 @@ describe("mobile useSmartViews", () => {
         source: "app",
       })
     );
+
+    // After the retry settles, the task can be completed again
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(6);
   });
 
-  it("ignores double-tap check-off before 409 resolves without blocking other tasks, and allows retry after settling", async () => {
+  it("releases the prompt lock on Cancel and on Android dismiss so the task can be completed again", async () => {
+    const conflict409 = {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    };
+
+    mocks.apiClient.post
+      .mockRejectedValueOnce(conflict409)
+      .mockRejectedValueOnce(conflict409)
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "parent-cancel-dismiss",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Cancel and dismiss",
+      completed: false,
+      canEdit: true,
+    };
+
+    const listsScreenHook = useSmartViews();
+    const stickyBarHook = useSmartViews();
+
+    // 1. Prompt opens -> blocked until Cancel is pressed
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    const firstButtons = mocks.alert.mock.calls[0][2] as {
+      text: string;
+      style?: string;
+      onPress?: () => void;
+    }[];
+    firstButtons.find((b) => b.style === "cancel")!.onPress!();
+
+    // 2. After Cancel, task can be completed again -> second prompt opens -> blocked until dismissed
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+
+    const secondOptions = mocks.alert.mock.calls[1][3] as {
+      cancelable?: boolean;
+      onDismiss?: () => void;
+    };
+    expect(secondOptions.cancelable).toBe(true);
+    expect(typeof secondOptions.onDismiss).toBe("function");
+    secondOptions.onDismiss!();
+
+    // 3. After dismiss, task can be completed again
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores double-tap check-off before 409 resolves without blocking other tasks, keeps prompt locked, and allows completion after settling", async () => {
     let rejectInitial!: (err: unknown) => void;
     const initialPromise = new Promise<{ data: { ok: boolean } }>((_resolve, reject) => {
       rejectInitial = reject;
@@ -991,6 +1082,7 @@ describe("mobile useSmartViews", () => {
 
     mocks.apiClient.post
       .mockReturnValueOnce(initialPromise)
+      .mockResolvedValueOnce({ data: { ok: true } })
       .mockResolvedValueOnce({ data: { ok: true } })
       .mockResolvedValueOnce({ data: { ok: true } });
 
@@ -1042,8 +1134,20 @@ describe("mobile useSmartViews", () => {
     expect(mocks.alert).toHaveBeenCalledTimes(1);
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
 
+    // Still blocked while prompt is unanswered
+    await stickyBarHook.toggleComplete(taskA);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // Choose "Yes, complete all" and wait for retry to settle
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    buttons.find((b) => b.text === "Yes, complete all")!.onPress!();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+    });
+
     // After settling, taskA can be completed again
     await smartViewHook.toggleComplete(taskA);
-    expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
   });
 });
