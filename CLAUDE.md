@@ -88,7 +88,7 @@ Every pull request gets a Preview URL from Workers Builds (`wrangler preview`), 
 Follow **`.claude/rules/versioning.md`** (canonical). Summary:
 
 - SemVer `MAJOR.MINOR.PATCH`: feature batch → minor; fixes → patch; breaking changes → major.
-- Same calendar day as the last release for that surface: append changelog bullets; do not bump again. A PR merging on a different day gets a new version + dated What's New entry.
+- Bump the version whenever a change goes out to users, even on the same day as the previous release (same-day hotfix → patch, or minor if it changes the UI). Only append to an existing version's changelog entry while that version is still unreleased; a mobile version counts as released only when it ships to real users, not when it merges to `main`. Changelog dates are plain Pacific calendar dates for the day of release, and several versions can share the same date.
 - **Mobile** single source of truth: `shared/mobile-version.ts`. After editing, run `cd mobile && npm run sync-version` so `mobile/package.json` and `mobile/app.json` match. `app.config.js` sets Expo `version` (Android `versionName` / iOS short version). Do not hand-edit EAS-managed `versionCode` / `buildNumber`.
 - **Web** (`WEB_VERSION` in `web/app/constants/changelog.ts`) is separate; bump only for user-facing web changes.
 - Changelog items within each version go NEW → IMPR → FIX (defined in `shared/changelog.ts`, enforced by `test/changelog-order.test.ts`).
