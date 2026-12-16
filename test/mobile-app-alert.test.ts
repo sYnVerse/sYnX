@@ -5,6 +5,12 @@ const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
   let hookIndex = 0;
 
+  const viewport = {
+    windowHeight: 840,
+    windowWidth: 390,
+    insets: { top: 36, bottom: 24, left: 0, right: 0 },
+  };
+
   const resetHookState = () => {
     hookStates = [];
     hookIndex = 0;
@@ -22,6 +28,9 @@ const mocks = vi.hoisted(() => {
   const Text = function Text() {
     return null;
   };
+  const ScrollView = function ScrollView() {
+    return null;
+  };
   const TouchableOpacity = function TouchableOpacity() {
     return null;
   };
@@ -33,6 +42,7 @@ const mocks = vi.hoisted(() => {
     Modal,
     View,
     Text,
+    ScrollView,
     TouchableOpacity,
     KeyboardAvoidingView,
   ]);
@@ -57,6 +67,13 @@ const mocks = vi.hoisted(() => {
       };
       return [hookStates[idx] as T, setState];
     },
+    useRef: <T>(initial: T): { current: T } => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = { current: initial };
+      }
+      return hookStates[idx] as { current: T };
+    },
     useEffect: () => {},
     useSyncExternalStore: <T,>(
       _subscribe: (onStoreChange: () => void) => () => void,
@@ -75,13 +92,24 @@ const mocks = vi.hoisted(() => {
     Modal,
     View,
     Text,
+    ScrollView,
     TouchableOpacity,
     KeyboardAvoidingView,
     Platform: { OS: "android" as const },
+    useWindowDimensions: () => ({
+      width: viewport.windowWidth,
+      height: viewport.windowHeight,
+      scale: 2,
+      fontScale: 1,
+    }),
     StyleSheet: {
       create: <T>(styles: T) => styles,
       absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
     },
+  };
+
+  const safeAreaContext = {
+    useSafeAreaInsets: () => viewport.insets,
   };
 
   const theme = {
@@ -110,14 +138,18 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
+    viewport,
     resetHookState,
     beginRender,
     react,
     jsxRuntime,
     reactNative,
+    safeAreaContext,
     theme,
     Modal,
+    View,
     Text,
+    ScrollView,
     TouchableOpacity,
   };
 });
@@ -131,6 +163,8 @@ vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
 vi.mock("react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native", () => mocks.reactNative);
+vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
+vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
 vi.mock("../mobile/src/context/ThemeContext", () => ({
   useTheme: () => ({ theme: mocks.theme, hapticsEnabled: false }),
 }));
@@ -153,55 +187,72 @@ function renderModal(): El {
 
 describe("appAlert store", () => {
   beforeEach(() => {
+    mocks.viewport.windowHeight = 840;
+    mocks.viewport.windowWidth = 390;
+    mocks.viewport.insets = { top: 36, bottom: 24, left: 0, right: 0 };
     resetAppAlertsForTest();
   });
 
-  it("defaults to a single OK button when buttons are omitted", () => {
+  it("defaults to a single OK button and cancelable=true when omitted, and respects cancelable: false", () => {
     showAppAlert("Notice", "Something happened");
     const current = getCurrentAppAlert();
     expect(current).not.toBeNull();
     expect(current?.title).toBe("Notice");
     expect(current?.message).toBe("Something happened");
     expect(current?.buttons).toEqual([{ text: "OK", style: "default" }]);
-    expect(current?.cancelable).toBe(false);
+    expect(current?.cancelable).toBe(true);
+
+    showAppAlert("Required", "Must tap a button", undefined, { cancelable: false });
+    expect(getCurrentAppAlert()?.cancelable).toBe(false);
   });
 
-  it("closes current alert before invoking onPress so chained alerts display immediately", () => {
+  it("closes current alert without onDismiss before invoking onPress so follow-up alerts appear on top", () => {
     const observedDuringPress: (string | null)[] = [];
-    showAppAlert("First", "Confirm?", [
-      {
-        text: "Proceed",
-        onPress: () => {
-          observedDuringPress.push(getCurrentAppAlert()?.title ?? null);
-          showAppAlert("Follow-up Error", "Connection failed");
+    const onFirstDismiss = vi.fn();
+
+    showAppAlert(
+      "First",
+      "Confirm?",
+      [
+        {
+          text: "Proceed",
+          onPress: () => {
+            observedDuringPress.push(getCurrentAppAlert()?.title ?? null);
+            showAppAlert("Follow-up Error", "Connection failed");
+          },
         },
-      },
-    ]);
+      ],
+      { onDismiss: onFirstDismiss }
+    );
 
     const firstBtn = getCurrentAppAlert()!.buttons[0];
     selectAppAlertButton(firstBtn);
 
+    expect(onFirstDismiss).not.toHaveBeenCalled();
     expect(observedDuringPress).toEqual([null]);
     expect(getCurrentAppAlert()?.title).toBe("Follow-up Error");
     expect(getCurrentAppAlert()?.message).toBe("Connection failed");
   });
 
-  it("queues additional alerts FIFO when one is already visible", () => {
+  it("replaces an existing alert instead of queuing and invokes the replaced alert's onDismiss", () => {
     const events: (string | null)[] = [];
+    const onDismiss1 = vi.fn();
+    const onDismiss2 = vi.fn();
     const unsub = subscribeAppAlert((alert) => {
       events.push(alert?.title ?? null);
     });
 
-    showAppAlert("Alert 1");
-    showAppAlert("Alert 2");
-    showAppAlert("Alert 3");
-
+    showAppAlert("Alert 1", undefined, undefined, { onDismiss: onDismiss1 });
     expect(getCurrentAppAlert()?.title).toBe("Alert 1");
+    expect(onDismiss1).not.toHaveBeenCalled();
 
-    dismissCurrentAppAlert();
+    showAppAlert("Alert 2", undefined, undefined, { onDismiss: onDismiss2 });
+    expect(onDismiss1).toHaveBeenCalledTimes(1);
+    expect(onDismiss2).not.toHaveBeenCalled();
     expect(getCurrentAppAlert()?.title).toBe("Alert 2");
 
-    dismissCurrentAppAlert();
+    showAppAlert("Alert 3");
+    expect(onDismiss2).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()?.title).toBe("Alert 3");
 
     dismissCurrentAppAlert();
@@ -232,6 +283,9 @@ describe("appAlert store", () => {
 
 describe("AppAlertModal component", () => {
   beforeEach(() => {
+    mocks.viewport.windowHeight = 840;
+    mocks.viewport.windowWidth = 390;
+    mocks.viewport.insets = { top: 36, bottom: 24, left: 0, right: 0 };
     resetAppAlertsForTest();
   });
 
@@ -313,23 +367,63 @@ describe("AppAlertModal component", () => {
     expect(getCurrentAppAlert()).toBeNull();
   });
 
-  it("handles onRequestClose according to cancelable flag", () => {
+  it("renders a follow-up alert opened from a button's onPress on top", () => {
+    const onFirstDismiss = vi.fn();
+    showAppAlert(
+      "Display name",
+      "Use this name?",
+      [
+        { text: "No thanks", style: "cancel" },
+        {
+          text: "Use this name",
+          onPress: () => {
+            showAppAlert("Couldn't save display name", "Check your connection.");
+          },
+        },
+      ],
+      { onDismiss: onFirstDismiss }
+    );
+
+    const firstTree = renderModal();
+    const firstCard = findFirst(firstTree, (el) => el.props.testID === "app-alert-modal");
+    const buttons = findAll(
+      firstCard,
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === "button"
+    );
+    const confirmBtn = buttons.find((b) => collectText(b) === "Use this name")!;
+    (confirmBtn.props.onPress as () => void)();
+
+    expect(onFirstDismiss).not.toHaveBeenCalled();
+
+    const followUpTree = renderModal();
+    const modal = findFirst(followUpTree, (el) => el.type === mocks.Modal);
+    expect(modal?.props.visible).toBe(true);
+    expect(collectText(findFirst(followUpTree, (el) => el.props.testID === "app-alert-title"))).toBe(
+      "Couldn't save display name"
+    );
+    expect(collectText(findFirst(followUpTree, (el) => el.props.testID === "app-alert-message"))).toBe(
+      "Check your connection."
+    );
+  });
+
+  it("handles onRequestClose according to cancelable default and never presses the Cancel button", () => {
     const onCancel = vi.fn();
     const onDismiss = vi.fn();
 
-    // cancelable: false ignores onRequestClose
-    showAppAlert("Confirm", "Stay open", [
+    // Default (cancelable: true) with a Cancel button and NO onDismiss just closes without pressing Cancel
+    showAppAlert("Confirm", "Discard changes?", [
       { text: "Cancel", style: "cancel", onPress: onCancel },
-      { text: "OK" },
+      { text: "Discard", style: "destructive" },
     ]);
     let tree = renderModal();
+    let backdrop = findAll(tree, (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss");
+    expect(backdrop).toHaveLength(1);
     let modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     (modal.props.onRequestClose as () => void)();
-    expect(getCurrentAppAlert()).not.toBeNull();
+    expect(getCurrentAppAlert()).toBeNull();
     expect(onCancel).not.toHaveBeenCalled();
 
-    // cancelable: true with both a cancel button and onDismiss invokes onDismiss only
-    resetAppAlertsForTest();
+    // Default (cancelable: true) with both a Cancel button and onDismiss invokes onDismiss only
     showAppAlert(
       "Cancelable",
       undefined,
@@ -337,7 +431,7 @@ describe("AppAlertModal component", () => {
         { text: "No thanks", style: "cancel", onPress: onCancel },
         { text: "Use", onPress: vi.fn() },
       ],
-      { cancelable: true, onDismiss }
+      { onDismiss }
     );
     tree = renderModal();
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
@@ -346,34 +440,68 @@ describe("AppAlertModal component", () => {
     expect(onCancel).not.toHaveBeenCalled();
     expect(getCurrentAppAlert()).toBeNull();
 
-    // cancelable: true with a cancel button and NO onDismiss invokes cancel button's onPress
-    resetAppAlertsForTest();
+    // cancelable: false blocks both outside tap and onRequestClose
+    onDismiss.mockClear();
     showAppAlert(
-      "Cancelable No Dismiss",
-      undefined,
+      "Locked",
+      "Stay open",
       [
         { text: "Cancel", style: "cancel", onPress: onCancel },
-        { text: "OK", onPress: vi.fn() },
+        { text: "OK" },
       ],
-      { cancelable: true }
+      { cancelable: false, onDismiss }
     );
     tree = renderModal();
+    backdrop = findAll(tree, (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss");
+    expect(backdrop).toHaveLength(0);
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     (modal.props.onRequestClose as () => void)();
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(getCurrentAppAlert()).toBeNull();
+    expect(getCurrentAppAlert()).not.toBeNull();
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
 
-    // cancelable: true without a cancel button invokes onDismiss
-    onDismiss.mockClear();
-    showAppAlert("Info", "Tap outside", [{ text: "OK" }], {
-      cancelable: true,
-      onDismiss,
-    });
-    tree = renderModal();
-    modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
-    (modal.props.onRequestClose as () => void)();
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(getCurrentAppAlert()).toBeNull();
+  it("sizes to content with minHeight, 80% usable-height cap, and scrollable body above pinned buttons", () => {
+    mocks.viewport.windowHeight = 840;
+    mocks.viewport.insets = { top: 36, bottom: 24, left: 0, right: 0 };
+
+    showAppAlert("Short Notice", "Message body");
+    const tree = renderModal();
+    const modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
+    expect(modal.props.statusBarTranslucent).toBe(true);
+
+    // MobileModal wraps children in centerContent; verify card & ScrollView layout
+    const card = findFirst(tree, (el) => el.props.testID === "app-alert-modal")!;
+    const cardStyle = flattenStyle(card.props.style);
+    // Usable height: 840 - 36 - 24 = 780 -> 80% = 624
+    expect(cardStyle.maxHeight).toBe(624);
+    expect(cardStyle.minHeight).toBe(156);
+    expect(cardStyle.height).toBeUndefined();
+    expect(cardStyle.width).toBe("100%");
+    expect(cardStyle.flexShrink).toBe(1);
+
+    const cardChildren = (card.props.children as El[]).filter(Boolean);
+    expect(cardChildren).toHaveLength(2);
+    const [scrollEl, actionsEl] = cardChildren;
+    expect(scrollEl.type).toBe(mocks.ScrollView);
+    expect(scrollEl.props.showsVerticalScrollIndicator).toBe(true);
+
+    const scrollStyle = flattenStyle(scrollEl.props.style);
+    expect(scrollStyle.flexShrink).toBe(1);
+    expect(scrollStyle.flexGrow).toBe(0);
+    expect(scrollStyle.flex).toBeUndefined();
+
+    expect(flattenStyle(actionsEl.props.style).flexShrink).toBe(0);
+
+    // Tiny viewport clamps minHeight to maxHeight so card never overflows
+    mocks.viewport.windowHeight = 200;
+    mocks.viewport.insets = { top: 40, bottom: 40, left: 0, right: 0 };
+    const tinyTree = renderModal();
+    const tinyCard = findFirst(tinyTree, (el) => el.props.testID === "app-alert-modal")!;
+    const tinyStyle = flattenStyle(tinyCard.props.style);
+    // Usable height = 120 -> 80% = 96
+    expect(tinyStyle.maxHeight).toBe(96);
+    expect(tinyStyle.minHeight).toBe(96);
   });
 });
 
