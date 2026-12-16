@@ -1586,8 +1586,16 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
     });
 
     it("selects distinct HTTP methods for shared-path endpoints (archive/unarchive and start/cancelStart)", async () => {
-      mocks.apiClient.post.mockResolvedValue({ data: { archivedAt: 1234, success: true } });
-      mocks.apiClient.delete.mockResolvedValue({ data: { success: true } });
+      mocks.apiClient.post
+        .mockResolvedValueOnce({ data: { archivedAt: 1234 } })
+        .mockResolvedValueOnce({
+          data: { success: true, todo: { ...baseTask, startedAt: 1000 } },
+        });
+      mocks.apiClient.delete
+        .mockResolvedValueOnce({ data: { success: true } })
+        .mockResolvedValueOnce({
+          data: { success: true, todo: { ...baseTask, startedAt: null } },
+        });
 
       const getHooks = mountAllHooks();
 
@@ -1608,7 +1616,9 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
 
       getHooks().startApi.cancelStartTodo("todo-1");
       await flushAsync();
-      expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/todos/todo-1/start");
+      expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/todos/todo-1/start", {
+        params: { baseStartedAt: "1000" },
+      });
     });
   });
 });
