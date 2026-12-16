@@ -14,8 +14,10 @@ import {
   computeRescheduledReminderAt,
   getLocalTimeZone,
   getSmartViewBounds,
+  isRecurring,
   normalizeRecurrence,
   type OverdueRescheduleTarget,
+  type RecurrencePattern,
 } from "@synx/shared";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import type { GuestActionPayload } from "~/guest-context";
@@ -102,6 +104,8 @@ export function useGuestLists({
           .filter((t) => (t.parentId ?? null) === targetParentId && typeof t.sortOrder === "number")
           .map((t) => t.sortOrder as number);
         const nextSortOrder = scopeOrders.length > 0 ? Math.min(...scopeOrders) - 1 : 0;
+        const recurrence = normalizeRecurrence(payload.recurrence || "none") ?? "none";
+        const reminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
         const newTodo: Todo = {
           id: crypto.randomUUID(),
           listId: targetListId || userId || "guest_default",
@@ -109,10 +113,12 @@ export function useGuestLists({
           completed: false,
           createdAt: Date.now(),
           priority: payload.priority || "none",
-          reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
-          reminderSent: payload.reminderAt ? false : undefined,
+          reminderAt,
+          reminderSent: reminderAt ? false : undefined,
           parentId: targetParentId ?? undefined,
-          recurrence: normalizeRecurrence(payload.recurrence || "none") ?? "none",
+          recurrence,
+          recurrenceAnchorAt:
+            isRecurring(recurrence) && reminderAt != null ? reminderAt : undefined,
           durationMinutes: payload.durationMinutes ?? undefined,
           sortOrder: nextSortOrder,
         };
@@ -229,19 +235,25 @@ export function useGuestLists({
         return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
       }
       case "updateReminder": {
+        const nextReminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
         updatedLists = prevLists.map((l) => {
           if (l.id !== targetListId) return l;
           return {
             ...l,
-            todos: l.todos.map((t) =>
-              t.id === payload.id
-                ? {
-                    ...t,
-                    reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
-                    reminderSent: payload.reminderAt ? false : undefined,
-                  }
-                : t
-            ),
+            todos: l.todos.map((t) => {
+              if (t.id !== payload.id) return t;
+              const nextAnchor = !isRecurring(t.recurrence) || nextReminderAt == null
+                ? undefined
+                : payload.updateRecurrenceAnchor === false
+                  ? (t.recurrenceAnchorAt ?? t.reminderAt ?? nextReminderAt)
+                  : nextReminderAt;
+              return {
+                ...t,
+                reminderAt: nextReminderAt,
+                reminderSent: nextReminderAt ? false : undefined,
+                recurrenceAnchorAt: nextAnchor,
+              };
+            }),
           };
         });
         break;
@@ -252,7 +264,20 @@ export function useGuestLists({
           if (l.id !== targetListId) return l;
           return {
             ...l,
-            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, recurrence: nextRecurrence } : t)),
+            todos: l.todos.map((t) => {
+              if (t.id !== payload.id) return t;
+              const recurrenceChanged = nextRecurrence !== t.recurrence;
+              const nextAnchor = !isRecurring(nextRecurrence) || t.reminderAt == null
+                ? undefined
+                : recurrenceChanged || t.recurrenceAnchorAt == null
+                  ? t.reminderAt
+                  : t.recurrenceAnchorAt;
+              return {
+                ...t,
+                recurrence: nextRecurrence,
+                recurrenceAnchorAt: nextAnchor,
+              };
+            }),
           };
         });
         break;
@@ -284,19 +309,45 @@ export function useGuestLists({
           ? prevLists.some((l) => l.id === nextTargetListId)
           : false;
 
-        const applyTodoUpdates = (t: GuestList["todos"][number]) => ({
-          ...t,
-          ...(hasText ? { text: payload.text!.trim() } : {}),
-          ...(hasPriority ? { priority: payload.priority || "none" } : {}),
-          ...(hasReminder
-            ? {
-                reminderAt: payload.reminderAt ? Number(payload.reminderAt) : undefined,
-                reminderSent: payload.reminderAt ? false : undefined,
-              }
-            : {}),
-          ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
-          ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
-        });
+        const applyTodoUpdates = (t: GuestList["todos"][number]) => {
+          const nextReminderAt = hasReminder
+            ? (payload.reminderAt ? Number(payload.reminderAt) : undefined)
+            : t.reminderAt;
+          const effectiveRecurrence: RecurrencePattern =
+            hasRecurrence && nextRecurrence ? nextRecurrence : (t.recurrence ?? "none");
+          const recurrenceChanged = effectiveRecurrence !== (t.recurrence ?? "none");
+          const reminderChanged = nextReminderAt !== t.reminderAt;
+          let nextAnchor: number | undefined;
+          if (!isRecurring(effectiveRecurrence) || nextReminderAt == null) {
+            nextAnchor = undefined;
+          } else if (recurrenceChanged) {
+            nextAnchor = nextReminderAt;
+          } else if (t.recurrenceAnchorAt == null) {
+            nextAnchor =
+              payload.updateRecurrenceAnchor === false
+                ? (t.reminderAt ?? nextReminderAt)
+                : nextReminderAt;
+          } else if (reminderChanged && payload.updateRecurrenceAnchor !== false) {
+            nextAnchor = nextReminderAt;
+          } else {
+            nextAnchor = t.recurrenceAnchorAt;
+          }
+
+          return {
+            ...t,
+            ...(hasText ? { text: payload.text!.trim() } : {}),
+            ...(hasPriority ? { priority: payload.priority || "none" } : {}),
+            ...(hasReminder
+              ? {
+                  reminderAt: nextReminderAt,
+                  reminderSent: nextReminderAt ? false : undefined,
+                }
+              : {}),
+            ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
+            recurrenceAnchorAt: nextAnchor,
+            ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
+          };
+        };
 
         const sourceList = prevLists.find((l) => l.id === targetListId);
         const targetItem = (sourceList?.todos ?? []).find((t) => t.id === payload.id);
@@ -421,6 +472,9 @@ export function useGuestLists({
             ...t,
             reminderAt: computeRescheduledReminderAt(t.reminderAt, target, nowMs, timeZone),
             reminderSent: false,
+            recurrenceAnchorAt: isRecurring(t.recurrence)
+              ? (t.recurrenceAnchorAt ?? t.reminderAt)
+              : undefined,
           };
         });
         return listChanged ? { ...list, todos: nextTodos } : list;

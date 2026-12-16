@@ -446,26 +446,63 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
 
       const applyOptimistic = () => {
         if (!listId) return;
-        const patchObj = (payload || {}) as Partial<TodoItem> & { reminderAt?: number | null };
+        const { updateRecurrenceAnchor, ...restPatch } = (payload || {}) as Partial<TodoItem> & {
+          reminderAt?: number | null;
+          updateRecurrenceAnchor?: boolean;
+        };
+        const buildOptimisticTodo = (item: TodoItem, extra?: Partial<TodoItem>): TodoItem => {
+          const nextReminderAt =
+            restPatch.reminderAt === null
+              ? undefined
+              : (restPatch.reminderAt ?? item.reminderAt);
+          const nextRecurrence = restPatch.recurrence ?? item.recurrence ?? "none";
+          const isRecurringNext = nextRecurrence !== "none";
+          let nextAnchor = item.recurrenceAnchorAt;
+          if (!isRecurringNext || nextReminderAt == null) {
+            nextAnchor = undefined;
+          } else if (restPatch.reminderAt !== undefined) {
+            if (updateRecurrenceAnchor === false) {
+              if (
+                restPatch.recurrence !== undefined &&
+                restPatch.recurrence !== (item.recurrence ?? "none")
+              ) {
+                nextAnchor = nextReminderAt;
+              } else {
+                nextAnchor = item.recurrenceAnchorAt ?? item.reminderAt ?? nextReminderAt;
+              }
+            } else {
+              nextAnchor = nextReminderAt;
+            }
+          } else if (restPatch.recurrence !== undefined) {
+            if (
+              restPatch.recurrence !== (item.recurrence ?? "none") ||
+              item.recurrenceAnchorAt == null
+            ) {
+              nextAnchor = nextReminderAt;
+            }
+          }
+          return {
+            ...item,
+            ...restPatch,
+            ...extra,
+            reminderAt: nextReminderAt,
+            recurrenceAnchorAt: nextAnchor,
+          };
+        };
+
         if (targetMoveListId) {
           const baselineItem = baselineByIdRef.current.get(id)?.itemSnapshot;
           queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
             removeTaskFromTodosCache(old, id)
           );
           if (baselineItem && queryClient.getQueryData<TodoItem[]>(["todos", targetMoveListId])) {
-            const movedItem: TodoItem = {
-              ...baselineItem,
-              ...patchObj,
+            const movedItem = buildOptimisticTodo(baselineItem, {
               listId: targetMoveListId,
               subtasks: baselineItem.subtasks?.map((s) => ({
                 ...s,
                 listId: targetMoveListId,
               })),
-              reminderAt:
-                patchObj.reminderAt === null
-                  ? undefined
-                  : (patchObj.reminderAt ?? baselineItem.reminderAt),
-            };
+            });
             queryClient.setQueryData<TodoItem[]>(["todos", targetMoveListId], (old) => {
               const existing = old ?? [];
               if (existing.some((t) => t.id === id)) {
@@ -477,14 +514,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           return;
         }
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          patchTodosCache(old, id, (item) => ({
-            ...item,
-            ...patchObj,
-            reminderAt:
-              patchObj.reminderAt === null
-                ? undefined
-                : (patchObj.reminderAt ?? item.reminderAt),
-          }))
+          patchTodosCache(old, id, (item) => buildOptimisticTodo(item))
         );
       };
 

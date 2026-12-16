@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
@@ -303,6 +303,7 @@ export function EditTaskModal({
       customRecurrenceUnit: effParts.unit,
       durationMinutes: initialValues.durationMinutes ?? null,
       dateTime: effDateTime,
+      updateRecurrenceAnchor: activeDraft?.draftValues.updateRecurrenceAnchor ?? true,
     };
   };
 
@@ -338,6 +339,11 @@ export function EditTaskModal({
       })
     : null;
   const [dateTime, setDateTime] = useState(initialSnapshot.dateTime);
+  const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(
+    initialSnapshot.updateRecurrenceAnchor
+  );
+  const updateScheduleRadioRef = useRef<HTMLButtonElement | null>(null);
+  const thisOccurrenceRadioRef = useRef<HTMLButtonElement | null>(null);
   const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
@@ -365,6 +371,7 @@ export function EditTaskModal({
     setCustomRecurrenceUnit(nextSnap.customRecurrenceUnit);
     setDurationMinutes(nextSnap.durationMinutes);
     setDateTime(nextSnap.dateTime);
+    setUpdateRecurrenceAnchor(nextSnap.updateRecurrenceAnchor);
     setTargetListId(todo.listId);
     setConflictChoices({});
   }
@@ -378,6 +385,22 @@ export function EditTaskModal({
     (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
     !normalizeCustomRecurrence(parsedCustomRecurrenceNum, customRecurrenceUnit);
   const listChanged = !isSubtask && canEdit && targetListId !== todo.listId;
+  const resolvedReminderAt =
+    dateTime === openBaseValues.reminderInputVal
+      ? openBaseValues.reminderAt
+      : openDraftReminder && dateTime === openDraftReminder.inputVal
+        ? openDraftReminder.timestamp
+        : dateTime
+          ? new Date(dateTime).getTime()
+          : null;
+  const showAnchorScope =
+    !isSubtask &&
+    canEdit &&
+    canSetReminders &&
+    openBaseValues.recurrence !== "none" &&
+    recurrence !== "none" &&
+    resolvedReminderAt != null &&
+    resolvedReminderAt !== openBaseValues.reminderAt;
   const isDirty =
     listChanged ||
     text.trim() !== openSaveBaseValues.text.trim() ||
@@ -566,14 +589,7 @@ export function EditTaskModal({
       text: text.trim(),
       priority,
       durationMinutes,
-      reminderAt:
-        dateTime === openBaseValues.reminderInputVal
-          ? openBaseValues.reminderAt
-          : openDraftReminder && dateTime === openDraftReminder.inputVal
-            ? openDraftReminder.timestamp
-            : dateTime
-              ? new Date(dateTime).getTime()
-              : null,
+      reminderAt: resolvedReminderAt,
       recurrence,
     };
 
@@ -589,6 +605,7 @@ export function EditTaskModal({
         dirtyFields,
         changes,
         baseFields,
+        ...(showAnchorScope ? { updateRecurrenceAnchor } : {}),
         targetListId: listChanged ? targetListId : undefined,
         fromDraftSavedAt: openDraftSavedAt,
       });
@@ -597,6 +614,7 @@ export function EditTaskModal({
         id: todo.id,
         listId: todo.listId,
         ...(listChanged ? { targetListId } : {}),
+        ...(showAnchorScope ? { updateRecurrenceAnchor } : {}),
         ...changes,
       });
     }
@@ -1057,6 +1075,74 @@ export function EditTaskModal({
                 })()}
                 {renderConflictControls("recurrence")}
               </div>
+              {showAnchorScope && (
+                <div className="flex flex-col gap-1.5" data-testid="recurrence-anchor-scope">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    Reschedule Scope
+                  </span>
+                  {(() => {
+                    const handleAnchorScopeKeyDown = (
+                      e: React.KeyboardEvent<HTMLButtonElement>
+                    ) => {
+                      if (
+                        e.key !== "ArrowLeft" &&
+                        e.key !== "ArrowRight" &&
+                        e.key !== "ArrowUp" &&
+                        e.key !== "ArrowDown"
+                      ) {
+                        return;
+                      }
+                      e.preventDefault();
+                      const nextUpdateAnchor = !updateRecurrenceAnchor;
+                      setUpdateRecurrenceAnchor(nextUpdateAnchor);
+                      const nextTarget = nextUpdateAnchor
+                        ? updateScheduleRadioRef.current
+                        : thisOccurrenceRadioRef.current;
+                      nextTarget?.focus();
+                    };
+                    return (
+                      <div
+                        role="radiogroup"
+                        aria-label="Reschedule scope"
+                        className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1"
+                      >
+                        <button
+                          ref={updateScheduleRadioRef}
+                          type="button"
+                          role="radio"
+                          aria-checked={updateRecurrenceAnchor}
+                          tabIndex={updateRecurrenceAnchor ? 0 : -1}
+                          onClick={() => setUpdateRecurrenceAnchor(true)}
+                          onKeyDown={handleAnchorScopeKeyDown}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                            updateRecurrenceAnchor
+                              ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          Update recurring schedule
+                        </button>
+                        <button
+                          ref={thisOccurrenceRadioRef}
+                          type="button"
+                          role="radio"
+                          aria-checked={!updateRecurrenceAnchor}
+                          tabIndex={!updateRecurrenceAnchor ? 0 : -1}
+                          onClick={() => setUpdateRecurrenceAnchor(false)}
+                          onKeyDown={handleAnchorScopeKeyDown}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                            !updateRecurrenceAnchor
+                              ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          This occurrence only
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
             </>
           )}
 

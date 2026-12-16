@@ -20,6 +20,7 @@ export interface WidgetTaskItem {
   completed: boolean;
   priority: "high" | "medium" | "low" | "none";
   recurrence: RecurrencePattern;
+  recurrenceAnchorAt?: number;
   reminderAt?: number;
   reminderLabel?: string;
   isOverdue?: boolean;
@@ -189,6 +190,7 @@ export function buildListWidgetSnapshot(
       completed: false,
       priority: t.priority || "none",
       recurrence: t.recurrence || "none",
+      ...(t.recurrenceAnchorAt != null ? { recurrenceAnchorAt: t.recurrenceAnchorAt } : {}),
       reminderAt: t.reminderAt,
       reminderLabel,
       isOverdue,
@@ -251,6 +253,7 @@ export function buildUpNextWidgetSnapshot(
         completed: false,
         priority: t.priority || "none",
         recurrence: t.recurrence || "none",
+        ...(t.recurrenceAnchorAt != null ? { recurrenceAnchorAt: t.recurrenceAnchorAt } : {}),
         reminderAt: t.reminderAt,
         reminderLabel: t.reminderAt
           ? formatWidgetReminderLabel(t.reminderAt, now, options?.locale)
@@ -415,6 +418,7 @@ export function buildAgendaWidgetSnapshot(
           completed: false,
           priority: t.priority || "none",
           recurrence: t.recurrence || "none",
+          ...(t.recurrenceAnchorAt != null ? { recurrenceAnchorAt: t.recurrenceAnchorAt } : {}),
           reminderAt: t.reminderAt,
           reminderLabel: formatWidgetReminderLabel(t.reminderAt, now, options?.locale),
           isOverdue,
@@ -585,15 +589,17 @@ export function applyWidgetTaskCompletion(
   for (const t of tasks) {
     if (t.id === todoId) {
       found = t;
-      const res = applySetCompletedLocal(t, true);
+      const res = applySetCompletedLocal(t, true, undefined, now);
       if (!res.rescheduled) {
         // Normal completion: removed from open tasks in widget
         continue;
       }
       // Recurring task: reminder was advanced, keep in list with new reminderAt
+      const nextAnchor = res.todo.recurrenceAnchorAt ?? t.recurrenceAnchorAt;
       nextTasks.push({
         ...t,
         reminderAt: res.todo.reminderAt,
+        ...(nextAnchor != null ? { recurrenceAnchorAt: nextAnchor } : {}),
         reminderLabel: res.todo.reminderAt
           ? formatWidgetReminderLabel(res.todo.reminderAt, now, locale)
           : undefined,

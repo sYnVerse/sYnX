@@ -174,6 +174,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
   const id = formData.get("id") as string;
   const reminderAtVal = formData.get("reminderAt");
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
+  const updateRecurrenceAnchor = formData.get("updateRecurrenceAnchor") !== "false";
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   try {
@@ -183,6 +184,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
       {
         reminderUserId: isLoggedIn ? userId : null,
         baseFields: concurrency.baseFields,
+        updateRecurrenceAnchor,
       }
     );
   } catch (err) {
@@ -479,6 +481,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
   const reminderChanged =
     reminderAt !== undefined &&
     (reminderAt ?? null) !== (existing.reminder_at ?? null);
+  const updateRecurrenceAnchor = formData.get("updateRecurrenceAnchor") !== "false";
 
   if (textChanged && existing.reminder_at != null) {
     if (!isLoggedIn) {
@@ -509,6 +512,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
       {
         reminderUserId: isLoggedIn ? userId : null,
         baseFields: concurrency.baseFields,
+        updateRecurrenceAnchor,
       }
     );
     if (targetListId) {

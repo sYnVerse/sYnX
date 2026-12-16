@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:test";
 import { TodoManager } from "../backend/services/to-do-manager";
 import { getUserTimeZone, setUserTimeZone } from "../backend/services/user-profile.server";
@@ -31,17 +31,17 @@ describe("recurring reminders keep their local clock time across DST", () => {
     const sat9am = Date.parse("2026-10-31T09:00:00-07:00"); // PDT
     const mon9am = Date.parse("2026-10-26T09:00:00-07:00"); // PDT
 
-    const daily = nextReminderAt(sat9am, "daily", LA);
+    const daily = nextReminderAt(sat9am, "daily", LA, undefined, sat9am);
     expect(wall(daily)).toBe("Sun, Nov 1, 09:00");
     expect(daily - sat9am).toBe(25 * HOUR);
 
-    const weekly = nextReminderAt(mon9am, "weekly", LA);
+    const weekly = nextReminderAt(mon9am, "weekly", LA, undefined, mon9am);
     expect(wall(weekly)).toBe("Mon, Nov 2, 09:00");
     expect(weekly - mon9am).toBe(7 * DAY + HOUR);
 
     // Older clients / unknown zone: unchanged fixed-interval behavior.
-    expect(nextReminderAt(sat9am, "daily")).toBe(sat9am + DAY);
-    expect(nextReminderAt(mon9am, "weekly", "Not/AZone")).toBe(mon9am + 7 * DAY);
+    expect(nextReminderAt(sat9am, "daily", undefined, undefined, sat9am)).toBe(sat9am + DAY);
+    expect(nextReminderAt(mon9am, "weekly", "Not/AZone", undefined, mon9am)).toBe(mon9am + 7 * DAY);
   });
 
   it("weekly keeps 9:00 AM across the March 2027 spring-forward, and monthly clamps to month end", () => {
@@ -51,30 +51,30 @@ describe("recurring reminders keep their local clock time across DST", () => {
     expect(weekly - mon9am).toBe(7 * DAY - HOUR);
 
     const jan31 = Date.parse("2027-01-31T09:00:00-08:00");
-    expect(wall(nextReminderAt(jan31, "monthly", LA))).toBe("Sun, Feb 28, 09:00");
+    expect(wall(nextReminderAt(jan31, "monthly", LA, undefined, jan31))).toBe("Sun, Feb 28, 09:00");
   });
 
   it("biweekly and custom day/week/month/year intervals preserve local time and clamp month ends", () => {
     // Biweekly across Nov 1, 2026 fall-back advances 14 calendar days and keeps 9:00 AM (+1h).
     const monOct26 = Date.parse("2026-10-26T09:00:00-07:00");
-    const biweekly = nextReminderAt(monOct26, "biweekly", LA);
+    const biweekly = nextReminderAt(monOct26, "biweekly", LA, undefined, monOct26);
     expect(wall(biweekly)).toBe("Mon, Nov 9, 09:00");
     expect(biweekly - monOct26).toBe(14 * DAY + HOUR);
-    expect(nextReminderAt(monOct26, "biweekly")).toBe(monOct26 + 14 * DAY);
+    expect(nextReminderAt(monOct26, "biweekly", undefined, undefined, monOct26)).toBe(monOct26 + 14 * DAY);
 
     // Custom days & weeks
-    expect(wall(nextReminderAt(monOct26, "every:3:days", LA))).toBe("Thu, Oct 29, 09:00");
-    expect(wall(nextReminderAt(monOct26, "every:3:weeks", LA))).toBe("Mon, Nov 16, 09:00");
+    expect(wall(nextReminderAt(monOct26, "every:3:days", LA, undefined, monOct26))).toBe("Thu, Oct 29, 09:00");
+    expect(wall(nextReminderAt(monOct26, "every:3:weeks", LA, undefined, monOct26))).toBe("Mon, Nov 16, 09:00");
 
     // Multi-month clamping (Dec 31 + 2 months -> Feb 28 non-leap, Feb 29 leap)
     const dec31 = Date.parse("2026-12-31T09:00:00-08:00");
-    expect(wall(nextReminderAt(dec31, "every:2:months", LA))).toBe("Sun, Feb 28, 09:00");
+    expect(wall(nextReminderAt(dec31, "every:2:months", LA, undefined, dec31))).toBe("Sun, Feb 28, 09:00");
     const dec31Leap = Date.parse("2027-12-31T09:00:00-08:00");
-    expect(wall(nextReminderAt(dec31Leap, "every:2:months", LA))).toBe("Tue, Feb 29, 09:00");
+    expect(wall(nextReminderAt(dec31Leap, "every:2:months", LA, undefined, dec31Leap))).toBe("Tue, Feb 29, 09:00");
 
     // Yearly leap-day clamping (Feb 29, 2028 -> Feb 28, 2029)
     const feb29 = Date.parse("2028-02-29T09:00:00-08:00");
-    expect(wall(nextReminderAt(feb29, "every:1:years", LA))).toBe("Wed, Feb 28, 09:00");
+    expect(wall(nextReminderAt(feb29, "every:1:years", LA, undefined, feb29))).toBe("Wed, Feb 28, 09:00");
   });
 
   it("normalizes canonical custom intervals, enforces bounds, and formats labels cleanly", () => {
@@ -117,12 +117,17 @@ describe("server rescheduling uses the user's stored time zone", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     await db.exec("DELETE FROM todos");
     await db.exec("DELETE FROM lists");
     await db.exec("DELETE FROM user_settings");
   });
 
   it("sets the home zone once, never replaces it silently, and reschedules in it", async () => {
+    const mon9am = Date.parse("2026-10-26T09:00:00-07:00");
+    vi.useFakeTimers();
+    vi.setSystemTime(mon9am);
+
     expect(await getUserTimeZone(db, userId)).toBeUndefined();
     expect(await setUserTimeZone(db, userId, "a@example.com", "'; DROP TABLE todos; --")).toBeNull();
     expect(await setUserTimeZone(db, userId, "a@example.com", LA, { onlyIfUnset: true })).toBe(LA);
@@ -132,7 +137,6 @@ describe("server rescheduling uses the user's stored time zone", () => {
     expect(timeZone).toBe(LA);
 
     const manager = new TodoManager(db, listId);
-    const mon9am = Date.parse("2026-10-26T09:00:00-07:00");
     const todo = await manager.create("Weekly sync", "none", mon9am, undefined, "weekly");
     const { todo: next, rescheduled } = await manager.setCompleted(todo.id, true, { timeZone });
     expect(rescheduled).toBe(true);

@@ -370,13 +370,18 @@ export function CalendarView({
     targetDate.setHours(9, 0, 0, 0);
 
     if (!isLoggedIn) {
-      onGuestAction("updateReminder", { id: todoId, reminderAt: targetDate.getTime() });
+      onGuestAction("updateReminder", {
+        id: todoId,
+        reminderAt: targetDate.getTime(),
+        updateRecurrenceAnchor: false,
+      });
     }
     fetcher.submit(
       {
         intent: "updateReminder",
         id: todoId,
         reminderAt: targetDate.getTime().toString(),
+        updateRecurrenceAnchor: "false",
       },
       { method: "post" }
     );

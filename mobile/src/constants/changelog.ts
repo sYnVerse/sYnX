@@ -11,6 +11,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
+        text: "Recurring tasks now keep their original schedule anchor when you reschedule a single occurrence or triage overdue tasks, with a choice in the task editor to update only this occurrence or the recurring schedule.",
+      },
+      {
+        type: "IMPR",
         text: "Replaced system alert popups with themed in-app dialogs that match the rest of the app.",
       },
       {
