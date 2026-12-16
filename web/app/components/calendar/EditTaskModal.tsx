@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useFetcher } from "react-router";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
@@ -342,6 +342,8 @@ export function EditTaskModal({
   const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(
     initialSnapshot.updateRecurrenceAnchor
   );
+  const updateScheduleRadioRef = useRef<HTMLButtonElement | null>(null);
+  const thisOccurrenceRadioRef = useRef<HTMLButtonElement | null>(null);
   const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
@@ -1078,38 +1080,67 @@ export function EditTaskModal({
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                     Reschedule Scope
                   </span>
-                  <div
-                    role="radiogroup"
-                    aria-label="Reschedule scope"
-                    className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={updateRecurrenceAnchor}
-                      onClick={() => setUpdateRecurrenceAnchor(true)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                        updateRecurrenceAnchor
-                          ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
-                          : "text-slate-400 hover:text-slate-200 border border-transparent"
-                      }`}
-                    >
-                      Update recurring schedule
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={!updateRecurrenceAnchor}
-                      onClick={() => setUpdateRecurrenceAnchor(false)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                        !updateRecurrenceAnchor
-                          ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
-                          : "text-slate-400 hover:text-slate-200 border border-transparent"
-                      }`}
-                    >
-                      This occurrence only
-                    </button>
-                  </div>
+                  {(() => {
+                    const handleAnchorScopeKeyDown = (
+                      e: React.KeyboardEvent<HTMLButtonElement>
+                    ) => {
+                      if (
+                        e.key !== "ArrowLeft" &&
+                        e.key !== "ArrowRight" &&
+                        e.key !== "ArrowUp" &&
+                        e.key !== "ArrowDown"
+                      ) {
+                        return;
+                      }
+                      e.preventDefault();
+                      const nextUpdateAnchor = !updateRecurrenceAnchor;
+                      setUpdateRecurrenceAnchor(nextUpdateAnchor);
+                      const nextTarget = nextUpdateAnchor
+                        ? updateScheduleRadioRef.current
+                        : thisOccurrenceRadioRef.current;
+                      nextTarget?.focus();
+                    };
+                    return (
+                      <div
+                        role="radiogroup"
+                        aria-label="Reschedule scope"
+                        className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1"
+                      >
+                        <button
+                          ref={updateScheduleRadioRef}
+                          type="button"
+                          role="radio"
+                          aria-checked={updateRecurrenceAnchor}
+                          tabIndex={updateRecurrenceAnchor ? 0 : -1}
+                          onClick={() => setUpdateRecurrenceAnchor(true)}
+                          onKeyDown={handleAnchorScopeKeyDown}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                            updateRecurrenceAnchor
+                              ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          Update recurring schedule
+                        </button>
+                        <button
+                          ref={thisOccurrenceRadioRef}
+                          type="button"
+                          role="radio"
+                          aria-checked={!updateRecurrenceAnchor}
+                          tabIndex={!updateRecurrenceAnchor ? 0 : -1}
+                          onClick={() => setUpdateRecurrenceAnchor(false)}
+                          onKeyDown={handleAnchorScopeKeyDown}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                            !updateRecurrenceAnchor
+                              ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                          }`}
+                        >
+                          This occurrence only
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </>

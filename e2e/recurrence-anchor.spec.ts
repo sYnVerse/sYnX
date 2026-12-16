@@ -6,6 +6,12 @@ function toDatetimeLocal(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function addCalendarDays(date: Date, days: number): Date {
+  const next = new Date(date.getTime());
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
 test.describe("Web recurrence anchor scope (#435)", () => {
   test.beforeEach(async ({ page }) => {
     await suppressWhatsNew(page);
@@ -17,15 +23,15 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     const user = createTestUser("web_rec_anchor");
     await signInAs(page, user);
 
-    const baseDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    const baseDate = addCalendarDays(new Date(), 14);
     baseDate.setHours(9, 0, 0, 0);
-    const shiftedDate = new Date(baseDate.getTime() + 2 * 24 * 60 * 60 * 1000);
-    const expectedFromAnchor = new Date(baseDate.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const expectedFromShifted = new Date(shiftedDate.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const shiftedDate = addCalendarDays(baseDate, 2);
+    const expectedFromAnchor = addCalendarDays(baseDate, 7);
+    const expectedFromShifted = addCalendarDays(shiftedDate, 7);
 
     // 1. "This occurrence only" preserves original weekly cadence
-    await addTask(page, "Weekly anchor kept");
-    const row1 = page.locator("li", { hasText: "Weekly anchor kept" });
+    await addTask(page, "Anchor kept task");
+    const row1 = page.locator("li", { hasText: "Anchor kept task" });
     await expect(row1).toBeVisible();
 
     await row1.locator('[data-testid="task-title"]').click();
@@ -51,8 +57,11 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
 
-    // Complete occurrence -> next reminder advances from original baseDate (+7d)
-    await row1.locator('button[type="submit"]').first().click();
+    // Complete occurrence -> wait for POST completion before reopening modal
+    await Promise.all([
+      page.waitForResponse((res) => res.request().method() === "POST" && res.ok()),
+      row1.locator('button[type="submit"]').first().click(),
+    ]);
     await expect(row1).toBeVisible();
     await row1.locator('[data-testid="task-title"]').click();
     dialog = page.getByRole("dialog");
@@ -63,8 +72,8 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await expect(dialog).not.toBeVisible();
 
     // 2. "Update recurring schedule" shifts weekly cadence to shiftedDate + 7d
-    await addTask(page, "Weekly anchor shifted");
-    const row2 = page.locator("li", { hasText: "Weekly anchor shifted" });
+    await addTask(page, "Anchor shifted task");
+    const row2 = page.locator("li", { hasText: "Anchor shifted task" });
     await expect(row2).toBeVisible();
 
     await row2.locator('[data-testid="task-title"]').click();
@@ -85,7 +94,10 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
 
-    await row2.locator('button[type="submit"]').first().click();
+    await Promise.all([
+      page.waitForResponse((res) => res.request().method() === "POST" && res.ok()),
+      row2.locator('button[type="submit"]').first().click(),
+    ]);
     await expect(row2).toBeVisible();
     await row2.locator('[data-testid="task-title"]').click();
     dialog = page.getByRole("dialog");

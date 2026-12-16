@@ -44,6 +44,7 @@ export function nextReminderAt(
   const threshold = Math.max(currentReminderAt ?? 0, effectiveNow);
   const oneDay = 24 * 60 * 60 * 1000;
   const advanceFromAnchor = (k: number): number => {
+    if (k === 0) return anchor;
     const totalAmount = step.amount * k;
     try {
       return addCalendarInterval(anchor, step.unit, totalAmount, zone);
@@ -60,11 +61,8 @@ export function nextReminderAt(
     step.unit === "day"
       ? step.amount * oneDay
       : step.amount * 31 * oneDay;
-  let k =
-    threshold > anchor
-      ? Math.max(1, Math.floor((threshold - anchor) / maxUnitMs))
-      : 1;
-  while (k > 1 && advanceFromAnchor(k - 1) > threshold) {
+  let k = Math.floor((threshold - anchor) / maxUnitMs);
+  while (advanceFromAnchor(k - 1) > threshold) {
     k -= 1;
   }
   while (advanceFromAnchor(k) <= threshold) {

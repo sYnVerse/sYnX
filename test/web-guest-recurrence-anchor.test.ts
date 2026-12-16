@@ -2,17 +2,75 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_STORAGE_KEY } from "../web/app/features/list/guest-lists";
 import type { Todo } from "../backend/services/to-do-manager";
 
+import { findAll, findFirst } from "./helpers/jsxTree";
+
 const mocks = vi.hoisted(() => {
   const store = new Map<string, string>();
   const callWebApi = vi.fn();
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const stateValues = new Map<number, unknown>();
+  let stateIndex = 0;
   const react = {
+    ...jsxRuntime,
+    createContext: (defaultValue: unknown) => ({ _currentValue: defaultValue }),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useMemo: <T>(factory: () => T) => factory(),
+    useOptimistic: <T>(val: T) => [val, () => {}],
+    useContext: () => ({
+      isLoggedIn: false,
+      canSetReminders: true,
+      currentUserId: "guest_1",
+      listOwnerId: "guest_1",
+      onGuestAction: vi.fn(),
+    }),
+    useEffect: () => {},
+    useRef: <T>(initial: T) => ({ current: initial }),
+    useState: <T>(initial: T | (() => T)) => {
+      const idx = stateIndex++;
+      if (!stateValues.has(idx)) {
+        stateValues.set(
+          idx,
+          typeof initial === "function" ? (initial as () => T)() : initial
+        );
+      }
+      const setter = (next: T | ((prev: T) => T)) => {
+        const prev = stateValues.get(idx) as T;
+        stateValues.set(
+          idx,
+          typeof next === "function" ? (next as (p: T) => T)(prev) : next
+        );
+      };
+      return [stateValues.get(idx) as T, setter];
+    },
   };
-  return { store, callWebApi, react };
+  const resetModalState = () => {
+    stateValues.clear();
+    stateIndex = 0;
+  };
+  return { store, callWebApi, react, jsxRuntime, resetModalState };
 });
 
 vi.mock("react", () => mocks.react);
+vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("react-router", () => ({
+  useFetcher: () => ({ state: "idle", data: undefined, submit: vi.fn() }),
+}));
+vi.mock("~/components/WebModal", () => ({
+  WebModal: function WebModal() {
+    return null;
+  },
+}));
+vi.mock("~/components/UnsavedChangesModal", () => ({
+  UnsavedChangesModal: function UnsavedChangesModal() {
+    return null;
+  },
+}));
 vi.mock("~/lib/api-client", () => ({
   callWebApi: (...args: unknown[]) => mocks.callWebApi(...args),
 }));
@@ -32,6 +90,7 @@ vi.mock("~/client-storage", () => ({
   useStoredValue: (key: string) => [mocks.store.get(key) ?? null, vi.fn()] as const,
 }));
 
+import { EditTaskModal } from "../web/app/components/calendar/EditTaskModal";
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
 import { saveSmartViewBatchEdit } from "../web/app/features/list/smart-view-actions";
 import {
@@ -220,5 +279,37 @@ describe("useGuestLists recurrence anchor", () => {
     expect(parsed).not.toBeNull();
     expect(parsed?.draftValues.reminderAt).toBe(dec18);
     expect(parsed?.draftValues.updateRecurrenceAnchor).toBe(false);
+
+    mocks.resetModalState();
+    const tree = EditTaskModal({
+      todo: {
+        id: "guest-todo-1",
+        listId: "guest_default",
+        text: "Monthly rent",
+        completed: false,
+        createdAt: dec1,
+        priority: "none",
+        reminderAt: dec1,
+        recurrence: "monthly",
+      },
+      canEdit: true,
+      recoveredDraft: parsed!,
+      onClose: vi.fn(),
+    });
+    const radios = findAll(tree, (n) => n.props.role === "radio");
+    expect(radios).toHaveLength(2);
+    const updateScheduleRadio = findFirst(
+      tree,
+      (n) => n.props.role === "radio" && n.props.tabIndex === -1
+    );
+    const thisOccurrenceRadio = findFirst(
+      tree,
+      (n) => n.props.role === "radio" && n.props["aria-checked"] === true
+    );
+    expect(updateScheduleRadio).toBeTruthy();
+    expect(updateScheduleRadio!.props["aria-checked"]).toBe(false);
+    expect(thisOccurrenceRadio).toBeTruthy();
+    expect(thisOccurrenceRadio!.props.tabIndex).toBe(0);
+    expect(JSON.stringify(thisOccurrenceRadio)).toContain("This occurrence only");
   });
 });

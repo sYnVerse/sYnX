@@ -302,9 +302,8 @@ describe("mobile TaskModal recurrence anchor scope toggle (#435)", () => {
       tree1,
       (n) => n.props.accessibilityLabel === "Push reminder back 15 minutes"
     );
-    if (preset15) {
-      (preset15.props.onPress as () => void)();
-    }
+    expect(preset15).toBeTruthy();
+    (preset15!.props.onPress as () => void)();
 
     const tree2 = renderModal();
     expect(findFirst(tree2, (n) => n.props.testID === "recurrence-anchor-scope")).toBeNull();

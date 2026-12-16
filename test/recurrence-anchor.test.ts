@@ -71,6 +71,23 @@ describe("recurrence anchor shared math", () => {
     expect(wall(next)).toBe("Dec 28, 2026, 09:00");
   });
 
+  it("supports k <= 0 when an occurrence is moved earlier than its anchor and completed before the anchor", () => {
+    const dec1 = Date.parse("2026-12-01T09:00:00-08:00");
+    const nov20 = Date.parse("2026-11-20T09:00:00-08:00");
+    const nov25 = Date.parse("2026-11-25T09:00:00-08:00");
+    expect(wall(nextReminderAt(nov20, "monthly", LA, dec1, nov25))).toBe("Dec 1, 2026, 09:00");
+
+    const oct15 = Date.parse("2026-10-15T09:00:00-07:00");
+    expect(wall(nextReminderAt(oct15, "monthly", LA, dec1, oct15))).toBe("Nov 1, 2026, 09:00");
+
+    const dec21 = Date.parse("2026-12-21T09:00:00-08:00");
+    const dec10 = Date.parse("2026-12-10T09:00:00-08:00");
+    expect(wall(nextReminderAt(dec10, "weekly", LA, dec21, dec10))).toBe("Dec 14, 2026, 09:00");
+
+    const dec15 = Date.parse("2026-12-15T09:00:00-08:00");
+    expect(wall(nextReminderAt(dec15, "weekly", LA, dec21, dec15))).toBe("Dec 21, 2026, 09:00");
+  });
+
   it("one-off reschedule pushed past next cycle (Dec 1 -> Feb 10) advances to Mar 1 without jumping backward", () => {
     const dec1 = Date.parse("2026-12-01T09:00:00-08:00");
     const feb10 = Date.parse("2027-02-10T09:00:00-08:00");
