@@ -4,7 +4,9 @@ import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-stor
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
 import { WEB_VERSION } from "~/constants/changelog";
+import { callWebApi } from "~/lib/api-client";
 import {
+  API_ENDPOINTS,
   ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY,
   DEFAULT_TASK_SORT_MODE,
   QUICK_PICK_DURATION_MINUTES,
@@ -637,7 +639,7 @@ export default function TodoPage({
   useEffect(() => {
     if (!isLoggedIn) return;
     let cancelled = false;
-    fetch("/api/v1/todos?scope=all")
+    callWebApi(API_ENDPOINTS.todos.listAll())
       .then(async (res) => {
         if (!res.ok) return null;
         return (await res.json()) as { todos?: SmartViewTask[] };
@@ -741,11 +743,11 @@ export default function TodoPage({
     }
     try {
       const isRunning = task.startedAt != null;
-      const res = await fetch(`/api/v1/todos/${task.id}/start`, {
-        method: isRunning ? "DELETE" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isRunning ? {} : { startedAt: nowMs }),
-      });
+      const res = await (isRunning
+        ? callWebApi(API_ENDPOINTS.todos.cancelStart(task.id))
+        : callWebApi(API_ENDPOINTS.todos.start(task.id), {
+            body: { startedAt: nowMs },
+          }));
       if (!res.ok) {
         showToast("Couldn't update timer");
         return;
@@ -777,14 +779,12 @@ export default function TodoPage({
       return;
     }
     try {
-      const res = await fetch(`/api/v1/todos/${input.todo.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await callWebApi(API_ENDPOINTS.todos.update(input.todo.id), {
+        body: {
           ...input.changes,
           ...(input.targetListId ? { listId: input.targetListId } : {}),
           baseFields: input.baseFields,
-        }),
+        },
       });
       if (!res.ok) {
         showToast("Couldn't save task");
@@ -817,14 +817,12 @@ export default function TodoPage({
 
     setIsReschedulingOverdue(true);
     try {
-      const res = await fetch("/api/v1/todos/reschedule-overdue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await callWebApi(API_ENDPOINTS.todos.rescheduleOverdue(), {
+        body: {
           target,
           timeZone: smartViewTimeZone,
           ...(scopedListId ? { listId: scopedListId } : {}),
-        }),
+        },
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -927,13 +925,9 @@ export default function TodoPage({
       if (!forgottenTimerPrompt || forgottenTimerSaving) return;
       setForgottenTimerSaving(true);
       try {
-        const res = await fetch(
-          `/api/v1/completions/${encodeURIComponent(forgottenTimerPrompt.completionId)}/duration`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ durationMinutes }),
-          }
+        const res = await callWebApi(
+          API_ENDPOINTS.completions.updateDuration(forgottenTimerPrompt.completionId),
+          { body: { durationMinutes } }
         );
         if (!res.ok) {
           showToast("Couldn't update logged duration");
@@ -1169,7 +1163,7 @@ export default function TodoPage({
     const tz = getLocalTimeZone();
     const params = new URLSearchParams({ range: "7d" });
     if (tz) params.set("tz", tz);
-    fetch(`/api/v1/stats/time?${params.toString()}`, { signal: controller.signal })
+    callWebApi(API_ENDPOINTS.stats.time(params), { signal: controller.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
       .then((data) => {
         if (cancelled || !data?.dailySeries?.length) return;
@@ -1292,7 +1286,7 @@ export default function TodoPage({
 
   const handleExportCompletionsCsv = async () => {
     try {
-      const response = await fetch("/api/v1/completions/export");
+      const response = await callWebApi(API_ENDPOINTS.completions.export());
       if (!response.ok) {
         showToast("Couldn't export completions");
         return;
