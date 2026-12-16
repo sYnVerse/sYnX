@@ -11,7 +11,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "FIX",
-        text: "Fixed checking off tasks from Smart Views (Today, Overdue, Upcoming) failing with a Method not allowed error.",
+        text: "Fixed an issue where checking off tasks from Smart Views (Today, Overdue, Upcoming) failed to save.",
       },
     ],
   },

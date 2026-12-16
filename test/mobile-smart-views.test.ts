@@ -66,6 +66,7 @@ const mocks = vi.hoisted(() => {
     put: vi.fn(),
   };
   const invalidateQueries = vi.fn().mockResolvedValue(undefined);
+  const syncAllWidgets = vi.fn().mockResolvedValue(undefined);
   const showError = vi.fn();
   const showSuccess = vi.fn();
   const showToast = vi.fn();
@@ -83,6 +84,7 @@ const mocks = vi.hoisted(() => {
     useTimeStats,
     apiClient,
     invalidateQueries,
+    syncAllWidgets,
     showError,
     showSuccess,
     showToast,
@@ -124,7 +126,7 @@ vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
   promptForgottenTimerAdjustment: vi.fn(),
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
-  syncAllWidgets: vi.fn().mockResolvedValue(undefined),
+  syncAllWidgets: mocks.syncAllWidgets,
 }));
 vi.mock("lucide-react-native", () => ({
   ArrowLeft: mocks.IconMock,
@@ -386,5 +388,44 @@ describe("mobile useSmartViews", () => {
       })
     );
     expect(mocks.apiClient.put).not.toHaveBeenCalled();
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "all"] });
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["time-stats"] });
+    await vi.waitFor(() => {
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("toggleComplete encodes task.id and sends expectedReminderAt for recurring tasks", async () => {
+    mocks.apiClient.post.mockResolvedValue({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "task/with space#1",
+      listId: "list-2",
+      listName: "Work",
+      text: "Monthly report",
+      completed: false,
+      recurrence: "monthly",
+      reminderAt: 1734278400000,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      `/api/v1/todos/${encodeURIComponent("task/with space#1")}/completed`,
+      expect.objectContaining({
+        completed: true,
+        expectedReminderAt: 1734278400000,
+        source: "app",
+      })
+    );
+    expect(mocks.apiClient.put).not.toHaveBeenCalled();
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-2"] });
+    await vi.waitFor(() => {
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
   });
 });

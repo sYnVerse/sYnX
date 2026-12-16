@@ -134,7 +134,7 @@ export function useSmartViews(options?: {
     async (task: SmartViewTask) => {
       if (task.canEdit === false) return;
       try {
-        const res = await apiClient.post(`/api/v1/todos/${task.id}/completed`, {
+        const res = await apiClient.post(`/api/v1/todos/${encodeURIComponent(task.id)}/completed`, {
           completed: !task.completed,
           ...(task.recurrence && task.recurrence !== "none"
             ? { expectedReminderAt: task.reminderAt ?? null }

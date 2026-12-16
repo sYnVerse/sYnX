@@ -4,13 +4,13 @@ export const WEB_VERSION = "v7.2.1";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
-    version: "v7.2.1",
+    version: WEB_VERSION,
     date: "2026-12-15",
     title: "What's new?",
     changes: [
       {
         type: "FIX",
-        text: "Fixed checking off tasks from Smart Views (Today, Overdue, Upcoming) failing with a Method not allowed error.",
+        text: "Fixed an issue where checking off tasks from Smart Views (Today, Overdue, Upcoming) failed to save.",
       },
     ],
   },

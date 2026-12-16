@@ -375,7 +375,9 @@ describe("web overdue triage & Today cue (#397)", () => {
     expect(end).toBeGreaterThan(start);
     const handlerSource = todoPageSource.slice(start, end);
 
-    expect(handlerSource).toContain("fetch(`/api/v1/todos/${task.id}/completed`");
+    expect(handlerSource).toContain(
+      "fetch(`/api/v1/todos/${encodeURIComponent(task.id)}/completed`"
+    );
     expect(handlerSource).toContain('method: "POST"');
     expect(handlerSource).not.toContain('method: "PUT"');
   });
