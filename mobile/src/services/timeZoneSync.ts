@@ -1,6 +1,6 @@
 import { Alert } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import { API_ENDPOINTS, describeTimeZone, getLocalTimeZone, isValidTimeZone } from "../shared";
 
 /**

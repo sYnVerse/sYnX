@@ -56,7 +56,7 @@ import { loadRecoveredDraftCountsByList } from "../services/recoveredDraftStorag
 import { syncPinnedList } from "../services/widgetSync";
 import { useListMutations } from "../hooks/useListMutations";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   TodoList,
   TodoItem,

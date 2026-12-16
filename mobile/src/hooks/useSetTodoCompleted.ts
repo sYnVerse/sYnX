@@ -3,7 +3,7 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import axios from "axios";
 import * as Haptics from "expo-haptics";
 import { Alert, Platform } from "react-native";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   API_ENDPOINTS,

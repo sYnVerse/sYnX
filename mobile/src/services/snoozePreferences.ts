@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   API_ENDPOINTS,
   DEFAULT_REMINDER_SNOOZE_MINUTES,

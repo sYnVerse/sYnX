@@ -28,7 +28,7 @@ import { TaskModal } from "../components/TaskModal";
 import { useSmartViews } from "../hooks/useSmartViews";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";

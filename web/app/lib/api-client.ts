@@ -15,20 +15,27 @@ export function callWebApi(
   endpoint: ApiEndpoint,
   options?: CallWebApiOptions
 ): Promise<Response> {
-  const headers = new Headers(options?.headers);
-  let body: BodyInit | undefined;
-  if (options?.body !== undefined) {
-    if (!headers.has("Content-Type")) {
+  const init: RequestInit = { method: endpoint.method };
+
+  if (options?.headers !== undefined || options?.body !== undefined) {
+    const headers = new Headers(options?.headers);
+    if (options?.body !== undefined && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
     }
-    body = JSON.stringify(options.body);
+    init.headers = headers;
   }
 
-  return fetch(endpoint.path, {
-    method: endpoint.method,
-    headers,
-    body,
-    signal: options?.signal,
-    ...(options?.credentials ? { credentials: options.credentials } : {}),
-  });
+  if (options?.body !== undefined) {
+    init.body = JSON.stringify(options.body);
+  }
+
+  if (options?.signal !== undefined) {
+    init.signal = options.signal;
+  }
+
+  if (options?.credentials !== undefined) {
+    init.credentials = options.credentials;
+  }
+
+  return fetch(endpoint.path, init);
 }

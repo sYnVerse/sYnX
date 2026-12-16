@@ -19,9 +19,9 @@ import {
   type TodoList,
 } from "../shared";
 import { tryDecodeMobileJwtUser } from "../shared/mobile-session";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   buildSyncWsBaseUrl,
-  callMobileApi,
   emitMobileNetworkStatus,
   getActiveAccountId,
   getActiveBearerToken,

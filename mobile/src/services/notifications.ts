@@ -4,8 +4,8 @@ import * as TaskManager from "expo-task-manager";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Linking, Platform } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
+import { callMobileApi } from "../api/callMobileApi";
 import {
-  callMobileApi,
   DEVICE_PUSH_TOKEN_KEY,
   executeWithAccountAuth,
   getOrCreateDeviceId,

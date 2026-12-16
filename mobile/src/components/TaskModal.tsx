@@ -14,7 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { CalendarClock, Check, Copy, Trash2, X } from "lucide-react-native";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   API_ENDPOINTS,
   CUSTOM_RECURRENCE_LIMITS,

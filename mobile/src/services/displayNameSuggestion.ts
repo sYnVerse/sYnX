@@ -1,5 +1,5 @@
 import { Alert } from "react-native";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import { API_ENDPOINTS } from "../shared";
 
 /**

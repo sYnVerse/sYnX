@@ -41,7 +41,8 @@ import {
   type TodoList,
   API_ENDPOINTS,
 } from '../shared';
-import { callMobileApi, getActiveAccountId, secureSessionStore } from '../api/client';
+import { callMobileApi } from '../api/callMobileApi';
+import { getActiveAccountId, secureSessionStore } from '../api/client';
 import { reconcileOutboxOutcomes, replayOutboxOp } from './offlineOutbox';
 import {
   getTaskSortPreferences,

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   API_ENDPOINTS,
   getLocalTimeZone,

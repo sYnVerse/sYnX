@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { callMobileApi, getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
+import { getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import {

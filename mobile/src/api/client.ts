@@ -1,9 +1,4 @@
-import axios, {
-  type AxiosError,
-  type AxiosRequestConfig,
-  type AxiosResponse,
-  type InternalAxiosRequestConfig,
-} from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
@@ -13,9 +8,9 @@ import {
   API_ENDPOINTS,
   X_SYNX_CLIENT_ID_HEADER,
   X_SYNX_DEVICE_ID_HEADER,
-  type ApiEndpoint,
   type OverdueRescheduleTarget,
 } from "../shared";
+import { callMobileApi } from "./callMobileApi";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   MOBILE_ACCESS_TOKEN_KEY,
@@ -905,37 +900,6 @@ export interface RescheduleOverdueResponse {
   updatedCount: number;
   updatedListIds: string[];
   target: OverdueRescheduleTarget;
-}
-
-export async function callMobileApi<T = any>(
-  endpoint: ApiEndpoint,
-  body?: unknown,
-  config?: AxiosRequestConfig
-): Promise<AxiosResponse<T>> {
-  switch (endpoint.method) {
-    case "GET":
-      return config !== undefined
-        ? apiClient.get<T>(endpoint.path, config)
-        : apiClient.get<T>(endpoint.path);
-    case "DELETE":
-      return body !== undefined
-        ? apiClient.delete<T>(endpoint.path, { ...config, data: body })
-        : config !== undefined
-        ? apiClient.delete<T>(endpoint.path, config)
-        : apiClient.delete<T>(endpoint.path);
-    case "POST":
-      return config !== undefined
-        ? apiClient.post<T>(endpoint.path, body, config)
-        : apiClient.post<T>(endpoint.path, body);
-    case "PUT":
-      return config !== undefined
-        ? apiClient.put<T>(endpoint.path, body, config)
-        : apiClient.put<T>(endpoint.path, body);
-    case "PATCH":
-      return config !== undefined
-        ? apiClient.patch<T>(endpoint.path, body, config)
-        : apiClient.patch<T>(endpoint.path, body);
-  }
 }
 
 export async function rescheduleOverdue(

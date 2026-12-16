@@ -467,12 +467,6 @@ const mocks = vi.hoisted(() => {
 
   const clientModule = {
     apiClient,
-    callMobileApi: (endpoint: { method: string; path: string }, body?: unknown, config?: unknown) => {
-      const m = endpoint.method.toLowerCase() as "get" | "post" | "put" | "patch" | "delete";
-      if (m === "get") return config !== undefined ? (apiClient.get as any)(endpoint.path, config) : (apiClient.get as any)(endpoint.path);
-      if (m === "delete") return body !== undefined ? (apiClient.delete as any)(endpoint.path, { ...(config as object), data: body }) : config !== undefined ? (apiClient.delete as any)(endpoint.path, config) : (apiClient.delete as any)(endpoint.path);
-      return config !== undefined ? (apiClient as any)[m](endpoint.path, body, config) : (apiClient as any)[m](endpoint.path, body);
-    },
     TOKEN_KEY: "synx_access_token",
     REFRESH_TOKEN_KEY: "synx_refresh_token",
     OPENAUTH_ISSUER: "https://auth.christran.io",

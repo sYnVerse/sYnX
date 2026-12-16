@@ -14,7 +14,8 @@ import {
   type NativeUpdateOpenAction,
   type NativeUpdateReason,
 } from "../shared";
-import { callMobileApi, onNativeUpdateRequired } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
+import { onNativeUpdateRequired } from "../api/client";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 
 export const UPDATE_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours

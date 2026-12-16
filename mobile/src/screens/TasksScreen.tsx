@@ -18,7 +18,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Search, Plus, FolderKanban, Pencil, X, Archive } from "lucide-react-native";
-import { callMobileApi, getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
+import { getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import {
   API_ENDPOINTS,

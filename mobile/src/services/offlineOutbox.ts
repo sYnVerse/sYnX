@@ -18,8 +18,8 @@ import {
   type OutboxReplayOutcome,
   type TodoItem,
 } from "../shared";
+import { callMobileApi } from "../api/callMobileApi";
 import {
-  callMobileApi,
   executeWithAccountAuth,
   readMobileAccountStore,
   resolveAccountRequestAuth,

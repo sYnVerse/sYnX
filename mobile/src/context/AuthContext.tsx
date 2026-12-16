@@ -10,8 +10,8 @@ import { AppState, Platform, type AppStateStatus } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import * as SecureStore from "expo-secure-store";
 import { useAuthRequest } from "expo-auth-session";
+import { callMobileApi } from "../api/callMobileApi";
 import {
-  callMobileApi,
   TOKEN_KEY,
   REFRESH_TOKEN_KEY,
   OPENAUTH_ISSUER,

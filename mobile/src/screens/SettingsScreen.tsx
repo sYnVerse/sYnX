@@ -28,7 +28,7 @@ import {
   type UpdateState,
 } from "../services/updates";
 import { useAuth } from "../context/AuthContext";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   getPushPermissionStatus,
   hasStoredPushToken,

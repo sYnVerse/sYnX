@@ -426,13 +426,6 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
-  callMobileApi: (endpoint: { method: string; path: string }, body?: unknown, config?: unknown) => {
-    const client = mocks.apiClient as Record<string, (...args: unknown[]) => unknown>;
-    const m = endpoint.method.toLowerCase();
-    if (m === "get") return config !== undefined ? client.get(endpoint.path, config) : client.get(endpoint.path);
-    if (m === "delete") return body !== undefined ? client.delete(endpoint.path, { ...(config as object), data: body }) : config !== undefined ? client.delete(endpoint.path, config) : client.delete(endpoint.path);
-    return config !== undefined ? client[m](endpoint.path, body, config) : client[m](endpoint.path, body);
-  },
   onNativeUpdateRequired: vi.fn(),
 }));
 vi.mock("../mobile/src/api/devTestAuth", () => ({ DEV_TEST_AUTH_ENABLED: false }));

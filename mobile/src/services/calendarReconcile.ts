@@ -1,7 +1,8 @@
 import { AppState, Platform } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
 import { API_ENDPOINTS, type TodoItem } from "../shared";
-import { callMobileApi, secureSessionStore } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
+import { secureSessionStore } from "../api/client";
 import {
   getListIdsWithSyncedEvents,
   isCalendarSyncEnabled,

@@ -764,14 +764,11 @@ export default function TodoPage({
     }
     try {
       const isRunning = task.startedAt != null;
-      const res = await callWebApi(
-        isRunning
-          ? API_ENDPOINTS.todos.cancelStart(task.id)
-          : API_ENDPOINTS.todos.start(task.id),
-        {
-          body: isRunning ? {} : { startedAt: nowMs },
-        }
-      );
+      const res = await (isRunning
+        ? callWebApi(API_ENDPOINTS.todos.cancelStart(task.id))
+        : callWebApi(API_ENDPOINTS.todos.start(task.id), {
+            body: { startedAt: nowMs },
+          }));
       if (!res.ok) {
         showToast("Couldn't update timer");
         return;

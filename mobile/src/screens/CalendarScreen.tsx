@@ -13,7 +13,7 @@ import { Calendar, DateData } from "react-native-calendars";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from "lucide-react-native";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from "../shared";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";

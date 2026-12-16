@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { callMobileApi } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import { API_ENDPOINTS } from "../shared";
 import { getErrorMessage } from "./feedback";
 
