@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { callMobileApi } from "../api/callMobileApi";
@@ -21,6 +21,10 @@ import { getErrorMessage } from "../utils/feedback";
 import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
 import { parseOpenSubtasksConflict, promptOpenSubtasksAlert } from "./useSetTodoCompleted";
 
+// Shared across hook instances (e.g. ListsScreen Smart View pane and BottomTabNavigator sticky timer bar).
+const inFlightToggleCompleteIds = new Set<string>();
+const inFlightSubtaskRetryIds = new Set<string>();
+
 export function useSmartViews(options?: {
   fallbackLists?: {
     id: string;
@@ -35,7 +39,6 @@ export function useSmartViews(options?: {
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
-  const inFlightSubtaskRetryIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const updateNow = () => setNowMs(Date.now());
@@ -137,11 +140,11 @@ export function useSmartViews(options?: {
 
   const submitToggleComplete = useCallback(
     async (task: SmartViewTask, subtaskAction?: SubtaskCompletionAction) => {
-      if (subtaskAction && inFlightSubtaskRetryIdsRef.current.has(task.id)) {
+      if (subtaskAction && inFlightSubtaskRetryIds.has(task.id)) {
         return;
       }
       if (subtaskAction) {
-        inFlightSubtaskRetryIdsRef.current.add(task.id);
+        inFlightSubtaskRetryIds.add(task.id);
       }
       try {
         const res = await callMobileApi<{ completion?: { id?: string; durationSeconds?: number | null } }>(
@@ -181,7 +184,7 @@ export function useSmartViews(options?: {
         showError(getErrorMessage(err, "Couldn't update task"));
       } finally {
         if (subtaskAction) {
-          inFlightSubtaskRetryIdsRef.current.delete(task.id);
+          inFlightSubtaskRetryIds.delete(task.id);
         }
       }
     },
@@ -191,6 +194,8 @@ export function useSmartViews(options?: {
   const toggleComplete = useCallback(
     async (task: SmartViewTask) => {
       if (task.canEdit === false) return;
+      if (inFlightToggleCompleteIds.has(task.id)) return;
+      inFlightToggleCompleteIds.add(task.id);
       try {
         await submitToggleComplete(task);
       } catch (err) {
@@ -209,6 +214,8 @@ export function useSmartViews(options?: {
           }
         }
         showError(getErrorMessage(err, "Couldn't update task"));
+      } finally {
+        inFlightToggleCompleteIds.delete(task.id);
       }
     },
     [queryClient, showError, submitToggleComplete]
