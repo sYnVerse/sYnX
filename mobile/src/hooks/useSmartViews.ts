@@ -185,6 +185,7 @@ export function useSmartViews(options?: {
       } finally {
         if (subtaskAction) {
           inFlightSubtaskRetryIds.delete(task.id);
+          inFlightToggleCompleteIds.delete(task.id);
         }
       }
     },
@@ -196,26 +197,37 @@ export function useSmartViews(options?: {
       if (task.canEdit === false) return;
       if (inFlightToggleCompleteIds.has(task.id)) return;
       inFlightToggleCompleteIds.add(task.id);
+      let keepLockUntilPromptSettles = false;
       try {
         await submitToggleComplete(task);
       } catch (err) {
         if (!task.completed) {
           const conflict = parseOpenSubtasksConflict(err, queryClient, task.listId, task.id);
           if (conflict) {
+            keepLockUntilPromptSettles = true;
             queryClient.invalidateQueries({ queryKey: ["todos", task.listId] }).catch(() => {});
+            let actionSelected = false;
+            const releasePromptLock = () => {
+              if (actionSelected) return;
+              inFlightToggleCompleteIds.delete(task.id);
+            };
             promptOpenSubtasksAlert(
               conflict.openCount,
               (selectedAction) => {
+                actionSelected = true;
                 void submitToggleComplete(task, selectedAction);
               },
-              conflict.pendingDeleteCount
+              conflict.pendingDeleteCount,
+              releasePromptLock
             );
             return;
           }
         }
         showError(getErrorMessage(err, "Couldn't update task"));
       } finally {
-        inFlightToggleCompleteIds.delete(task.id);
+        if (!keepLockUntilPromptSettles) {
+          inFlightToggleCompleteIds.delete(task.id);
+        }
       }
     },
     [queryClient, showError, submitToggleComplete]

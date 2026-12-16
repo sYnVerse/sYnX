@@ -35,18 +35,26 @@ export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
 export function promptOpenSubtasksAlert(
   openCount: number,
   onSelectAction: (action: SubtaskCompletionAction) => void,
-  pendingDeleteCount = 0
+  pendingDeleteCount = 0,
+  onCancel?: () => void
 ): void {
   const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount), pendingDeleteCount);
   Alert.alert(
     prompt.title,
     prompt.message,
     [
-      { text: prompt.cancelLabel, style: "cancel" },
+      {
+        text: prompt.cancelLabel,
+        style: "cancel",
+        ...(onCancel ? { onPress: onCancel } : {}),
+      },
       { text: prompt.promoteLabel, onPress: () => onSelectAction("promote") },
       { text: prompt.completeLabel, onPress: () => onSelectAction("complete") },
     ],
-    { cancelable: true }
+    {
+      cancelable: true,
+      ...(onCancel ? { onDismiss: onCancel } : {}),
+    }
   );
 }
 
