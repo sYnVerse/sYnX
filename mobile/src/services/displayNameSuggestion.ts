@@ -1,6 +1,6 @@
-import { Alert } from "react-native";
 import { callMobileApi } from "../api/callMobileApi";
 import { API_ENDPOINTS } from "../shared";
+import { showAppAlert } from "../utils/appAlert";
 
 /**
  * "Use 'Name' as your display name?" — the provider name sYnX got from sYnID,
@@ -73,7 +73,7 @@ export function maybePromptDisplayNameSuggestion(suggestion: unknown): void {
   promptedThisSession = true;
   promptOpen = true;
   const name = suggestion.trim();
-  Alert.alert(
+  showAppAlert(
     "Display name",
     suggestionMessage(name),
     [
@@ -90,7 +90,7 @@ export function maybePromptDisplayNameSuggestion(suggestion: unknown): void {
         onPress: () => {
           promptOpen = false;
           acceptDisplayNameSuggestion().catch(() => {
-            Alert.alert("Couldn't save display name", "Check your connection and try again from Settings.");
+            showAppAlert("Couldn't save display name", "Check your connection and try again from Settings.");
           });
         },
       },

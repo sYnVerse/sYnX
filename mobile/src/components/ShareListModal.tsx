@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   Share,
-  Alert,
 } from "react-native";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +21,7 @@ import { useToast } from "../context/ToastContext";
 import { useListMutations } from "../hooks/useListMutations";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { copyToClipboard } from "../utils/clipboard";
+import { showAppAlert } from "../utils/appAlert";
 import { MobileModal } from "./MobileModal";
 
 export interface ShareListModalProps {
@@ -108,7 +108,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
 
   const handleShareLink = async (target: TodoList) => {
     if (shouldWarnBeforeSharingPrivateList(target.shareMode || "private")) {
-      Alert.alert(
+      showAppAlert(
         "List is private",
         `Others can't open this link while the list is Private. Change sharing to View-Only or Collaborative first? ${getSharedNameNotice("private")}`,
         [
@@ -162,7 +162,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   const handleCopyLink = async (target: TodoList) => {
     const link = listLink(target);
     if (shouldWarnBeforeSharingPrivateList(target.shareMode || "private")) {
-      Alert.alert(
+      showAppAlert(
         "List is private",
         `Copied links won't work for others while this list is Private. Change sharing so others can open it? ${getSharedNameNotice("private")}`,
         [

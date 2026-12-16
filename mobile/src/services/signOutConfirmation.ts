@@ -1,10 +1,10 @@
-import { Alert } from "react-native";
 import {
   SIGN_OUT_CANCEL_LABEL,
   SIGN_OUT_CONFIRM_LABEL,
   SIGN_OUT_UNSAVED_TITLE,
   formatSignOutDraftWarning,
 } from "../shared";
+import { showAppAlert } from "../utils/appAlert";
 import { countNonExpiredRecoveredDrafts } from "./recoveredDraftStorage";
 
 export interface ConfirmSignOutWithDraftWarningOptions {
@@ -31,7 +31,7 @@ export async function confirmSignOutWithDraftWarning({
     return;
   }
 
-  Alert.alert(
+  showAppAlert(
     SIGN_OUT_UNSAVED_TITLE,
     formatSignOutDraftWarning(count),
     [

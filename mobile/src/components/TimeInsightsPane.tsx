@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +13,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { useTimeStats } from "../hooks/useTimeStats";
 import { exportCompletionsCsv } from "../utils/exportCompletions";
+import { showAppAlert } from "../utils/appAlert";
 import {
   formatDurationCompact,
   formatShortDate,
@@ -57,9 +57,9 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({
     try {
       const result = await exportCompletionsCsv();
       if (result.status === "copied") {
-        Alert.alert("Exported", `Copied ${result.filename} to clipboard.`);
+        showAppAlert("Exported", `Copied ${result.filename} to clipboard.`);
       } else if (result.status === "empty" || result.status === "error") {
-        Alert.alert("Export", result.message);
+        showAppAlert("Export", result.message);
       }
     } finally {
       setExporting(false);

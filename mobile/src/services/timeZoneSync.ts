@@ -1,7 +1,7 @@
-import { Alert } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { callMobileApi } from "../api/callMobileApi";
 import { API_ENDPOINTS, describeTimeZone, getLocalTimeZone, isValidTimeZone } from "../shared";
+import { showAppAlert } from "../utils/appAlert";
 
 /**
  * Home time zone: the zone repeating reminders keep their local clock time in.
@@ -66,7 +66,7 @@ function showTravelPrompt(deviceZone: string, homeZone: string): void {
   if (promptOpen) return;
   promptOpen = true;
   const copy = travelPromptCopy(deviceZone, homeZone);
-  Alert.alert(
+  showAppAlert(
     copy.title,
     copy.message,
     [
@@ -83,7 +83,7 @@ function showTravelPrompt(deviceZone: string, homeZone: string): void {
         onPress: () => {
           promptOpen = false;
           setHomeTimeZone(deviceZone).catch(() => {
-            Alert.alert("Couldn't update time zone", "Check your connection and try again from Settings.");
+            showAppAlert("Couldn't update time zone", "Check your connection and try again from Settings.");
           });
         },
       },

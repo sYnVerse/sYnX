@@ -7,7 +7,6 @@ import {
   Linking,
   Platform,
   Modal,
-  Alert,
 } from "react-native";
 import { AlertTriangle, Download } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
@@ -19,6 +18,7 @@ import {
   type UpdateState,
 } from "../services/updates";
 import { typography, spacing } from "../theme/theme";
+import { showAppAlert } from "../utils/appAlert";
 
 interface NativeUpdateGateProps {
   /** Optional override for update state (primarily for unit testing) */
@@ -53,7 +53,7 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
     });
 
     if (action.type === "message") {
-      Alert.alert("Update required", action.message);
+      showAppAlert("Update required", action.message);
       return;
     }
 
@@ -69,7 +69,7 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
     }
 
     if (!opened) {
-      Alert.alert(
+      showAppAlert(
         "Update required",
         "Could not open the update link. Please install the latest sYnX build from your maintainer."
       );

@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Platform,
-  Alert,
   AppState,
   BackHandler,
   Image,
@@ -28,6 +27,7 @@ import {
   type UpdateState,
 } from "../services/updates";
 import { useAuth } from "../context/AuthContext";
+import { showAppAlert } from "../utils/appAlert";
 import { callMobileApi } from "../api/callMobileApi";
 import {
   getPushPermissionStatus,
@@ -431,7 +431,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const handleApplyUpdate = () => {
     triggerImpact();
     if (isDirtyRef.current && sectionActionsRef.current) {
-      Alert.alert(
+      showAppAlert(
         "Unsaved Settings",
         "You have unsaved changes. Would you like to save or discard your changes before restarting?",
         [
@@ -456,7 +456,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         ]
       );
     } else {
-      Alert.alert(
+      showAppAlert(
         "Restart sYnX",
         "The app will restart to apply the latest update.",
         [
@@ -478,7 +478,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       return;
     }
 
-    Alert.alert(
+    showAppAlert(
       "Unsaved Settings",
       "You have unsaved setting changes. Would you like to save or discard your changes?",
       [
@@ -534,7 +534,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       return;
     }
     if (isDirtyRef.current && sectionActionsRef.current) {
-      Alert.alert(
+      showAppAlert(
         "Unsaved Settings",
         "You have unsaved setting changes. Would you like to save or discard your changes?",
         [
