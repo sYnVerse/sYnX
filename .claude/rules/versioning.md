@@ -35,12 +35,13 @@ Any change that requires downstream users to update code to avoid compile or run
 - Schema changes in `backend/migrations/`: dropping columns, altering types, or adding non-null constraints without defaults
 - Removing or renaming required environment variables or config keys
 
-## 3. When to bump vs append (same calendar day)
+## 3. When to bump vs append
 
-- **Same day as the last release for that surface (web or mobile):** do **not** bump again. Append bullets under the existing same-day entry in the relevant changelog.
-- **Different calendar day than the last release** (including a PR that will merge on a later day): bump to a **new** version and add a **new dated** What's New entry.
-- **Changelog dates** are plain calendar dates in Pacific time (`America/Los_Angeles`) and use the day the release actually ships. Set or correct the date at release.
-- Only increment when starting work on a new calendar day relative to the last release, or when the user explicitly requests a bump.
+- **Bump whenever a change goes out to users**, even on the same day as the previous release. A same-day hotfix gets a **patch** bump, or a **minor** bump if it changes the UI.
+- **Only append to an existing version's changelog entry while that version is still unreleased.** Once a version has shipped, the next user-facing change gets a new version.
+- **A mobile version counts as released only when it ships to real users** (e.g., via an OTA update or store/APK build), not merely when a PR merges to `main`.
+- **Changelog dates** are plain calendar dates in Pacific time (`America/Los_Angeles`) for the day of release. Several versions can share the same date.
+- **Web and mobile versions stay separate**, and a surface is bumped only when that PR changes it.
 
 ## 4. Mobile vs web (separate version lines)
 
