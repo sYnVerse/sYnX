@@ -11,7 +11,7 @@ import * as WebBrowser from "expo-web-browser";
 import * as SecureStore from "expo-secure-store";
 import { useAuthRequest } from "expo-auth-session";
 import {
-  apiClient,
+  callMobileApi,
   TOKEN_KEY,
   REFRESH_TOKEN_KEY,
   OPENAUTH_ISSUER,
@@ -45,6 +45,7 @@ import {
   type StoredMobileAccount,
   type SwitchAccountResult,
 } from "../shared/mobile-session";
+import { API_ENDPOINTS } from "../shared";
 import { checkHomeTimeZone, resetTimeZoneSync } from "../services/timeZoneSync";
 import {
   maybePromptDisplayNameSuggestion,
@@ -147,7 +148,7 @@ function triggerPushRegistrationForStore(store: MobileAccountStore): void {
  */
 async function fetchSessionUser(): Promise<(AuthUser & { displayName?: string | null }) | null> {
   try {
-    const res = await apiClient.get("/api/v1/settings");
+    const res = await callMobileApi(API_ENDPOINTS.settings.get());
     const settings = res.data?.settings;
     if (settings) checkHomeTimeZone(settings.timeZone ?? null).catch(() => {});
     // One-time offer of the sign-in provider's name as the display name.
@@ -1022,8 +1023,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setIsLoading(true);
     try {
-      const res = await apiClient.post(
-        "/api/v1/dev/test-login",
+      const res = await callMobileApi<{ token?: string; userId?: string; email?: string }>(
+        API_ENDPOINTS.auth.devTestLogin(),
         payload,
         { skipAuthRefresh: true }
       );

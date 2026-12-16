@@ -1,12 +1,19 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import axios, {
+  type AxiosError,
+  type AxiosRequestConfig,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from "axios";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import {
+  API_ENDPOINTS,
   X_SYNX_CLIENT_ID_HEADER,
   X_SYNX_DEVICE_ID_HEADER,
+  type ApiEndpoint,
   type OverdueRescheduleTarget,
 } from "../shared";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
@@ -800,8 +807,8 @@ export async function registerMobileSession(
     }
 
     const existingSessionId = await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
-    const res = await apiClient.post(
-      "/api/v1/sessions",
+    const res = await callMobileApi<{ sessionId?: string }>(
+      API_ENDPOINTS.sessions.create(),
       existingSessionId ? { sessionId: existingSessionId } : {},
       {
         skipAuthRefresh: true,
@@ -874,8 +881,8 @@ export async function revokeMobileSession(overrides?: {
       overrides && "sessionId" in overrides
         ? overrides.sessionId
         : await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
-    await apiClient.post(
-      "/api/v1/sessions/revoke",
+    await callMobileApi(
+      API_ENDPOINTS.sessions.revoke(),
       sessionId ? { sessionId } : {},
       {
         skipAuthRefresh: true,
@@ -900,11 +907,42 @@ export interface RescheduleOverdueResponse {
   target: OverdueRescheduleTarget;
 }
 
+export async function callMobileApi<T = any>(
+  endpoint: ApiEndpoint,
+  body?: unknown,
+  config?: AxiosRequestConfig
+): Promise<AxiosResponse<T>> {
+  switch (endpoint.method) {
+    case "GET":
+      return config !== undefined
+        ? apiClient.get<T>(endpoint.path, config)
+        : apiClient.get<T>(endpoint.path);
+    case "DELETE":
+      return body !== undefined
+        ? apiClient.delete<T>(endpoint.path, { ...config, data: body })
+        : config !== undefined
+        ? apiClient.delete<T>(endpoint.path, config)
+        : apiClient.delete<T>(endpoint.path);
+    case "POST":
+      return config !== undefined
+        ? apiClient.post<T>(endpoint.path, body, config)
+        : apiClient.post<T>(endpoint.path, body);
+    case "PUT":
+      return config !== undefined
+        ? apiClient.put<T>(endpoint.path, body, config)
+        : apiClient.put<T>(endpoint.path, body);
+    case "PATCH":
+      return config !== undefined
+        ? apiClient.patch<T>(endpoint.path, body, config)
+        : apiClient.patch<T>(endpoint.path, body);
+  }
+}
+
 export async function rescheduleOverdue(
   payload: RescheduleOverduePayload
 ): Promise<RescheduleOverdueResponse> {
-  const res = await apiClient.post<RescheduleOverdueResponse>(
-    "/api/v1/todos/reschedule-overdue",
+  const res = await callMobileApi<RescheduleOverdueResponse>(
+    API_ENDPOINTS.todos.rescheduleOverdue(),
     payload
   );
   return res.data;

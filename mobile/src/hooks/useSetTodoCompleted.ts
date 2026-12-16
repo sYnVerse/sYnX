@@ -3,9 +3,10 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import axios from "axios";
 import * as Haptics from "expo-haptics";
 import { Alert, Platform } from "react-native";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/client";
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
+  API_ENDPOINTS,
   QUICK_PICK_DURATION_MINUTES,
   SubtaskCompletionAction,
   TodoItem,
@@ -273,7 +274,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
   const recordQuickPickDuration = useCallback(
     async (todoId: string, completionId: string, durationMinutes: number) => {
       try {
-        await apiClient.post(`/api/v1/completions/${completionId}/duration`, {
+        await callMobileApi(API_ENDPOINTS.completions.setDuration(completionId), {
           durationMinutes,
         });
         await queryClient.invalidateQueries({ queryKey: ["todo-completions", todoId] });
@@ -309,7 +310,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
           ...(completionId ? { completionId } : {}),
           ...(baseFields ? { baseFields } : {}),
         };
-        const res = await apiClient.post(`/api/v1/todos/${todoId}/undo-repeat`, body);
+        const res = await callMobileApi(API_ENDPOINTS.todos.undoRepeat(todoId), body);
         const data = res.data as { todo?: TodoItem; undone?: boolean } | undefined;
         const restored = data?.todo;
         if (listId && restored) {
@@ -375,7 +376,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         ...(baseFields ? { baseFields } : {}),
       };
-      const res = await apiClient.post(`/api/v1/todos/${id}/completed`, body);
+      const res = await callMobileApi(API_ENDPOINTS.todos.setCompleted(id), body);
       return res.data as SetCompletedResult;
     },
     onMutate: async ({ id, completed, subtaskAction }) => {

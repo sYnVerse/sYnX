@@ -18,9 +18,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Search, Plus, FolderKanban, Pencil, X, Archive } from "lucide-react-native";
-import { apiClient, getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
+import { callMobileApi, getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import {
+  API_ENDPOINTS,
   TodoItem,
   TodoList,
   PRIORITY_LEVELS_DESC,
@@ -259,7 +260,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   } = useQuery({
     queryKey: ["list_meta", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/lists/${listId}`);
+      const res = await callMobileApi(API_ENDPOINTS.lists.get(listId!));
       return res.data.list as TodoList;
     },
     placeholderData: () =>
@@ -275,7 +276,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const { data: allLists = [] } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
     queryFn: async () => {
-      const res = await apiClient.get("/api/v1/lists?scope=all");
+      const res = await callMobileApi(API_ENDPOINTS.lists.listAll());
       return res.data.lists as TodoList[];
     },
     enabled: Boolean(user?.userId),
@@ -314,7 +315,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   } = useQuery({
     queryKey: ["todos", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/todos?listId=${listId}`);
+      const res = await callMobileApi(API_ENDPOINTS.todos.list(listId!));
       // Keep pending requests in a sibling cache key (same response).
       queryClient.setQueryData(
         ["delete-requests", listId],
@@ -333,7 +334,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const { data: pendingDeleteRequests = [] } = useQuery({
     queryKey: ["delete-requests", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/delete-requests?listId=${listId}`);
+      const res = await callMobileApi(API_ENDPOINTS.deleteRequests.list(listId!));
       return (res.data.requests || []) as PendingDeleteRequest[];
     },
     enabled: !!listId && (!!listMeta || !listMetaIsError),
@@ -880,7 +881,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     try {
       const params = new URLSearchParams({ limit: "50" });
       if (before != null) params.set("before", String(before));
-      const res = await apiClient.get(`/api/v1/lists/${listId}/activity?${params.toString()}`);
+      const res = await callMobileApi(API_ENDPOINTS.lists.activity(listId, params));
       let rawEntries = res.data.entries;
       if (!rawEntries) rawEntries = [];
       const entries = rawEntries as ListActivityEntry[];

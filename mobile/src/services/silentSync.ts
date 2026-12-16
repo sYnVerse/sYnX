@@ -1,13 +1,14 @@
 import * as Notifications from "expo-notifications";
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  apiClient,
+  callMobileApi,
   executeWithAccountAuth,
   getActiveAccountId,
   resolveAccountRequestAuth,
   type AccountRequestAuth,
 } from "../api/client";
 import {
+  API_ENDPOINTS,
   REMINDER_NOTIFICATION_ID_PREFIX,
   applySetCompletedLocal,
   extractSilentSyncPushData,
@@ -157,7 +158,7 @@ async function fetchListAndTodosForSync(
   let listMeta: TodoList | null = null;
   try {
     const listRes = await executeWithAccountAuth(accountAuth, (extra) =>
-      apiClient.get(`/api/v1/lists/${encodeURIComponent(listId)}`, {
+      callMobileApi(API_ENDPOINTS.lists.get(listId), undefined, {
         timeout: SILENT_SYNC_FETCH_TIMEOUT_MS,
         ...(extra ?? {}),
       })
@@ -179,7 +180,7 @@ async function fetchListAndTodosForSync(
 
   try {
     const todosRes = await executeWithAccountAuth(accountAuth, (extra) =>
-      apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+      callMobileApi(API_ENDPOINTS.todos.list(listId), undefined, {
         timeout: SILENT_SYNC_FETCH_TIMEOUT_MS,
         ...(extra ?? {}),
       })

@@ -5,6 +5,7 @@ import * as Application from "expo-application";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
+  API_ENDPOINTS,
   DEFAULT_NATIVE_UPDATE_CONFIG,
   checkNativeUpdateRequired,
   isNativeUpdateDismissed,
@@ -13,7 +14,7 @@ import {
   type NativeUpdateOpenAction,
   type NativeUpdateReason,
 } from "../shared";
-import { apiClient, onNativeUpdateRequired } from "../api/client";
+import { callMobileApi, onNativeUpdateRequired } from "../api/client";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 
 export const UPDATE_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -604,7 +605,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
   );
 
   try {
-    const res = await apiClient.get("/api/v1/mobile/version", {
+    const res = await callMobileApi(API_ENDPOINTS.mobile.version(), undefined, {
       params: {
         platform: Platform.OS,
         version: currentAppVersion,

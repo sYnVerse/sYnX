@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import * as Network from "expo-network";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  API_ENDPOINTS,
   SYNC_HEARTBEAT_INTERVAL_MS,
   SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE,
   SYNC_RECONNECTING_STATUS_DELAY_MS,
@@ -19,8 +20,8 @@ import {
 } from "../shared";
 import { tryDecodeMobileJwtUser } from "../shared/mobile-session";
 import {
-  apiClient,
   buildSyncWsBaseUrl,
+  callMobileApi,
   emitMobileNetworkStatus,
   getActiveAccountId,
   getActiveBearerToken,
@@ -462,12 +463,12 @@ export function createMobileRealtimeSyncController(
     }
     if (typeof fetch !== "function") return null;
     const base = buildHttpBaseUrl(options.wsBaseUrl);
-    const url =
+    const endpoint =
       channel === "list" && targetListId
-        ? `${base}/api/v1/lists/${encodeURIComponent(targetListId)}`
-        : `${base}/api/v1/lists`;
-    const res = await fetch(url, {
-      method: "GET",
+        ? API_ENDPOINTS.lists.get(targetListId)
+        : API_ENDPOINTS.lists.list();
+    const res = await fetch(`${base}${endpoint.path}`, {
+      method: endpoint.method,
       headers: {
         Authorization: `Bearer ${token}`,
         [X_SYNX_CLIENT_ID_HEADER]: options.getClientId(),
@@ -1127,7 +1128,7 @@ export function useMobileRealtimeSync({
  */
 export async function verifyMobileSessionAfterRevoke(): Promise<void> {
   try {
-    await apiClient.get("/api/v1/lists", { timeout: 5000 });
+    await callMobileApi(API_ENDPOINTS.lists.list(), undefined, { timeout: 5000 });
   } catch {
     // 401 interceptor handles sign-out if refresh fails or session is revoked
   }

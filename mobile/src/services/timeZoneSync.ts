@@ -1,7 +1,7 @@
 import { Alert } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { apiClient } from "../api/client";
-import { describeTimeZone, getLocalTimeZone, isValidTimeZone } from "../shared";
+import { callMobileApi } from "../api/client";
+import { API_ENDPOINTS, describeTimeZone, getLocalTimeZone, isValidTimeZone } from "../shared";
 
 /**
  * Home time zone: the zone repeating reminders keep their local clock time in.
@@ -39,7 +39,7 @@ export function subscribeHomeTimeZone(fn: (zone: string | null) => void): () => 
 /** Save a new home zone on the server (explicit user choice). */
 export async function setHomeTimeZone(zone: string): Promise<string | null> {
   if (!isValidTimeZone(zone)) return null;
-  const res = await apiClient.put("/api/v1/settings/time-zone", { timeZone: zone });
+  const res = await callMobileApi(API_ENDPOINTS.settings.updateTimeZone(), { timeZone: zone });
   const stored = (res.data?.timeZone as string | undefined) ?? zone;
   setKnownHomeTimeZone(stored);
   await AsyncStorage.removeItem(KEPT_FOR_DEVICE_ZONE_KEY).catch(() => {});
@@ -112,7 +112,7 @@ export async function checkHomeTimeZone(homeFromServer?: string | null): Promise
   try {
     const home = knownHomeTimeZone;
     if (!home) {
-      const res = await apiClient.put("/api/v1/settings/time-zone", {
+      const res = await callMobileApi(API_ENDPOINTS.settings.updateTimeZone(), {
         timeZone: deviceZone,
         onlyIfUnset: true,
       });

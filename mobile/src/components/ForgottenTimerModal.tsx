@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/client";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import {
+  API_ENDPOINTS,
   formatCompletionDurationLabel,
   QUICK_PICK_DURATION_MINUTES,
 } from "../shared";
@@ -35,9 +36,10 @@ export const ForgottenTimerModal: React.FC = () => {
     if (!prompt || saving) return;
     setSaving(true);
     try {
-      await apiClient.patch(`/api/v1/completions/${prompt.completionId}/duration`, {
-        durationMinutes,
-      });
+      await callMobileApi(
+        API_ENDPOINTS.completions.updateDuration(prompt.completionId),
+        { durationMinutes }
+      );
       void prompt.queryClient.invalidateQueries({ queryKey: ["time-stats"] });
       void prompt.queryClient.invalidateQueries({
         queryKey: ["todo-completions", prompt.todoId],

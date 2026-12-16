@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  API_ENDPOINTS,
   SYNX_OFFLINE_OUTBOX_KEY,
   SYNX_PENDING_NOTIFICATION_OPS_KEY,
   classifyOutboxReplayError,
@@ -18,7 +19,7 @@ import {
   type TodoItem,
 } from "../shared";
 import {
-  apiClient,
+  callMobileApi,
   executeWithAccountAuth,
   readMobileAccountStore,
   resolveAccountRequestAuth,
@@ -252,7 +253,7 @@ async function fetchServerTodosForOutbox(
     });
     const res = await Promise.race([
       executeWithAccountAuth(accountAuth, (extra) =>
-        apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+        callMobileApi(API_ENDPOINTS.todos.list(listId), undefined, {
           timeout: OUTBOX_SERVER_CHECK_TIMEOUT_MS,
           ...(controller ? { signal: controller.signal } : {}),
           ...(extra ?? {}),
@@ -311,9 +312,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        extra
-          ? apiClient.post(`/api/v1/todos/${op.todoId}/completed`, body, extra)
-          : apiClient.post(`/api/v1/todos/${op.todoId}/completed`, body)
+        callMobileApi(API_ENDPOINTS.todos.setCompleted(op.todoId), body, extra)
       );
       return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
     }
@@ -342,17 +341,13 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         : {}),
     };
     const res = await executeWithAccountAuth(accountAuth, (extra) =>
-      extra
-        ? apiClient.put(`/api/v1/todos/${op.todoId}`, snoozeBody, extra)
-        : apiClient.put(`/api/v1/todos/${op.todoId}`, snoozeBody)
+      callMobileApi(API_ENDPOINTS.todos.update(op.todoId), snoozeBody, extra)
     );
     let todo = res.data?.todo as TodoItem | undefined;
     if (op.payload.reminderAt <= Date.now()) {
       try {
         const marked = await executeWithAccountAuth(accountAuth, (extra) =>
-          extra
-            ? apiClient.post(`/api/v1/todos/${op.todoId}/mark-reminder-sent`, undefined, extra)
-            : apiClient.post(`/api/v1/todos/${op.todoId}/mark-reminder-sent`)
+          callMobileApi(API_ENDPOINTS.todos.markReminderSent(op.todoId), undefined, extra)
         );
         if (marked.data?.todo) {
           todo = marked.data.todo as TodoItem;

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "../api/client";
-import { getSharedNameNotice, type ShareMode, type TodoList } from "../shared";
+import { callMobileApi } from "../api/client";
+import { API_ENDPOINTS, getSharedNameNotice, type ShareMode, type TodoList } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { getErrorMessage, triggerErrorHaptic, triggerImpactHaptic } from "../utils/feedback";
@@ -120,7 +120,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
     UpdateListContext
   >({
     mutationFn: async ({ id, name, category }: UpdateListVars) => {
-      const res = await apiClient.put(`/api/v1/lists/${id}`, { name, category });
+      const res = await callMobileApi(API_ENDPOINTS.lists.update(id), { name, category });
       return res.data?.list as TodoList | undefined;
     },
     onMutate: async ({ id, name, category }) => {
@@ -253,7 +253,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
 
   const shareModeMutation = useMutation<TodoList, unknown, ShareModeVars, ShareModeContext>({
     mutationFn: async ({ id, shareMode }: ShareModeVars) => {
-      const res = await apiClient.put(`/api/v1/lists/${id}/share-mode`, { shareMode });
+      const res = await callMobileApi(API_ENDPOINTS.lists.shareMode(id), { shareMode });
       return res.data?.list as TodoList;
     },
     onMutate: async ({ id, shareMode }) => {
@@ -350,7 +350,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
     ArchiveListContext
   >({
     mutationFn: async (id: string) => {
-      const res = await apiClient.post(`/api/v1/lists/${id}/archive`);
+      const res = await callMobileApi(API_ENDPOINTS.lists.archive(id));
       return { id, archivedAt: (res.data?.archivedAt as number | undefined) ?? Date.now() };
     },
     onMutate: async (id: string) => {
@@ -431,7 +431,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
 
   const unarchiveListMutation = useMutation<string, unknown, string, UnarchiveListContext>({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/api/v1/lists/${id}/archive`);
+      await callMobileApi(API_ENDPOINTS.lists.unarchive(id));
       return id;
     },
     onMutate: async (id: string) => {
@@ -507,7 +507,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
   >({
     mutationFn: async (vars: DeleteListVars) => {
       const id = typeof vars === "string" ? vars : vars.id;
-      const res = await apiClient.delete(`/api/v1/lists/${id}`);
+      const res = await callMobileApi(API_ENDPOINTS.lists.delete(id));
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
@@ -594,7 +594,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
 
   const removeSharedMutation = useMutation<string, unknown, string, RemoveSharedContext>({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/api/v1/lists/${id}/shared`);
+      await callMobileApi(API_ENDPOINTS.lists.leaveShared(id));
       return id;
     },
     onMutate: async (id: string) => {

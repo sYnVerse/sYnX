@@ -14,8 +14,9 @@ import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { CalendarClock, Check, Copy, Trash2, X } from "lucide-react-native";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/client";
 import {
+  API_ENDPOINTS,
   CUSTOM_RECURRENCE_LIMITS,
   CUSTOM_RECURRENCE_UNITS,
   EDITABLE_TODO_FIELDS,
@@ -353,7 +354,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const statsQuery = useQuery<TaskCompletionStats | null>({
     queryKey: ["todo-completions", taskId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/todos/${taskId}/completions?limit=20`);
+      const res = await callMobileApi<{ stats?: TaskCompletionStats }>(
+        API_ENDPOINTS.todos.completions(taskId!, 20)
+      );
       return (res.data?.stats as TaskCompletionStats | undefined) ?? null;
     },
     enabled: Boolean(visible && isEditing && taskId && !isTempTodoId(taskId)),

@@ -426,6 +426,13 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
+  callMobileApi: (endpoint: { method: string; path: string }, body?: unknown, config?: unknown) => {
+    const client = mocks.apiClient as Record<string, (...args: unknown[]) => unknown>;
+    const m = endpoint.method.toLowerCase();
+    if (m === "get") return config !== undefined ? client.get(endpoint.path, config) : client.get(endpoint.path);
+    if (m === "delete") return body !== undefined ? client.delete(endpoint.path, { ...(config as object), data: body }) : config !== undefined ? client.delete(endpoint.path, config) : client.delete(endpoint.path);
+    return config !== undefined ? client[m](endpoint.path, body, config) : client[m](endpoint.path, body);
+  },
   onNativeUpdateRequired: vi.fn(),
 }));
 vi.mock("../mobile/src/api/devTestAuth", () => ({ DEV_TEST_AUTH_ENABLED: false }));
@@ -786,7 +793,7 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
       expect(apiClientSource).toContain(`config.headers["${header}"]`);
     }
     // Registration goes through the shared apiClient, so those headers are attached to it.
-    expect(notificationsSource).toContain('"/api/v1/devices"');
+    expect(notificationsSource).toContain("API_ENDPOINTS.devices.register()");
   });
 
   it("wires onListRemoved in BottomTabNavigator to purge list queries, switch active list, and show 4404 vs 4403 toast", async () => {

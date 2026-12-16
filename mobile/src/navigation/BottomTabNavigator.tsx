@@ -28,7 +28,7 @@ import { TaskModal } from "../components/TaskModal";
 import { useSmartViews } from "../hooks/useSmartViews";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/client";
 import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
@@ -50,6 +50,7 @@ import {
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
   type TodoList,
+  API_ENDPOINTS,
 } from "../shared";
 import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
 import { syncActiveList } from "../services/widgetSync";
@@ -77,13 +78,13 @@ import {
 import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
-  const res = await apiClient.get("/api/v1/lists");
+  const res = await callMobileApi(API_ENDPOINTS.lists.list());
   const lists = (res.data.lists || []) as { id: string }[];
   if (lists.length > 0) {
     return lists[0].id;
   }
 
-  const created = await apiClient.post("/api/v1/lists", { name: "🎓 My Tasks" });
+  const created = await callMobileApi(API_ENDPOINTS.lists.create(), { name: "🎓 My Tasks" });
   const newId = created.data?.list?.id as string | undefined;
   if (!newId) {
     throw new Error("Could not create a default list.");
@@ -156,7 +157,7 @@ const MainAppContent: React.FC = () => {
   const { data: allListsData = [] } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
     queryFn: async () => {
-      const res = await apiClient.get("/api/v1/lists?scope=all");
+      const res = await callMobileApi(API_ENDPOINTS.lists.listAll());
       return (res.data?.lists ?? []) as TodoList[];
     },
     enabled: Boolean(user?.userId),
@@ -606,8 +607,7 @@ const MainAppContent: React.FC = () => {
     setListError(null);
 
     const refreshListMetaInBackground = (listIdToVerify: string) => {
-      apiClient
-        .get(`/api/v1/lists/${listIdToVerify}`)
+      callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listIdToVerify))
         .then(async (res) => {
           const refreshedList = res.data?.list as TodoList | undefined;
           if (refreshedList) {
@@ -653,7 +653,7 @@ const MainAppContent: React.FC = () => {
           await setLastActiveListId(null);
         } else {
           try {
-            const res = await apiClient.get(`/api/v1/lists/${lastId}`);
+            const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(lastId));
             const fetchedList = res.data?.list as TodoList | undefined;
             if (fetchedList) {
               queryClient.setQueryData(["list_meta", lastId], fetchedList);

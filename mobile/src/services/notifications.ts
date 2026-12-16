@@ -5,7 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Linking, Platform } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  apiClient,
+  callMobileApi,
   DEVICE_PUSH_TOKEN_KEY,
   executeWithAccountAuth,
   getOrCreateDeviceId,
@@ -14,6 +14,7 @@ import {
   type AccountRequestAuth,
 } from "../api/client";
 import {
+  API_ENDPOINTS,
   SOFT_ASK_REASK_MS,
   evaluateSoftAskPolicy,
   mapExpoPermissionToStatus,
@@ -230,22 +231,20 @@ export async function registerPushTokenForAllAccounts(
     };
 
     if (accounts.length === 0) {
-      await apiClient.post("/api/v1/devices", payload);
+      await callMobileApi(API_ENDPOINTS.devices.register(), payload);
     } else {
       await Promise.all(
         accounts.map((acc) =>
-          apiClient
-            .post(
-              "/api/v1/devices",
-              payload,
-              {
-                skipAuthRefresh: true,
-                headers: { Authorization: `Bearer ${acc.accessToken}` },
-              },
-            )
-            .catch(() => {
-              // Individual account registration errors must not block other accounts.
-            }),
+          callMobileApi(
+            API_ENDPOINTS.devices.register(),
+            payload,
+            {
+              skipAuthRefresh: true,
+              headers: { Authorization: `Bearer ${acc.accessToken}` },
+            },
+          ).catch(() => {
+            // Individual account registration errors must not block other accounts.
+          }),
         ),
       );
     }
@@ -283,20 +282,18 @@ export async function registerPushTokenIfPermitted(options?: {
     if (store && store.accounts.length > 0) {
       await Promise.all(
         store.accounts.map((acc) =>
-          apiClient
-            .post(
-              "/api/v1/devices",
-              payload,
-              {
-                skipAuthRefresh: true,
-                headers: { Authorization: `Bearer ${acc.accessToken}` },
-              },
-            )
-            .catch(() => {}),
+          callMobileApi(
+            API_ENDPOINTS.devices.register(),
+            payload,
+            {
+              skipAuthRefresh: true,
+              headers: { Authorization: `Bearer ${acc.accessToken}` },
+            },
+          ).catch(() => {}),
         ),
       );
     } else {
-      await apiClient.post("/api/v1/devices", payload);
+      await callMobileApi(API_ENDPOINTS.devices.register(), payload);
     }
     await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, token);
     return token;
@@ -359,8 +356,7 @@ async function sendUnregisterRequest(
     } else if (options?.userId) {
       payload.userId = options.userId;
     }
-    await apiClient.delete("/api/v1/devices", {
-      data: payload,
+    await callMobileApi(API_ENDPOINTS.devices.unregister(), payload, {
       timeout: UNREGISTER_TIMEOUT_MS,
       skipAuthRefresh: true,
       ...(options?.accessToken
@@ -677,7 +673,7 @@ async function fetchTodoFromServer(
     const effectiveAuth: AccountRequestAuth = accountAuth ?? { isNonActiveAccount: false };
     const res = await Promise.race([
       executeWithAccountAuth(effectiveAuth, (extra) =>
-        apiClient.get(`/api/v1/todos?listId=${encodeURIComponent(listId)}`, {
+        callMobileApi(API_ENDPOINTS.todos.list(listId), undefined, {
           timeout: SERVER_LOOKUP_TIMEOUT_MS,
           ...(controller ? { signal: controller.signal } : {}),
           ...(extra ?? {}),
@@ -931,9 +927,7 @@ export async function handleReminderNotificationAction(
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        extra
-          ? apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody, extra)
-          : apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody)
+        callMobileApi(API_ENDPOINTS.todos.setCompleted(payload.todoId), completeBody, extra)
       );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       const updatedSubtasks = Array.isArray(res.data?.updatedSubtasks)
@@ -1046,9 +1040,7 @@ export async function handleReminderNotificationAction(
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        extra
-          ? apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody, extra)
-          : apiClient.post(`/api/v1/todos/${payload.todoId}/completed`, completeBody)
+        callMobileApi(API_ENDPOINTS.todos.setCompleted(payload.todoId), completeBody, extra)
       );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       if (!accountAuth.isNonActiveAccount) {
@@ -1142,9 +1134,7 @@ export async function handleReminderNotificationAction(
 
     try {
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        extra
-          ? apiClient.put(`/api/v1/todos/${payload.todoId}`, { reminderAt }, extra)
-          : apiClient.put(`/api/v1/todos/${payload.todoId}`, { reminderAt })
+        callMobileApi(API_ENDPOINTS.todos.update(payload.todoId), { reminderAt }, extra)
       );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       if (!accountAuth.isNonActiveAccount) {

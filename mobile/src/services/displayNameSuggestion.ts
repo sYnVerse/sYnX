@@ -1,5 +1,6 @@
 import { Alert } from "react-native";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/client";
+import { API_ENDPOINTS } from "../shared";
 
 /**
  * "Use 'Name' as your display name?" — the provider name sYnX got from sYnID,
@@ -41,7 +42,7 @@ function notify(outcome: SuggestionOutcome): void {
  * Returns the saved name, or null when nothing changed.
  */
 export async function acceptDisplayNameSuggestion(): Promise<string | null> {
-  const res = await apiClient.post("/api/v1/settings/display-name-suggestion", {
+  const res = await callMobileApi(API_ENDPOINTS.settings.displayNameSuggestion(), {
     action: "accept",
   });
   const saved = res.data?.success === true && res.data?.displayNameSet === true;
@@ -53,7 +54,7 @@ export async function acceptDisplayNameSuggestion(): Promise<string | null> {
 
 /** Stop offering the provider name. */
 export async function dismissDisplayNameSuggestion(): Promise<void> {
-  await apiClient.post("/api/v1/settings/display-name-suggestion", { action: "dismiss" });
+  await callMobileApi(API_ENDPOINTS.settings.displayNameSuggestion(), { action: "dismiss" });
   notify({ kind: "dismissed" });
 }
 

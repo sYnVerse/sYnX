@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/client";
 import {
+  API_ENDPOINTS,
   DEFAULT_REMINDER_SNOOZE_MINUTES,
   isValidReminderSnoozeMinutes,
   resolveReminderSnoozeMinutes,
@@ -84,7 +85,7 @@ export async function setSnoozeMinutesLocal(minutes: number | null): Promise<num
 export async function syncSnoozeMinutesFromServer(): Promise<number> {
   await loadSnoozePreferences();
   try {
-    const res = await apiClient.get("/api/v1/settings");
+    const res = await callMobileApi(API_ENDPOINTS.settings.get());
     const serverVal = res.data?.settings?.snoozeMinutes;
     if (isValidReminderSnoozeMinutes(serverVal)) {
       return await setSnoozeMinutesLocal(serverVal);
@@ -107,7 +108,7 @@ export async function updateSnoozeMinutesPreference(minutes: number): Promise<nu
   const previous = cachedSnoozeMinutes;
   await setSnoozeMinutesLocal(minutes);
   try {
-    const res = await apiClient.put("/api/v1/settings", { snoozeMinutes: minutes });
+    const res = await callMobileApi(API_ENDPOINTS.settings.update(), { snoozeMinutes: minutes });
     const serverVal = res.data?.settings?.snoozeMinutes;
     if (isValidReminderSnoozeMinutes(serverVal)) {
       return await setSnoozeMinutesLocal(serverVal);

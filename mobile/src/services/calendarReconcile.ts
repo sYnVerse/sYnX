@@ -1,7 +1,7 @@
 import { AppState, Platform } from "react-native";
 import type { QueryClient } from "@tanstack/react-query";
-import type { TodoItem } from "../shared";
-import { apiClient, secureSessionStore } from "../api/client";
+import { API_ENDPOINTS, type TodoItem } from "../shared";
+import { callMobileApi, secureSessionStore } from "../api/client";
 import {
   getListIdsWithSyncedEvents,
   isCalendarSyncEnabled,
@@ -57,7 +57,7 @@ export async function refreshListsWithSyncedEvents(queryClient: QueryClient): Pr
       queryClient.fetchQuery({
         queryKey: ["todos", listId],
         queryFn: async () => {
-          const res = await apiClient.get(`/api/v1/todos?listId=${listId}`);
+          const res = await callMobileApi(API_ENDPOINTS.todos.list(listId));
           return res.data.todos as TodoItem[];
         },
         staleTime: 30 * 1000,
