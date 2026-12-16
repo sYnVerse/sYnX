@@ -1,5 +1,13 @@
-import React, { useSyncExternalStore } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../context/ThemeContext";
 import { MIN_TOUCH_TARGET, spacing, typography } from "../theme/theme";
 import {
@@ -9,17 +17,32 @@ import {
   subscribeAppAlert,
   type AppAlertButton,
 } from "../utils/appAlert";
+import { getCenteredModalLayout } from "../utils/centeredModalLayout";
 import { MobileModal } from "./MobileModal";
 
 const LONG_BUTTON_LABEL_THRESHOLD = 14;
+const MIN_ALERT_HEIGHT = 156;
 
 export const AppAlertModal: React.FC = () => {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollViewRef = useRef<ScrollView | null>(null);
   const alert = useSyncExternalStore(
     subscribeAppAlert,
     getCurrentAppAlert,
     getCurrentAppAlert
   );
+
+  useEffect(() => {
+    scrollViewRef.current?.scrollTo?.({ y: 0, animated: false });
+  }, [alert]);
+
+  const layout = getCenteredModalLayout({
+    windowHeight,
+    insetTop: insets.top,
+    insetBottom: insets.bottom,
+  });
 
   const handleRequestClose = () => {
     if (!alert || !alert.cancelable) return;
@@ -66,30 +89,51 @@ export const AppAlertModal: React.FC = () => {
       visible={alert !== null}
       presentation="center"
       dismissible={alert?.cancelable ?? true}
+      statusBarTranslucent
       onRequestClose={handleRequestClose}
+      contentStyle={[
+        styles.centerContent,
+        {
+          maxHeight: layout.maxHeight,
+          marginTop: layout.marginTop,
+          marginBottom: layout.marginBottom,
+        },
+      ]}
     >
       {alert ? (
         <View
           style={[
             styles.card,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+            {
+              backgroundColor: theme.cardBg,
+              borderColor: theme.cardBorder,
+              minHeight: Math.min(MIN_ALERT_HEIGHT, layout.maxHeight),
+              maxHeight: layout.maxHeight,
+            },
           ]}
           testID="app-alert-modal"
         >
-          <Text
-            style={[styles.title, { color: theme.textPrimary }]}
-            testID="app-alert-title"
+          <ScrollView
+            ref={scrollViewRef}
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.bodyScrollContent}
+            showsVerticalScrollIndicator
           >
-            {alert.title}
-          </Text>
-          {alert.message ? (
             <Text
-              style={[styles.message, { color: theme.textSecondary }]}
-              testID="app-alert-message"
+              style={[styles.title, { color: theme.textPrimary }]}
+              testID="app-alert-title"
             >
-              {alert.message}
+              {alert.title}
             </Text>
-          ) : null}
+            {alert.message ? (
+              <Text
+                style={[styles.message, { color: theme.textSecondary }]}
+                testID="app-alert-message"
+              >
+                {alert.message}
+              </Text>
+            ) : null}
+          </ScrollView>
 
           <View
             style={[
@@ -125,13 +169,29 @@ export const AppAlertModal: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  centerContent: {
+    maxWidth: 440,
+  },
   card: {
+    width: "100%",
+    flexShrink: 1,
+    justifyContent: "space-between",
     borderRadius: 18,
     borderWidth: 1,
     padding: spacing.lg,
     gap: spacing.sm,
-    width: "100%",
-    maxWidth: 380,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  bodyScroll: {
+    flexShrink: 1,
+    flexGrow: 0,
+  },
+  bodyScrollContent: {
+    gap: spacing.sm,
   },
   title: {
     fontSize: typography.lg,
@@ -142,6 +202,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   actionsBase: {
+    flexShrink: 0,
     marginTop: spacing.xs,
     gap: spacing.xs,
   },

@@ -14,58 +14,20 @@ import { MOBILE_VERSION, MOBILE_CHANGELOG } from "../constants/changelog";
 import { sortChangelogItems, type ReleaseNote } from "../shared/changelog";
 import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
 import { MobileModal } from "./MobileModal";
+import {
+  getCenteredModalLayout,
+  type CenteredModalLayout,
+  type CenteredModalLayoutInput,
+} from "../utils/centeredModalLayout";
 
-const OVERLAY_VERTICAL_PADDING = 16;
-const VIEWPORT_HEIGHT_RATIO = 0.8;
-
-export interface ChangelogModalLayoutInput {
-  windowHeight: number;
-  insetTop: number;
-  insetBottom: number;
-}
-
-export interface ChangelogModalLayout {
-  usableHeight: number;
-  maxHeight: number;
-  marginTop: number;
-  marginBottom: number;
-}
+export type ChangelogModalLayoutInput = CenteredModalLayoutInput;
+export type ChangelogModalLayout = CenteredModalLayout;
 
 /**
  * Computes symmetric vertical sizing for the centered What's New modal within the
  * safe-area viewport (respecting status bar and Android gesture / 3-button nav bar).
  */
-export function getChangelogModalLayout({
-  windowHeight,
-  insetTop,
-  insetBottom,
-}: ChangelogModalLayoutInput): ChangelogModalLayout {
-  const safeTop = Math.max(0, insetTop);
-  const safeBottom = Math.max(0, insetBottom);
-  const safeWindowHeight = Math.max(0, windowHeight);
-
-  // MobileModal's centerOverlay applies `padding: 16` around centerContent.
-  // Adding extra outer margins only when an inset exceeds 16 keeps the card
-  // centered inside the safe viewport without stealing backdrop taps.
-  const marginTop = Math.max(0, safeTop - OVERLAY_VERTICAL_PADDING);
-  const marginBottom = Math.max(0, safeBottom - OVERLAY_VERTICAL_PADDING);
-  const effectiveTop = Math.max(OVERLAY_VERTICAL_PADDING, safeTop);
-  const effectiveBottom = Math.max(OVERLAY_VERTICAL_PADDING, safeBottom);
-
-  const usableHeight = Math.max(0, safeWindowHeight - safeTop - safeBottom);
-  const availableHeight = Math.max(0, safeWindowHeight - effectiveTop - effectiveBottom);
-  const maxHeight = Math.min(
-    availableHeight,
-    Math.round(usableHeight * VIEWPORT_HEIGHT_RATIO),
-  );
-
-  return {
-    usableHeight,
-    maxHeight,
-    marginTop,
-    marginBottom,
-  };
-}
+export const getChangelogModalLayout = getCenteredModalLayout;
 
 interface ChangelogModalProps {
   visible: boolean;
