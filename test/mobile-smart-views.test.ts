@@ -906,4 +906,144 @@ describe("mobile useSmartViews", () => {
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
     });
   });
+
+  it("ignores 'No, keep open' while 'Yes, complete all' retry is pending, shares lock across hook instances, and clears lock on failure", async () => {
+    let rejectFirstRetry!: (err: Error) => void;
+    const firstRetryPromise = new Promise<{ data: { ok: boolean } }>((_resolve, reject) => {
+      rejectFirstRetry = reject;
+    });
+
+    const conflict409 = {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    };
+
+    mocks.apiClient.post
+      .mockRejectedValueOnce(conflict409)
+      .mockRejectedValueOnce(conflict409)
+      .mockReturnValueOnce(firstRetryPromise)
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "parent-cross-instance-retry",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Cross-instance retry",
+      completed: false,
+      canEdit: true,
+    };
+
+    const listsScreenHook = useSmartViews();
+    const stickyBarHook = useSmartViews();
+
+    await listsScreenHook.toggleComplete(task);
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    const firstPromptButtons = mocks.alert.mock.calls[0][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    const secondPromptButtons = mocks.alert.mock.calls[1][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+
+    // Start retry with "Yes, complete all" on first prompt
+    firstPromptButtons.find((b) => b.text === "Yes, complete all")!.onPress!();
+    // Choose "No, keep open" on same prompt and on second hook instance's prompt while retry is pending
+    firstPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
+    secondPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
+
+    // Only one retry request should have been sent (2 initial 409s + 1 retry = 3)
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+
+    // Fail the first retry and verify lock clears so a subsequent retry succeeds
+    rejectFirstRetry(new Error("Temporary failure"));
+    await vi.waitFor(() => {
+      expect(mocks.showError).toHaveBeenCalledWith("Temporary failure");
+    });
+
+    secondPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+    });
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      4,
+      "/api/v1/todos/parent-cross-instance-retry/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "promote",
+        source: "app",
+      })
+    );
+  });
+
+  it("ignores double-tap check-off before 409 resolves without blocking other tasks, and allows retry after settling", async () => {
+    let rejectInitial!: (err: unknown) => void;
+    const initialPromise = new Promise<{ data: { ok: boolean } }>((_resolve, reject) => {
+      rejectInitial = reject;
+    });
+
+    mocks.apiClient.post
+      .mockReturnValueOnce(initialPromise)
+      .mockResolvedValueOnce({ data: { ok: true } })
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const taskA: SmartViewTask = {
+      id: "task-double-tap-a",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Task A",
+      completed: false,
+      canEdit: true,
+    };
+    const taskB: SmartViewTask = {
+      id: "task-other-b",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Task B",
+      completed: false,
+      canEdit: true,
+    };
+
+    const smartViewHook = useSmartViews();
+    const stickyBarHook = useSmartViews();
+
+    // Tap complete twice before the first request returns (across both hook instances)
+    const firstTap = smartViewHook.toggleComplete(taskA);
+    const secondTap = stickyBarHook.toggleComplete(taskA);
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+
+    // Other tasks are not blocked while taskA is in flight
+    await smartViewHook.toggleComplete(taskB);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/todos/task-other-b/completed",
+      expect.objectContaining({ completed: true, source: "app" })
+    );
+
+    // Resolve taskA's in-flight request with 409 open_subtasks -> only one prompt shown
+    rejectInitial({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    });
+    await Promise.all([firstTap, secondTap]);
+
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // After settling, taskA can be completed again
+    await smartViewHook.toggleComplete(taskA);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+  });
 });
