@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Alert } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { MAX_MOBILE_ACCOUNTS } from "../../shared/mobile-session";
@@ -23,6 +22,7 @@ import {
   subscribeAppLockEnabled,
 } from "../../services/appLock";
 import { getErrorMessage } from "../../utils/feedback";
+import { showAppAlert } from "../../utils/appAlert";
 import type { SettingsSectionActions } from "./useNotificationsSettings";
 
 export interface InitialAccountSettings {
@@ -285,7 +285,7 @@ export function useAccountSettings({
       userId: user?.userId,
       onConfirm: () => logout(),
       onNoDrafts: () => {
-        Alert.alert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
+        showAppAlert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
           { text: "Cancel", style: "cancel" },
           {
             text: "Log Out",
@@ -303,7 +303,7 @@ export function useAccountSettings({
       all: true,
       onConfirm: () => logoutAll(),
       onNoDrafts: () => {
-        Alert.alert(
+        showAppAlert(
           "Sign out of all accounts?",
           "All signed-in accounts on this device will be removed.",
           [

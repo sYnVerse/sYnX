@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Alert, AppState, Linking, Platform } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../../context/ToastContext";
 import { getCachedListName } from "../../services/listNames";
 import { deriveCalendarSettingsState, type TodoItem } from "../../shared";
+import { showAppAlert } from "../../utils/appAlert";
 import {
   isCalendarSyncEnabled,
   setCalendarSyncEnabled,
@@ -121,7 +122,7 @@ export function useIntegrationsSettings({
     await syncExistingTasks();
 
     if (Platform.OS === "android" && (target?.isDedicated || target?.isLocal)) {
-      Alert.alert(
+      showAppAlert(
         "Calendar Sync Enabled",
         "Tasks with reminders will sync to 'sYnX Tasks'.\n\nGoogle Calendar hides local calendars by default. In Google Calendar: go to Settings → Manage accounts → Non-Google accounts, and toggle on sYnX.",
         [
@@ -130,7 +131,7 @@ export function useIntegrationsSettings({
         ]
       );
     } else {
-      Alert.alert(
+      showAppAlert(
         "Calendar Sync Enabled",
         `Tasks with reminders will automatically sync to your "${target?.title || "device"}" calendar.`
       );
@@ -172,7 +173,7 @@ export function useIntegrationsSettings({
         if (!permission.granted) {
           setCalendarPermission(describeCalendarPermission(permission));
           if (permission.status === "denied" && !permission.canAskAgain) {
-            Alert.alert(
+            showAppAlert(
               "Calendar Access Needed",
               "Calendar access is turned off for sYnX. Open Settings and allow Calendar access to sync task reminders to your device calendar.",
               [
@@ -190,7 +191,7 @@ export function useIntegrationsSettings({
               ]
             );
           } else {
-            Alert.alert(
+            showAppAlert(
               "Permission Denied",
               "Calendar access is required to sync task reminders to your device calendar."
             );
@@ -227,7 +228,7 @@ export function useIntegrationsSettings({
       await syncExistingTasks();
 
       if (Platform.OS === "android" && (cal.isDedicated || cal.isLocal)) {
-        Alert.alert(
+        showAppAlert(
           "Target Calendar Updated",
           `Target set to "${cal.title}".\n\nGoogle Calendar hides local calendars by default. In Google Calendar: go to Settings → Manage accounts → Non-Google accounts, and toggle on sYnX.`,
           [
@@ -253,7 +254,7 @@ export function useIntegrationsSettings({
       await syncExistingTasks();
 
       if (Platform.OS === "android") {
-        Alert.alert(
+        showAppAlert(
           "Dedicated Calendar Created",
           "Tasks will sync to 'sYnX Tasks'.\n\nGoogle Calendar hides local calendars by default. In Google Calendar: go to Settings → Manage accounts → Non-Google accounts, and toggle on sYnX.",
           [

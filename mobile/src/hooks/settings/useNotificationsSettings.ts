@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Alert, AppState, Linking } from "react-native";
+import { AppState, Linking } from "react-native";
 import {
   getPushPermissionStatus,
   hasStoredPushToken,
@@ -15,6 +15,7 @@ import {
   useSnoozePreferences,
 } from "../../services/snoozePreferences";
 import { useToast } from "../../context/ToastContext";
+import { showAppAlert } from "../../utils/appAlert";
 import {
   derivePushSettingsState,
   findPhoneCarrier,
@@ -176,7 +177,7 @@ export function useNotificationsSettings({
         if (val) {
           await setPushDisabledByUser(false);
           if (pushStatus === "blocked") {
-            Alert.alert(
+            showAppAlert(
               "Notifications blocked",
               "Notifications are turned off for sYnX in system settings. Open Settings to enable them.",
               [
