@@ -8,7 +8,6 @@ import {
   TextInput,
   RefreshControl,
   Platform,
-  Alert,
   ActivityIndicator,
   AppState,
   ScrollView,
@@ -21,6 +20,7 @@ import { Search, Plus, FolderKanban, Pencil, X, Archive } from "lucide-react-nat
 import { callMobileApi } from "../api/callMobileApi";
 import { getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
+import { showAppAlert } from "../utils/appAlert";
 import {
   API_ENDPOINTS,
   TodoItem,
@@ -859,7 +859,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     const message = deletesDirectly
       ? `Are you sure you want to delete "${task.text}"?`
       : `Ask the owner to delete "${task.text}"? They'll need to approve before it's removed.`;
-    Alert.alert(title, message, [
+    showAppAlert(title, message, [
       { text: "Cancel", style: "cancel" },
       {
         text: deletesDirectly ? "Delete" : "Send request",
@@ -1614,7 +1614,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           const message = isListOwner
             ? `Are you sure you want to delete "${listMeta.name}" and all its tasks?`
             : `Ask the owner to delete "${listMeta.name}"? They'll need to approve before the list is removed.`;
-          Alert.alert(title, message, [
+          showAppAlert(title, message, [
             { text: "Cancel", style: "cancel" },
             {
               text: isListOwner ? "Delete" : "Send request",

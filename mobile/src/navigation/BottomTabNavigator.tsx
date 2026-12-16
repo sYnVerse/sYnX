@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Platform,
 } from "react-native";
 import * as Linking from "expo-linking";
@@ -33,6 +32,7 @@ import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
+import { showAppAlert } from "../utils/appAlert";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { PushPromptProvider } from "../context/PushPromptContext";
@@ -373,7 +373,7 @@ const MainAppContent: React.FC = () => {
     };
 
     if (activeTab === "settings" && settingsDirty && settingsActions) {
-      Alert.alert(
+      showAppAlert(
         "Unsaved Settings",
         "You have unsaved changes. Would you like to save or discard your changes before restarting?",
         [
@@ -504,7 +504,7 @@ const MainAppContent: React.FC = () => {
 
   const confirmUnsavedSettingsIfNeeded = (proceed: () => void) => {
     if (activeTab === "settings" && settingsDirty && settingsActions) {
-      Alert.alert(
+      showAppAlert(
         "Unsaved Settings",
         "You have unsaved setting changes. Would you like to save or discard your changes?",
         [

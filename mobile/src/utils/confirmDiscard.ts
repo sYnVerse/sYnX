@@ -1,4 +1,4 @@
-import { Alert } from "react-native";
+import { showAppAlert } from "./appAlert";
 
 /**
  * Ask before discarding unsaved modal input (Settings-tab pattern).
@@ -16,7 +16,7 @@ export function confirmDiscardIfNeeded(
     onClose();
     return;
   }
-  Alert.alert(
+  showAppAlert(
     options?.title ?? "Unsaved changes",
     options?.message ?? "You have unsaved changes. Discard them?",
     [

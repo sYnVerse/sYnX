@@ -8,7 +8,6 @@ import {
   TextInput,
   ScrollView,
   Platform,
-  Alert,
   RefreshControl,
   ActivityIndicator,
 } from "react-native";
@@ -33,6 +32,7 @@ import {
   BarChart3,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
+import { showAppAlert } from "../utils/appAlert";
 import { GlobalSearchResults } from "../components/GlobalSearchResults";
 import { SmartViewPane } from "../components/SmartViewPane";
 import { TimeInsightsPane } from "../components/TimeInsightsPane";
@@ -527,7 +527,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     const message = isListOwner
       ? `Are you sure you want to delete "${list.name}" and all its tasks?`
       : `Ask the owner to delete "${list.name}"? They'll need to approve before the list is removed.`;
-    Alert.alert(title, message, [
+    showAppAlert(title, message, [
       { text: "Cancel", style: "cancel" },
       {
         text: isListOwner ? "Delete" : "Send request",
@@ -1268,7 +1268,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                       const target = actionSheetList;
                       setActionSheetList(null);
                       triggerImpactHaptic();
-                      Alert.alert(
+                      showAppAlert(
                         "Remove from Shared with me",
                         `Stop showing "${target.name}" in Shared with me? You can open the link again later.`,
                         [

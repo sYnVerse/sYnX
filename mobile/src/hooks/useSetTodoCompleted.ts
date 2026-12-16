@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import * as Haptics from "expo-haptics";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 import { callMobileApi } from "../api/callMobileApi";
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
@@ -28,6 +28,7 @@ import { syncTaskToNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
 import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
+import { showAppAlert } from "../utils/appAlert";
 import { isTempTodoId } from "../utils/optimisticIds";
 
 export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
@@ -39,7 +40,7 @@ export function promptOpenSubtasksAlert(
   onCancel?: () => void
 ): void {
   const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount), pendingDeleteCount);
-  Alert.alert(
+  showAppAlert(
     prompt.title,
     prompt.message,
     [

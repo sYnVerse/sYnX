@@ -246,6 +246,7 @@ vi.mock("../mobile/src/components/settings/settingsStyles", () => ({
 
 import { NativeUpdateBanner } from "../mobile/src/components/NativeUpdateBanner";
 import { NativeUpdateGate } from "../mobile/src/components/NativeUpdateGate";
+import { getCurrentAppAlert, resetAppAlertsForTest } from "../mobile/src/utils/appAlert";
 import { AboutSettingsSection } from "../mobile/src/components/settings/AboutSettingsSection";
 
 function makeUpdateState(overrides: Partial<NativeUpdateState> = {}): UpdateState {
@@ -261,6 +262,7 @@ function makeUpdateState(overrides: Partial<NativeUpdateState> = {}): UpdateStat
 describe("native update prompt UI integration (Issue #256)", () => {
   beforeEach(() => {
     mocks.resetHookState();
+    resetAppAlertsForTest();
     vi.clearAllMocks();
     mocks.linkingOpenURL.mockResolvedValue(true);
   });
@@ -341,8 +343,9 @@ describe("native update prompt UI integration (Issue #256)", () => {
         await (installBtn!.props.onPress as () => Promise<void>)();
         await new Promise((r) => setTimeout(r, 0));
 
-        expect(mocks.alertSpy).toHaveBeenCalledWith(
-          "Update required",
+        const alert = getCurrentAppAlert();
+        expect(alert?.title).toBe("Update required");
+        expect(alert?.message).toBe(
           "Could not open the update link. Please install the latest sYnX build from your maintainer."
         );
       } finally {

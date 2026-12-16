@@ -20,6 +20,7 @@
     // types (e.g. FormData) clash with the web DOM types. They are type-checked
     // with the mobile types by test/tsconfig.mobile.json instead.
     "test/mobile-calendar-sync.test.ts",
+    "test/mobile-app-alert.test.ts",
     "test/mobile-api-client.test.ts",
     "test/mobile-app-lock.test.ts",
     "test/mobile-clipboard.test.ts",
