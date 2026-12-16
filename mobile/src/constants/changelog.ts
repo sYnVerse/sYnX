@@ -11,7 +11,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "FIX",
-        text: "Checking off a task with open subtasks from Smart Views now asks whether to complete or keep its subtasks instead of showing an error.",
+        text: "Checking off a task with open subtasks from Smart Views now asks whether to complete them or keep them open as top-level tasks instead of showing an error.",
       },
     ],
   },
