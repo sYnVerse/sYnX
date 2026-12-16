@@ -1,8 +1,19 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.2.0";
+export const WEB_VERSION = "v7.2.1";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
+  {
+    version: WEB_VERSION,
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Fixed an issue where checking off tasks from Smart Views (Today, Overdue, Upcoming) failed to save.",
+      },
+    ],
+  },
   {
     version: "v7.2.0",
     date: "2026-12-15",

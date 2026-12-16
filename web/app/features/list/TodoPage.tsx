@@ -39,6 +39,7 @@ import {
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
+import { completeSmartViewTask } from "./smart-view-actions";
 
 import type { loader as listLoader } from "./loader.server";
 import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
@@ -713,42 +714,18 @@ export default function TodoPage({
       });
       return;
     }
-    try {
-      const res = await fetch(`/api/v1/todos/${task.id}/completed`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          completed: !task.completed,
-          ...(task.recurrence && task.recurrence !== "none"
-            ? { expectedReminderAt: task.reminderAt ?? null }
-            : {}),
-          source: "web",
-        }),
-      });
-      if (!res.ok) {
-        showToast("Couldn't update task");
-        return;
-      }
-      const data = (await res.json().catch(() => null)) as {
-        completion?: CompletionSummary | null;
-      } | null;
-      if (
-        !task.completed &&
-        data?.completion?.durationSeconds != null &&
-        isForgottenTimer(data.completion.durationSeconds, task.durationMinutes)
-      ) {
-        setForgottenTimerPrompt({
-          completionId: data.completion.id,
-          taskText: task.text,
-          elapsedSeconds: data.completion.durationSeconds,
-          estimatedMinutes: task.durationMinutes ?? null,
-        });
-      }
-      setSmartViewRefreshSeq((s) => s + 1);
-      revalidator.revalidate();
-    } catch {
-      showToast("Couldn't update task");
-    }
+    await completeSmartViewTask(task, {
+      onSuccess: () => {
+        setSmartViewRefreshSeq((s) => s + 1);
+        revalidator.revalidate();
+      },
+      onError: (message) => {
+        showToast(message);
+      },
+      onForgottenTimer: (details) => {
+        setForgottenTimerPrompt(details);
+      },
+    });
   };
 
   const handleSmartViewToggleTimer = async (task: SmartViewTask, nowMs: number) => {

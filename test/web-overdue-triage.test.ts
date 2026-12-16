@@ -106,6 +106,7 @@ vi.mock("../web/app/client-storage", () => ({
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
 import { SmartViewPanel } from "../web/app/features/list/components/SmartViewPanel";
 import { TodoItem } from "../web/app/features/list/components/TodoItem";
+import { completeSmartViewTask } from "../web/app/features/list/smart-view-actions";
 
 describe("web overdue triage & Today cue (#397)", () => {
   beforeEach(() => {
@@ -365,5 +366,236 @@ describe("web overdue triage & Today cue (#397)", () => {
     expect(childTodoItems[0].props.isSubtask).toBe(true);
     expect(childTodoItems[0].props.nowMs).toBe(nowMs);
     expect(childTodoItems[0].props.timeZone).toBe("America/Los_Angeles");
+  });
+
+  describe("completeSmartViewTask runtime behavior", () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    it("checks off an incomplete task with POST to URL-encoded endpoint and calls onSuccess", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), { status: 200 })
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const onForgottenTimer = vi.fn();
+
+      await completeSmartViewTask(
+        {
+          id: "task/123?a=1",
+          listId: "l1",
+          listName: "Inbox",
+          text: "Special ID task",
+          completed: false,
+          canEdit: true,
+        },
+        { onSuccess, onError, onForgottenTimer }
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("/api/v1/todos/task%2F123%3Fa%3D1/completed");
+      expect(init.method).toBe("POST");
+      expect(init.method).not.toBe("PUT");
+      expect(JSON.parse(init.body as string)).toEqual({
+        completed: true,
+        source: "web",
+      });
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onForgottenTimer).not.toHaveBeenCalled();
+    });
+
+    it("unchecks a completed task and skips onForgottenTimer even when durationSeconds is large", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            completion: { id: "comp-1", durationSeconds: 36000 },
+          }),
+          { status: 200 }
+        )
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const onForgottenTimer = vi.fn();
+
+      await completeSmartViewTask(
+        {
+          id: "task-done",
+          listId: "l1",
+          listName: "Inbox",
+          text: "Completed task",
+          completed: true,
+          durationMinutes: 15,
+          canEdit: true,
+        },
+        { onSuccess, onError, onForgottenTimer }
+      );
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({
+        completed: false,
+        source: "web",
+      });
+      expect(onForgottenTimer).not.toHaveBeenCalled();
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("includes expectedReminderAt for recurring tasks (timestamp and null)", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockImplementation(() =>
+          Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+        );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+
+      await completeSmartViewTask(
+        {
+          id: "rec-ts",
+          listId: "l1",
+          listName: "Inbox",
+          text: "Recurring with reminder",
+          completed: false,
+          recurrence: "weekly",
+          reminderAt: 1734278400000,
+          canEdit: true,
+        },
+        { onSuccess, onError }
+      );
+
+      await completeSmartViewTask(
+        {
+          id: "rec-null",
+          listId: "l1",
+          listName: "Inbox",
+          text: "Recurring without reminder",
+          completed: false,
+          recurrence: "daily",
+          reminderAt: null,
+          canEdit: true,
+        },
+        { onSuccess, onError }
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+        completed: true,
+        expectedReminderAt: 1734278400000,
+        source: "web",
+      });
+      expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({
+        completed: true,
+        expectedReminderAt: null,
+        source: "web",
+      });
+      expect(onSuccess).toHaveBeenCalledTimes(2);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("returns immediately for read-only tasks without calling fetch or onSuccess", async () => {
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+
+      await completeSmartViewTask(
+        {
+          id: "ro-1",
+          listId: "l1",
+          listName: "Shared",
+          text: "Read-only",
+          completed: false,
+          canEdit: false,
+        },
+        { onSuccess, onError }
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("calls onError on HTTP error responses (405/500) and rejected fetch without calling onSuccess", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(new Response("Method Not Allowed", { status: 405 }))
+        .mockResolvedValueOnce(new Response("Server Error", { status: 500 }))
+        .mockRejectedValueOnce(new Error("Network error"));
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+
+      const task: SmartViewTask = {
+        id: "err-1",
+        listId: "l1",
+        listName: "Inbox",
+        text: "Failing task",
+        completed: false,
+        canEdit: true,
+      };
+
+      await completeSmartViewTask(task, { onSuccess, onError });
+      await completeSmartViewTask(task, { onSuccess, onError });
+      await completeSmartViewTask(task, { onSuccess, onError });
+
+      expect(onError).toHaveBeenCalledTimes(3);
+      expect(onError).toHaveBeenNthCalledWith(1, "Couldn't update task");
+      expect(onError).toHaveBeenNthCalledWith(2, "Couldn't update task");
+      expect(onError).toHaveBeenNthCalledWith(3, "Couldn't update task");
+      expect(onSuccess).not.toHaveBeenCalled();
+    });
+
+    it("calls onForgottenTimer when forgotten timer threshold is exceeded on completion", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            completion: { id: "comp-99", durationSeconds: 36000 },
+          }),
+          { status: 200 }
+        )
+      );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const onForgottenTimer = vi.fn();
+
+      await completeSmartViewTask(
+        {
+          id: "timer-1",
+          listId: "l1",
+          listName: "Inbox",
+          text: "Long running task",
+          completed: false,
+          durationMinutes: 25,
+          canEdit: true,
+        },
+        { onSuccess, onError, onForgottenTimer }
+      );
+
+      expect(onForgottenTimer).toHaveBeenCalledTimes(1);
+      expect(onForgottenTimer).toHaveBeenCalledWith({
+        completionId: "comp-99",
+        taskText: "Long running task",
+        elapsedSeconds: 36000,
+        estimatedMinutes: 25,
+      });
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
   });
 });
