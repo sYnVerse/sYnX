@@ -23,9 +23,10 @@ export function isRecurring(recurrence?: string | null): boolean {
 export function nextReminderAt(
   currentReminderAt: number | undefined | null,
   recurrence: string,
-  timeZone?: string | null
+  timeZone?: string | null,
+  recurrenceAnchorAt?: number | null
 ): number {
-  const current = currentReminderAt || Date.now();
+  const current = (recurrenceAnchorAt ?? currentReminderAt) || Date.now();
   const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
   const parsed = parseRecurrence(recurrence);
   if (!parsed || parsed.kind !== "interval") return current;
@@ -54,6 +55,7 @@ export type SetCompletedFields = {
   reminderAt?: number;
   reminderSent?: boolean;
   recurrence?: string | null;
+  recurrenceAnchorAt?: number | null;
   startedAt?: number | null;
   startedBy?: string | null;
 };
@@ -76,12 +78,18 @@ export function applySetCompletedLocal<T extends SetCompletedFields>(
   timeZone: string | undefined = getLocalTimeZone()
 ): SetCompletedLocalResult<T> {
   if (completed && isRecurring(todo.recurrence)) {
-    const next = nextReminderAt(todo.reminderAt, String(todo.recurrence), timeZone);
+    const next = nextReminderAt(
+      todo.reminderAt,
+      String(todo.recurrence),
+      timeZone,
+      todo.recurrenceAnchorAt
+    );
     return {
       todo: {
         ...todo,
         completed: false,
         reminderAt: next,
+        recurrenceAnchorAt: next,
         reminderSent: false,
         startedAt: undefined,
         startedBy: undefined,

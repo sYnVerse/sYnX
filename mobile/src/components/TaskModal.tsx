@@ -264,6 +264,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [manualReminder, setManualReminder] = useState<ReminderSelection | null>(
     initialSetup.nextManualReminder
   );
+  const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(true);
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
   >({});
@@ -305,6 +306,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setCustomUnit(next.nextCustomUnit);
       setManualDurationText(next.nextManualDuration);
       setManualReminder(next.nextManualReminder);
+      setUpdateRecurrenceAnchor(true);
       setConflictChoices({});
       setPickerStep(null);
       setSaving(false);
@@ -349,7 +351,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const recurrence = quickState.effectiveRecurrence;
   const durationMinutes = quickState.effectiveDurationText;
   const reminder = quickState.effectiveReminderSelection;
-  const reminderPreview = formatReminderPreview(quickState.resolveEffectiveReminderAt(now), now);
+  const effectiveReminderAt = quickState.resolveEffectiveReminderAt(now);
+  const reminderPreview = formatReminderPreview(effectiveReminderAt, now);
+  const showAnchorScope =
+    isEditing &&
+    openBaseValues.recurrence !== "none" &&
+    recurrence !== "none" &&
+    effectiveReminderAt != null &&
+    effectiveReminderAt !== openBaseValues.reminderAt;
 
   const statsQuery = useQuery<TaskCompletionStats | null>({
     queryKey: ["todo-completions", taskId],
@@ -616,10 +625,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       const listChanged = Boolean(
         isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
       );
+      const showSaveAnchorScope =
+        openBaseValues.recurrence !== "none" &&
+        recurrence !== "none" &&
+        reminderAt != null &&
+        reminderAt !== openBaseValues.reminderAt;
       editMeta = {
         dirtyFields,
         payload: {
           ...changes,
+          ...(showSaveAnchorScope && !updateRecurrenceAnchor
+            ? { updateRecurrenceAnchor: false }
+            : {}),
           ...(listChanged && targetListId ? { listId: targetListId } : {}),
           ...(dirtyFields.length > 0 ? { baseFields } : {}),
         },
@@ -1299,6 +1316,59 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             {/* Android opens these as native dialogs; each one shows when mounted. */}
             {renderConflictControls("reminderAt")}
             </View>
+            {showAnchorScope && (
+              <View style={styles.anchorScopeContainer} testID="recurrence-anchor-scope">
+                <Text style={[styles.label, { color: theme.textMuted }]}>Reschedule Scope</Text>
+                <View style={styles.anchorScopeRow}>
+                  <TouchableOpacity
+                    onPress={() => setUpdateRecurrenceAnchor(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Update schedule"
+                    accessibilityState={{ selected: updateRecurrenceAnchor }}
+                    style={[
+                      styles.anchorScopeButton,
+                      {
+                        backgroundColor: updateRecurrenceAnchor ? theme.accent : theme.inputBg,
+                        borderColor: updateRecurrenceAnchor ? theme.accent : theme.inputBorder,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.anchorScopeText,
+                        { color: updateRecurrenceAnchor ? "#FFFFFF" : theme.textSecondary },
+                      ]}
+                      maxFontSizeMultiplier={1.25}
+                    >
+                      Update schedule
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setUpdateRecurrenceAnchor(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel="This occurrence only"
+                    accessibilityState={{ selected: !updateRecurrenceAnchor }}
+                    style={[
+                      styles.anchorScopeButton,
+                      {
+                        backgroundColor: !updateRecurrenceAnchor ? theme.accent : theme.inputBg,
+                        borderColor: !updateRecurrenceAnchor ? theme.accent : theme.inputBorder,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.anchorScopeText,
+                        { color: !updateRecurrenceAnchor ? "#FFFFFF" : theme.textSecondary },
+                      ]}
+                      maxFontSizeMultiplier={1.25}
+                    >
+                      This occurrence only
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
             {pickerStep === "date" && (
               <DateTimePicker
                 value={pickerDraft}
@@ -1532,6 +1602,28 @@ const styles = StyleSheet.create({
   customRecurrenceError: {
     fontSize: typography.xs,
     fontWeight: "600",
+  },
+  anchorScopeContainer: {
+    marginTop: 4,
+  },
+  anchorScopeRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  anchorScopeButton: {
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  anchorScopeText: {
+    fontSize: typography.xs,
+    fontWeight: "600",
+    textAlign: "center",
   },
   actions: {
     flexDirection: "row",

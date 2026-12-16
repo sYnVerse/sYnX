@@ -38,6 +38,7 @@ export interface TodoItem {
   reminderUserId?: string;
   parentId?: string | null;
   recurrence: RecurrencePattern;
+  recurrenceAnchorAt?: number | null;
   durationMinutes?: number | null;
   startedAt?: number | null;
   startedBy?: string | null;
@@ -265,6 +266,7 @@ export const UpdateTodoSchema = v.object({
   recurrence: v.optional(RecurrencePatternSchema),
   durationMinutes: v.optional(v.nullable(v.number())),
   listId: v.optional(v.pipe(v.string(), v.minLength(1))),
+  updateRecurrenceAnchor: v.optional(v.boolean()),
   baseFields: v.optional(TodoBaseFieldsSchema),
 });
 

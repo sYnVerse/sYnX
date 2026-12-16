@@ -338,6 +338,7 @@ export function EditTaskModal({
       })
     : null;
   const [dateTime, setDateTime] = useState(initialSnapshot.dateTime);
+  const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(true);
   const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
@@ -365,6 +366,7 @@ export function EditTaskModal({
     setCustomRecurrenceUnit(nextSnap.customRecurrenceUnit);
     setDurationMinutes(nextSnap.durationMinutes);
     setDateTime(nextSnap.dateTime);
+    setUpdateRecurrenceAnchor(true);
     setTargetListId(todo.listId);
     setConflictChoices({});
   }
@@ -562,18 +564,28 @@ export function EditTaskModal({
       allowedFields.push("reminderAt", "recurrence");
     }
 
+    const currentReminderAt =
+      dateTime === openBaseValues.reminderInputVal
+        ? openBaseValues.reminderAt
+        : openDraftReminder && dateTime === openDraftReminder.inputVal
+          ? openDraftReminder.timestamp
+          : dateTime
+            ? new Date(dateTime).getTime()
+            : null;
+    const showAnchorScope =
+      !isSubtask &&
+      canEdit &&
+      canSetReminders &&
+      openBaseValues.recurrence !== "none" &&
+      recurrence !== "none" &&
+      currentReminderAt != null &&
+      currentReminderAt !== openBaseValues.reminderAt;
+
     const currentValues: TaskDraftValues = {
       text: text.trim(),
       priority,
       durationMinutes,
-      reminderAt:
-        dateTime === openBaseValues.reminderInputVal
-          ? openBaseValues.reminderAt
-          : openDraftReminder && dateTime === openDraftReminder.inputVal
-            ? openDraftReminder.timestamp
-            : dateTime
-              ? new Date(dateTime).getTime()
-              : null,
+      reminderAt: currentReminderAt,
       recurrence,
     };
 
@@ -589,6 +601,7 @@ export function EditTaskModal({
         dirtyFields,
         changes,
         baseFields,
+        ...(showAnchorScope ? { updateRecurrenceAnchor } : {}),
         targetListId: listChanged ? targetListId : undefined,
         fromDraftSavedAt: openDraftSavedAt,
       });
@@ -597,6 +610,7 @@ export function EditTaskModal({
         id: todo.id,
         listId: todo.listId,
         ...(listChanged ? { targetListId } : {}),
+        ...(showAnchorScope ? { updateRecurrenceAnchor } : {}),
         ...changes,
       });
     }
@@ -1057,6 +1071,57 @@ export function EditTaskModal({
                 })()}
                 {renderConflictControls("recurrence")}
               </div>
+              {(() => {
+                const resolvedReminderAt =
+                  dateTime === openBaseValues.reminderInputVal
+                    ? openBaseValues.reminderAt
+                    : openDraftReminder && dateTime === openDraftReminder.inputVal
+                      ? openDraftReminder.timestamp
+                      : dateTime
+                        ? new Date(dateTime).getTime()
+                        : null;
+                const showScopeToggle =
+                  canEdit &&
+                  canSetReminders &&
+                  openBaseValues.recurrence !== "none" &&
+                  recurrence !== "none" &&
+                  resolvedReminderAt != null &&
+                  resolvedReminderAt !== openBaseValues.reminderAt;
+                if (!showScopeToggle) return null;
+                return (
+                  <div className="flex flex-col gap-1.5" data-testid="recurrence-anchor-scope">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                      Reschedule Scope
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setUpdateRecurrenceAnchor(true)}
+                        aria-pressed={updateRecurrenceAnchor}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                          updateRecurrenceAnchor
+                            ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                            : "text-slate-400 hover:text-slate-200 border border-transparent"
+                        }`}
+                      >
+                        Update recurring schedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUpdateRecurrenceAnchor(false)}
+                        aria-pressed={!updateRecurrenceAnchor}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                          !updateRecurrenceAnchor
+                            ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                            : "text-slate-400 hover:text-slate-200 border border-transparent"
+                        }`}
+                      >
+                        This occurrence only
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 

@@ -23,6 +23,9 @@ import {
   declinePendingDelete,
 } from "@synx/backend/services/pending-deletes.server";
 import {
+  isRecurring,
+} from "@synx/shared";
+import {
   MAX_LIST_NAME_LENGTH,
   MAX_TASKS_PER_LIST,
   MAX_TASK_TEXT_LENGTH,
@@ -122,9 +125,13 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
                 typeof todo.sortOrder === "number" && Number.isFinite(todo.sortOrder)
                   ? Math.round(todo.sortOrder)
                   : index;
+              const recurrence = todo.recurrence || "none";
+              const recurrenceAnchorAt = isRecurring(recurrence) && todo.reminderAt != null
+                ? (todo.recurrenceAnchorAt ?? todo.reminderAt)
+                : null;
               return db
                 .prepare(
-                  "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                  "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 )
                 .bind(
                   todoId,
@@ -137,7 +144,8 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
                   todo.reminderSent ? 1 : todo.reminderAt ? 0 : null,
                   todo.reminderAt ? userId : null,
                   mappedParentId,
-                  todo.recurrence || "none",
+                  recurrence,
+                  recurrenceAnchorAt,
                   userId,
                   sortOrder
                 );
