@@ -71,7 +71,7 @@ describe("API_ENDPOINTS backend router contract (#437)", () => {
   });
 
   it.each(endpoints)(
-    "$name ($endpoint.method $endpoint.path) is matched by backend/api/router.ts without 404 or 405",
+    "$name ($endpoint.method $endpoint.path) is matched by backend/api/router.ts without 404, 405, or 5xx",
     async ({ endpoint }) => {
       const request = new Request(`http://127.0.0.1${endpoint.path}`, {
         method: endpoint.method,
@@ -81,6 +81,7 @@ describe("API_ENDPOINTS backend router contract (#437)", () => {
       expect(response).not.toBeNull();
       expect(response!.status).not.toBe(404);
       expect(response!.status).not.toBe(405);
+      expect(response!.status).toBeLessThan(500);
     }
   );
 });
