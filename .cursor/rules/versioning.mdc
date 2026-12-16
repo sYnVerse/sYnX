@@ -10,7 +10,7 @@ Follow the canonical rules in `.claude/rules/versioning.md`. Do not invent a par
 **Quick reminders:**
 
 - **SemVer:** feature batch → minor; fixes → patch; breaking → major (full checklist in the canonical doc).
-- **Same day:** append changelog bullets; do not bump again. **New day** (or PR merging on a different day than the last release): new version + dated What's New entry.
+- **When to bump vs append:** bump whenever a change goes out to users, even on the same day as the previous release (same-day hotfix → patch, or minor if it changes the UI). Only append to an existing version's changelog entry while that version is still unreleased (a mobile version counts as released only when it ships to real users, not when it merges to `main`). Changelog dates stay plain Pacific calendar dates for the day of release, and several versions can share the same date.
 - **Mobile single source of truth:** `shared/mobile-version.ts` (`MOBILE_APP_VERSION`). Then run:
   ```bash
   cd mobile && npm run sync-version
