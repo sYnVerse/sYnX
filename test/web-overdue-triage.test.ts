@@ -369,17 +369,13 @@ describe("web overdue triage & Today cue (#397)", () => {
   });
 
   describe("completeSmartViewTask runtime behavior", () => {
-    const originalFetch = globalThis.fetch;
-
-    afterEach(() => {
-      globalThis.fetch = originalFetch;
-    });
+    afterEach(() => vi.unstubAllGlobals());
 
     it("checks off an incomplete task with POST to URL-encoded endpoint and calls onSuccess", async () => {
       const fetchMock = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ ok: true }), { status: 200 })
       );
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      vi.stubGlobal("fetch", fetchMock);
 
       const onSuccess = vi.fn();
       const onError = vi.fn();
@@ -420,7 +416,7 @@ describe("web overdue triage & Today cue (#397)", () => {
           { status: 200 }
         )
       );
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      vi.stubGlobal("fetch", fetchMock);
 
       const onSuccess = vi.fn();
       const onError = vi.fn();
@@ -456,7 +452,7 @@ describe("web overdue triage & Today cue (#397)", () => {
         .mockImplementation(() =>
           Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))
         );
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      vi.stubGlobal("fetch", fetchMock);
 
       const onSuccess = vi.fn();
       const onError = vi.fn();
@@ -506,7 +502,7 @@ describe("web overdue triage & Today cue (#397)", () => {
 
     it("returns immediately for read-only tasks without calling fetch or onSuccess", async () => {
       const fetchMock = vi.fn();
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      vi.stubGlobal("fetch", fetchMock);
 
       const onSuccess = vi.fn();
       const onError = vi.fn();
@@ -534,7 +530,7 @@ describe("web overdue triage & Today cue (#397)", () => {
         .mockResolvedValueOnce(new Response("Method Not Allowed", { status: 405 }))
         .mockResolvedValueOnce(new Response("Server Error", { status: 500 }))
         .mockRejectedValueOnce(new Error("Network error"));
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      vi.stubGlobal("fetch", fetchMock);
 
       const onSuccess = vi.fn();
       const onError = vi.fn();
@@ -568,7 +564,7 @@ describe("web overdue triage & Today cue (#397)", () => {
           { status: 200 }
         )
       );
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      vi.stubGlobal("fetch", fetchMock);
 
       const onSuccess = vi.fn();
       const onError = vi.fn();
@@ -595,6 +591,49 @@ describe("web overdue triage & Today cue (#397)", () => {
         estimatedMinutes: 25,
       });
       expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("skips onForgottenTimer when completion.id is missing or empty", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              completion: { durationSeconds: 36000 },
+            }),
+            { status: 200 }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              completion: { id: "", durationSeconds: 36000 },
+            }),
+            { status: 200 }
+          )
+        );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const onForgottenTimer = vi.fn();
+
+      const task: SmartViewTask = {
+        id: "timer-no-id",
+        listId: "l1",
+        listName: "Inbox",
+        text: "Long running task",
+        completed: false,
+        durationMinutes: 25,
+        canEdit: true,
+      };
+
+      await completeSmartViewTask(task, { onSuccess, onError, onForgottenTimer });
+      await completeSmartViewTask(task, { onSuccess, onError, onForgottenTimer });
+
+      expect(onForgottenTimer).not.toHaveBeenCalled();
+      expect(onSuccess).toHaveBeenCalledTimes(2);
       expect(onError).not.toHaveBeenCalled();
     });
   });
