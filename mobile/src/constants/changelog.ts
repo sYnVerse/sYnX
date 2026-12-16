@@ -10,8 +10,8 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
-        type: "IMPR",
-        text: "Upcoming Mobile v5.4.0 release.",
+        type: "FIX",
+        text: "Checking off a task with open subtasks from Smart Views now asks whether to complete them or keep them open as top-level tasks instead of showing an error.",
       },
     ],
   },

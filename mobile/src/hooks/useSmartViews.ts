@@ -15,9 +15,15 @@ import {
   type PriorityLevel,
   type RecurrencePattern,
   type SmartViewTask,
+  type SubtaskCompletionAction,
 } from "../shared";
 import { getErrorMessage } from "../utils/feedback";
 import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
+import { parseOpenSubtasksConflict, promptOpenSubtasksAlert } from "./useSetTodoCompleted";
+
+// Shared across hook instances (e.g. ListsScreen Smart View pane and BottomTabNavigator sticky timer bar).
+const inFlightToggleCompleteIds = new Set<string>();
+const inFlightSubtaskRetryIds = new Set<string>();
 
 export function useSmartViews(options?: {
   fallbackLists?: {
@@ -132,9 +138,14 @@ export function useSmartViews(options?: {
     [queryClient]
   );
 
-  const toggleComplete = useCallback(
-    async (task: SmartViewTask) => {
-      if (task.canEdit === false) return;
+  const submitToggleComplete = useCallback(
+    async (task: SmartViewTask, subtaskAction?: SubtaskCompletionAction) => {
+      if (subtaskAction && inFlightSubtaskRetryIds.has(task.id)) {
+        return;
+      }
+      if (subtaskAction) {
+        inFlightSubtaskRetryIds.add(task.id);
+      }
       try {
         const res = await callMobileApi<{ completion?: { id?: string; durationSeconds?: number | null } }>(
           API_ENDPOINTS.todos.setCompleted(task.id),
@@ -143,6 +154,7 @@ export function useSmartViews(options?: {
             ...(task.recurrence && task.recurrence !== "none"
               ? { expectedReminderAt: task.reminderAt ?? null }
               : {}),
+            ...(subtaskAction ? { subtaskAction } : {}),
             source: "app",
           }
         );
@@ -166,10 +178,59 @@ export function useSmartViews(options?: {
         }
         await syncCachesAndWidgets([task.listId]);
       } catch (err) {
+        if (!subtaskAction) {
+          throw err;
+        }
         showError(getErrorMessage(err, "Couldn't update task"));
+      } finally {
+        if (subtaskAction) {
+          inFlightSubtaskRetryIds.delete(task.id);
+          inFlightToggleCompleteIds.delete(task.id);
+        }
       }
     },
     [queryClient, showError, syncCachesAndWidgets]
+  );
+
+  const toggleComplete = useCallback(
+    async (task: SmartViewTask) => {
+      if (task.canEdit === false) return;
+      if (inFlightToggleCompleteIds.has(task.id)) return;
+      inFlightToggleCompleteIds.add(task.id);
+      let keepLockUntilPromptSettles = false;
+      try {
+        await submitToggleComplete(task);
+      } catch (err) {
+        if (!task.completed) {
+          const conflict = parseOpenSubtasksConflict(err, queryClient, task.listId, task.id);
+          if (conflict) {
+            keepLockUntilPromptSettles = true;
+            queryClient.invalidateQueries({ queryKey: ["todos", task.listId] }).catch(() => {});
+            let actionSelected = false;
+            const releasePromptLock = () => {
+              if (actionSelected) return;
+              inFlightToggleCompleteIds.delete(task.id);
+            };
+            promptOpenSubtasksAlert(
+              conflict.openCount,
+              (selectedAction) => {
+                actionSelected = true;
+                void submitToggleComplete(task, selectedAction);
+              },
+              conflict.pendingDeleteCount,
+              releasePromptLock
+            );
+            return;
+          }
+        }
+        showError(getErrorMessage(err, "Couldn't update task"));
+      } finally {
+        if (!keepLockUntilPromptSettles) {
+          inFlightToggleCompleteIds.delete(task.id);
+        }
+      }
+    },
+    [queryClient, showError, submitToggleComplete]
   );
 
   const toggleTimer = useCallback(
