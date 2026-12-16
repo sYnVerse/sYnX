@@ -1,6 +1,7 @@
-import { isForgottenTimer } from "@synx/shared";
+import { API_ENDPOINTS, isForgottenTimer } from "@synx/shared";
 import type { SmartViewTask } from "@synx/shared/smart-views";
 import type { CompletionSummary } from "@synx/backend/services/to-do-manager";
+import { callWebApi } from "~/lib/api-client";
 
 export interface ForgottenTimerDetails {
   completionId: string;
@@ -25,16 +26,14 @@ export async function completeSmartViewTask(
   if (task.canEdit === false) return;
 
   try {
-    const res = await fetch(`/api/v1/todos/${encodeURIComponent(task.id)}/completed`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await callWebApi(API_ENDPOINTS.todos.setCompleted(task.id), {
+      body: {
         completed: !task.completed,
         ...(task.recurrence && task.recurrence !== "none"
           ? { expectedReminderAt: task.reminderAt ?? null }
           : {}),
         source: "web",
-      }),
+      },
     });
 
     if (!res.ok) {
@@ -48,7 +47,8 @@ export async function completeSmartViewTask(
 
     if (
       !task.completed &&
-      data?.completion?.durationSeconds != null &&
+      data?.completion?.id &&
+      data.completion.durationSeconds != null &&
       isForgottenTimer(data.completion.durationSeconds, task.durationMinutes)
     ) {
       callbacks.onForgottenTimer?.({
