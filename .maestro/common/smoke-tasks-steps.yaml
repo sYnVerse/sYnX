@@ -34,6 +34,39 @@ appId: io.christran.synx
 - eraseText: 25
 - inputText: "Maestro Edited Task"
 - hideKeyboard
+# Verify unsaved-changes alert opens above TaskModal and both Cancel and Discard work.
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Unsaved changes"
+    timeout: 10000
+- assertVisible: "You have unsaved changes. Discard them?"
+- assertVisible: "Cancel"
+- assertVisible: "Discard"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Unsaved changes"
+    timeout: 10000
+- assertVisible: "Edit Task"
+- assertVisible: "Maestro Edited Task"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Unsaved changes"
+    timeout: 10000
+- tapOn: "Discard"
+- extendedWaitUntil:
+    notVisible: "Edit Task"
+    timeout: 10000
+- assertVisible: "Maestro Smoke Task"
+- tapOn: "Maestro Smoke Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
+- eraseText: 25
+- inputText: "Maestro Edited Task"
+- hideKeyboard
 - tapOn: "Save task"
 - extendedWaitUntil:
     visible: "Maestro Edited Task"
