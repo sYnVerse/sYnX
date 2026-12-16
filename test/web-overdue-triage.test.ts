@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findAll, findFirst } from "./helpers/jsxTree";
 import type { SmartViewTask } from "../shared/smart-views";
+import { API_ENDPOINTS } from "../shared/api-endpoints";
 import type { Todo } from "../backend/services/to-do-manager";
 
 const mocks = vi.hoisted(() => {
@@ -375,8 +376,7 @@ describe("web overdue triage & Today cue (#397)", () => {
     expect(end).toBeGreaterThan(start);
     const handlerSource = todoPageSource.slice(start, end);
 
-    expect(handlerSource).toContain("fetch(`/api/v1/todos/${task.id}/completed`");
-    expect(handlerSource).toContain('method: "POST"');
-    expect(handlerSource).not.toContain('method: "PUT"');
+    expect(handlerSource).toContain("callWebApi(API_ENDPOINTS.todos.setCompleted(task.id)");
+    expect(API_ENDPOINTS.todos.setCompleted("task-1").method).toBe("POST");
   });
 });

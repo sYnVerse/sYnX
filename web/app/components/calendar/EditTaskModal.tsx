@@ -3,6 +3,8 @@ import { useFetcher } from "react-router";
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
+import { API_ENDPOINTS } from "@synx/shared";
+import { callWebApi } from "~/lib/api-client";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import { formatActivityWhen, priorityConfig } from "~/features/list/format";
 import {
@@ -96,7 +98,7 @@ function TaskCompletionHistoryPanel({
   useEffect(() => {
     let cancelled = false;
 
-    void fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/completions?limit=20`, {
+    void callWebApi(API_ENDPOINTS.todos.completions(todoId, 20), {
       credentials: "same-origin",
     })
       .then(async (res) => {
