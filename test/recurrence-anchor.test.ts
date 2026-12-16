@@ -145,7 +145,6 @@ describe("recurrence anchor backend integration", () => {
     const completed = await manager.setCompleted(created.id, true, {
       userId,
       timeZone: LA,
-      canLogCompletion: true,
     });
     expect(completed.rescheduled).toBe(true);
     expect(wall(completed.todo.reminderAt!)).toBe("Jan 1, 2027, 09:00");
@@ -180,7 +179,6 @@ describe("recurrence anchor backend integration", () => {
     const completed = await manager.setCompleted(created.id, true, {
       userId,
       timeZone: LA,
-      canLogCompletion: true,
     });
     expect(wall(completed.todo.reminderAt!)).toBe("Jan 1, 2027, 09:00");
     expect(completed.todo.recurrenceAnchorAt).toBe(completed.todo.reminderAt);
