@@ -390,6 +390,10 @@ describe("mobile SmartViewPane (#394)", () => {
 describe("mobile useSmartViews", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.apiClient.post.mockReset();
+    mocks.apiClient.get.mockReset();
+    mocks.apiClient.put.mockReset();
+    mocks.apiClient.delete.mockReset();
     mocks.resetHooks();
   });
 
@@ -896,14 +900,18 @@ describe("mobile useSmartViews", () => {
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
 
     // Settle the first retry and verify lock clears for subsequent attempts
+    mocks.syncAllWidgets.mockClear();
     resolveFirstRetry({ data: { ok: true } });
     await vi.waitFor(() => {
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "all"] });
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     });
 
+    mocks.syncAllWidgets.mockClear();
     completeBtn.onPress!();
     await vi.waitFor(() => {
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -993,9 +1001,11 @@ describe("mobile useSmartViews", () => {
       text: string;
       onPress?: () => void;
     }[];
+    mocks.syncAllWidgets.mockClear();
     secondPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
     await vi.waitFor(() => {
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(5);
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     });
     expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
       5,
@@ -1141,9 +1151,11 @@ describe("mobile useSmartViews", () => {
 
     // Choose "Yes, complete all" and wait for retry to settle
     const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    mocks.syncAllWidgets.mockClear();
     buttons.find((b) => b.text === "Yes, complete all")!.onPress!();
     await vi.waitFor(() => {
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     });
 
     // After settling, taskA can be completed again
