@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_ENDPOINTS, type ApiEndpoint } from "../shared/api-endpoints";
 import { callWebApi } from "../web/app/lib/api-client";
+import todoPageSource from "../web/app/features/list/TodoPage.tsx?raw";
 
 describe("callWebApi", () => {
   afterEach(() => {
@@ -100,5 +101,38 @@ describe("callWebApi", () => {
     expect(init.method).toBe("GET");
     expect(init.credentials).toBe("include");
     expect(init.signal).toBe(controller.signal);
+  });
+
+  it("TodoPage handleSmartViewToggleTimer picks todos.start (POST) vs todos.cancelStart (DELETE) on the shared /start path", async () => {
+    const startIdx = todoPageSource.indexOf("const handleSmartViewToggleTimer =");
+    expect(startIdx).toBeGreaterThan(-1);
+    const endIdx = todoPageSource.indexOf("const handleSmartViewBatchSave =", startIdx + 1);
+    expect(endIdx).toBeGreaterThan(startIdx);
+    const handlerSource = todoPageSource.slice(startIdx, endIdx);
+
+    expect(handlerSource).toContain("callWebApi(API_ENDPOINTS.todos.cancelStart(task.id))");
+    expect(handlerSource).toContain("callWebApi(API_ENDPOINTS.todos.start(task.id)");
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await callWebApi(API_ENDPOINTS.todos.start("todo-1"), { body: { startedAt: 1000 } });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/todos/todo-1/start",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ startedAt: 1000 }),
+      })
+    );
+
+    await callWebApi(API_ENDPOINTS.todos.cancelStart("todo-1"));
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/todos/todo-1/start",
+      expect.objectContaining({
+        method: "DELETE",
+      })
+    );
   });
 });
