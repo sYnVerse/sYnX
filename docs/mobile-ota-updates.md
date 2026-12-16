@@ -83,7 +83,7 @@ Over-the-air updates must adhere strictly to Apple App Store and Google Play gui
 ## 5. Runtime-Version Compatibility & Versioning Interaction
 
 ### The Versioning Conflict
-Per [`.claude/rules/versioning.md`](../.claude/rules/versioning.md), sYnX mobile maintains `MOBILE_APP_VERSION` in `shared/mobile-version.ts` as the single source of truth (SSOT). On every new calendar day with mobile changes, `MOBILE_APP_VERSION` is bumped (e.g. `3.6.0` → `3.7.0`), which `mobile/app.config.js` injects into Expo `version`:
+Per [`.claude/rules/versioning.md`](../.claude/rules/versioning.md), sYnX mobile maintains `MOBILE_APP_VERSION` in `shared/mobile-version.ts` as the single source of truth (SSOT). Whenever mobile changes ship to real users (even on the same day as the previous release, with a patch bump for a hotfix or a minor bump if it changes the UI; a version counts as released only when it ships, not when it merges to `main`), `MOBILE_APP_VERSION` is bumped (e.g. `3.6.0` → `3.7.0`), which `mobile/app.config.js` injects into Expo `version`:
 
 ```javascript
 // mobile/app.config.js
@@ -96,7 +96,7 @@ module.exports = ({ config }) => {
 };
 ```
 
-If we configured `runtimeVersion: { policy: "appVersion" }`, **every daily version bump would alter the native runtime version string**. Installed apps would immediately reject subsequent OTA updates because the update's runtime version would not match the binary's runtime version.
+If we configured `runtimeVersion: { policy: "appVersion" }`, **every release version bump would alter the native runtime version string**. Installed apps would immediately reject subsequent OTA updates because the update's runtime version would not match the binary's runtime version.
 
 ### Solution: `runtimeVersion: { policy: "fingerprint" }`
 
@@ -126,7 +126,7 @@ Create `mobile/.fingerprintignore` to explicitly ignore user-facing version file
 # Pure JavaScript application code
 src/**
 
-# Versioning SSOT (changes daily, does not affect native runtime)
+# Versioning SSOT (changes per release, does not affect native runtime)
 src/shared/mobile-version.ts
 
 # Documentation and changelogs
@@ -151,7 +151,7 @@ To ensure team members and release scripts know when an OTA update is permitted 
 | `mobile/src/screens/**`, `mobile/src/components/**` | React Native UI, layout, bug fixes, strings | **OTA Update** |
 | `mobile/src/hooks/**`, `mobile/src/services/**` | Client sync, API queries, local logic | **OTA Update** |
 | `shared/**` (except native validation rules) | Shared types, formatting, sort utilities | **OTA Update** |
-| `shared/mobile-version.ts` | Daily SemVer bump (`MOBILE_APP_VERSION`) | **OTA Update** |
+| `shared/mobile-version.ts` | Release SemVer bump (`MOBILE_APP_VERSION`) | **OTA Update** |
 | `mobile/assets/**` (`icon`, `splash`, `adaptive-icon`) | Native compiled app icons, adaptive icons, splash screens | **New Native Package** |
 | `mobile/src/assets/**` (if added) | Pure JS bundled UI illustrations and icons | **OTA Update** |
 | `mobile/package.json` (`dependencies`) | Upgrading or adding native dependencies | **New Native Package** |
