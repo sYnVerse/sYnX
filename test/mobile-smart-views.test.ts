@@ -67,6 +67,7 @@ const mocks = vi.hoisted(() => {
   };
   const invalidateQueries = vi.fn().mockResolvedValue(undefined);
   const syncAllWidgets = vi.fn().mockResolvedValue(undefined);
+  const promptForgottenTimerAdjustment = vi.fn();
   const showError = vi.fn();
   const showSuccess = vi.fn();
   const showToast = vi.fn();
@@ -85,6 +86,7 @@ const mocks = vi.hoisted(() => {
     apiClient,
     invalidateQueries,
     syncAllWidgets,
+    promptForgottenTimerAdjustment,
     showError,
     showSuccess,
     showToast,
@@ -123,7 +125,7 @@ vi.mock("../mobile/src/utils/feedback", () => ({
   getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
 }));
 vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
-  promptForgottenTimerAdjustment: vi.fn(),
+  promptForgottenTimerAdjustment: mocks.promptForgottenTimerAdjustment,
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncAllWidgets: mocks.syncAllWidgets,
@@ -424,6 +426,138 @@ describe("mobile useSmartViews", () => {
     );
     expect(mocks.apiClient.put).not.toHaveBeenCalled();
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-2"] });
+    await vi.waitFor(() => {
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("toggleComplete unchecks a completed task and skips promptForgottenTimerAdjustment", async () => {
+    mocks.apiClient.post.mockResolvedValue({
+      data: { completion: { id: "comp-1", durationSeconds: 36000 } },
+    });
+
+    const task: SmartViewTask = {
+      id: "task-done",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Already done",
+      completed: true,
+      durationMinutes: 15,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/task-done/completed",
+      expect.objectContaining({
+        completed: false,
+        source: "app",
+      })
+    );
+    expect(mocks.promptForgottenTimerAdjustment).not.toHaveBeenCalled();
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+    await vi.waitFor(() => {
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("toggleComplete sends expectedReminderAt: null for recurring tasks without reminderAt", async () => {
+    mocks.apiClient.post.mockResolvedValue({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "rec-null",
+      listId: "list-3",
+      listName: "Home",
+      text: "Recurring no reminder",
+      completed: false,
+      recurrence: "weekly",
+      reminderAt: null,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/rec-null/completed",
+      expect.objectContaining({
+        completed: true,
+        expectedReminderAt: null,
+        source: "app",
+      })
+    );
+  });
+
+  it("toggleComplete is a no-op for read-only tasks (canEdit: false)", async () => {
+    const task: SmartViewTask = {
+      id: "ro-1",
+      listId: "list-1",
+      listName: "Shared",
+      text: "Read-only task",
+      completed: false,
+      canEdit: false,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.apiClient.post).not.toHaveBeenCalled();
+    expect(mocks.invalidateQueries).not.toHaveBeenCalled();
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
+  });
+
+  it("toggleComplete calls showError and skips cache/widget sync when apiClient.post rejects", async () => {
+    mocks.apiClient.post.mockRejectedValue(new Error("Method not allowed (405)"));
+
+    const task: SmartViewTask = {
+      id: "err-405",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Failing task",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.showError).toHaveBeenCalledWith("Method not allowed (405)");
+    expect(mocks.invalidateQueries).not.toHaveBeenCalled();
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
+  });
+
+  it("toggleComplete invokes promptForgottenTimerAdjustment when forgotten timer threshold is exceeded", async () => {
+    mocks.apiClient.post.mockResolvedValue({
+      data: { completion: { id: "comp-77", durationSeconds: 36000 } },
+    });
+
+    const task: SmartViewTask = {
+      id: "timer-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Long task",
+      completed: false,
+      durationMinutes: 20,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.promptForgottenTimerAdjustment).toHaveBeenCalledTimes(1);
+    expect(mocks.promptForgottenTimerAdjustment).toHaveBeenCalledWith({
+      completionId: "comp-77",
+      todoId: "timer-1",
+      taskText: "Long task",
+      elapsedSeconds: 36000,
+      estimatedMinutes: 20,
+      queryClient: expect.objectContaining({
+        invalidateQueries: mocks.invalidateQueries,
+      }),
+    });
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
     await vi.waitFor(() => {
       expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     });
