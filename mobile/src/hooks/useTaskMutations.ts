@@ -190,7 +190,9 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       if (isTempTodoId(id)) {
         return { id, pendingApproval: false, skipped: true };
       }
-      const res = await callMobileApi(API_ENDPOINTS.todos.delete(id));
+      const res = await callMobileApi<{ pendingApproval?: boolean; message?: string }>(
+        API_ENDPOINTS.todos.delete(id)
+      );
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
@@ -325,7 +327,10 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
 
   const createMutation = useMutation<CreateTaskResult, unknown, any, CreateTaskContext>({
     mutationFn: async (newTodo: any) => {
-      const res = await callMobileApi(API_ENDPOINTS.todos.create(), { ...newTodo, listId });
+      const res = await callMobileApi<{ todo: TodoItem; unarchivedList?: boolean }>(
+        API_ENDPOINTS.todos.create(),
+        { ...newTodo, listId }
+      );
       return {
         todo: res.data.todo as TodoItem,
         unarchivedList: Boolean(res.data?.unarchivedList),
@@ -411,7 +416,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           }
         );
       }
-      const res = await callMobileApi(API_ENDPOINTS.todos.update(id), payload);
+      const res = await callMobileApi<{ todo: TodoItem }>(API_ENDPOINTS.todos.update(id), payload);
       return res.data.todo as TodoItem;
     },
     onMutate: async ({ id, payload }) => {
@@ -694,7 +699,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
   >({
     mutationFn: async ({ orderedIds, parentId = null }: ReorderTasksVars) => {
       if (orderedIds.some(isTempTodoId)) return undefined;
-      const res = await callMobileApi(API_ENDPOINTS.todos.reorder(), {
+      const res = await callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.reorder(), {
         listId,
         parentId,
         orderedIds,

@@ -80,7 +80,9 @@ export async function setArchiveSuggestionsEnabledLocal(enabled: boolean): Promi
 export async function syncArchiveSuggestionsFromServer(): Promise<boolean> {
   await loadArchivePreferences();
   try {
-    const res = await callMobileApi(API_ENDPOINTS.settings.get());
+    const res = await callMobileApi<{ settings?: { archiveSuggestionsEnabled?: boolean } }>(
+      API_ENDPOINTS.settings.get()
+    );
     const serverVal = res.data?.settings?.archiveSuggestionsEnabled;
     if (typeof serverVal === "boolean") {
       await setArchiveSuggestionsEnabledLocal(serverVal);

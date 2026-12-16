@@ -203,7 +203,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],
     queryFn: async () => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.listAll());
+      const res = await callMobileApi<{ lists: TodoList[] }>(API_ENDPOINTS.lists.listAll());
       return res.data.lists as TodoList[];
     },
   });
@@ -211,7 +211,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const { data: archivedListsData = [], refetch: refetchArchivedLists } = useQuery({
     queryKey: ["lists", "archived"],
     queryFn: async () => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.listAll({ archivedOnly: true }));
+      const res = await callMobileApi<{ lists: TodoList[] }>(
+        API_ENDPOINTS.lists.listAll({ archivedOnly: true })
+      );
       return res.data.lists as TodoList[];
     },
   });
@@ -275,7 +277,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     queryKey: ["active_list_todos_preview", activeListId],
     queryFn: async () => {
       if (!activeListId) return [];
-      const res = await callMobileApi(API_ENDPOINTS.todos.list(activeListId!));
+      const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(activeListId!));
       return res.data.todos as TodoItem[];
     },
     enabled: !!activeListId,
@@ -387,7 +389,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   const createListMutation = useMutation({
     mutationFn: async ({ name, category }: { name: string; category?: string | null }) => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.create(), { name, category });
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.create(), {
+        name,
+        category,
+      });
       return res.data.list as TodoList;
     },
     onMutate: () => {
@@ -547,7 +552,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     try {
       const params = new URLSearchParams({ limit: "50" });
       if (before != null) params.set("before", String(before));
-      const res = await callMobileApi(API_ENDPOINTS.lists.activity(listId, params));
+      const res = await callMobileApi<{ entries?: ListActivityEntry[] }>(
+        API_ENDPOINTS.lists.activity(listId, params)
+      );
       let rawEntries = res.data.entries;
       if (!rawEntries) rawEntries = [];
       const entries = rawEntries as ListActivityEntry[];

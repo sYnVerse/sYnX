@@ -606,7 +606,22 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
   );
 
   try {
-    const res = await callMobileApi(API_ENDPOINTS.mobile.version(), undefined, {
+    const res = await callMobileApi<{
+      updateRequired?: boolean;
+      isBlocking?: boolean;
+      reason?: NativeUpdateReason | null;
+      message?: string | null;
+      downloadUrl?: string | null;
+      latest?: {
+        latestVersion?: string | null;
+        latestBuildVersion?: number | null;
+        latestRuntimeVersion?: string | null;
+        playStoreUrl?: string | null;
+        appStoreId?: string | null;
+        iosDownloadUrl?: string | null;
+        androidPackageId?: string | null;
+      };
+    }>(API_ENDPOINTS.mobile.version(), undefined, {
       params: {
         platform: Platform.OS,
         version: currentAppVersion,

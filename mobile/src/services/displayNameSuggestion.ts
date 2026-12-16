@@ -42,7 +42,11 @@ function notify(outcome: SuggestionOutcome): void {
  * Returns the saved name, or null when nothing changed.
  */
 export async function acceptDisplayNameSuggestion(): Promise<string | null> {
-  const res = await callMobileApi(API_ENDPOINTS.settings.displayNameSuggestion(), {
+  const res = await callMobileApi<{
+    success?: boolean;
+    displayNameSet?: boolean;
+    displayName?: string;
+  }>(API_ENDPOINTS.settings.displayNameSuggestion(), {
     action: "accept",
   });
   const saved = res.data?.success === true && res.data?.displayNameSet === true;

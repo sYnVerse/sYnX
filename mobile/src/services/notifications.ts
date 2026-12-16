@@ -673,7 +673,7 @@ async function fetchTodoFromServer(
     const effectiveAuth: AccountRequestAuth = accountAuth ?? { isNonActiveAccount: false };
     const res = await Promise.race([
       executeWithAccountAuth(effectiveAuth, (extra) =>
-        callMobileApi(API_ENDPOINTS.todos.list(listId), undefined, {
+        callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.list(listId), undefined, {
           timeout: SERVER_LOOKUP_TIMEOUT_MS,
           ...(controller ? { signal: controller.signal } : {}),
           ...(extra ?? {}),
@@ -927,7 +927,11 @@ export async function handleReminderNotificationAction(
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        callMobileApi(API_ENDPOINTS.todos.setCompleted(payload.todoId), completeBody, extra)
+        callMobileApi<{ todo?: TodoItem; updatedSubtasks?: TodoItem[] }>(
+          API_ENDPOINTS.todos.setCompleted(payload.todoId),
+          completeBody,
+          extra
+        )
       );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       const updatedSubtasks = Array.isArray(res.data?.updatedSubtasks)
@@ -1040,7 +1044,11 @@ export async function handleReminderNotificationAction(
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        callMobileApi(API_ENDPOINTS.todos.setCompleted(payload.todoId), completeBody, extra)
+        callMobileApi<{ todo?: TodoItem }>(
+          API_ENDPOINTS.todos.setCompleted(payload.todoId),
+          completeBody,
+          extra
+        )
       );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       if (!accountAuth.isNonActiveAccount) {
@@ -1134,7 +1142,11 @@ export async function handleReminderNotificationAction(
 
     try {
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        callMobileApi(API_ENDPOINTS.todos.update(payload.todoId), { reminderAt }, extra)
+        callMobileApi<{ todo?: TodoItem }>(
+          API_ENDPOINTS.todos.update(payload.todoId),
+          { reminderAt },
+          extra
+        )
       );
       const updatedTodo = res.data?.todo as TodoItem | undefined;
       if (!accountAuth.isNonActiveAccount) {

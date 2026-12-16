@@ -252,7 +252,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   useEffect(() => {
     async function loadHubSettings() {
       try {
-        const res = await callMobileApi(API_ENDPOINTS.settings.get());
+        const res = await callMobileApi<{
+          settings?: {
+            emailEnabled?: boolean;
+            smsEnabled?: boolean;
+            phoneNumber?: string;
+            phoneCarrier?: string;
+            discordWebhookUrl?: string;
+            displayNameSet?: boolean;
+            displayName?: string;
+            avatarUrl?: string | null;
+            suggestedDisplayName?: string | null;
+            timeZone?: string | null;
+            archiveSuggestionsEnabled?: boolean;
+            snoozeMinutes?: number;
+          };
+        }>(API_ENDPOINTS.settings.get());
         if (res.data.settings) {
           const loaded: RemoteSettingsSnapshot = {
             emailEnabled: Boolean(res.data.settings.emailEnabled),

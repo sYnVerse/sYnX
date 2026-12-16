@@ -39,7 +39,9 @@ export function subscribeHomeTimeZone(fn: (zone: string | null) => void): () => 
 /** Save a new home zone on the server (explicit user choice). */
 export async function setHomeTimeZone(zone: string): Promise<string | null> {
   if (!isValidTimeZone(zone)) return null;
-  const res = await callMobileApi(API_ENDPOINTS.settings.updateTimeZone(), { timeZone: zone });
+  const res = await callMobileApi<{ timeZone?: string }>(API_ENDPOINTS.settings.updateTimeZone(), {
+    timeZone: zone,
+  });
   const stored = (res.data?.timeZone as string | undefined) ?? zone;
   setKnownHomeTimeZone(stored);
   await AsyncStorage.removeItem(KEPT_FOR_DEVICE_ZONE_KEY).catch(() => {});
@@ -112,10 +114,13 @@ export async function checkHomeTimeZone(homeFromServer?: string | null): Promise
   try {
     const home = knownHomeTimeZone;
     if (!home) {
-      const res = await callMobileApi(API_ENDPOINTS.settings.updateTimeZone(), {
-        timeZone: deviceZone,
-        onlyIfUnset: true,
-      });
+      const res = await callMobileApi<{ timeZone?: string }>(
+        API_ENDPOINTS.settings.updateTimeZone(),
+        {
+          timeZone: deviceZone,
+          onlyIfUnset: true,
+        }
+      );
       setKnownHomeTimeZone((res.data?.timeZone as string | undefined) ?? deviceZone);
       return;
     }

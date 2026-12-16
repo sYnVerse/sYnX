@@ -253,7 +253,7 @@ async function fetchServerTodosForOutbox(
     });
     const res = await Promise.race([
       executeWithAccountAuth(accountAuth, (extra) =>
-        callMobileApi(API_ENDPOINTS.todos.list(listId), undefined, {
+        callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.list(listId), undefined, {
           timeout: OUTBOX_SERVER_CHECK_TIMEOUT_MS,
           ...(controller ? { signal: controller.signal } : {}),
           ...(extra ?? {}),
@@ -312,7 +312,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        callMobileApi(API_ENDPOINTS.todos.setCompleted(op.todoId), body, extra)
+        callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.setCompleted(op.todoId), body, extra)
       );
       return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
     }
@@ -341,13 +341,17 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         : {}),
     };
     const res = await executeWithAccountAuth(accountAuth, (extra) =>
-      callMobileApi(API_ENDPOINTS.todos.update(op.todoId), snoozeBody, extra)
+      callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(op.todoId), snoozeBody, extra)
     );
     let todo = res.data?.todo as TodoItem | undefined;
     if (op.payload.reminderAt <= Date.now()) {
       try {
         const marked = await executeWithAccountAuth(accountAuth, (extra) =>
-          callMobileApi(API_ENDPOINTS.todos.markReminderSent(op.todoId), undefined, extra)
+          callMobileApi<{ todo?: TodoItem }>(
+            API_ENDPOINTS.todos.markReminderSent(op.todoId),
+            undefined,
+            extra
+          )
         );
         if (marked.data?.todo) {
           todo = marked.data.todo as TodoItem;

@@ -148,7 +148,17 @@ function triggerPushRegistrationForStore(store: MobileAccountStore): void {
  */
 async function fetchSessionUser(): Promise<(AuthUser & { displayName?: string | null }) | null> {
   try {
-    const res = await callMobileApi(API_ENDPOINTS.settings.get());
+    const res = await callMobileApi<{
+      settings?: {
+        userId?: string;
+        email?: string;
+        displayName?: string | null;
+        displayNameSet?: boolean;
+        timeZone?: string | null;
+        suggestedDisplayName?: string | null;
+        snoozeMinutes?: number;
+      };
+    }>(API_ENDPOINTS.settings.get());
     const settings = res.data?.settings;
     if (settings) checkHomeTimeZone(settings.timeZone ?? null).catch(() => {});
     // One-time offer of the sign-in provider's name as the display name.

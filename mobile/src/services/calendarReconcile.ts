@@ -58,7 +58,7 @@ export async function refreshListsWithSyncedEvents(queryClient: QueryClient): Pr
       queryClient.fetchQuery({
         queryKey: ["todos", listId],
         queryFn: async () => {
-          const res = await callMobileApi(API_ENDPOINTS.todos.list(listId));
+          const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId));
           return res.data.todos as TodoItem[];
         },
         staleTime: 30 * 1000,

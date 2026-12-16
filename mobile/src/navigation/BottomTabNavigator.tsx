@@ -78,13 +78,15 @@ import {
 import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
 
 async function fetchOrCreateActiveListId(): Promise<string> {
-  const res = await callMobileApi(API_ENDPOINTS.lists.list());
+  const res = await callMobileApi<{ lists?: { id: string }[] }>(API_ENDPOINTS.lists.list());
   const lists = (res.data.lists || []) as { id: string }[];
   if (lists.length > 0) {
     return lists[0].id;
   }
 
-  const created = await callMobileApi(API_ENDPOINTS.lists.create(), { name: "🎓 My Tasks" });
+  const created = await callMobileApi<{ list?: { id?: string } }>(API_ENDPOINTS.lists.create(), {
+    name: "🎓 My Tasks",
+  });
   const newId = created.data?.list?.id as string | undefined;
   if (!newId) {
     throw new Error("Could not create a default list.");
@@ -157,7 +159,7 @@ const MainAppContent: React.FC = () => {
   const { data: allListsData = [] } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
     queryFn: async () => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.listAll());
+      const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.listAll());
       return (res.data?.lists ?? []) as TodoList[];
     },
     enabled: Boolean(user?.userId),

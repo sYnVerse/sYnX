@@ -85,7 +85,9 @@ export async function setSnoozeMinutesLocal(minutes: number | null): Promise<num
 export async function syncSnoozeMinutesFromServer(): Promise<number> {
   await loadSnoozePreferences();
   try {
-    const res = await callMobileApi(API_ENDPOINTS.settings.get());
+    const res = await callMobileApi<{ settings?: { snoozeMinutes?: number } }>(
+      API_ENDPOINTS.settings.get()
+    );
     const serverVal = res.data?.settings?.snoozeMinutes;
     if (isValidReminderSnoozeMinutes(serverVal)) {
       return await setSnoozeMinutesLocal(serverVal);
@@ -108,7 +110,10 @@ export async function updateSnoozeMinutesPreference(minutes: number): Promise<nu
   const previous = cachedSnoozeMinutes;
   await setSnoozeMinutesLocal(minutes);
   try {
-    const res = await callMobileApi(API_ENDPOINTS.settings.update(), { snoozeMinutes: minutes });
+    const res = await callMobileApi<{ settings?: { snoozeMinutes?: number } }>(
+      API_ENDPOINTS.settings.update(),
+      { snoozeMinutes: minutes }
+    );
     const serverVal = res.data?.settings?.snoozeMinutes;
     if (isValidReminderSnoozeMinutes(serverVal)) {
       return await setSnoozeMinutesLocal(serverVal);

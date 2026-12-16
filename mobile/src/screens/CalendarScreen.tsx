@@ -58,7 +58,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { data: listMeta } = useQuery({
     queryKey: ["list_meta", listId],
     queryFn: async () => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.get(listId!));
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
       return res.data.list as TodoList;
     },
     enabled: !!listId,
@@ -77,7 +77,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { data: todos, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["todos", listId],
     queryFn: async () => {
-      const res = await callMobileApi(API_ENDPOINTS.todos.list(listId!));
+      const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId!));
       return res.data.todos as TodoItem[];
     },
     enabled: !!listId && !!listMeta,

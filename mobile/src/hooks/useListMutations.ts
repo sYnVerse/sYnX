@@ -120,7 +120,10 @@ export function useListMutations(options?: UseListMutationsOptions) {
     UpdateListContext
   >({
     mutationFn: async ({ id, name, category }: UpdateListVars) => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.update(id), { name, category });
+      const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.update(id), {
+        name,
+        category,
+      });
       return res.data?.list as TodoList | undefined;
     },
     onMutate: async ({ id, name, category }) => {
@@ -253,7 +256,9 @@ export function useListMutations(options?: UseListMutationsOptions) {
 
   const shareModeMutation = useMutation<TodoList, unknown, ShareModeVars, ShareModeContext>({
     mutationFn: async ({ id, shareMode }: ShareModeVars) => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.shareMode(id), { shareMode });
+      const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.shareMode(id), {
+        shareMode,
+      });
       return res.data?.list as TodoList;
     },
     onMutate: async ({ id, shareMode }) => {
@@ -350,7 +355,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
     ArchiveListContext
   >({
     mutationFn: async (id: string) => {
-      const res = await callMobileApi(API_ENDPOINTS.lists.archive(id));
+      const res = await callMobileApi<{ archivedAt?: number }>(API_ENDPOINTS.lists.archive(id));
       return { id, archivedAt: (res.data?.archivedAt as number | undefined) ?? Date.now() };
     },
     onMutate: async (id: string) => {
@@ -507,7 +512,9 @@ export function useListMutations(options?: UseListMutationsOptions) {
   >({
     mutationFn: async (vars: DeleteListVars) => {
       const id = typeof vars === "string" ? vars : vars.id;
-      const res = await callMobileApi(API_ENDPOINTS.lists.delete(id));
+      const res = await callMobileApi<{ pendingApproval?: boolean; message?: string }>(
+        API_ENDPOINTS.lists.delete(id)
+      );
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),

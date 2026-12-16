@@ -158,7 +158,7 @@ async function fetchListAndTodosForSync(
   let listMeta: TodoList | null = null;
   try {
     const listRes = await executeWithAccountAuth(accountAuth, (extra) =>
-      callMobileApi(API_ENDPOINTS.lists.get(listId), undefined, {
+      callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId), undefined, {
         timeout: SILENT_SYNC_FETCH_TIMEOUT_MS,
         ...(extra ?? {}),
       })
@@ -180,7 +180,7 @@ async function fetchListAndTodosForSync(
 
   try {
     const todosRes = await executeWithAccountAuth(accountAuth, (extra) =>
-      callMobileApi(API_ENDPOINTS.todos.list(listId), undefined, {
+      callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.list(listId), undefined, {
         timeout: SILENT_SYNC_FETCH_TIMEOUT_MS,
         ...(extra ?? {}),
       })
