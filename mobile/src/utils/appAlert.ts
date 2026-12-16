@@ -20,18 +20,12 @@ export interface AppAlertRequest {
 type Listener = (alert: AppAlertRequest | null) => void;
 
 let currentAlert: AppAlertRequest | null = null;
-const alertQueue: AppAlertRequest[] = [];
 const listeners = new Set<Listener>();
 
 function notify(): void {
   for (const listener of listeners) {
     listener(currentAlert);
   }
-}
-
-function advanceAlert(): void {
-  currentAlert = alertQueue.shift() ?? null;
-  notify();
 }
 
 export function getCurrentAppAlert(): AppAlertRequest | null {
@@ -46,8 +40,9 @@ export function subscribeAppAlert(listener: Listener): () => void {
 }
 
 /**
- * Displays an in-app alert modal matching `Alert.alert` ergonomics.
- * Queues additional alerts FIFO if one is already visible.
+ * Displays an in-app alert modal matching Android `Alert.alert` ergonomics:
+ * `cancelable` defaults to `true`, and opening a new alert replaces any active
+ * alert while invoking the replaced alert's `onDismiss`.
  */
 export function showAppAlert(
   title: string,
@@ -64,44 +59,45 @@ export function showAppAlert(
     title,
     message,
     buttons: resolvedButtons,
-    cancelable: options?.cancelable ?? false,
+    cancelable: options?.cancelable ?? true,
     onDismiss: options?.onDismiss,
   };
 
-  if (currentAlert === null) {
-    currentAlert = request;
-    notify();
-    return;
+  const replaced = currentAlert;
+  currentAlert = request;
+  notify();
+  if (replaced) {
+    replaced.onDismiss?.();
   }
-
-  alertQueue.push(request);
 }
 
 /**
- * Dismisses the active alert (and advances the queue).
+ * Dismisses the active alert.
  * Pass `invokeOnDismiss = true` when dismissed via backdrop/back rather than a button.
  */
 export function dismissCurrentAppAlert(invokeOnDismiss = false): void {
   if (currentAlert === null) return;
   const dismissed = currentAlert;
-  advanceAlert();
+  currentAlert = null;
+  notify();
   if (invokeOnDismiss) {
     dismissed.onDismiss?.();
   }
 }
 
 /**
- * Closes/advances the current alert first, then invokes the selected button's `onPress`
- * so follow-up `showAppAlert` calls inside `onPress` display immediately.
+ * Closes the current alert first, then invokes the selected button's `onPress`
+ * so follow-up `showAppAlert` calls inside `onPress` display on top without
+ * triggering the previous alert's `onDismiss`.
  */
 export function selectAppAlertButton(button: AppAlertButton): void {
   if (currentAlert === null) return;
-  advanceAlert();
+  currentAlert = null;
+  notify();
   button.onPress?.();
 }
 
 export function resetAppAlertsForTest(): void {
   currentAlert = null;
-  alertQueue.length = 0;
   notify();
 }

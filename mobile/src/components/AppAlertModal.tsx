@@ -23,16 +23,7 @@ export const AppAlertModal: React.FC = () => {
 
   const handleRequestClose = () => {
     if (!alert || !alert.cancelable) return;
-    if (alert.onDismiss) {
-      dismissCurrentAppAlert(true);
-      return;
-    }
-    const cancelButton = alert.buttons.find((btn) => btn.style === "cancel");
-    if (cancelButton) {
-      selectAppAlertButton(cancelButton);
-      return;
-    }
-    dismissCurrentAppAlert(false);
+    dismissCurrentAppAlert(true);
   };
 
   const useVerticalStack =
@@ -74,7 +65,7 @@ export const AppAlertModal: React.FC = () => {
     <MobileModal
       visible={alert !== null}
       presentation="center"
-      dismissible={alert?.cancelable ?? false}
+      dismissible={alert?.cancelable ?? true}
       onRequestClose={handleRequestClose}
     >
       {alert ? (
