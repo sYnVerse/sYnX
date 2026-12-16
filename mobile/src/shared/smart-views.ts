@@ -19,6 +19,7 @@ export interface SmartViewTask {
   completed: boolean;
   priority?: PriorityLevel | string;
   recurrence?: RecurrencePattern | string;
+  recurrenceAnchorAt?: number | null;
   reminderAt?: number | null;
   reminderUserId?: string | null;
   durationMinutes?: number | null;

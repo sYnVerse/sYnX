@@ -4,14 +4,18 @@ import type { Todo } from "../backend/services/to-do-manager";
 
 const mocks = vi.hoisted(() => {
   const store = new Map<string, string>();
+  const callWebApi = vi.fn();
   const react = {
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useMemo: <T>(factory: () => T) => factory(),
   };
-  return { store, react };
+  return { store, callWebApi, react };
 });
 
 vi.mock("react", () => mocks.react);
+vi.mock("~/lib/api-client", () => ({
+  callWebApi: (...args: unknown[]) => mocks.callWebApi(...args),
+}));
 vi.mock("~/client-storage", () => ({
   readStoredValue: (key: string) => mocks.store.get(key) ?? null,
   writeStoredValue: (key: string, value: string | null) => {
@@ -29,6 +33,7 @@ vi.mock("~/client-storage", () => ({
 }));
 
 import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
+import { saveSmartViewBatchEdit } from "../web/app/features/list/smart-view-actions";
 
 function readGuestTodos(): Todo[] {
   const raw = mocks.store.get(GUEST_STORAGE_KEY);
@@ -107,5 +112,81 @@ describe("useGuestLists recurrence anchor", () => {
     todos = readGuestTodos();
     expect(todos[0].reminderAt).toBe(jan10);
     expect(todos[0].recurrenceAnchorAt).toBe(jan10);
+  });
+
+  it("saveSmartViewBatchEdit forwards updateRecurrenceAnchor: false for signed-in PUT and Guest Mode updateTodo", async () => {
+    const dec1 = Date.parse("2026-12-01T09:00:00Z");
+    const dec18 = Date.parse("2026-12-18T11:00:00Z");
+    const todo: Todo = {
+      id: "todo-sv-1",
+      listId: "list-sv-1",
+      text: "Monthly rent",
+      completed: false,
+      createdAt: dec1,
+      priority: "none",
+      reminderAt: dec1,
+      recurrence: "monthly",
+      recurrenceAnchorAt: dec1,
+    };
+
+    // Signed-in Smart View save
+    mocks.callWebApi.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+    await saveSmartViewBatchEdit(
+      {
+        todo,
+        dirtyFields: ["reminderAt"],
+        changes: { reminderAt: dec18 },
+        baseFields: { reminderAt: dec1 },
+        updateRecurrenceAnchor: false,
+      },
+      {
+        isLoggedIn: true,
+        handleGuestAction: vi.fn(),
+        onSuccess,
+        onError,
+      }
+    );
+
+    expect(mocks.callWebApi).toHaveBeenCalledTimes(1);
+    const [endpoint, init] = mocks.callWebApi.mock.calls[0] as [
+      { path: string; method: string },
+      { body: Record<string, unknown> },
+    ];
+    expect(endpoint.path).toBe("/api/v1/todos/todo-sv-1");
+    expect(endpoint.method).toBe("PUT");
+    expect(init.body).toEqual({
+      reminderAt: dec18,
+      updateRecurrenceAnchor: false,
+      baseFields: { reminderAt: dec1 },
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+
+    // Guest Mode Smart View save
+    const handleGuestAction = vi.fn();
+    await saveSmartViewBatchEdit(
+      {
+        todo,
+        dirtyFields: ["reminderAt"],
+        changes: { reminderAt: dec18 },
+        baseFields: { reminderAt: dec1 },
+        updateRecurrenceAnchor: false,
+      },
+      {
+        isLoggedIn: false,
+        handleGuestAction,
+        onSuccess: vi.fn(),
+        onError: vi.fn(),
+      }
+    );
+
+    expect(handleGuestAction).toHaveBeenCalledWith("updateTodo", {
+      id: "todo-sv-1",
+      listId: "list-sv-1",
+      reminderAt: dec18,
+      updateRecurrenceAnchor: false,
+    });
   });
 });

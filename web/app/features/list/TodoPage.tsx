@@ -41,7 +41,12 @@ import {
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
-import { completeSmartViewTask, toggleSmartViewTimer } from "./smart-view-actions";
+import {
+  completeSmartViewTask,
+  saveSmartViewBatchEdit,
+  toggleSmartViewTimer,
+  type SmartViewBatchSaveInput,
+} from "./smart-view-actions";
 
 import type { loader as listLoader } from "./loader.server";
 import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
@@ -752,42 +757,18 @@ export default function TodoPage({
     });
   };
 
-  const handleSmartViewBatchSave = async (input: {
-    todo: Todo;
-    dirtyFields: string[];
-    changes: Record<string, unknown>;
-    baseFields: Record<string, unknown>;
-    targetListId?: string;
-  }) => {
-    if (input.dirtyFields.length === 0 && !input.targetListId) {
-      return;
-    }
-    if (!isLoggedIn) {
-      handleGuestAction("updateTodo", {
-        id: input.todo.id,
-        listId: input.todo.listId,
-        ...(input.targetListId ? { targetListId: input.targetListId } : {}),
-        ...(input.changes as Record<string, unknown>),
-      });
-      return;
-    }
-    try {
-      const res = await callWebApi(API_ENDPOINTS.todos.update(input.todo.id), {
-        body: {
-          ...input.changes,
-          ...(input.targetListId ? { listId: input.targetListId } : {}),
-          baseFields: input.baseFields,
-        },
-      });
-      if (!res.ok) {
-        showToast("Couldn't save task");
-        return;
-      }
-      setSmartViewRefreshSeq((s) => s + 1);
-      revalidator.revalidate();
-    } catch {
-      showToast("Couldn't save task");
-    }
+  const handleSmartViewBatchSave = async (input: SmartViewBatchSaveInput) => {
+    await saveSmartViewBatchEdit(input, {
+      isLoggedIn,
+      handleGuestAction,
+      onSuccess: () => {
+        setSmartViewRefreshSeq((s) => s + 1);
+        revalidator.revalidate();
+      },
+      onError: (message) => {
+        showToast(message);
+      },
+    });
   };
 
   const handleRescheduleOverdue = async (
@@ -2424,6 +2405,7 @@ export default function TodoPage({
               completed: editingSmartViewTodo.completed,
               priority: (editingSmartViewTodo.priority as Todo["priority"]) ?? "none",
               recurrence: (editingSmartViewTodo.recurrence as Todo["recurrence"]) ?? "none",
+              recurrenceAnchorAt: editingSmartViewTodo.recurrenceAnchorAt ?? undefined,
               reminderAt: editingSmartViewTodo.reminderAt ?? undefined,
               reminderUserId: editingSmartViewTodo.reminderUserId ?? undefined,
               durationMinutes: editingSmartViewTodo.durationMinutes ?? undefined,

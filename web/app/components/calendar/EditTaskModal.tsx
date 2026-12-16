@@ -380,6 +380,22 @@ export function EditTaskModal({
     (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
     !normalizeCustomRecurrence(parsedCustomRecurrenceNum, customRecurrenceUnit);
   const listChanged = !isSubtask && canEdit && targetListId !== todo.listId;
+  const resolvedReminderAt =
+    dateTime === openBaseValues.reminderInputVal
+      ? openBaseValues.reminderAt
+      : openDraftReminder && dateTime === openDraftReminder.inputVal
+        ? openDraftReminder.timestamp
+        : dateTime
+          ? new Date(dateTime).getTime()
+          : null;
+  const showAnchorScope =
+    !isSubtask &&
+    canEdit &&
+    canSetReminders &&
+    openBaseValues.recurrence !== "none" &&
+    recurrence !== "none" &&
+    resolvedReminderAt != null &&
+    resolvedReminderAt !== openBaseValues.reminderAt;
   const isDirty =
     listChanged ||
     text.trim() !== openSaveBaseValues.text.trim() ||
@@ -564,28 +580,11 @@ export function EditTaskModal({
       allowedFields.push("reminderAt", "recurrence");
     }
 
-    const currentReminderAt =
-      dateTime === openBaseValues.reminderInputVal
-        ? openBaseValues.reminderAt
-        : openDraftReminder && dateTime === openDraftReminder.inputVal
-          ? openDraftReminder.timestamp
-          : dateTime
-            ? new Date(dateTime).getTime()
-            : null;
-    const showAnchorScope =
-      !isSubtask &&
-      canEdit &&
-      canSetReminders &&
-      openBaseValues.recurrence !== "none" &&
-      recurrence !== "none" &&
-      currentReminderAt != null &&
-      currentReminderAt !== openBaseValues.reminderAt;
-
     const currentValues: TaskDraftValues = {
       text: text.trim(),
       priority,
       durationMinutes,
-      reminderAt: currentReminderAt,
+      reminderAt: resolvedReminderAt,
       recurrence,
     };
 
@@ -1071,57 +1070,39 @@ export function EditTaskModal({
                 })()}
                 {renderConflictControls("recurrence")}
               </div>
-              {(() => {
-                const resolvedReminderAt =
-                  dateTime === openBaseValues.reminderInputVal
-                    ? openBaseValues.reminderAt
-                    : openDraftReminder && dateTime === openDraftReminder.inputVal
-                      ? openDraftReminder.timestamp
-                      : dateTime
-                        ? new Date(dateTime).getTime()
-                        : null;
-                const showScopeToggle =
-                  canEdit &&
-                  canSetReminders &&
-                  openBaseValues.recurrence !== "none" &&
-                  recurrence !== "none" &&
-                  resolvedReminderAt != null &&
-                  resolvedReminderAt !== openBaseValues.reminderAt;
-                if (!showScopeToggle) return null;
-                return (
-                  <div className="flex flex-col gap-1.5" data-testid="recurrence-anchor-scope">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                      Reschedule Scope
-                    </span>
-                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1">
-                      <button
-                        type="button"
-                        onClick={() => setUpdateRecurrenceAnchor(true)}
-                        aria-pressed={updateRecurrenceAnchor}
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                          updateRecurrenceAnchor
-                            ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
-                            : "text-slate-400 hover:text-slate-200 border border-transparent"
-                        }`}
-                      >
-                        Update recurring schedule
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUpdateRecurrenceAnchor(false)}
-                        aria-pressed={!updateRecurrenceAnchor}
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                          !updateRecurrenceAnchor
-                            ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
-                            : "text-slate-400 hover:text-slate-200 border border-transparent"
-                        }`}
-                      >
-                        This occurrence only
-                      </button>
-                    </div>
+              {showAnchorScope && (
+                <div className="flex flex-col gap-1.5" data-testid="recurrence-anchor-scope">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    Reschedule Scope
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setUpdateRecurrenceAnchor(true)}
+                      aria-pressed={updateRecurrenceAnchor}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        updateRecurrenceAnchor
+                          ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      Update recurring schedule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUpdateRecurrenceAnchor(false)}
+                      aria-pressed={!updateRecurrenceAnchor}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        !updateRecurrenceAnchor
+                          ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      This occurrence only
+                    </button>
                   </div>
-                );
-              })()}
+                </div>
+              )}
             </>
           )}
 

@@ -1,7 +1,8 @@
 import { API_ENDPOINTS, isForgottenTimer } from "@synx/shared";
 import type { SmartViewTask } from "@synx/shared/smart-views";
-import type { CompletionSummary } from "@synx/backend/services/to-do-manager";
+import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { callWebApi } from "~/lib/api-client";
+import type { GuestActionPayload } from "~/guest-context";
 
 export interface ForgottenTimerDetails {
   completionId: string;
@@ -96,5 +97,64 @@ export async function toggleSmartViewTimer(
     callbacks.onSuccess();
   } catch {
     callbacks.onError("Couldn't update timer");
+  }
+}
+
+export interface SmartViewBatchSaveInput {
+  todo: Todo;
+  dirtyFields: string[];
+  changes: Record<string, unknown>;
+  baseFields: Record<string, unknown>;
+  updateRecurrenceAnchor?: boolean;
+  targetListId?: string;
+}
+
+export interface SaveSmartViewBatchEditOptions {
+  isLoggedIn: boolean;
+  handleGuestAction: (intent: string, payload?: GuestActionPayload) => boolean | void;
+  onSuccess: () => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Persists a Smart View task edit from EditTaskModal for either Guest Mode or signed-in Web users.
+ */
+export async function saveSmartViewBatchEdit(
+  input: SmartViewBatchSaveInput,
+  options: SaveSmartViewBatchEditOptions
+): Promise<void> {
+  if (input.dirtyFields.length === 0 && !input.targetListId) {
+    return;
+  }
+  if (!options.isLoggedIn) {
+    options.handleGuestAction("updateTodo", {
+      id: input.todo.id,
+      listId: input.todo.listId,
+      ...(input.targetListId ? { targetListId: input.targetListId } : {}),
+      ...(input.updateRecurrenceAnchor !== undefined
+        ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+        : {}),
+      ...(input.changes as Record<string, unknown>),
+    });
+    return;
+  }
+  try {
+    const res = await callWebApi(API_ENDPOINTS.todos.update(input.todo.id), {
+      body: {
+        ...input.changes,
+        ...(input.updateRecurrenceAnchor !== undefined
+          ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+          : {}),
+        ...(input.targetListId ? { listId: input.targetListId } : {}),
+        baseFields: input.baseFields,
+      },
+    });
+    if (!res.ok) {
+      options.onError("Couldn't save task");
+      return;
+    }
+    options.onSuccess();
+  } catch {
+    options.onError("Couldn't save task");
   }
 }
