@@ -41,6 +41,10 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
 
+    const reminderBtn1 = row1.locator('button[title^="Reminder: "]');
+    await expect(reminderBtn1).toBeVisible();
+    const baseTitle1 = await reminderBtn1.getAttribute("title");
+
     await row1.locator('[data-testid="task-title"]').click();
     dialog = page.getByRole("dialog");
     await dialog.locator("#edit-task-reminder").fill(toDatetimeLocal(shiftedDate));
@@ -57,12 +61,14 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
 
-    // Complete occurrence -> wait for POST completion before reopening modal
-    await Promise.all([
-      page.waitForResponse((res) => res.request().method() === "POST" && res.ok()),
-      row1.locator('button[type="submit"]').first().click(),
-    ]);
-    await expect(row1).toBeVisible();
+    await expect(reminderBtn1).not.toHaveAttribute("title", baseTitle1!);
+    const shiftedTitle1 = await reminderBtn1.getAttribute("title");
+
+    // Complete occurrence -> wait for toast + DOM revalidation before reopening modal
+    await row1.locator('button[type="submit"]').first().click();
+    await expect(page.locator('[data-testid="toast-undo-repeat"]')).toBeVisible();
+    await expect(reminderBtn1).not.toHaveAttribute("title", shiftedTitle1!);
+
     await row1.locator('[data-testid="task-title"]').click();
     dialog = page.getByRole("dialog");
     await expect(dialog.locator("#edit-task-reminder")).toHaveValue(
@@ -83,6 +89,10 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
 
+    const reminderBtn2 = row2.locator('button[title^="Reminder: "]');
+    await expect(reminderBtn2).toBeVisible();
+    const baseTitle2 = await reminderBtn2.getAttribute("title");
+
     await row2.locator('[data-testid="task-title"]').click();
     dialog = page.getByRole("dialog");
     await dialog.locator("#edit-task-reminder").fill(toDatetimeLocal(shiftedDate));
@@ -94,11 +104,13 @@ test.describe("Web recurrence anchor scope (#435)", () => {
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog).not.toBeVisible();
 
-    await Promise.all([
-      page.waitForResponse((res) => res.request().method() === "POST" && res.ok()),
-      row2.locator('button[type="submit"]').first().click(),
-    ]);
-    await expect(row2).toBeVisible();
+    await expect(reminderBtn2).not.toHaveAttribute("title", baseTitle2!);
+    const shiftedTitle2 = await reminderBtn2.getAttribute("title");
+
+    await row2.locator('button[type="submit"]').first().click();
+    await expect(page.locator('[data-testid="toast-undo-repeat"]')).toBeVisible();
+    await expect(reminderBtn2).not.toHaveAttribute("title", shiftedTitle2!);
+
     await row2.locator('[data-testid="task-title"]').click();
     dialog = page.getByRole("dialog");
     await expect(dialog.locator("#edit-task-reminder")).toHaveValue(

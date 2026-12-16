@@ -381,16 +381,30 @@ describe("mobile TaskModal recurrence anchor scope toggle (#435)", () => {
         reminderSent: false,
         recurrenceAnchorAt: dec1,
       },
+      {
+        id: "todo-w2",
+        listId: "list-w1",
+        text: "One-off",
+        completed: false,
+        createdAt: dec1,
+        priority: "none",
+        recurrence: "none",
+        reminderSent: false,
+      },
     ];
 
     const snapshot = buildListWidgetSnapshot(listMeta, todos, { now: dec16 });
-    expect(snapshot.tasks).toHaveLength(1);
+    expect(snapshot.tasks).toHaveLength(2);
     expect(snapshot.tasks[0].recurrenceAnchorAt).toBe(dec1);
+    const nonRecurringWidgetTask = snapshot.tasks.find((t) => t.id === "todo-w2");
+    expect(nonRecurringWidgetTask).toBeDefined();
+    expect("recurrenceAnchorAt" in nonRecurringWidgetTask!).toBe(false);
 
     const { updatedTasks } = applyWidgetTaskCompletion(snapshot.tasks, "todo-w1", dec16, "en-US");
-    expect(updatedTasks).toHaveLength(1);
-    expect(updatedTasks[0].recurrenceAnchorAt).toBe(dec1);
-    const nextDate = new Date(updatedTasks[0].reminderAt!);
+    expect(updatedTasks).toHaveLength(2);
+    const updatedRecurring = updatedTasks.find((t) => t.id === "todo-w1")!;
+    expect(updatedRecurring.recurrenceAnchorAt).toBe(dec1);
+    const nextDate = new Date(updatedRecurring.reminderAt!);
     expect(nextDate.getUTCFullYear()).toBe(2027);
     expect(nextDate.getUTCMonth()).toBe(0);
     expect(nextDate.getUTCDate()).toBe(1);
