@@ -856,4 +856,54 @@ describe("mobile useSmartViews", () => {
     expect(mocks.alert).not.toHaveBeenCalled();
     expect(mocks.showError).toHaveBeenCalledWith("Internal Server Error (500)");
   });
+
+  it("blocks duplicate retry while first retry is in flight and clears the lock once settled", async () => {
+    let resolveFirstRetry!: (value: { data: { ok: boolean } }) => void;
+    const firstRetryPromise = new Promise<{ data: { ok: boolean } }>((resolve) => {
+      resolveFirstRetry = resolve;
+    });
+
+    mocks.apiClient.post
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "open_subtasks", openSubtaskCount: 2 },
+        },
+      })
+      .mockReturnValueOnce(firstRetryPromise)
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "parent-dedupe",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Dedupe retry",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    const completeBtn = buttons.find((b) => b.text === "Yes, complete all")!;
+
+    // Invoke twice while first retry is still pending
+    completeBtn.onPress!();
+    completeBtn.onPress!();
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // Settle the first retry and verify lock clears for subsequent attempts
+    resolveFirstRetry({ data: { ok: true } });
+    await vi.waitFor(() => {
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "all"] });
+    });
+
+    completeBtn.onPress!();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+    });
+  });
 });
