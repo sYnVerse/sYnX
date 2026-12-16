@@ -41,7 +41,7 @@ import {
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
-import { completeSmartViewTask } from "./smart-view-actions";
+import { completeSmartViewTask, toggleSmartViewTimer } from "./smart-view-actions";
 
 import type { loader as listLoader } from "./loader.server";
 import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
@@ -741,22 +741,15 @@ export default function TodoPage({
       }
       return;
     }
-    try {
-      const isRunning = task.startedAt != null;
-      const res = await (isRunning
-        ? callWebApi(API_ENDPOINTS.todos.cancelStart(task.id))
-        : callWebApi(API_ENDPOINTS.todos.start(task.id), {
-            body: { startedAt: nowMs },
-          }));
-      if (!res.ok) {
-        showToast("Couldn't update timer");
-        return;
-      }
-      setSmartViewRefreshSeq((s) => s + 1);
-      revalidator.revalidate();
-    } catch {
-      showToast("Couldn't update timer");
-    }
+    await toggleSmartViewTimer(task, nowMs, {
+      onSuccess: () => {
+        setSmartViewRefreshSeq((s) => s + 1);
+        revalidator.revalidate();
+      },
+      onError: (message) => {
+        showToast(message);
+      },
+    });
   };
 
   const handleSmartViewBatchSave = async (input: {

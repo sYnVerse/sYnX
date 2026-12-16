@@ -64,3 +64,37 @@ export async function completeSmartViewTask(
     callbacks.onError("Couldn't update task");
   }
 }
+
+export interface ToggleSmartViewTimerCallbacks {
+  onSuccess: () => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Start or stop the timer of a Smart View task for a signed-in Web user.
+ */
+export async function toggleSmartViewTimer(
+  task: SmartViewTask,
+  nowMs: number,
+  callbacks: ToggleSmartViewTimerCallbacks
+): Promise<void> {
+  if (task.canEdit === false) return;
+
+  try {
+    const isRunning = task.startedAt != null;
+    const res = await (isRunning
+      ? callWebApi(API_ENDPOINTS.todos.cancelStart(task.id))
+      : callWebApi(API_ENDPOINTS.todos.start(task.id), {
+          body: { startedAt: nowMs },
+        }));
+
+    if (!res.ok) {
+      callbacks.onError("Couldn't update timer");
+      return;
+    }
+
+    callbacks.onSuccess();
+  } catch {
+    callbacks.onError("Couldn't update timer");
+  }
+}
