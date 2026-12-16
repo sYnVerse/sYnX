@@ -10,7 +10,7 @@ import {
   X_SYNX_DEVICE_ID_HEADER,
   type OverdueRescheduleTarget,
 } from "../shared";
-import { callMobileApi } from "./callMobileApi";
+import { dispatchMobileApi } from "./dispatchMobileApi";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   MOBILE_ACCESS_TOKEN_KEY,
@@ -802,7 +802,8 @@ export async function registerMobileSession(
     }
 
     const existingSessionId = await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
-    const res = await callMobileApi<{ sessionId?: string }>(
+    const res = await dispatchMobileApi<{ sessionId?: string }>(
+      apiClient,
       API_ENDPOINTS.sessions.create(),
       existingSessionId ? { sessionId: existingSessionId } : {},
       {
@@ -876,7 +877,8 @@ export async function revokeMobileSession(overrides?: {
       overrides && "sessionId" in overrides
         ? overrides.sessionId
         : await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
-    await callMobileApi(
+    await dispatchMobileApi(
+      apiClient,
       API_ENDPOINTS.sessions.revoke(),
       sessionId ? { sessionId } : {},
       {
@@ -905,7 +907,8 @@ export interface RescheduleOverdueResponse {
 export async function rescheduleOverdue(
   payload: RescheduleOverduePayload
 ): Promise<RescheduleOverdueResponse> {
-  const res = await callMobileApi<RescheduleOverdueResponse>(
+  const res = await dispatchMobileApi<RescheduleOverdueResponse>(
+    apiClient,
     API_ENDPOINTS.todos.rescheduleOverdue(),
     payload
   );
