@@ -362,6 +362,7 @@ import {
   SLOW_MUTATION_THRESHOLD_MS,
   useSetTodoCompleted,
 } from "../mobile/src/hooks/useSetTodoCompleted";
+import { getCurrentAppAlert, resetAppAlertsForTest } from "../mobile/src/utils/appAlert";
 import { useStartTodo } from "../mobile/src/hooks/useStartTodo";
 import { useTaskMutations } from "../mobile/src/hooks/useTaskMutations";
 import { UPDATED_ON_ANOTHER_DEVICE_MESSAGE, type TodoItem } from "../shared";
@@ -954,15 +955,15 @@ describe("mobile optimistic update safeguards (#170)", () => {
       },
     };
     mocks.apiClient.post.mockRejectedValueOnce(openSubtasksErr);
-    const alertSpy = vi.spyOn(mocks.reactNative.Alert, "alert");
+    resetAppAlertsForTest();
 
     const completedHook = mountCompletedHook();
     completedHook().setCompleted(staleParent, true);
     await flushAsync();
 
-    expect(alertSpy).toHaveBeenCalledTimes(1);
-    const [title, message] = alertSpy.mock.calls[0];
-    expect(title).toBe("Complete subtasks too?");
-    expect(message).toContain("3 incomplete subtasks, including 2 waiting for delete approval");
+    const alert = getCurrentAppAlert();
+    expect(alert).not.toBeNull();
+    expect(alert?.title).toBe("Complete subtasks too?");
+    expect(alert?.message).toContain("3 incomplete subtasks, including 2 waiting for delete approval");
   });
 });

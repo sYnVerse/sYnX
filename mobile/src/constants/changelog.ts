@@ -10,6 +10,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "IMPR",
+        text: "Replaced system alert popups with themed in-app dialogs that match the rest of the app.",
+      },
+      {
         type: "FIX",
         text: "Checking off a task with open subtasks from Smart Views now asks whether to complete them or keep them open as top-level tasks instead of showing an error.",
       },

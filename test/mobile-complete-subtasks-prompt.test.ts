@@ -87,6 +87,11 @@ const mocks = vi.hoisted(() => {
 vi.mock("react", () => mocks.reactMod);
 vi.mock("../node_modules/react", () => mocks.reactMod);
 vi.mock("../node_modules/react/index.js", () => mocks.reactMod);
+vi.mock("../mobile/src/utils/appAlert", () => ({
+  showAppAlert: (title: string, message?: string, buttons?: any[], options?: any) => {
+    mocks.alertCalls.push({ title, message, buttons, options });
+  },
+}));
 vi.mock("@tanstack/react-query", async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
     "../node_modules/@tanstack/react-query/build/modern/index.js"

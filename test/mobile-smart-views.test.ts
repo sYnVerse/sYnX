@@ -154,6 +154,9 @@ vi.mock("../mobile/src/utils/feedback", () => ({
 vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
   promptForgottenTimerAdjustment: mocks.promptForgottenTimerAdjustment,
 }));
+vi.mock("../mobile/src/utils/appAlert", () => ({
+  showAppAlert: mocks.alert,
+}));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncAllWidgets: mocks.syncAllWidgets,
 }));
