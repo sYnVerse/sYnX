@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { RouterContextProvider } from "react-router";
+import { handleApiRequest } from "../backend/api/router";
+import { cloudflareContext } from "../backend/services/context.server";
 import {
   classifySmartViewTask,
   computeRescheduledReminderAt,
@@ -279,5 +282,46 @@ describe("Overdue triage helpers (#397)", () => {
     expect(
       isReminderTimePassedToday({ completed: false, reminderAt: null }, now, zone, bounds)
     ).toBe(false);
+  });
+});
+
+describe("Smart Views completion router boundary", () => {
+  function createRouterContext(): RouterContextProvider {
+    const provider = new RouterContextProvider();
+    provider.set(cloudflareContext, {
+      env: { DB: {} } as unknown as Env,
+      ctx: {
+        waitUntil: () => {},
+        passThroughOnException: () => {},
+      } as unknown as ExecutionContext,
+    });
+    return provider;
+  }
+
+  it("matches POST /api/v1/todos/:id/completed (not 405) and rejects PUT with 405", async () => {
+    const postRes = await handleApiRequest(
+      new Request("https://synx.christran.io/api/v1/todos/task-123/completed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ completed: true, source: "web" }),
+      }),
+      createRouterContext()
+    );
+    expect(postRes).not.toBeNull();
+    expect(postRes!.status).not.toBe(405);
+    expect(postRes!.status).not.toBe(404);
+    expect(postRes!.status).toBe(401);
+
+    const putRes = await handleApiRequest(
+      new Request("https://synx.christran.io/api/v1/todos/task-123/completed", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ completed: true, source: "web" }),
+      }),
+      createRouterContext()
+    );
+    expect(putRes).not.toBeNull();
+    expect(putRes!.status).toBe(405);
+    expect(await putRes!.json()).toEqual({ error: "Method not allowed" });
   });
 });

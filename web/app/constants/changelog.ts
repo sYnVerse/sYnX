@@ -4,13 +4,24 @@ export const WEB_VERSION = "v7.3.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
-    version: "v7.3.0",
+    version: WEB_VERSION,
     date: "2026-12-19",
     title: "What's new?",
     changes: [
       {
         type: "IMPR",
         text: "Upcoming Web v7.3.0 release.",
+      },
+    ],
+  },
+  {
+    version: "v7.2.1",
+    date: "2026-12-15",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Fixed an issue where checking off tasks from Smart Views (Today, Overdue, Upcoming) failed to save.",
       },
     ],
   },

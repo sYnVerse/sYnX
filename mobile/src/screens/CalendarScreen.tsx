@@ -13,8 +13,8 @@ import { Calendar, DateData } from "react-native-calendars";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from "lucide-react-native";
-import { apiClient } from "../api/client";
-import { TodoItem, TodoList, type PriorityLevel } from "../shared";
+import { callMobileApi } from "../api/callMobileApi";
+import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from "../shared";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useTimeStats } from "../hooks/useTimeStats";
@@ -58,7 +58,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { data: listMeta } = useQuery({
     queryKey: ["list_meta", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/lists/${listId}`);
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
       return res.data.list as TodoList;
     },
     enabled: !!listId,
@@ -77,7 +77,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { data: todos, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["todos", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/todos?listId=${listId}`);
+      const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId!));
       return res.data.todos as TodoItem[];
     },
     enabled: !!listId && !!listMeta,

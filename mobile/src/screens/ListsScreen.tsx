@@ -56,7 +56,7 @@ import { loadRecoveredDraftCountsByList } from "../services/recoveredDraftStorag
 import { syncPinnedList } from "../services/widgetSync";
 import { useListMutations } from "../hooks/useListMutations";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   TodoList,
   TodoItem,
@@ -72,6 +72,7 @@ import {
   type RecurrencePattern,
   type SmartViewKind,
   type SmartViewTask,
+  API_ENDPOINTS,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -202,7 +203,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],
     queryFn: async () => {
-      const res = await apiClient.get("/api/v1/lists?scope=all");
+      const res = await callMobileApi<{ lists: TodoList[] }>(API_ENDPOINTS.lists.listAll());
       return res.data.lists as TodoList[];
     },
   });
@@ -210,7 +211,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const { data: archivedListsData = [], refetch: refetchArchivedLists } = useQuery({
     queryKey: ["lists", "archived"],
     queryFn: async () => {
-      const res = await apiClient.get("/api/v1/lists?scope=all&archived=only");
+      const res = await callMobileApi<{ lists: TodoList[] }>(
+        API_ENDPOINTS.lists.listAll({ archivedOnly: true })
+      );
       return res.data.lists as TodoList[];
     },
   });
@@ -274,7 +277,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     queryKey: ["active_list_todos_preview", activeListId],
     queryFn: async () => {
       if (!activeListId) return [];
-      const res = await apiClient.get(`/api/v1/todos?listId=${activeListId}`);
+      const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(activeListId!));
       return res.data.todos as TodoItem[];
     },
     enabled: !!activeListId,
@@ -386,7 +389,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   const createListMutation = useMutation({
     mutationFn: async ({ name, category }: { name: string; category?: string | null }) => {
-      const res = await apiClient.post("/api/v1/lists", { name, category });
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.create(), {
+        name,
+        category,
+      });
       return res.data.list as TodoList;
     },
     onMutate: () => {
@@ -546,7 +552,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     try {
       const params = new URLSearchParams({ limit: "50" });
       if (before != null) params.set("before", String(before));
-      const res = await apiClient.get(`/api/v1/lists/${listId}/activity?${params.toString()}`);
+      const res = await callMobileApi<{ entries?: ListActivityEntry[] }>(
+        API_ENDPOINTS.lists.activity(listId, params)
+      );
       let rawEntries = res.data.entries;
       if (!rawEntries) rawEntries = [];
       const entries = rawEntries as ListActivityEntry[];
@@ -804,6 +812,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                           : theme.textPrimary,
                     },
                   ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
                 >
                   {label}
                 </Text>
@@ -829,6 +839,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             style={[
               styles.smartViewPill,
               {
+                justifyContent: "flex-start",
                 backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
                 borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
               },
@@ -1632,6 +1643,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   completedSuggestionsTitle: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: typography.xs,
     fontWeight: "700",
     textTransform: "uppercase",
@@ -1854,26 +1867,32 @@ const styles = StyleSheet.create({
   },
   smartViewsStrip: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginHorizontal: spacing.md,
     marginBottom: spacing.xs,
   },
   smartViewPill: {
-    flex: 1,
+    flexBasis: "47%",
+    flexGrow: 1,
+    minWidth: 0,
     minHeight: MIN_TOUCH_TARGET,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
   },
   smartViewPillLabel: {
+    flexShrink: 1,
     fontSize: typography.xs,
     fontWeight: "700",
   },
   smartViewPillCount: {
+    flexShrink: 0,
     fontSize: typography.xs,
     fontWeight: "800",
   },

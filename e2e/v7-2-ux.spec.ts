@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { addTask, suppressWhatsNew, waitForHydration } from "./helpers";
+import { addTask, createTestUser, signInAs, suppressWhatsNew, waitForHydration } from "./helpers";
 
 test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
   test.beforeEach(async ({ page }) => {
@@ -83,5 +83,61 @@ test.describe("v7.2.0 Guest Mode UX (#393–#398)", () => {
     await expect(page.getByTestId("sticky-timer-complete")).toBeVisible();
     await page.getByTestId("sticky-timer-stop").click();
     await expect(stickyBar).not.toBeVisible();
+  });
+});
+
+test.describe("v7.2.1 Signed-in Smart View Completion (#437)", () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressWhatsNew(page);
+  });
+
+  test("completes a task from the Today Smart View via POST /api/v1/todos/:id/completed without 405", async ({
+    page,
+  }) => {
+    const apiErrors: Array<{ method: string; url: string; status: number }> = [];
+    page.on("response", (res) => {
+      if (res.url().includes("/api/v1/") && res.status() >= 400) {
+        apiErrors.push({
+          method: res.request().method(),
+          url: res.url(),
+          status: res.status(),
+        });
+      }
+    });
+
+    const user = createTestUser("smart_view_complete");
+    await signInAs(page, user);
+
+    await addTask(page, "Smart View Complete Task");
+    const taskItem = page.locator("li", { hasText: "Smart View Complete Task" });
+    await expect(taskItem).toBeVisible();
+
+    await taskItem.getByTestId("task-title").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "Edit Task Details" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Remind in 15 minutes" }).click();
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(taskItem.getByTestId("task-badge-reminder")).toBeVisible();
+
+    await page.getByTestId("sidebar-smart-view-today").click();
+    const todayPanel = page.getByTestId("smart-view-panel-today");
+    await expect(todayPanel).toBeVisible();
+    await expect(todayPanel.getByText("Smart View Complete Task")).toBeVisible();
+
+    const completeResponsePromise = page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" &&
+        /\/api\/v1\/todos\/[^/]+\/completed$/.test(new URL(res.url()).pathname)
+    );
+    await todayPanel
+      .getByRole("button", { name: 'Mark "Smart View Complete Task" complete' })
+      .click();
+    const completeResponse = await completeResponsePromise;
+    expect(completeResponse.status()).toBe(200);
+
+    await expect(todayPanel.getByText("Smart View Complete Task")).not.toBeVisible();
+    await expect(page.getByText("Couldn't update task")).not.toBeVisible();
+    expect(apiErrors).toEqual([]);
   });
 });

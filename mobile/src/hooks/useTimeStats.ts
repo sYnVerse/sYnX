@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
+  API_ENDPOINTS,
   getLocalTimeZone,
   type TimeStatsRangeKey,
   type TimeStatsResponse,
@@ -28,8 +29,9 @@ export function useTimeStats({
       if (listId) {
         params.listId = listId;
       }
-      const response = await apiClient.get<TimeStatsResponse & { success?: boolean }>(
-        "/api/v1/stats/time",
+      const response = await callMobileApi<TimeStatsResponse & { success?: boolean }>(
+        API_ENDPOINTS.stats.time(),
+        undefined,
         { params }
       );
       return response.data;

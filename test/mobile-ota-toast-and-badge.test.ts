@@ -786,7 +786,7 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
       expect(apiClientSource).toContain(`config.headers["${header}"]`);
     }
     // Registration goes through the shared apiClient, so those headers are attached to it.
-    expect(notificationsSource).toContain('"/api/v1/devices"');
+    expect(notificationsSource).toContain("API_ENDPOINTS.devices.register()");
   });
 
   it("wires onListRemoved in BottomTabNavigator to purge list queries, switch active list, and show 4404 vs 4403 toast", async () => {

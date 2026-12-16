@@ -3,8 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
+  API_ENDPOINTS,
   UPDATED_ON_ANOTHER_DEVICE_MESSAGE,
   applyStartTodoLocal,
   isRecurring,
@@ -73,17 +74,21 @@ export function useStartTodo(listId: string | undefined) {
         if (vars.expectedReminderAt !== undefined) {
           baseFields.reminderAt = vars.expectedReminderAt;
         }
-        const res = await apiClient.post(`/api/v1/todos/${vars.id}/start`, {
-          startedAt: vars.startedAt,
-          ...(Object.keys(baseFields).length > 0 ? { baseFields } : {}),
-          ...(vars.expectedReminderAt !== undefined
-            ? { expectedReminderAt: vars.expectedReminderAt }
-            : {}),
-        });
-        return res.data as StartTodoResult;
+        const res = await callMobileApi<StartTodoResult>(
+          API_ENDPOINTS.todos.start(vars.id),
+          {
+            startedAt: vars.startedAt,
+            ...(Object.keys(baseFields).length > 0 ? { baseFields } : {}),
+            ...(vars.expectedReminderAt !== undefined
+              ? { expectedReminderAt: vars.expectedReminderAt }
+              : {}),
+          }
+        );
+        return res.data;
       }
-      const res = await apiClient.delete(
-        `/api/v1/todos/${vars.id}/start`,
+      const res = await callMobileApi<StartTodoResult>(
+        API_ENDPOINTS.todos.cancelStart(vars.id),
+        undefined,
         vars.baseStartedAt !== undefined
           ? {
               params: {
@@ -92,7 +97,7 @@ export function useStartTodo(listId: string | undefined) {
             }
           : undefined
       );
-      return res.data as StartTodoResult;
+      return res.data;
     },
     onMutate: async (vars) => {
       const seq = (seqByIdRef.current.get(vars.id) ?? 0) + 1;

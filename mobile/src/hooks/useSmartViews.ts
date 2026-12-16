@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiClient, getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
+import { getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import {
+  API_ENDPOINTS,
   getLocalTimeZone,
   getSmartViewCounts,
   groupSmartViewTasks,
@@ -53,8 +55,8 @@ export function useSmartViews(options?: {
   } = useQuery<SmartViewTask[]>({
     queryKey: ["todos", "all"],
     queryFn: async () => {
-      const res = await apiClient.get("/api/v1/todos?scope=all");
-      return (res.data.todos ?? []) as SmartViewTask[];
+      const res = await callMobileApi<{ todos?: SmartViewTask[] }>(API_ENDPOINTS.todos.listAll());
+      return res.data.todos ?? [];
     },
     enabled: Boolean(user?.userId),
   });
@@ -134,13 +136,16 @@ export function useSmartViews(options?: {
     async (task: SmartViewTask) => {
       if (task.canEdit === false) return;
       try {
-        const res = await apiClient.put(`/api/v1/todos/${task.id}/completed`, {
-          completed: !task.completed,
-          ...(task.recurrence && task.recurrence !== "none"
-            ? { expectedReminderAt: task.reminderAt ?? null }
-            : {}),
-          source: "app",
-        });
+        const res = await callMobileApi<{ completion?: { id?: string; durationSeconds?: number | null } }>(
+          API_ENDPOINTS.todos.setCompleted(task.id),
+          {
+            completed: !task.completed,
+            ...(task.recurrence && task.recurrence !== "none"
+              ? { expectedReminderAt: task.reminderAt ?? null }
+              : {}),
+            source: "app",
+          }
+        );
         const completion = res.data?.completion as
           | { id?: string; durationSeconds?: number | null }
           | undefined;
@@ -172,9 +177,9 @@ export function useSmartViews(options?: {
       if (task.canEdit === false) return;
       try {
         if (task.startedAt != null) {
-          await apiClient.delete(`/api/v1/todos/${task.id}/start`);
+          await callMobileApi(API_ENDPOINTS.todos.cancelStart(task.id));
         } else {
-          await apiClient.post(`/api/v1/todos/${task.id}/start`, {
+          await callMobileApi(API_ENDPOINTS.todos.start(task.id), {
             startedAt: Date.now(),
           });
         }
@@ -189,7 +194,7 @@ export function useSmartViews(options?: {
   const saveEditedTask = useCallback(
     async (task: SmartViewTask, payload: Record<string, unknown>) => {
       try {
-        await apiClient.put(`/api/v1/todos/${task.id}`, payload);
+        await callMobileApi(API_ENDPOINTS.todos.update(task.id), payload);
         const targetListId =
           typeof payload.listId === "string" && payload.listId !== task.listId
             ? payload.listId

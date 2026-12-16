@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  API_ENDPOINTS,
   formatDurationCompact,
   formatShortDate,
   type TimeStatsRangeKey,
   type TimeStatsResponse,
 } from "@synx/shared";
+import { callWebApi } from "~/lib/api-client";
 
 interface TimeInsightsListOption {
   id: string;
@@ -55,7 +57,7 @@ export function TimeInsightsPanel({
     if (tz) params.set("tz", tz);
     if (selectedListId) params.set("listId", selectedListId);
 
-    fetch(`/api/v1/stats/time?${params.toString()}`, {
+    callWebApi(API_ENDPOINTS.stats.time(params), {
       signal: controller.signal,
     })
       .then(async (res) => {

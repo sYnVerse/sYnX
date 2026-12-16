@@ -1,7 +1,8 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
+  API_ENDPOINTS,
   SAVE_FAILED_TOAST,
   applyOptimisticReorder,
   isNotFoundErrorPayload,
@@ -239,7 +240,7 @@ export function useSubtaskMutations(
   >({
     mutationFn: async ({ text, durationMinutes }: AddSubtaskVars) => {
       if (!task || isTempTodoId(task.id)) return undefined;
-      const res = await apiClient.post("/api/v1/todos", {
+      const res = await callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.create(), {
         text,
         listId: task.listId,
         parentId: task.id,
@@ -317,7 +318,9 @@ export function useSubtaskMutations(
       if (isTempTodoId(id)) {
         return { id, pendingApproval: false, skipped: true };
       }
-      const res = await apiClient.delete(`/api/v1/todos/${id}`);
+      const res = await callMobileApi<{ pendingApproval?: boolean; message?: string }>(
+        API_ENDPOINTS.todos.delete(id)
+      );
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
@@ -427,7 +430,7 @@ export function useSubtaskMutations(
       if (text !== undefined) payload.text = text;
       if (durationMinutes !== undefined) payload.durationMinutes = durationMinutes;
       if (baseFields !== undefined) payload.baseFields = baseFields;
-      const res = await apiClient.put(`/api/v1/todos/${id}`, payload);
+      const res = await callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(id), payload);
       return res.data?.todo as TodoItem | undefined;
     },
     onMutate: async ({ id, text, durationMinutes }) => {
@@ -595,7 +598,7 @@ export function useSubtaskMutations(
   >({
     mutationFn: async ({ orderedIds }: ReorderSubtasksVars) => {
       if (!task || orderedIds.some(isTempTodoId)) return undefined;
-      const res = await apiClient.post("/api/v1/todos/reorder", {
+      const res = await callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.reorder(), {
         listId: task.listId,
         parentId: task.id,
         orderedIds,

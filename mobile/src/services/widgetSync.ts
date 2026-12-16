@@ -39,8 +39,10 @@ import {
   type WidgetTaskItem,
   type TodoItem,
   type TodoList,
+  API_ENDPOINTS,
 } from '../shared';
-import { apiClient, getActiveAccountId, secureSessionStore } from '../api/client';
+import { callMobileApi } from '../api/callMobileApi';
+import { getActiveAccountId, secureSessionStore } from '../api/client';
 import { reconcileOutboxOutcomes, replayOutboxOp } from './offlineOutbox';
 import {
   getTaskSortPreferences,
@@ -375,7 +377,7 @@ async function resolveListMetaWithStatus(
   if (!token) return { status: 'error' };
 
   try {
-    const res = await apiClient.get(`/api/v1/lists/${listId}`);
+    const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId));
     const list = res.data?.list as TodoList | undefined;
     if (list) {
       queryClient?.setQueryData(['list_meta', listId], list);
@@ -425,7 +427,7 @@ export async function resolveListTodos(
   if (!token) return [];
 
   try {
-    const res = await apiClient.get(`/api/v1/todos?listId=${listId}`);
+    const res = await callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.list(listId));
     const todos = (res.data?.todos || []) as TodoItem[];
     queryClient?.setQueryData(['todos', listId], todos);
     return todos;
@@ -473,7 +475,7 @@ export async function syncActiveList(
         const token = await secureSessionStore.getAccessToken();
         if (token) {
           try {
-            const res = await apiClient.get('/api/v1/lists');
+            const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
             const activeLists = (res.data?.lists || []) as TodoList[];
             fallbackList = activeLists.find((l) => !l.isArchived && l.id !== excludedId);
           } catch {
@@ -621,7 +623,7 @@ export async function syncAgendaWidget(
 
     if (!lists) {
       try {
-        const res = await apiClient.get('/api/v1/lists');
+        const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
         lists = (res.data?.lists || []) as TodoList[];
       } catch (err: any) {
         console.warn('[widgetSync] Failed to fetch lists for agenda widget:', err?.message);

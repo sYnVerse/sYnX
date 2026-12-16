@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
+  API_ENDPOINTS,
   ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY,
   clearArchivePromptDismissed,
   markArchivePromptDismissed,
@@ -79,7 +80,9 @@ export async function setArchiveSuggestionsEnabledLocal(enabled: boolean): Promi
 export async function syncArchiveSuggestionsFromServer(): Promise<boolean> {
   await loadArchivePreferences();
   try {
-    const res = await apiClient.get("/api/v1/settings");
+    const res = await callMobileApi<{ settings?: { archiveSuggestionsEnabled?: boolean } }>(
+      API_ENDPOINTS.settings.get()
+    );
     const serverVal = res.data?.settings?.archiveSuggestionsEnabled;
     if (typeof serverVal === "boolean") {
       await setArchiveSuggestionsEnabledLocal(serverVal);
@@ -100,7 +103,7 @@ export async function updateArchiveSuggestionsPreference(enabled: boolean): Prom
   const previous = suggestionsEnabled;
   await setArchiveSuggestionsEnabledLocal(enabled);
   try {
-    await apiClient.put("/api/v1/settings", { archiveSuggestionsEnabled: enabled });
+    await callMobileApi(API_ENDPOINTS.settings.update(), { archiveSuggestionsEnabled: enabled });
   } catch (e) {
     await setArchiveSuggestionsEnabledLocal(previous);
     throw e;

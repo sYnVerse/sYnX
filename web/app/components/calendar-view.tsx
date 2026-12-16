@@ -4,6 +4,7 @@ import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manag
 import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
+  API_ENDPOINTS,
   applySetCompletedLocal,
   applyStartTodoLocal,
   formatElapsedTimerLabel,
@@ -20,6 +21,7 @@ import {
 import { priorityConfig } from "~/features/list/format";
 import { QuickAddTaskModal } from "./calendar/QuickAddTaskModal";
 import { EditTaskModal } from "./calendar/EditTaskModal";
+import { callWebApi } from "~/lib/api-client";
 
 
 
@@ -102,7 +104,7 @@ export function CalendarView({
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const params = new URLSearchParams({ range: "7d" });
     if (tz) params.set("tz", tz);
-    fetch(`/api/v1/stats/time?${params.toString()}`, { signal: controller.signal })
+    callWebApi(API_ENDPOINTS.stats.time(params), { signal: controller.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
       .then((data) => {
         if (cancelled || !data?.dailySeries?.length) return;

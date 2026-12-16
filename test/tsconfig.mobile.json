@@ -9,6 +9,7 @@
   "include": [
     "helpers/jsxTree.ts",
     "mobile-calendar-sync.test.ts",
+    "mobile-api-client.test.ts",
     "mobile-app-lock.test.ts",
     "mobile-clipboard.test.ts",
     "mobile-account-switch-atomic.test.ts",

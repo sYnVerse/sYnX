@@ -59,6 +59,10 @@ The web end-to-end suite lives in `e2e/` and runs with `npm run test:e2e` agains
 - If a check fails because package versions don't match the Expo SDK, fix it with `cd mobile && npx expo install --fix` (updates `package.json` and the lockfile together), then run the doctor again until all checks pass. Don't hand-edit versions or silence checks; report anything it can't fix.
 - In GitHub Actions, a failed `expo-doctor` run is a warning, not a required gate, so Expo package patch-version drift does not block a merge. Do not bump Expo or React Native versions just to clear that warning unless asked.
 
+## Mobile UI
+
+- Never place 4+ text/count pills in a single non-wrapping `flexDirection: "row"` inside mobile or two-pane sidebar containers (`ListsScreen`, etc.) — use a 2-column `flexWrap: "wrap"` grid or horizontal `ScrollView` with `numberOfLines={1}` so labels remain legible on narrow phones (~360dp) and unfolded foldable sidebars (~300dp).
+
 ## Database schema (D1 migrations)
 
 The D1 schema lives in `backend/migrations/` (numbered SQL files applied by Wrangler and recorded in the `d1_migrations` table). `backend/migrations/0000_baseline.sql` mirrors production as of Oct 27, 2026; later files build on it.
