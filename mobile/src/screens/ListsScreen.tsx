@@ -790,6 +790,42 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
       {searchQuery.trim().length === 0 ? (
         <View style={styles.smartViewsStrip} testID="lists-smart-views-strip">
+          <TouchableOpacity
+            testID="smart-view-pill-insights"
+            style={[
+              styles.smartViewPill,
+              styles.smartViewPillFullWidth,
+              {
+                backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
+                borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
+              },
+            ]}
+            onPress={() => {
+              triggerImpactHaptic();
+              if (!activeTimeInsights) {
+                setSmartView(null);
+              }
+              setTimeInsights(!activeTimeInsights);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Time Insights"
+            accessibilityState={{ selected: activeTimeInsights }}
+          >
+            <BarChart3
+              size={14}
+              color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.smartViewPillLabel,
+                { color: activeTimeInsights ? "#FFFFFF" : theme.textPrimary },
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+            >
+              Insights
+            </Text>
+          </TouchableOpacity>
           {(
             [
               { kind: "today", label: "Today" },
@@ -861,42 +897,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               </TouchableOpacity>
             );
           })}
-          <TouchableOpacity
-            testID="smart-view-pill-insights"
-            style={[
-              styles.smartViewPill,
-              {
-                justifyContent: "flex-start",
-                backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
-                borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
-              },
-            ]}
-            onPress={() => {
-              triggerImpactHaptic();
-              if (!activeTimeInsights) {
-                setSmartView(null);
-              }
-              setTimeInsights(!activeTimeInsights);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Time Insights"
-            accessibilityState={{ selected: activeTimeInsights }}
-          >
-            <BarChart3
-              size={14}
-              color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
-            />
-            <Text
-              style={[
-                styles.smartViewPillLabel,
-                { color: activeTimeInsights ? "#FFFFFF" : theme.textPrimary },
-              ]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.25}
-            >
-              Insights
-            </Text>
-          </TouchableOpacity>
         </View>
       ) : null}
 
@@ -1912,6 +1912,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  smartViewPillFullWidth: {
+    flexBasis: "100%",
+    justifyContent: "center",
   },
   smartViewPillLabel: {
     flexShrink: 1,

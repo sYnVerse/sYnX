@@ -118,11 +118,13 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Archived \\(1\\).*"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn: "Archived \\(1\\).*"
 - scrollUntilVisible:
     element: "Actions for Maestro Smoke List v2"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn: "Actions for Maestro Smoke List v2"
 - extendedWaitUntil:
