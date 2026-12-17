@@ -1448,4 +1448,39 @@ describe("mobile SmartViewPane Phase 6 (#446, #295, Selection Mode)", () => {
       totalCount: 2,
     });
   });
+
+  it("counts cached fallback tasks with isOwner: true and undefined canDeleteDirectly as directCount", () => {
+    const fallbackOwnedTask: SmartViewTask = {
+      id: "fb-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Cached owned task",
+      completed: false,
+      canEdit: true,
+      isOwner: true,
+      canDeleteDirectly: undefined,
+    };
+    const fallbackSharedTask: SmartViewTask = {
+      id: "fb-2",
+      listId: "l-2",
+      listName: "Shared",
+      text: "Cached shared task",
+      completed: false,
+      canEdit: true,
+      isOwner: false,
+      canDeleteDirectly: undefined,
+    };
+
+    const summary = summarizeSmartViewBulkDeleteTargets([
+      fallbackOwnedTask,
+      fallbackSharedTask,
+    ]);
+
+    expect(summary).toEqual({
+      directCount: 1,
+      requestCount: 1,
+      subtaskCount: 0,
+      totalCount: 2,
+    });
+  });
 });

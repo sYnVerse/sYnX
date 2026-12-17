@@ -115,6 +115,7 @@ export function useSmartViews(options?: {
           canEdit:
             list.ownerId === user?.userId ||
             list.shareMode === "public_edit",
+          isOwner: list.ownerId === user?.userId,
         });
       }
     }
@@ -351,23 +352,25 @@ export function useSmartViews(options?: {
               : prev
         );
 
-        void import("../services/notifications")
-          .then(({ scheduleLocalNotification }) =>
-            scheduleLocalNotification(
-              reminderNotificationIdentifier(task.id),
-              task.listName || "Reminder",
-              task.text,
-              reminderAt,
-              {
-                todoId: task.id,
-                listId: task.listId,
-                accountUserId: user?.userId,
-                recurrence: task.recurrence,
-                expectedReminderAt: reminderAt,
-              }
+        if (reminderAt > Date.now()) {
+          void import("../services/notifications")
+            .then(({ scheduleLocalNotification }) =>
+              scheduleLocalNotification(
+                reminderNotificationIdentifier(task.id),
+                task.listName || "Reminder",
+                task.text,
+                reminderAt,
+                {
+                  todoId: task.id,
+                  listId: task.listId,
+                  accountUserId: user?.userId,
+                  recurrence: task.recurrence,
+                  expectedReminderAt: reminderAt,
+                }
+              )
             )
-          )
-          .catch(() => {});
+            .catch(() => {});
+        }
 
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["todos", task.listId] }),

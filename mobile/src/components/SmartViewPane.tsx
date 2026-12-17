@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -257,7 +257,10 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
     deselectAll,
   } = useTaskSelection(selectableVisibleIds);
 
+  const prevKindRef = useRef(kind);
   useEffect(() => {
+    if (prevKindRef.current === kind) return;
+    prevKindRef.current = kind;
     exitSelectionMode();
     void pendingDeleteController.flush();
     dismissToast("bulk-delete-undo");
@@ -673,10 +676,11 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           }
 
           if (
-            result.failedError ||
-            result.requestedIds.length > 0 ||
-            result.alreadyRequestedIds.length > 0 ||
-            result.skipped.length > 0
+            (result.failedError ||
+              result.requestedIds.length > 0 ||
+              result.alreadyRequestedIds.length > 0 ||
+              result.skipped.length > 0) &&
+            !pendingDeleteController.hasPending()
           ) {
             showBatchOutcomeToast(result);
           }
@@ -1129,62 +1133,6 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     </View>
                   </TouchableOpacity>
 
-                  {!isSelectionMode &&
-                  kind === "unscheduled" &&
-                  canEdit &&
-                  onQuickSchedule ? (
-                    <View style={styles.quickScheduleGroup}>
-                      <TouchableOpacity
-                        testID={`smart-view-quick-today-${task.id}`}
-                        disabled={isQuickScheduling}
-                        onPress={() => void onQuickSchedule(task, "today")}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Schedule ${task.text} for Today`}
-                        style={[
-                          styles.quickScheduleBtn,
-                          {
-                            backgroundColor: theme.accentLight,
-                            borderColor: theme.accent,
-                            opacity: isQuickScheduling ? 0.55 : 1,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.quickScheduleText,
-                            { color: theme.accent },
-                          ]}
-                        >
-                          Today
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        testID={`smart-view-quick-tomorrow-${task.id}`}
-                        disabled={isQuickScheduling}
-                        onPress={() => void onQuickSchedule(task, "tomorrow")}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Schedule ${task.text} for Tomorrow`}
-                        style={[
-                          styles.quickScheduleBtn,
-                          {
-                            backgroundColor: theme.inputBg,
-                            borderColor: theme.inputBorder,
-                            opacity: isQuickScheduling ? 0.55 : 1,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.quickScheduleText,
-                            { color: theme.textPrimary },
-                          ]}
-                        >
-                          Tomorrow
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : null}
-
                   {!isSelectionMode && canEdit ? (
                     <TouchableOpacity
                       testID={`smart-view-timer-${task.id}`}
@@ -1211,6 +1159,62 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     </TouchableOpacity>
                   ) : null}
                 </View>
+
+                {!isSelectionMode &&
+                kind === "unscheduled" &&
+                canEdit &&
+                onQuickSchedule ? (
+                  <View style={styles.quickScheduleGroup}>
+                    <TouchableOpacity
+                      testID={`smart-view-quick-today-${task.id}`}
+                      disabled={isQuickScheduling}
+                      onPress={() => void onQuickSchedule(task, "today")}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Schedule ${task.text} for Today`}
+                      style={[
+                        styles.quickScheduleBtn,
+                        {
+                          backgroundColor: theme.accentLight,
+                          borderColor: theme.accent,
+                          opacity: isQuickScheduling ? 0.55 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.quickScheduleText,
+                          { color: theme.accent },
+                        ]}
+                      >
+                        Today
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`smart-view-quick-tomorrow-${task.id}`}
+                      disabled={isQuickScheduling}
+                      onPress={() => void onQuickSchedule(task, "tomorrow")}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Schedule ${task.text} for Tomorrow`}
+                      style={[
+                        styles.quickScheduleBtn,
+                        {
+                          backgroundColor: theme.inputBg,
+                          borderColor: theme.inputBorder,
+                          opacity: isQuickScheduling ? 0.55 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.quickScheduleText,
+                          { color: theme.textPrimary },
+                        ]}
+                      >
+                        Tomorrow
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
 
                 {isExpanded && subtasks.length > 0 ? (
                   <View
@@ -1463,7 +1467,9 @@ const styles = StyleSheet.create({
   },
   quickScheduleGroup: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
+    marginLeft: 32,
     gap: 6,
   },
   quickScheduleBtn: {
