@@ -9,6 +9,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar across list and Smart Views (Today, Overdue, Upcoming) to complete, reschedule, move, or delete multiple tasks at once, with Shift+Click range select and a 5-second Undo window for bulk deletes.",
+      },
+      {
         type: "IMPR",
         text: "Recurring tasks now keep their original schedule anchor when you reschedule a single occurrence or triage overdue tasks, with a choice in the task editor to update only this occurrence or the recurring schedule.",
       },

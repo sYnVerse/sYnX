@@ -21,7 +21,13 @@ import {
 } from "@synx/shared";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import type { GuestActionPayload } from "~/guest-context";
-import { GUEST_STORAGE_KEY, parseGuestLists, type GuestList } from "../guest-lists";
+import {
+  GUEST_STORAGE_KEY,
+  applyGuestBatchAction,
+  parseGuestLists,
+  type GuestList,
+} from "../guest-lists";
+import type { AggregatedBatchResult, BatchActionPayload } from "../batch-actions";
 import { parseImportableGuestLists } from "../guest-import-dismissal";
 
 interface UseGuestListsOptions {
@@ -488,6 +494,22 @@ export function useGuestLists({
     [userId]
   );
 
+  const batchAction = useCallback(
+    (payload: BatchActionPayload): AggregatedBatchResult => {
+      const prevLists = parseGuestLists(readStoredValue(GUEST_STORAGE_KEY), userId);
+      const { updatedLists, result } = applyGuestBatchAction(prevLists, payload);
+      if (result.updatedListIds.length > 0) {
+        const now = Date.now();
+        const stamped = updatedLists.map((l) =>
+          l.created_at ? l : { ...l, created_at: now }
+        );
+        writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(stamped));
+      }
+      return result;
+    },
+    [userId]
+  );
+
   // Guests on someone else's shared list can edit tasks but not reminders.
   const canSetReminders = isLoggedIn || !isSharedServerList;
   const activeListOwnerId = activeListMeta?.owner_id;
@@ -516,5 +538,6 @@ export function useGuestLists({
     guestContextValue,
     handleGuestAction,
     rescheduleOverdue,
+    batchAction,
   };
 }

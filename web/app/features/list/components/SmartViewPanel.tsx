@@ -23,6 +23,15 @@ export interface SmartViewPanelProps {
   onRescheduleOverdue?: (target: OverdueRescheduleTarget) => void | Promise<void>;
   isReschedulingOverdue?: boolean;
   loggedTodaySeconds?: number;
+  isSelectionMode?: boolean;
+  selectedIds?: Set<string>;
+  selectedCount?: number;
+  isAllSelected?: boolean;
+  onEnterSelectionMode?: () => void;
+  onExitSelectionMode?: () => void;
+  onSelectAll?: () => void;
+  onDeselectAll?: () => void;
+  onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
 }
 
 const VIEW_META: Record<
@@ -85,12 +94,22 @@ export function SmartViewPanel({
   onRescheduleOverdue,
   isReschedulingOverdue = false,
   loggedTodaySeconds = 0,
+  isSelectionMode = false,
+  selectedIds,
+  selectedCount = 0,
+  isAllSelected = false,
+  onEnterSelectionMode,
+  onExitSelectionMode,
+  onSelectAll,
+  onDeselectAll,
+  onToggleSelect,
 }: SmartViewPanelProps) {
   const meta = VIEW_META[kind];
   const loggedTodayBadge =
     kind === "today" ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
+  const hasSelectableTasks = tasks.some((t) => t.canEdit !== false);
   const hasEditableOverdue =
-    kind === "overdue" && Boolean(onRescheduleOverdue) && tasks.some((t) => t.canEdit !== false);
+    kind === "overdue" && Boolean(onRescheduleOverdue) && hasSelectableTasks;
   const todayBounds =
     kind === "today" && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
 
@@ -152,6 +171,40 @@ export function SmartViewPanel({
               </button>
             </div>
           )}
+          {(hasSelectableTasks || isSelectionMode) && onEnterSelectionMode && (
+            isSelectionMode ? (
+              <div className="flex items-center gap-1.5" data-testid="smart-view-selection-controls">
+                <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
+                  {selectedCount} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={isAllSelected ? onDeselectAll : onSelectAll}
+                  data-testid="smart-view-select-all"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
+                >
+                  {isAllSelected ? "Deselect all" : "Select all"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onExitSelectionMode}
+                  data-testid="smart-view-select-mode-cancel"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onEnterSelectionMode}
+                data-testid="smart-view-select-mode-toggle"
+                className="text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-xl px-3 py-1.5 transition-colors cursor-pointer"
+              >
+                Select
+              </button>
+            )
+          )}
           <button
             type="button"
             onClick={onBack}
@@ -178,34 +231,97 @@ export function SmartViewPanel({
         <ul className="space-y-2.5 overflow-y-auto pr-1 pb-6">
           {tasks.map((task) => {
             const canEdit = task.canEdit !== false;
+            const isSelected = Boolean(selectedIds?.has(task.id));
             const prio =
               task.priority && task.priority !== "none"
                 ? priorityConfig[task.priority as keyof typeof priorityConfig]
                 : null;
             const isRunning = task.startedAt != null;
             return (
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
               <li
                 key={task.id}
                 data-testid={`smart-view-task-${task.id}`}
-                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] p-3.5 transition-colors"
+                onClick={(e) => {
+                  if (!canEdit || !onToggleSelect) return;
+                  if (isSelectionMode) {
+                    e.stopPropagation();
+                    if (e.shiftKey) e.preventDefault();
+                    onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                    return;
+                  }
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                  }
+                }}
+                className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                  isSelectionMode && isSelected
+                    ? "border-themeAccentRing/60 bg-themeAccentBg/20"
+                    : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04]"
+                } ${isSelectionMode && canEdit ? "cursor-pointer select-none" : ""}`}
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    disabled={!canEdit}
-                    onClick={() => onToggleComplete(task)}
-                    aria-label={`Mark "${task.text}" complete`}
-                    className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                      canEdit
-                        ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
-                        : "border-slate-700 opacity-50 cursor-not-allowed"
-                    }`}
-                  />
+                  {isSelectionMode ? (
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
+                      aria-label={`Select "${task.text}"`}
+                      data-testid={`smart-view-select-checkbox-${task.id}`}
+                      disabled={!canEdit}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!canEdit || !onToggleSelect) return;
+                        if (e.shiftKey) e.preventDefault();
+                        onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                      }}
+                      className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
+                        !canEdit
+                          ? "border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed"
+                          : isSelected
+                            ? "bg-themeAccentFrom border-themeAccentFrom cursor-pointer"
+                            : "border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer"
+                      }`}
+                    >
+                      {isSelected && (
+                        <svg
+                          className="w-3 h-3 text-white"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth="3.5"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => onToggleComplete(task)}
+                      aria-label={`Mark "${task.text}" complete`}
+                      className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                        canEdit
+                          ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
+                          : "border-slate-700 opacity-50 cursor-not-allowed"
+                      }`}
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => (canEdit ? onEditTask(task) : onJumpToList(task.listId))}
+                        onClick={(e) => {
+                          if (isSelectionMode || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                          if (canEdit) {
+                            onEditTask(task);
+                          } else {
+                            onJumpToList(task.listId);
+                          }
+                        }}
                         className="text-left text-sm font-medium text-slate-100 hover:text-themeAccentText transition-colors cursor-pointer break-words"
                       >
                         {task.text}
@@ -222,7 +338,10 @@ export function SmartViewPanel({
                       <button
                         type="button"
                         data-testid={`smart-view-list-badge-${task.id}`}
-                        onClick={() => onJumpToList(task.listId)}
+                        onClick={(e) => {
+                          if (isSelectionMode || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                          onJumpToList(task.listId);
+                        }}
                         className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-themeAccentBg text-themeAccentText border border-themeAccentRing/25 hover:opacity-90 transition-opacity cursor-pointer"
                       >
                         {task.listName}
@@ -255,7 +374,7 @@ export function SmartViewPanel({
                   </div>
                 </div>
 
-                {canEdit && (
+                {!isSelectionMode && canEdit && (
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
