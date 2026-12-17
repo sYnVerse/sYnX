@@ -280,13 +280,20 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   }, [dismissToast, pendingDeleteController]);
 
   useEffect(() => {
-    if (!isSelectionMode) return;
+    if (!isSelectionMode && !onBack) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      exitSelectionMode();
-      return true;
+      if (isSelectionMode) {
+        exitSelectionMode();
+        return true;
+      }
+      if (onBack) {
+        onBack();
+        return true;
+      }
+      return false;
     });
     return () => sub.remove();
-  }, [exitSelectionMode, isSelectionMode]);
+  }, [exitSelectionMode, isSelectionMode, onBack]);
 
   const selectedTasks = useMemo(
     () => visibleTasks.filter((t) => selectedIds.has(t.id)),
