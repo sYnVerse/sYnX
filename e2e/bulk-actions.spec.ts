@@ -215,4 +215,187 @@ test.describe("Web Selection Mode & Floating Bulk Action Bar (#397, #447)", () =
     await waitForHydration(page);
     await expect(page.locator("li", { hasText: "Guest three" })).not.toBeVisible();
   });
+
+  test("Bulk reschedule preserves recurring task schedule anchor (#397, #435)", async ({
+    page,
+  }) => {
+    const user = createTestUser("bulk_anchor");
+    await signInAs(page, user);
+
+    const toDatetimeLocal = (date: Date): string => {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+    const anchorDay = tomorrow.getDate() === 15 ? 18 : 15;
+    const anchorDate = new Date(now.getFullYear(), now.getMonth() + 1, anchorDay, 9, 0, 0, 0);
+
+    await addTask(page, "Anchor check task");
+    const taskRow = page.locator("li", { hasText: "Anchor check task" }).first();
+    await expect(taskRow).toBeVisible();
+
+    // Set Monthly recurrence anchored on anchorDate (15th or 18th of next month at 9:00 AM)
+    await taskRow.getByTestId("task-title").click();
+    let dialog = page.getByRole("dialog");
+    await dialog.locator("#edit-task-reminder").fill(toDatetimeLocal(anchorDate));
+    await dialog.getByRole("button", { name: "Monthly", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).not.toBeVisible();
+
+    const reminderBtn = taskRow.locator('button[title^="Reminder: "]');
+    await expect(reminderBtn).toBeVisible();
+    const anchorTitle = await reminderBtn.getAttribute("title");
+
+    // Enter Selection Mode and bulk-reschedule to Tomorrow
+    await page.getByTestId("list-select-mode-toggle").click();
+    await taskRow.click();
+    await page.getByTestId("bulk-action-reschedule").click();
+    await page.getByTestId("bulk-reschedule-tomorrow").click();
+    await expect(page.locator('[role="status"]', { hasText: /Rescheduled 1 task/i })).toBeVisible();
+    await expect(reminderBtn).not.toHaveAttribute("title", anchorTitle!);
+
+    // Verify reminder updated to Tomorrow at 9:00 AM
+    await taskRow.getByTestId("task-title").click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.locator("#edit-task-reminder")).toHaveValue(toDatetimeLocal(tomorrow));
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+
+    // Bulk-complete the task and verify it snaps back to the original anchorDate (not tomorrow + 1 month)
+    const tomorrowTitle = await reminderBtn.getAttribute("title");
+    await page.getByTestId("list-select-mode-toggle").click();
+    await taskRow.click();
+    await page.getByTestId("bulk-action-complete").click();
+    await expect(page.locator('[role="status"]', { hasText: /rescheduled 1 recurring/i })).toBeVisible();
+    await expect(reminderBtn).not.toHaveAttribute("title", tomorrowTitle!);
+
+    await taskRow.getByTestId("task-title").click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.locator("#edit-task-reminder")).toHaveValue(toDatetimeLocal(anchorDate));
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+
+    // Completing the anchored occurrence advances by 1 month along the original anchor cadence
+    const expectedNextMonth = new Date(
+      anchorDate.getFullYear(),
+      anchorDate.getMonth() + 1,
+      anchorDay,
+      9,
+      0,
+      0,
+      0
+    );
+    await page.getByTestId("list-select-mode-toggle").click();
+    await taskRow.click();
+    await page.getByTestId("bulk-action-complete").click();
+    await expect(reminderBtn).not.toHaveAttribute("title", anchorTitle!);
+
+    await taskRow.getByTestId("task-title").click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.locator("#edit-task-reminder")).toHaveValue(
+      toDatetimeLocal(expectedNextMonth)
+    );
+    await page.keyboard.press("Escape");
+  });
+
+  test("Shared list collaborator mixed bulk delete (direct + request) with atomic 5s Undo (#397)", async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const ownerContext = await browser.newContext();
+    const ownerPage = await ownerContext.newPage();
+    await suppressWhatsNew(ownerPage);
+
+    const owner = createTestUser("bulk_owner");
+    await signInAs(ownerPage, owner);
+
+    await ownerPage.getByRole("button", { name: "Create new list" }).click();
+    await ownerPage.locator("#create-list-name").fill("Shared Bulk List");
+    await ownerPage.getByRole("button", { name: "Create List", exact: true }).click();
+    await ownerPage.locator("aside nav").getByText("Shared Bulk List").click();
+    await expect(ownerPage.getByRole("heading", { level: 1 })).toContainText("Shared Bulk List");
+
+    const listUrl = ownerPage.url();
+    const listId = listUrl.split("/").pop()!;
+
+    await addTask(ownerPage, "Owner item");
+    await expect(ownerPage.locator("li", { hasText: "Owner item" })).toBeVisible();
+
+    // Set list to Collaborative (public_edit)
+    await ownerPage.getByRole("button", { name: /^Share List/ }).click();
+    await ownerPage.getByRole("button", { name: /Collaborative/i }).click();
+    await expect(ownerPage.getByRole("button", { name: /^Share List/ })).toContainText("Collaborative");
+
+    // Collaborator opens shared list and adds their own task
+    const collabContext = await browser.newContext();
+    const collabPage = await collabContext.newPage();
+    await suppressWhatsNew(collabPage);
+
+    const collab = createTestUser("bulk_collab");
+    await signInAs(collabPage, collab);
+    await collabPage.goto(`/${listId}`);
+    await waitForHydration(collabPage);
+    await expect(collabPage.getByRole("heading", { level: 1 })).toContainText("Shared Bulk List");
+
+    await addTask(collabPage, "Collab item");
+    await expect(collabPage.locator("li", { hasText: "Collab item" })).toBeVisible();
+
+    // Select both "Owner item" and "Collab item" and tap Delete
+    await collabPage.getByTestId("list-select-mode-toggle").click();
+    await collabPage.locator("li", { hasText: "Owner item" }).first().click();
+    await collabPage.locator("li", { hasText: "Collab item" }).first().click();
+    await expect(collabPage.getByTestId("bulk-selected-count")).toHaveText("2 selected");
+
+    await collabPage.getByTestId("bulk-action-delete").click();
+    const confirmModal = collabPage.getByRole("dialog");
+    await expect(confirmModal).toBeVisible();
+    await expect(confirmModal).toContainText("1 task will be deleted, and 1 task will send delete requests");
+    await expect(confirmModal).toContainText("5 seconds to undo");
+
+    // Confirm -> both tasks optimistically hidden + mixed Undo toast visible -> click Undo
+    await collabPage.getByTestId("bulk-delete-confirm").click();
+    await expect(collabPage.locator("li", { hasText: "Owner item" })).not.toBeVisible();
+    await expect(collabPage.locator("li", { hasText: "Collab item" })).not.toBeVisible();
+    await expect(
+      collabPage.locator('[role="status"]', {
+        hasText: /Deleting 1 task and sending 1 delete request/i,
+      })
+    ).toBeVisible();
+
+    await collabPage.getByTestId("toast-undo-bulk-delete").click();
+    await expect(collabPage.locator("li", { hasText: "Owner item" })).toBeVisible();
+    await expect(collabPage.locator("li", { hasText: "Collab item" })).toBeVisible();
+
+    // Reload and verify both tasks remain with no pending delete request created
+    await collabPage.reload();
+    await waitForHydration(collabPage);
+    await expect(collabPage.locator("li", { hasText: "Owner item" })).toBeVisible();
+    await expect(collabPage.locator("li", { hasText: "Collab item" })).toBeVisible();
+    await expect(
+      collabPage.locator("li", { hasText: "Owner item" }).getByText("Delete requested")
+    ).toHaveCount(0);
+
+    // Repeat Delete -> Confirm -> let 5s Undo timer expire -> reload and verify results
+    await collabPage.getByTestId("list-select-mode-toggle").click();
+    await collabPage.locator("li", { hasText: "Owner item" }).first().click();
+    await collabPage.locator("li", { hasText: "Collab item" }).first().click();
+    await collabPage.getByTestId("bulk-action-delete").click();
+    await collabPage.getByTestId("bulk-delete-confirm").click();
+    await expect(collabPage.locator("li", { hasText: "Owner item" })).not.toBeVisible();
+    await expect(collabPage.locator("li", { hasText: "Collab item" })).not.toBeVisible();
+
+    await collabPage.waitForTimeout(5800);
+    await collabPage.reload();
+    await waitForHydration(collabPage);
+
+    await expect(collabPage.locator("li", { hasText: "Collab item" })).not.toBeVisible();
+    const ownerRowAfter = collabPage.locator("li", { hasText: "Owner item" }).first();
+    await expect(ownerRowAfter).toBeVisible();
+    await expect(ownerRowAfter.getByText("Delete requested")).toBeVisible();
+
+    await ownerContext.close();
+    await collabContext.close();
+  });
 });
