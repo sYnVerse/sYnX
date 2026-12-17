@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { getBulkReschedulePresets } from "../batch-actions";
 import { FloatingPopover } from "./FloatingPopover";
 
@@ -53,7 +53,7 @@ export function BulkActionBar({
   const rescheduleBtnRef = useRef<HTMLButtonElement | null>(null);
   const moveBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const presets = useMemo(() => getBulkReschedulePresets(), [rescheduleOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [presets, setPresets] = useState(() => getBulkReschedulePresets());
 
   if (selectedCount <= 0) return null;
 
@@ -116,6 +116,9 @@ export function BulkActionBar({
                 disabled={isSubmitting}
                 onClick={() => {
                   setMoveOpen(false);
+                  if (!rescheduleOpen) {
+                    setPresets(getBulkReschedulePresets());
+                  }
                   setRescheduleOpen((prev) => !prev);
                 }}
                 data-testid="bulk-action-reschedule"

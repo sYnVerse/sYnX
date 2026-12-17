@@ -411,7 +411,7 @@ export function getBulkReschedulePresets(nowMs: number = Date.now()): BulkResche
         0
       ).getTime();
     } else {
-      const endOfDay = new Date(
+      const endOfMinute = new Date(
         now.getFullYear(),
         now.getMonth(),
         now.getDate(),
@@ -420,7 +420,16 @@ export function getBulkReschedulePresets(nowMs: number = Date.now()): BulkResche
         0,
         0
       ).getTime();
-      today = endOfDay > nowMs ? endOfDay : nowMs + 15 * 60 * 1000;
+      const endOfDay = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        23,
+        59,
+        59,
+        0
+      ).getTime();
+      today = endOfMinute > nowMs ? endOfMinute : endOfDay;
     }
   }
 

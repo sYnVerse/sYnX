@@ -1036,6 +1036,51 @@ export default function TodoPage({
     createPendingBulkDeleteController()
   );
   const pendingBulkDeleteControllerRef = useRef(pendingBulkDeleteController);
+  const [committedBulkDeleteIds, setCommittedBulkDeleteIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [prevTrackedTodos, setPrevTrackedTodos] = useState(todosWithOptimisticReorder);
+  const [prevTrackedSmartGroups, setPrevTrackedSmartGroups] = useState(smartViewGroups);
+
+  if (
+    todosWithOptimisticReorder !== prevTrackedTodos ||
+    smartViewGroups !== prevTrackedSmartGroups
+  ) {
+    setPrevTrackedTodos(todosWithOptimisticReorder);
+    setPrevTrackedSmartGroups(smartViewGroups);
+    if (committedBulkDeleteIds.size > 0) {
+      const presentIds = new Set<string>();
+      for (const t of todosWithOptimisticReorder) {
+        presentIds.add(t.id);
+      }
+      for (const group of Object.values(smartViewGroups)) {
+        for (const t of group) {
+          presentIds.add(t.id);
+        }
+      }
+      const idsToPrune: string[] = [];
+      for (const id of committedBulkDeleteIds) {
+        if (!presentIds.has(id)) {
+          idsToPrune.push(id);
+        }
+      }
+      if (idsToPrune.length > 0) {
+        setCommittedBulkDeleteIds((prev) => {
+          const next = new Set(prev);
+          for (const id of idsToPrune) next.delete(id);
+          return next;
+        });
+        setPendingBulkDeleteHiddenIds((prev) => {
+          let changed = false;
+          const next = new Set(prev);
+          for (const id of idsToPrune) {
+            if (next.delete(id)) changed = true;
+          }
+          return changed ? next : prev;
+        });
+      }
+    }
+  }
 
   const todosWithoutPendingBulkDelete = useMemo(() => {
     if (pendingBulkDeleteHiddenIds.size === 0) return todosWithOptimisticReorder;
@@ -1088,9 +1133,7 @@ export default function TodoPage({
       ids.push(parent.id);
       const children = subtasksMap[parent.id] || [];
       for (const sub of children) {
-        if (!sub.completed) {
-          ids.push(sub.id);
-        }
+        ids.push(sub.id);
       }
     };
     for (const parent of activeParents) {
@@ -1622,17 +1665,20 @@ export default function TodoPage({
   ]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleUnload = () => {
+    const flushPendingBulkDelete = () => {
       if (pendingBulkDeleteControllerRef.current?.hasPending()) {
         void pendingBulkDeleteControllerRef.current.flush({ keepalive: true });
       }
     };
-    window.addEventListener("beforeunload", handleUnload);
-    window.addEventListener("pagehide", handleUnload);
+    if (typeof window === "undefined") {
+      return flushPendingBulkDelete;
+    }
+    window.addEventListener("beforeunload", flushPendingBulkDelete);
+    window.addEventListener("pagehide", flushPendingBulkDelete);
     return () => {
-      window.removeEventListener("beforeunload", handleUnload);
-      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", flushPendingBulkDelete);
+      window.removeEventListener("pagehide", flushPendingBulkDelete);
+      flushPendingBulkDelete();
     };
   }, []);
 
@@ -1924,7 +1970,22 @@ export default function TodoPage({
           return;
         }
 
-        restoreHidden();
+        const deletedIdSet = new Set(result.deletedIds);
+        if (result.deletedIds.length > 0) {
+          setCommittedBulkDeleteIds((prev) => {
+            const next = new Set(prev);
+            for (const id of result.deletedIds) next.add(id);
+            return next;
+          });
+        }
+        const nonDeletedIds = commitIds.filter((id) => !deletedIdSet.has(id));
+        if (nonDeletedIds.length > 0) {
+          setPendingBulkDeleteHiddenIds((prev) => {
+            const next = new Set(prev);
+            for (const id of nonDeletedIds) next.delete(id);
+            return next;
+          });
+        }
         refreshAfterBatch();
         if (
           result.requestedIds.length > 0 ||
@@ -1936,8 +1997,16 @@ export default function TodoPage({
       },
     });
 
+    const { directDeleteCount, requestDeleteCount } = confirmState.summary;
+    const undoToastMessage =
+      directDeleteCount > 0 && requestDeleteCount > 0
+        ? `Deleting ${directDeleteCount} ${directDeleteCount === 1 ? "task" : "tasks"} and sending ${requestDeleteCount} delete ${requestDeleteCount === 1 ? "request" : "requests"}`
+        : requestDeleteCount > 0
+          ? `Sending ${requestDeleteCount} delete ${requestDeleteCount === 1 ? "request" : "requests"}`
+          : `Deleted ${directDeleteCount} ${directDeleteCount === 1 ? "task" : "tasks"}`;
+
     showToast(
-      `Deleted ${idsToDelete.length} ${idsToDelete.length === 1 ? "task" : "tasks"}`,
+      undoToastMessage,
       {
         durationMs: 5000,
         actions: [

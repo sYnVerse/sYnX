@@ -65,7 +65,7 @@ export function BulkDeleteConfirmModal({
             <span className="font-semibold text-amber-300">
               {requestDeleteCount} {requestDeleteCount === 1 ? "task" : "tasks"}
             </span>{" "}
-            will send delete requests to the list owner for approval.
+            will send delete requests to the list owner for approval. You will have 5 seconds to undo this action before anything is sent.
           </p>
         ) : requestDeleteCount > 0 ? (
           <p>
@@ -73,7 +73,7 @@ export function BulkDeleteConfirmModal({
             <span className="font-semibold text-amber-300">
               {requestDeleteCount} {requestDeleteCount === 1 ? "task" : "tasks"}
             </span>{" "}
-            will be sent to the list owner for approval.
+            will be sent to the list owner for approval. You will have 5 seconds to undo this action before anything is sent.
           </p>
         ) : (
           <p>

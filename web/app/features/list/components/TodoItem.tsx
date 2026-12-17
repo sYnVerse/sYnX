@@ -177,6 +177,13 @@ export function TodoItem({
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [prevIsSelectionMode, setPrevIsSelectionMode] = useState(isSelectionMode);
+  if (isSelectionMode !== prevIsSelectionMode) {
+    setPrevIsSelectionMode(isSelectionMode);
+    if (isSelectionMode && isEditing) {
+      setIsEditing(false);
+    }
+  }
   const [editText, setEditText] = useState(todo.text);
   const hasActiveInlineReopen = Boolean(
     reopenInlineDraft && reopenInlineDraft.todoId === todo.id
@@ -487,7 +494,7 @@ export function TodoItem({
   );
 
   const handleRowClick = (e: React.MouseEvent<HTMLLIElement>) => {
-    if (!canEdit || !onToggleSelect) return;
+    if (!canEdit || !onToggleSelect || isEditing) return;
     if (isSelectionMode) {
       e.stopPropagation();
       if (e.shiftKey) e.preventDefault();

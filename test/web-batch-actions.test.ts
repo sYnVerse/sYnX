@@ -4,6 +4,7 @@ import {
   createPendingBulkDeleteController,
   executeBatchTodoAction,
   formatBatchResultToast,
+  getBulkReschedulePresets,
 } from "../web/app/features/list/batch-actions";
 import {
   applyGuestBatchAction,
@@ -393,6 +394,42 @@ describe("web batch-actions (#397, #447)", () => {
 
       await vi.advanceTimersByTimeAsync(6000);
       expect(onCommit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("getBulkReschedulePresets", () => {
+    it("computes Today (9 AM before 9 AM, next hour after 9 AM), Tomorrow (9 AM), and Next week on a weekday", () => {
+      // Wednesday, 2026-04-15 07:30:00 local
+      const morning = new Date(2026, 3, 15, 7, 30, 0, 0).getTime();
+      const morningPresets = getBulkReschedulePresets(morning);
+      expect(morningPresets.today).toBe(new Date(2026, 3, 15, 9, 0, 0, 0).getTime());
+      expect(morningPresets.tomorrow).toBe(new Date(2026, 3, 16, 9, 0, 0, 0).getTime());
+      // Next Monday is 2026-04-20
+      expect(morningPresets.nextWeek).toBe(new Date(2026, 3, 20, 9, 0, 0, 0).getTime());
+
+      // Wednesday, 2026-04-15 14:20:00 local
+      const afternoon = new Date(2026, 3, 15, 14, 20, 0, 0).getTime();
+      const afternoonPresets = getBulkReschedulePresets(afternoon);
+      expect(afternoonPresets.today).toBe(new Date(2026, 3, 15, 15, 0, 0, 0).getTime());
+      expect(afternoonPresets.tomorrow).toBe(new Date(2026, 3, 16, 9, 0, 0, 0).getTime());
+      expect(afternoonPresets.nextWeek).toBe(new Date(2026, 3, 20, 9, 0, 0, 0).getTime());
+    });
+
+    it("resolves Next week to next Monday (+7 days) at 9:00 AM local when called on a Monday", () => {
+      // Monday, 2026-04-13 10:00:00 local
+      const monday = new Date(2026, 3, 13, 10, 0, 0, 0).getTime();
+      const presets = getBulkReschedulePresets(monday);
+      expect(presets.nextWeek).toBe(new Date(2026, 3, 20, 9, 0, 0, 0).getTime());
+    });
+
+    it("clamps Today to 23:59:59.000 of the current local day when called at 23:59:30", () => {
+      const lateNight = new Date(2026, 3, 15, 23, 59, 30, 0).getTime();
+      const presets = getBulkReschedulePresets(lateNight);
+      const todayDate = new Date(presets.today);
+      expect(todayDate.getFullYear()).toBe(2026);
+      expect(todayDate.getMonth()).toBe(3);
+      expect(todayDate.getDate()).toBe(15);
+      expect(presets.today).toBe(new Date(2026, 3, 15, 23, 59, 59, 0).getTime());
     });
   });
 });
