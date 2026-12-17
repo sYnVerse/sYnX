@@ -1169,6 +1169,7 @@ const MainAppContent: React.FC = () => {
                   ) : (
                     <TasksScreen
                       listId={activeListId}
+                      hasActiveTimer={runningTimers.length > 0}
                       newTaskRequestId={
                         newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
                           ? newTaskRequest.id

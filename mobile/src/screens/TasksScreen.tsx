@@ -10,6 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   AppState,
+  BackHandler,
   ScrollView,
   Keyboard,
 } from "react-native";
@@ -27,6 +28,7 @@ import {
   TodoList,
   PRIORITY_LEVELS_DESC,
   PRIORITY_DROP_LABELS,
+  reminderNotificationIdentifier,
   canDragTaskForPriority,
   canDragTaskToReorder,
   applyOptimisticTaskPriority,
@@ -55,6 +57,7 @@ import {
 } from "../services/archivePreferences";
 import { TaskModal } from "../components/TaskModal";
 import { TaskRow } from "../components/TaskRow";
+import { BulkActionBar } from "../components/BulkActionBar";
 import { CompletedSectionHeader } from "../components/CompletedSectionHeader";
 import { TaskBreakdownModal } from "../components/TaskBreakdownModal";
 import { TaskCardSkeleton } from "../components/SkeletonLoader";
@@ -74,18 +77,27 @@ import {
   completeWelcomeForNewInstall,
   shouldShowWelcomeTutorial,
 } from "../services/welcomeTutorial";
-import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
+import { typography, spacing, MIN_TOUCH_TARGET, FLOATING_TAB_BAR_HEIGHT, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
 import { listOwnershipLabel, priorityColor } from "../utils/format";
-import { completeTaskFromRequest, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
+import { completeTaskFromRequest, promptOpenSubtasksAlert, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
 import { useStartTodo } from "../hooks/useStartTodo";
 import { useListMutations } from "../hooks/useListMutations";
 import { useTaskMutations } from "../hooks/useTaskMutations";
 import { useModalDraftRecovery } from "../hooks/useModalDraftRecovery";
+import { useTaskSelection } from "../hooks/useTaskSelection";
 import { syncActiveList, syncAllWidgets, syncPinnedList } from "../services/widgetSync";
 import { getPinnedWidgetConfig, setPinnedWidgetConfig, type PinnedWidgetConfig } from "../services/widgetPreferences";
 import { useToast } from "../context/ToastContext";
 import { getErrorMessage } from "../utils/feedback";
 import { isTempTodoId } from "../utils/optimisticIds";
+import {
+  createPendingBulkDeleteController,
+  executeMobileBatchTodoAction,
+  formatBatchResultToast,
+  formatBulkDeleteCopy,
+  summarizeBulkDeleteTargets,
+  type AggregatedMobileBatchResult,
+} from "../utils/batchActions";
 
 export interface TasksScreenProps {
   listId: string;
@@ -102,6 +114,7 @@ export interface TasksScreenProps {
   onOpenTaskRequestHandled?: () => void;
   onGoToMyLists?: () => void;
   onSwitchLists?: () => void;
+  hasActiveTimer?: boolean;
 }
 
 /** A row in the task list: a task, or the header of the collapsible Completed section. */
@@ -144,10 +157,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   onOpenTaskRequestHandled,
   onGoToMyLists,
   onSwitchLists,
+  hasActiveTimer = false,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { user } = useAuth();
-  const { showToast } = useToast();
+  const { showToast, dismissToast } = useToast();
   const insets = useSafeAreaInsets();
   const fabBottom = getFabBottomOffset(insets.bottom);
   const queryClient = useQueryClient();
@@ -921,7 +935,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     setActivityError(false);
   };
 
+  const [pendingHiddenDeleteIds, setPendingHiddenDeleteIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [pendingDeleteController] = useState(() => createPendingBulkDeleteController());
+
   const filteredTodos = structuredTodos.filter((parent) => {
+    if (pendingHiddenDeleteIds.has(parent.id)) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase().trim();
     const parentMatches = parent.text.toLowerCase().includes(q);
@@ -938,6 +959,453 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       completedTodos.forEach((task) => taskRows.push({ kind: "task", task }));
     }
   }
+
+  const isListArchived = Boolean(listMeta?.isArchived);
+  const canSelectInList = canEdit && !isListArchived;
+  const selectableVisibleIds = useMemo(
+    () =>
+      canSelectInList
+        ? taskRows
+            .filter(
+              (row): row is Extract<TaskListRow, { kind: "task" }> =>
+                row.kind === "task" && !isTempTodoId(row.task.id)
+            )
+            .map((row) => row.task.id)
+        : [],
+    [canSelectInList, taskRows]
+  );
+  const selection = useTaskSelection(selectableVisibleIds);
+  const {
+    isSelectionMode,
+    selectedIds,
+    selectedIdList,
+    selectedCount,
+    isAllSelected,
+    enterSelectionMode,
+    exitSelectionMode,
+    toggleSelect,
+    selectAll,
+    deselectAll,
+  } = selection;
+
+  // Exit selection mode if list becomes non-editable or archived.
+  React.useEffect(() => {
+    if (!canSelectInList && isSelectionMode) {
+      exitSelectionMode();
+    }
+  }, [canSelectInList, exitSelectionMode, isSelectionMode]);
+
+  // Exit selection mode and flush any pending bulk delete when switching lists.
+  React.useEffect(() => {
+    exitSelectionMode();
+    void pendingDeleteController.flush();
+    dismissToast("bulk-delete-undo");
+  }, [dismissToast, exitSelectionMode, listId, pendingDeleteController]);
+
+  // Flush any pending bulk delete on unmount or when app moves to background/inactive.
+  React.useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        void pendingDeleteController.flush();
+        dismissToast("bulk-delete-undo");
+      }
+    });
+    return () => {
+      sub.remove();
+      void pendingDeleteController.flush();
+    };
+  }, [dismissToast, pendingDeleteController]);
+
+  // Android hardware back exits selection mode instead of leaving the screen.
+  React.useEffect(() => {
+    if (!isSelectionMode) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      exitSelectionMode();
+      return true;
+    });
+    return () => sub.remove();
+  }, [exitSelectionMode, isSelectionMode]);
+
+  const invalidateAfterBatch = React.useCallback(
+    async (updatedListIds: readonly string[]) => {
+      const targetListIds = new Set<string>([listId, ...updatedListIds]);
+      await Promise.all([
+        ...Array.from(targetListIds).map((id) =>
+          queryClient.invalidateQueries({ queryKey: ["todos", id] })
+        ),
+        queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
+        queryClient.invalidateQueries({ queryKey: ["lists"] }),
+        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] }),
+        queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+        queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] }),
+      ]);
+      void syncAllWidgets(queryClient).catch(() => {});
+    },
+    [listId, queryClient]
+  );
+
+  const reconcileBatchNotifications = React.useCallback(
+    async (
+      action: "complete" | "reschedule" | "delete",
+      ids: readonly string[],
+      reminderAt?: number | null
+    ) => {
+      const { cancelLocalNotification, scheduleLocalNotification } = await import(
+        "../services/notifications"
+      );
+      if (action === "complete" || action === "delete" || reminderAt === null) {
+        await Promise.all(
+          ids.map((id) =>
+            cancelLocalNotification(reminderNotificationIdentifier(id)).catch(() => {})
+          )
+        );
+        return;
+      }
+      if (action === "reschedule" && typeof reminderAt === "number") {
+        const todoById = new Map((rawTodos ?? []).map((t) => [t.id, t]));
+        await Promise.all(
+          ids.map(async (id) => {
+            const notifId = reminderNotificationIdentifier(id);
+            if (reminderAt <= Date.now()) {
+              await cancelLocalNotification(notifId).catch(() => {});
+              return;
+            }
+            const task = todoById.get(id);
+            if (!task) return;
+            await scheduleLocalNotification(
+              notifId,
+              listMeta?.name || "Reminder",
+              task.text,
+              reminderAt,
+              {
+                todoId: id,
+                listId,
+                accountUserId: user?.userId,
+                recurrence: task.recurrence,
+                expectedReminderAt: reminderAt,
+              }
+            ).catch(() => {});
+          })
+        );
+      }
+    },
+    [listId, listMeta?.name, rawTodos, user?.userId]
+  );
+
+  const showBatchOutcomeToast = React.useCallback(
+    (result: AggregatedMobileBatchResult) => {
+      const msg = formatBatchResultToast(result);
+      showToast(msg, result.failedError ? "error" : "success");
+    },
+    [showToast]
+  );
+
+  const eligibleMoveLists = useMemo(
+    () =>
+      allLists
+        .filter(
+          (l) =>
+            l.id !== listId &&
+            !l.archivedAt &&
+            (l.ownerId === user?.userId || l.shareMode === "public_edit")
+        )
+        .map((l) => ({ id: l.id, name: l.name })),
+    [allLists, listId, user?.userId]
+  );
+
+  const handleBulkComplete = React.useCallback(async () => {
+    if (selectedIdList.length === 0 || bulkBusy) return;
+    if (!getMobileOnlineStatus()) {
+      showToast("You're offline. Connect to run bulk actions.", "error");
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const firstResult = await executeMobileBatchTodoAction({
+        action: "complete",
+        ids: selectedIdList,
+        completed: true,
+        source: "app",
+      });
+
+      if (firstResult.openSubtasksConflicts.length > 0 && !firstResult.failedError) {
+        const conflictIds = firstResult.openSubtasksConflicts.map((c) => c.id);
+        const totalOpen = firstResult.openSubtasksConflicts.reduce(
+          (sum, c) => sum + Math.max(1, c.openSubtaskCount),
+          0
+        );
+        const totalPendingDelete = firstResult.openSubtasksConflicts.reduce(
+          (sum, c) => sum + Math.max(0, c.pendingDeleteCount),
+          0
+        );
+
+        if (firstResult.completedIds.length > 0 || firstResult.rescheduledIds.length > 0) {
+          await reconcileBatchNotifications("complete", firstResult.completedIds);
+          await invalidateAfterBatch(firstResult.updatedListIds);
+        }
+
+        setBulkBusy(false);
+        promptOpenSubtasksAlert(
+          totalOpen,
+          (subtaskAction) => {
+            void (async () => {
+              if (!getMobileOnlineStatus()) {
+                showToast("You're offline. Connect to run bulk actions.", "error");
+                return;
+              }
+              setBulkBusy(true);
+              try {
+                const followUp = await executeMobileBatchTodoAction({
+                  action: "complete",
+                  ids: conflictIds,
+                  completed: true,
+                  subtaskAction,
+                  source: "app",
+                });
+                const combined: AggregatedMobileBatchResult = {
+                  ...followUp,
+                  completedIds: [...firstResult.completedIds, ...followUp.completedIds],
+                  rescheduledIds: [...firstResult.rescheduledIds, ...followUp.rescheduledIds],
+                  alreadyCompletedIds: [
+                    ...firstResult.alreadyCompletedIds,
+                    ...followUp.alreadyCompletedIds,
+                  ],
+                  skipped: [...firstResult.skipped, ...followUp.skipped],
+                  updatedListIds: Array.from(
+                    new Set([...firstResult.updatedListIds, ...followUp.updatedListIds])
+                  ),
+                };
+                await reconcileBatchNotifications("complete", followUp.completedIds);
+                await invalidateAfterBatch(combined.updatedListIds);
+                showBatchOutcomeToast(combined);
+                exitSelectionMode();
+              } finally {
+                setBulkBusy(false);
+              }
+            })();
+          },
+          totalPendingDelete,
+          () => {
+            if (firstResult.completedIds.length > 0 || firstResult.rescheduledIds.length > 0) {
+              showBatchOutcomeToast(firstResult);
+              exitSelectionMode();
+            }
+          }
+        );
+        return;
+      }
+
+      await reconcileBatchNotifications("complete", firstResult.completedIds);
+      await invalidateAfterBatch(firstResult.updatedListIds);
+      showBatchOutcomeToast(firstResult);
+      if (!firstResult.failedError) {
+        exitSelectionMode();
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [
+    bulkBusy,
+    exitSelectionMode,
+    invalidateAfterBatch,
+    reconcileBatchNotifications,
+    selectedIdList,
+    showBatchOutcomeToast,
+    showToast,
+  ]);
+
+  const handleBulkReschedule = React.useCallback(
+    async (reminderAt: number | null) => {
+      if (selectedIdList.length === 0 || bulkBusy) return;
+      if (!getMobileOnlineStatus()) {
+        showToast("You're offline. Connect to run bulk actions.", "error");
+        return;
+      }
+      setBulkBusy(true);
+      try {
+        const result = await executeMobileBatchTodoAction({
+          action: "reschedule",
+          ids: selectedIdList,
+          reminderAt,
+          updateRecurrenceAnchor: false,
+        });
+        await reconcileBatchNotifications("reschedule", result.rescheduledIds, reminderAt);
+        await invalidateAfterBatch(result.updatedListIds);
+        showBatchOutcomeToast(result);
+        if (!result.failedError) {
+          exitSelectionMode();
+        }
+      } finally {
+        setBulkBusy(false);
+      }
+    },
+    [
+      bulkBusy,
+      exitSelectionMode,
+      invalidateAfterBatch,
+      reconcileBatchNotifications,
+      selectedIdList,
+      showBatchOutcomeToast,
+      showToast,
+    ]
+  );
+
+  const handleBulkMove = React.useCallback(
+    async (targetListId: string) => {
+      if (selectedIdList.length === 0 || bulkBusy) return;
+      if (!getMobileOnlineStatus()) {
+        showToast("You're offline. Connect to run bulk actions.", "error");
+        return;
+      }
+      setBulkBusy(true);
+      try {
+        const result = await executeMobileBatchTodoAction({
+          action: "move",
+          ids: selectedIdList,
+          targetListId,
+        });
+        await invalidateAfterBatch(result.updatedListIds);
+        showBatchOutcomeToast(result);
+        if (!result.failedError) {
+          exitSelectionMode();
+        }
+      } finally {
+        setBulkBusy(false);
+      }
+    },
+    [bulkBusy, exitSelectionMode, invalidateAfterBatch, selectedIdList, showBatchOutcomeToast, showToast]
+  );
+
+  const scheduleBulkDelete = React.useCallback(
+    (idsToDelete: string[], undoToastMessage: string) => {
+      const idSet = new Set(idsToDelete);
+      setPendingHiddenDeleteIds((prev) => {
+        const next = new Set(prev);
+        for (const id of idsToDelete) next.add(id);
+        return next;
+      });
+      exitSelectionMode();
+
+      pendingDeleteController.schedule({
+        ids: idsToDelete,
+        durationMs: 5000,
+        onRestore: () => {
+          setPendingHiddenDeleteIds((prev) => {
+            const next = new Set(prev);
+            for (const id of idSet) next.delete(id);
+            return next;
+          });
+        },
+        onCommit: async (commitIds) => {
+          const result = await executeMobileBatchTodoAction({
+            action: "delete",
+            ids: commitIds,
+          });
+          const deletedSet = new Set(result.deletedIds);
+          // Immediately unhide any tasks that were NOT deleted (e.g. delete requests,
+          // already-requested, skipped, or failed) so they remain visible with their updated state.
+          setPendingHiddenDeleteIds((prev) => {
+            const next = new Set(prev);
+            for (const id of commitIds) {
+              if (!deletedSet.has(id)) {
+                next.delete(id);
+              }
+            }
+            return next;
+          });
+
+          if (result.deletedIds.length > 0) {
+            await reconcileBatchNotifications("delete", result.deletedIds);
+          }
+
+          if (
+            result.deletedIds.length > 0 ||
+            result.requestedIds.length > 0 ||
+            result.alreadyRequestedIds.length > 0
+          ) {
+            await invalidateAfterBatch(result.updatedListIds);
+          }
+
+          // Clear deleted IDs from pendingHiddenDeleteIds once the refreshed query settles
+          // so deleted items never flash back into the list.
+          if (result.deletedIds.length > 0) {
+            setPendingHiddenDeleteIds((prev) => {
+              const next = new Set(prev);
+              for (const id of result.deletedIds) {
+                next.delete(id);
+              }
+              return next;
+            });
+          }
+
+          if (
+            result.failedError ||
+            result.requestedIds.length > 0 ||
+            result.alreadyRequestedIds.length > 0 ||
+            result.skipped.length > 0
+          ) {
+            showBatchOutcomeToast(result);
+          }
+        },
+      });
+
+      showToast(undoToastMessage, "info", {
+        id: "bulk-delete-undo",
+        durationMs: 5000,
+        actions: [
+          {
+            label: "Undo",
+            testID: "toast-undo-bulk-delete",
+            variant: "primary",
+            onPress: () => {
+              pendingDeleteController.undo();
+            },
+          },
+        ],
+      });
+    },
+    [
+      exitSelectionMode,
+      invalidateAfterBatch,
+      pendingDeleteController,
+      reconcileBatchNotifications,
+      showBatchOutcomeToast,
+      showToast,
+    ]
+  );
+
+  const handleBulkDelete = React.useCallback(() => {
+    if (selectedIdList.length === 0 || bulkBusy) return;
+    if (!getMobileOnlineStatus()) {
+      showToast("You're offline. Connect to run bulk actions.", "error");
+      return;
+    }
+    const selectedTasks = filteredTodos.filter((t) => selectedIds.has(t.id));
+    const summary = summarizeBulkDeleteTargets(selectedTasks, {
+      isOwner,
+      currentUserId: user?.userId,
+    });
+    const copy = formatBulkDeleteCopy(summary);
+    showAppAlert(copy.confirmTitle, copy.confirmMessage, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: copy.confirmButtonLabel,
+        style: "destructive",
+        onPress: () => {
+          scheduleBulkDelete(selectedIdList, copy.undoToastMessage);
+        },
+      },
+    ]);
+  }, [
+    bulkBusy,
+    filteredTodos,
+    isOwner,
+    scheduleBulkDelete,
+    selectedIdList,
+    selectedIds,
+    showToast,
+    user?.userId,
+  ]);
 
   const ownerDisplayName = listMeta?.owner?.displayName ?? null;
   const ownershipLabel = listOwnershipLabel(isOwner, ownerDisplayName);
@@ -982,74 +1450,144 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       {/* List context header */}
-      <View style={styles.listHeader}>
-        <View style={{ flex: 1 }}>
+      {isSelectionMode ? (
+        <View style={styles.listHeader} testID="tasks-selection-header">
           <Text
-            style={[styles.listTitle, { color: theme.textPrimary }]}
-            numberOfLines={2}
-            maxFontSizeMultiplier={1.4}
+            testID="tasks-selection-count"
+            style={[styles.selectionTitle, { color: theme.textPrimary }]}
+            maxFontSizeMultiplier={1.3}
           >
-            {listMeta?.name || "List"}
+            {selectedCount} selected
           </Text>
-          {!isOwner && ownershipLabel ? (
-            <Text style={[styles.ownershipText, { color: theme.textMuted }]} maxFontSizeMultiplier={1.3}>
-              {ownershipLabel}
-            </Text>
-          ) : null}
-        </View>
-        <View style={styles.listHeaderActions}>
-          <TouchableOpacity
-            style={[
-              styles.headerIconBtn,
-              {
-                backgroundColor: searchVisible ? theme.accentLight : theme.inputBg,
-                borderColor: searchVisible ? theme.accent : theme.inputBorder,
-              },
-            ]}
-            onPress={() => {
-              triggerImpactHaptic();
-              if (searchVisible) {
-                setSearch("");
-                Keyboard.dismiss();
-              }
-              setSearchVisible(!searchVisible);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Search tasks"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Search size={18} color={searchVisible ? theme.accent : theme.textSecondary} />
-          </TouchableOpacity>
-
-          {listMeta ? (
+          <View style={styles.listHeaderActions}>
             <TouchableOpacity
-              style={[styles.headerIconBtn, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+              testID="tasks-select-all-btn"
+              style={[
+                styles.headerTextBtn,
+                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+              ]}
               onPress={() => {
                 triggerImpactHaptic();
-                setShowListOptionsModal(true);
+                if (isAllSelected) {
+                  deselectAll();
+                } else {
+                  selectAll();
+                }
               }}
               accessibilityRole="button"
-              accessibilityLabel={`List options for ${listMeta.name}`}
+              accessibilityLabel={isAllSelected ? "Deselect all tasks" : "Select all tasks"}
+            >
+              <Text style={[styles.headerTextBtnLabel, { color: theme.textPrimary }]}>
+                {isAllSelected ? "Deselect all" : "Select all"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="tasks-selection-done-btn"
+              style={[
+                styles.headerTextBtn,
+                { backgroundColor: theme.accent, borderColor: theme.accent },
+              ]}
+              onPress={() => {
+                triggerImpactHaptic();
+                exitSelectionMode();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Done selecting"
+            >
+              <Text style={[styles.headerTextBtnLabel, { color: theme.onAccent }]}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.listHeader}>
+          <View style={{ flex: 1 }}>
+            <Text
+              style={[styles.listTitle, { color: theme.textPrimary }]}
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.4}
+            >
+              {listMeta?.name || "List"}
+            </Text>
+            {!isOwner && ownershipLabel ? (
+              <Text style={[styles.ownershipText, { color: theme.textMuted }]} maxFontSizeMultiplier={1.3}>
+                {ownershipLabel}
+              </Text>
+            ) : null}
+          </View>
+          <View style={styles.listHeaderActions}>
+            {canSelectInList && selectableVisibleIds.length > 0 ? (
+              <TouchableOpacity
+                testID="tasks-select-mode-btn"
+                style={[
+                  styles.headerTextBtn,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  enterSelectionMode();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Select tasks"
+              >
+                <Text style={[styles.headerTextBtnLabel, { color: theme.textPrimary }]}>
+                  Select
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[
+                styles.headerIconBtn,
+                {
+                  backgroundColor: searchVisible ? theme.accentLight : theme.inputBg,
+                  borderColor: searchVisible ? theme.accent : theme.inputBorder,
+                },
+              ]}
+              onPress={() => {
+                triggerImpactHaptic();
+                if (searchVisible) {
+                  setSearch("");
+                  Keyboard.dismiss();
+                }
+                setSearchVisible(!searchVisible);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Search tasks"
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Pencil size={18} color={theme.textSecondary} />
+              <Search size={18} color={searchVisible ? theme.accent : theme.textSecondary} />
             </TouchableOpacity>
-          ) : null}
 
-          <TouchableOpacity
-            style={[styles.headerIconBtn, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
-            onPress={() => {
-              triggerImpactHaptic();
-              onSwitchLists?.();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Switch lists"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <FolderKanban size={18} color={theme.accent} />
-          </TouchableOpacity>
+            {listMeta ? (
+              <TouchableOpacity
+                style={[styles.headerIconBtn, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  setShowListOptionsModal(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`List options for ${listMeta.name}`}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Pencil size={18} color={theme.textSecondary} />
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.headerIconBtn, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
+              onPress={() => {
+                triggerImpactHaptic();
+                onSwitchLists?.();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Switch lists"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <FolderKanban size={18} color={theme.accent} />
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      )}
 
       <OfflineQueueBanner />
 
@@ -1469,13 +2007,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   if (isTempTodoId(task.id)) return;
                   setSelectedTaskForBreakdown(task);
                 }}
+                selectionMode={isSelectionMode}
+                isSelected={selectedIds.has(row.task.id)}
+                isSelectable={canSelectInList && !isTempTodoId(row.task.id)}
+                onToggleSelect={(task) => toggleSelect(task.id)}
+                onEnterSelectionMode={(task) => {
+                  triggerImpactHaptic();
+                  enterSelectionMode(task.id);
+                }}
               />
             )
           }
         />
       )}
 
-      {canEdit && (
+      {canEdit && !isSelectionMode && (
         <TouchableOpacity
           style={[styles.fab, { backgroundColor: theme.accent, bottom: fabBottom }]}
           onPress={() => {
@@ -1489,6 +2035,22 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           <Plus size={26} color="#FFFFFF" />
         </TouchableOpacity>
       )}
+
+      <BulkActionBar
+        visible={isSelectionMode && selectedCount > 0}
+        selectedCount={selectedCount}
+        isBusy={bulkBusy}
+        availableLists={eligibleMoveLists}
+        bottomOffset={
+          hasActiveTimer
+            ? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 74
+            : undefined
+        }
+        onComplete={() => void handleBulkComplete()}
+        onReschedule={(reminderAt) => void handleBulkReschedule(reminderAt)}
+        onMoveToList={(targetListId) => void handleBulkMove(targetListId)}
+        onDelete={handleBulkDelete}
+      />
 
       <TaskModal
         visible={modalVisible}
@@ -1804,6 +2366,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     flexShrink: 0,
+  },
+  selectionTitle: {
+    flex: 1,
+    fontSize: typography.lg,
+    fontWeight: "800",
+  },
+  headerTextBtn: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTextBtnLabel: {
+    fontSize: typography.sm,
+    fontWeight: "700",
   },
   listTitle: {
     fontSize: typography.xl,

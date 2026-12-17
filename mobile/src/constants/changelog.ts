@@ -10,6 +10,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
+      {
         type: "IMPR",
         text: "Recurring tasks now keep their original schedule anchor when you reschedule a single occurrence or triage overdue tasks, with a choice in the task editor to update only this occurrence or the recurring schedule.",
       },
@@ -116,6 +120,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     date: "2026-12-12",
     title: "What's new?",
     changes: [
+      {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
       {
         type: "IMPR",
         text: "Tasks with unsaved edits now show an \"Unsaved edit\" badge, and the Lists screen shows per-list unsaved draft counts.",
@@ -268,6 +276,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
+      {
         type: "IMPR",
         text: "Checking off a task that has open subtasks from a home screen widget or a reminder notification now opens the app and asks whether to complete the subtasks too, keep them open, or cancel. Other tasks still check off right away. If your phone can't check a task's subtasks (for example, you're offline), you get a follow-up notification to finish it in the app instead.",
       },
@@ -368,6 +380,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
+      {
         type: "IMPR",
         text: "Updated shared list link format to /list/<id> so shared links open consistently across web and mobile platforms.",
       },
@@ -452,6 +468,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
+      {
         type: "IMPR",
         text: "Lists can now have no category selected. New lists start with no category by default, and existing lists can clear their category back to None."
       },
@@ -521,6 +541,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
+      {
         type: "IMPR",
         text: "Collaborative lists are now view-only for guests, so only signed-in people can edit them. The sharing banner on your Collaborative lists now says so."
       }
@@ -531,6 +555,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     date: "2026-10-30",
     title: "What's new?",
     changes: [
+      {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
       {
         type: "IMPR",
         text: "On Collaborative lists, signed-in collaborators can set reminders for themselves, and each reminder goes to the person who set it rather than the list owner."
@@ -655,6 +683,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     date: "2026-10-26",
     title: "What's new?",
     changes: [
+      {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
       {
         type: "IMPR",
         text: "Flexible device calendar selection: Choose which calendar to sync tasks to, with zero-friction Google Calendar sync, local account guidance, and a 1-tap shortcut to open the calendar app."
@@ -932,6 +964,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     version: "v2.0.1",
     date: "2026-07-29",
     changes: [
+      {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
       {
         type: "IMPR",
         text: "Use list title as push notification subject"
