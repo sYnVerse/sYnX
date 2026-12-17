@@ -825,7 +825,6 @@ export default function TodoPage({
         id: task.id,
         listId: task.listId,
         reminderAt,
-        updateRecurrenceAnchor: false,
       });
       showToast(`⏰ Scheduled for ${targetLabel}`);
       return;
@@ -839,6 +838,9 @@ export default function TodoPage({
         showToast("Couldn't schedule task");
         return;
       }
+      setServerSmartViewTodos((prev) =>
+        prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t))
+      );
       setSmartViewRefreshSeq((s) => s + 1);
       revalidator.revalidate();
       showToast(`⏰ Scheduled for ${targetLabel}`);

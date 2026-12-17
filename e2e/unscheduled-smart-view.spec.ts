@@ -60,7 +60,7 @@ test.describe("Unscheduled Smart View, Inline Subtasks, and Subtask Prompt Parit
       hasText: "Review project brief",
     });
     const subtasksToggle = briefCard.locator('[data-testid^="smart-view-subtasks-toggle-"]');
-    await expect(subtasksToggle).toContainText("2/2 subtasks");
+    await expect(subtasksToggle).toContainText("0/2 subtasks");
     await subtasksToggle.click();
 
     const subtasksList = briefCard.locator('[data-testid^="smart-view-subtasks-list-"]');

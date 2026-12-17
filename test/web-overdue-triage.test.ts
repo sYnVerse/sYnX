@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findAll, findFirst } from "./helpers/jsxTree";
+import { collectText, findAll, findFirst } from "./helpers/jsxTree";
 import type { SmartViewTask } from "../shared/smart-views";
 import type { Todo } from "../backend/services/to-do-manager";
 
@@ -424,6 +424,151 @@ describe("web overdue triage & Today cue (#397)", () => {
       stopPropagation: () => {},
     });
     expect(onToggleComplete).toHaveBeenCalledWith(subtask);
+  });
+
+  it("SmartViewPanel disables and guards inline subtask interactions during Selection Mode", () => {
+    const onToggleComplete = vi.fn();
+    const onEditTask = vi.fn();
+    const onJumpToList = vi.fn();
+    const parentTask: SmartViewTask = {
+      id: "unsched-sel",
+      listId: "l1",
+      listName: "Inbox",
+      text: "Parent task",
+      completed: false,
+      canEdit: true,
+    };
+    const subtask: SmartViewTask = {
+      id: "sub-sel-1",
+      listId: "l1",
+      listName: "Inbox",
+      parentId: "unsched-sel",
+      text: "Subtask in selection mode",
+      completed: false,
+      canEdit: true,
+    };
+
+    mocks.beginRender();
+    const initialTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [parentTask],
+      subtasksByParentId: { "unsched-sel": [subtask] },
+      isSelectionMode: true,
+      onBack: vi.fn(),
+      onJumpToList,
+      onToggleComplete,
+      onToggleTimer: vi.fn(),
+      onEditTask,
+    });
+    const toggleBtn = findFirst(
+      initialTree,
+      (n) => n.props["data-testid"] === "smart-view-subtasks-toggle-unsched-sel"
+    );
+    expect(toggleBtn).toBeTruthy();
+    (toggleBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
+      stopPropagation: () => {},
+    });
+
+    mocks.beginRender();
+    const expandedSelectionTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [parentTask],
+      subtasksByParentId: { "unsched-sel": [subtask] },
+      isSelectionMode: true,
+      onBack: vi.fn(),
+      onJumpToList,
+      onToggleComplete,
+      onToggleTimer: vi.fn(),
+      onEditTask,
+    });
+
+    const subCompleteBtn = findFirst(
+      expandedSelectionTree,
+      (n) => n.props["data-testid"] === "smart-view-subtask-complete-sub-sel-1"
+    );
+    const subTitleBtn = findFirst(
+      expandedSelectionTree,
+      (n) => n.props["data-testid"] === "smart-view-subtask-title-sub-sel-1"
+    );
+    expect(subCompleteBtn).toBeTruthy();
+    expect(subTitleBtn).toBeTruthy();
+    expect(subCompleteBtn!.props.disabled).toBe(true);
+
+    (subCompleteBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
+      stopPropagation: () => {},
+    });
+    (subTitleBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
+      stopPropagation: () => {},
+    });
+
+    expect(onToggleComplete).not.toHaveBeenCalled();
+    expect(onEditTask).not.toHaveBeenCalled();
+    expect(onJumpToList).not.toHaveBeenCalled();
+  });
+
+  it("SmartViewPanel subtask pill displays completed/total count (0/2 -> 1/2 subtasks)", () => {
+    const parentTask: SmartViewTask = {
+      id: "unsched-count",
+      listId: "l1",
+      listName: "Inbox",
+      text: "Parent with two subtasks",
+      completed: false,
+      canEdit: true,
+    };
+    const sub1: SmartViewTask = {
+      id: "sub-cnt-1",
+      listId: "l1",
+      listName: "Inbox",
+      parentId: "unsched-count",
+      text: "First subtask",
+      completed: false,
+      canEdit: true,
+    };
+    const sub2: SmartViewTask = {
+      id: "sub-cnt-2",
+      listId: "l1",
+      listName: "Inbox",
+      parentId: "unsched-count",
+      text: "Second subtask",
+      completed: false,
+      canEdit: true,
+    };
+
+    mocks.beginRender();
+    const openTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [parentTask],
+      subtasksByParentId: { "unsched-count": [sub1, sub2] },
+      onBack: vi.fn(),
+      onJumpToList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onEditTask: vi.fn(),
+    });
+    const openToggle = findFirst(
+      openTree,
+      (n) => n.props["data-testid"] === "smart-view-subtasks-toggle-unsched-count"
+    );
+    expect(openToggle).toBeTruthy();
+    expect(collectText(openToggle).replace(/\s+/g, " ").trim()).toContain("0 / 2 subtasks");
+
+    mocks.beginRender();
+    const halfDoneTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [parentTask],
+      subtasksByParentId: { "unsched-count": [{ ...sub1, completed: true }, sub2] },
+      onBack: vi.fn(),
+      onJumpToList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onEditTask: vi.fn(),
+    });
+    const halfDoneToggle = findFirst(
+      halfDoneTree,
+      (n) => n.props["data-testid"] === "smart-view-subtasks-toggle-unsched-count"
+    );
+    expect(halfDoneToggle).toBeTruthy();
+    expect(collectText(halfDoneToggle).replace(/\s+/g, " ").trim()).toContain("1 / 2 subtasks");
   });
 
   it("TodoItem tints overdue reminders rose and passed-earlier-today reminders amber", () => {

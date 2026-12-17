@@ -256,7 +256,7 @@ export function SmartViewPanel({
             const isRunning = task.startedAt != null;
             const subtasks = subtasksByParentId?.[task.id] ?? [];
             const hasSubtasks = subtasks.length > 0;
-            const openSubtaskCount = subtasks.filter((s) => !s.completed).length;
+            const completedSubtaskCount = subtasks.filter((s) => s.completed).length;
             const isExpanded = expandedParentIds.has(task.id);
             const isQuickScheduling = Boolean(quickSchedulingIds?.has(task.id));
             return (
@@ -398,7 +398,7 @@ export function SmartViewPanel({
                               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
                             </svg>
                             <span>
-                              {openSubtaskCount}/{subtasks.length}{" "}
+                              {completedSubtaskCount}/{subtasks.length}{" "}
                               {subtasks.length === 1 ? "subtask" : "subtasks"}
                             </span>
                           </button>
@@ -486,6 +486,7 @@ export function SmartViewPanel({
                   >
                     {subtasks.map((sub) => {
                       const subCanEdit = sub.canEdit !== false;
+                      const subCompleteDisabled = !subCanEdit || isSelectionMode;
                       return (
                         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
                         <li
@@ -497,7 +498,7 @@ export function SmartViewPanel({
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <button
                               type="button"
-                              disabled={!subCanEdit}
+                              disabled={subCompleteDisabled}
                               data-testid={`smart-view-subtask-complete-${sub.id}`}
                               aria-label={
                                 sub.completed
@@ -506,15 +507,16 @@ export function SmartViewPanel({
                               }
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (isSelectionMode || !subCanEdit) return;
                                 onToggleComplete(sub);
                               }}
                               className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                                 sub.completed
-                                  ? "bg-themeAccentFrom border-themeAccentFrom text-white"
-                                  : subCanEdit
-                                    ? "border-slate-500 hover:border-themeAccentRing"
-                                    : "border-slate-700 opacity-50"
-                              } ${subCanEdit ? "cursor-pointer" : "cursor-not-allowed"}`}
+                                  ? `bg-themeAccentFrom border-themeAccentFrom text-white${isSelectionMode ? " opacity-50" : ""}`
+                                  : subCompleteDisabled
+                                    ? "border-slate-700 opacity-50"
+                                    : "border-slate-500 hover:border-themeAccentRing"
+                              } ${subCompleteDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
                             >
                               {sub.completed && (
                                 <svg
@@ -534,18 +536,24 @@ export function SmartViewPanel({
                             </button>
                             <button
                               type="button"
+                              data-testid={`smart-view-subtask-title-${sub.id}`}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (isSelectionMode || e.metaKey || e.ctrlKey || e.shiftKey) return;
                                 if (subCanEdit) {
                                   onEditTask(sub);
                                 } else {
                                   onJumpToList(sub.listId);
                                 }
                               }}
-                              className={`text-left text-xs truncate transition-colors cursor-pointer ${
+                              className={`text-left text-xs truncate transition-colors ${
+                                isSelectionMode ? "cursor-default" : "cursor-pointer"
+                              } ${
                                 sub.completed
                                   ? "line-through text-slate-500"
-                                  : "text-slate-200 hover:text-themeAccentText"
+                                  : isSelectionMode
+                                    ? "text-slate-300"
+                                    : "text-slate-200 hover:text-themeAccentText"
                               }`}
                             >
                               {sub.text}
