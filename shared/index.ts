@@ -481,7 +481,7 @@ export const BatchTodoActionSchema = v.variant("action", [
   v.object({
     action: v.literal("reschedule"),
     ids: BatchTodoIdsSchema,
-    reminderAt: v.nullable(v.number()),
+    reminderAt: v.nullable(v.pipe(v.number(), v.finite())),
     updateRecurrenceAnchor: v.optional(v.boolean()),
   }),
   v.object({
@@ -503,8 +503,9 @@ export type BatchTodoSkipReason =
   | "list_archived"
   | "already_in_list"
   | "subtask_cannot_move_independently"
+  | "subtask_cannot_be_rescheduled"
   | "destination_list_full"
-  | "invalid_reminder";
+  | "bad_request";
 
 export type BatchTodoSkippedItem = {
   id: string;

@@ -145,9 +145,10 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
 
   describe("action: complete", () => {
     it("completes mixed normal and recurring tasks, advancing recurring from immutable anchor", async () => {
-      const now = Date.UTC(2026, 3, 10, 12, 0, 0);
-      const anchorAt = Date.UTC(2026, 3, 1, 9, 0, 0);
-      const reminderAt = Date.UTC(2026, 3, 5, 9, 0, 0);
+      const now = Date.UTC(2026, 11, 16, 12, 0, 0);
+      const anchorAt = Date.UTC(2026, 11, 1, 9, 0, 0);
+      const reminderAt = Date.UTC(2026, 11, 16, 9, 0, 0);
+      const expectedNextAt = Date.UTC(2027, 0, 1, 9, 0, 0);
       await db
         .prepare(
           "INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, ?, ?, 'private', ?)"
@@ -168,7 +169,7 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
           `INSERT INTO todos (id, list_id, text, completed, recurrence, reminder_at, recurrence_anchor_at, reminder_user_id, created_at)
            VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`
         )
-        .bind("recur-1", "list-1", "Daily standup", "daily", reminderAt, anchorAt, userId, now)
+        .bind("recur-1", "list-1", "Monthly review", "monthly", reminderAt, anchorAt, userId, now)
         .run();
 
       const res = await callBatch("POST", {
@@ -201,7 +202,7 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
         }>();
       expect(recurRow?.completed).toBe(0);
       expect(recurRow?.recurrence_anchor_at).toBe(anchorAt);
-      expect(recurRow?.reminder_at).toBeGreaterThan(reminderAt);
+      expect(recurRow?.reminder_at).toBe(expectedNextAt);
     });
 
     it("returns openSubtasksConflicts when subtaskAction is omitted and succeeds with complete or promote", async () => {
@@ -521,6 +522,145 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
       const fullPayload = (await fullRes.json()) as BatchTodoResponse;
       expect(fullPayload.movedIds).toEqual([]);
       expect(fullPayload.skipped).toEqual([{ id: "m1", reason: "destination_list_full" }]);
+
+      // Non-existent destination list returns 404
+      const missingDestRes = await callBatch("POST", {
+        action: "move",
+        ids: ["m1"],
+        targetListId: "does-not-exist",
+      });
+      expect(missingDestRes.status).toBe(404);
+
+      // Parent + subtask both selected when destination is full reports both in skipped
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, parent_id, text, completed, created_at) VALUES (?, ?, ?, ?, 0, ?)"
+        )
+        .bind("m1-sub", "src-l", "m1", "Move child", now)
+        .run();
+
+      const fullParentSubRes = await callBatch("POST", {
+        action: "move",
+        ids: ["m1", "m1-sub"],
+        targetListId: "full-dest",
+      });
+      expect(fullParentSubRes.status).toBe(200);
+      const fullParentSubPayload = (await fullParentSubRes.json()) as BatchTodoResponse;
+      expect(fullParentSubPayload.movedIds).toEqual([]);
+      expect(fullParentSubPayload.skipped).toEqual([
+        { id: "m1", reason: "destination_list_full" },
+        { id: "m1-sub", reason: "destination_list_full" },
+      ]);
+    });
+  });
+
+  describe("reschedule edge cases & chunking", () => {
+    it("skips subtasks, avoids high-urgency broadcast when clearing already-null reminder, and skips no-op writes", async () => {
+      const now = Date.UTC(2026, 3, 10, 12, 0, 0);
+      const existingReminder = Date.UTC(2026, 3, 12, 9, 0, 0);
+      await db
+        .prepare(
+          "INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, ?, ?, 'private', ?)"
+        )
+        .bind("list-edge", "Edge", userId, now)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, text, reminder_at, version, created_at) VALUES (?, ?, ?, ?, 1, ?)"
+        )
+        .bind("e-parent", "list-edge", "Parent", null, now)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, parent_id, text, reminder_at, version, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)"
+        )
+        .bind("e-sub", "list-edge", "e-parent", "Subtask", null, now)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, text, reminder_at, version, created_at) VALUES (?, ?, ?, ?, 1, ?)"
+        )
+        .bind("e-with-rem", "list-edge", "With reminder", existingReminder, now)
+        .run();
+
+      const broadcastSpy = vi.spyOn(broadcastServer, "broadcastListUpdate");
+
+      // Unchanged reminderAt (null -> null) and subtask skip
+      const noopRes = await callBatch("POST", {
+        action: "reschedule",
+        ids: ["e-parent", "e-sub"],
+        reminderAt: null,
+      });
+      expect(noopRes.status).toBe(200);
+      const noopPayload = (await noopRes.json()) as BatchTodoResponse;
+      expect(noopPayload.rescheduledIds).toEqual([]);
+      expect(noopPayload.updatedListIds).toEqual([]);
+      expect(noopPayload.skipped).toEqual([
+        { id: "e-sub", reason: "subtask_cannot_be_rescheduled" },
+      ]);
+      expect(broadcastSpy).not.toHaveBeenCalled();
+
+      const unchangedRow = await db
+        .prepare("SELECT version FROM todos WHERE id = ?")
+        .bind("e-parent")
+        .first<{ version: number }>();
+      expect(unchangedRow?.version).toBe(1);
+
+      // Unchanged non-null reminderAt with updateRecurrenceAnchor: false -> no-op, no version bump
+      const sameRemRes = await callBatch("POST", {
+        action: "reschedule",
+        ids: ["e-with-rem"],
+        reminderAt: existingReminder,
+        updateRecurrenceAnchor: false,
+      });
+      expect(sameRemRes.status).toBe(200);
+      expect(broadcastSpy).not.toHaveBeenCalled();
+      const sameRemRow = await db
+        .prepare("SELECT version FROM todos WHERE id = ?")
+        .bind("e-with-rem")
+        .first<{ version: number }>();
+      expect(sameRemRow?.version).toBe(1);
+
+      // Clearing reminder on e-parent with updateRecurrenceAnchor: true (had no reminder) -> normal urgency
+      const clearNullRes = await callBatch("POST", {
+        action: "reschedule",
+        ids: ["e-parent"],
+        reminderAt: null,
+        updateRecurrenceAnchor: true,
+      });
+      expect(clearNullRes.status).toBe(200);
+      expect(broadcastSpy).toHaveBeenCalledTimes(1);
+      expect(broadcastSpy.mock.calls[0]?.[2].pushUrgency).toBe("normal");
+    });
+
+    it("handles > 50 IDs across D1 query chunks cleanly", async () => {
+      const now = Date.UTC(2026, 3, 10, 12, 0, 0);
+      await db
+        .prepare(
+          "INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, ?, ?, 'private', ?)"
+        )
+        .bind("list-chunk", "Chunk", userId, now)
+        .run();
+
+      const ids: string[] = [];
+      const stmts = Array.from({ length: 55 }, (_, idx) => {
+        const id = `chunk-${idx}`;
+        ids.push(id);
+        return db
+          .prepare("INSERT INTO todos (id, list_id, text, completed, created_at) VALUES (?, ?, ?, 0, ?)")
+          .bind(id, "list-chunk", `Task ${idx}`, now);
+      });
+      await db.batch(stmts);
+
+      const res = await callBatch("POST", {
+        action: "complete",
+        ids,
+      });
+      expect(res.status).toBe(200);
+      const payload = (await res.json()) as BatchTodoResponse;
+      expect(payload.completedIds).toHaveLength(55);
+      expect(payload.skipped).toEqual([]);
+      expect(payload.updatedListIds).toEqual(["list-chunk"]);
     });
   });
 
@@ -575,7 +715,7 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
       expect(payload1.updatedListIds).toEqual(["owned-l", "shared-l"]);
       expect(payload1.skipped).toEqual([]);
 
-      // Repeat delete on other-t -> reported in alreadyRequestedIds
+      // Repeat delete on other-t -> reported in alreadyRequestedIds without duplicate activity log
       const res2 = await callBatch("POST", {
         action: "delete",
         ids: ["other-t"],
@@ -586,6 +726,35 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
       expect(payload2.requestedIds).toEqual([]);
       expect(payload2.alreadyRequestedIds).toEqual(["other-t"]);
       expect(payload2.updatedListIds).toEqual([]);
+
+      const activityCount = await db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM list_activity WHERE list_id = ? AND task_id = ? AND action = 'delete_requested'"
+        )
+        .bind("shared-l", "other-t")
+        .first<{ n: number }>();
+      expect(activityCount?.n).toBe(1);
+
+      // Delete parent + subtask both in ids succeeds cleanly without error
+      await db
+        .prepare("INSERT INTO todos (id, list_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind("del-parent", "owned-l", "Delete Parent", userId, now)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, parent_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+        )
+        .bind("del-sub", "owned-l", "del-parent", "Delete Sub", userId, now)
+        .run();
+
+      const parentSubDelRes = await callBatch("POST", {
+        action: "delete",
+        ids: ["del-parent", "del-sub"],
+      });
+      expect(parentSubDelRes.status).toBe(200);
+      const parentSubDelPayload = (await parentSubDelRes.json()) as BatchTodoResponse;
+      expect(parentSubDelPayload.success).toBe(true);
+      expect(parentSubDelPayload.deletedIds).toContain("del-parent");
     });
   });
 

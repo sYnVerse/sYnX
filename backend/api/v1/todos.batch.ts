@@ -67,17 +67,6 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
   const parsed = bodyResult.data;
 
-  if (
-    parsed.action === "reschedule" &&
-    parsed.reminderAt !== null &&
-    !Number.isFinite(parsed.reminderAt)
-  ) {
-    return Response.json(
-      { error: "reminderAt must be null or a finite timestamp" },
-      { status: 400 }
-    );
-  }
-
   const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
   const actorClientId = getRequestClientId(request);
   const actorDeviceId = getRequestDeviceId(request);
@@ -87,6 +76,12 @@ export async function action({ request, context }: ApiRouteArgs) {
     let destAccess: ListAccessResult | null = null;
     if (parsed.action === "move") {
       destAccess = await getListAccess(db, parsed.targetListId, user.userId);
+      if (!destAccess.list) {
+        return Response.json(
+          { error: "Destination list not found" },
+          { status: 404 }
+        );
+      }
       if (!destAccess.canEdit) {
         return Response.json(
           { error: "Edit permission denied for destination list" },
@@ -266,6 +261,13 @@ export async function action({ request, context }: ApiRouteArgs) {
     } else if (parsed.action === "reschedule") {
       const updateRecurrenceAnchor = parsed.updateRecurrenceAnchor ?? false;
       for (const { row, access } of editableRows) {
+        if (row.parent_id != null) {
+          skipped.push({ id: row.id, reason: "subtask_cannot_be_rescheduled" });
+          continue;
+        }
+        if ((row.reminder_at ?? null) === parsed.reminderAt && !updateRecurrenceAnchor) {
+          continue;
+        }
         const manager = getManager(row.list_id);
         try {
           await manager.updateFields(
@@ -278,7 +280,9 @@ export async function action({ request, context }: ApiRouteArgs) {
           );
           rescheduledIds.push(row.id);
           affectedListIds.add(row.list_id);
-          highUrgencyLists.add(row.list_id);
+          if (parsed.reminderAt != null || row.reminder_at != null) {
+            highUrgencyLists.add(row.list_id);
+          }
           activityPromises.push(
             logListActivity(db, {
               listId: row.list_id,
@@ -309,6 +313,7 @@ export async function action({ request, context }: ApiRouteArgs) {
 
       const editableIdSet = new Set(editableRows.map((entry) => entry.row.id));
       const candidateParents: Array<{ row: BatchTodoRow; access: ListAccessResult }> = [];
+      const dedupedSubtasksByParentId = new Map<string, string[]>();
 
       for (const entry of editableRows) {
         const { row } = entry;
@@ -317,7 +322,10 @@ export async function action({ request, context }: ApiRouteArgs) {
           continue;
         }
         if (row.parent_id != null && editableIdSet.has(row.parent_id)) {
-          // Parent's moveToList automatically moves its subtasks; silently deduplicate.
+          // Parent's moveToList automatically moves its subtasks; track in case parent is skipped.
+          const list = dedupedSubtasksByParentId.get(row.parent_id) ?? [];
+          list.push(row.id);
+          dedupedSubtasksByParentId.set(row.parent_id, list);
           continue;
         }
         if (row.parent_id != null) {
@@ -358,6 +366,9 @@ export async function action({ request, context }: ApiRouteArgs) {
           const moveCount = 1 + (subtaskCountByParentId.get(row.id) ?? 0);
           if (destTaskCount + moveCount > MAX_TASKS_PER_LIST) {
             skipped.push({ id: row.id, reason: "destination_list_full" });
+            for (const childId of dedupedSubtasksByParentId.get(row.id) ?? []) {
+              skipped.push({ id: childId, reason: "destination_list_full" });
+            }
             continue;
           }
 
@@ -367,6 +378,9 @@ export async function action({ request, context }: ApiRouteArgs) {
           } catch (err: unknown) {
             if (err instanceof TodoNotFoundError) {
               skipped.push({ id: row.id, reason: "not_found" });
+              for (const childId of dedupedSubtasksByParentId.get(row.id) ?? []) {
+                skipped.push({ id: childId, reason: "not_found" });
+              }
               continue;
             }
             throw err;
@@ -448,23 +462,25 @@ export async function action({ request, context }: ApiRouteArgs) {
             requestedIds.push(row.id);
             affectedListIds.add(row.list_id);
             deleteRequestChangedLists.add(row.list_id);
+            activityPromises.push(
+              logListActivity(db, {
+                listId: row.list_id,
+                taskId: row.id,
+                action: "delete_requested",
+                actorId: user.userId,
+                isOwner: access.isOwner,
+                shareMode: access.list?.share_mode,
+                request,
+                summary: deleteRequestActivitySummary("task", row.text),
+              })
+            );
           }
-          activityPromises.push(
-            logListActivity(db, {
-              listId: row.list_id,
-              taskId: row.id,
-              action: "delete_requested",
-              actorId: user.userId,
-              isOwner: access.isOwner,
-              shareMode: access.list?.share_mode,
-              request,
-              summary: deleteRequestActivitySummary("task", row.text),
-            })
-          );
         } else if (result.kind === "not_found") {
           skipped.push({ id: row.id, reason: "not_found" });
         } else if (result.kind === "forbidden") {
           skipped.push({ id: row.id, reason: "forbidden" });
+        } else if (result.kind === "bad_request") {
+          skipped.push({ id: row.id, reason: "bad_request" });
         }
       }
     }
