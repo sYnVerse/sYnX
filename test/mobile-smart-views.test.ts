@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => {
     refIndex = 0;
     refs.length = 0;
   };
+  const resetHookCursor = () => {
+    hookIndex = 0;
+    refIndex = 0;
+  };
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
@@ -89,6 +93,7 @@ const mocks = vi.hoisted(() => {
     jsxRuntime,
     react,
     resetHooks,
+    resetHookCursor,
     View,
     Text,
     ScrollView,
@@ -119,7 +124,14 @@ vi.mock("react-native", () => ({
   TouchableOpacity: mocks.TouchableOpacity,
   ActivityIndicator: mocks.ActivityIndicator,
   AppState: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
-  StyleSheet: { create: <T,>(styles: T) => styles },
+  BackHandler: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
+  StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../mobile/src/components/BulkActionBar", () => ({
+  BulkActionBar: () => null,
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
@@ -135,6 +147,7 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
     showError: mocks.showError,
     showSuccess: mocks.showSuccess,
     showToast: mocks.showToast,
+    dismissToast: vi.fn(),
   }),
 }));
 vi.mock("expo-haptics", () => ({
@@ -162,9 +175,15 @@ vi.mock("../mobile/src/services/widgetSync", () => ({
 }));
 vi.mock("lucide-react-native", () => ({
   ArrowLeft: mocks.IconMock,
+  Calendar: mocks.IconMock,
   Check: mocks.IconMock,
+  ChevronDown: mocks.IconMock,
+  ChevronRight: mocks.IconMock,
+  FolderInput: mocks.IconMock,
   Play: mocks.IconMock,
   Square: mocks.IconMock,
+  Trash2: mocks.IconMock,
+  X: mocks.IconMock,
 }));
 vi.mock("../mobile/src/context/AuthContext", () => ({
   useAuth: () => ({ user: { userId: "user-1", email: "u@example.com" } }),
@@ -190,12 +209,17 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
   }),
 }));
 
-import { SmartViewPane } from "../mobile/src/components/SmartViewPane";
+import {
+  SmartViewPane,
+  filterSmartViewMoveLists,
+  summarizeSmartViewBulkDeleteTargets,
+} from "../mobile/src/components/SmartViewPane";
 import { useSmartViews } from "../mobile/src/hooks/useSmartViews";
 
 describe("mobile SmartViewPane (#394)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.resetHooks();
   });
 
   it("renders tasks with source-list badges and invokes complete, jump, timer, and back callbacks", () => {
@@ -1164,5 +1188,264 @@ describe("mobile useSmartViews", () => {
     // After settling, taskA can be completed again
     await smartViewHook.toggleComplete(taskA);
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("mobile SmartViewPane Phase 6 (#446, #295, Selection Mode)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.resetHooks();
+  });
+
+  it("renders Today/Tomorrow quick-schedule pills only on editable unscheduled tasks outside selection mode", () => {
+    const editableTask: SmartViewTask = {
+      id: "u-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Unscheduled editable",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const readOnlyTask: SmartViewTask = {
+      id: "u-2",
+      listId: "l-2",
+      listName: "Shared",
+      text: "Unscheduled read-only",
+      completed: false,
+      reminderAt: null,
+      canEdit: false,
+    };
+    const onQuickSchedule = vi.fn();
+
+    const tree = SmartViewPane({
+      kind: "unscheduled",
+      tasks: [editableTask, readOnlyTask],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onQuickSchedule,
+    });
+
+    const todayBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-quick-today-u-1"
+    );
+    const tomorrowBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-quick-tomorrow-u-1"
+    );
+    expect(todayBtn).not.toBeNull();
+    expect(tomorrowBtn).not.toBeNull();
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-quick-today-u-2")
+    ).toBeNull();
+
+    (todayBtn!.props.onPress as () => void)();
+    (tomorrowBtn!.props.onPress as () => void)();
+    expect(onQuickSchedule).toHaveBeenNthCalledWith(1, editableTask, "today");
+    expect(onQuickSchedule).toHaveBeenNthCalledWith(2, editableTask, "tomorrow");
+
+    // Enter Selection Mode and re-render: quick-schedule pills should be hidden
+    const selectBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-select-mode-btn"
+    );
+    expect(selectBtn).not.toBeNull();
+    (selectBtn!.props.onPress as () => void)();
+
+    mocks.resetHookCursor();
+    const selectionTree = SmartViewPane({
+      kind: "unscheduled",
+      tasks: [editableTask, readOnlyTask],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onQuickSchedule,
+    });
+    expect(
+      findFirst(selectionTree, (n) => n.props.testID === "smart-view-quick-today-u-1")
+    ).toBeNull();
+  });
+
+  it("expands inline subtasks, shows 1/2 subtasks count, and guards subtask actions in Selection Mode", () => {
+    const parent: SmartViewTask = {
+      id: "p-1",
+      listId: "l-1",
+      listName: "Work",
+      text: "Parent task",
+      completed: false,
+      canEdit: true,
+    };
+    const sub1: SmartViewTask = {
+      id: "s-1",
+      listId: "l-1",
+      listName: "Work",
+      text: "Subtask 1",
+      completed: true,
+      parentId: "p-1",
+      canEdit: true,
+    };
+    const sub2: SmartViewTask = {
+      id: "s-2",
+      listId: "l-1",
+      listName: "Work",
+      text: "Subtask 2",
+      completed: false,
+      parentId: "p-1",
+      canEdit: true,
+    };
+    const onToggleComplete = vi.fn();
+    const onEditTask = vi.fn();
+
+    const tree = SmartViewPane({
+      kind: "today",
+      tasks: [parent],
+      subtasksByParentId: { "p-1": [sub1, sub2] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask,
+      onToggleTimer: vi.fn(),
+    });
+
+    const togglePill = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-subtasks-toggle-p-1"
+    );
+    expect(togglePill).not.toBeNull();
+    expect(collectText(togglePill)).toContain("1/2 subtasks");
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-subtasks-list-p-1")
+    ).toBeNull();
+
+    // Expand subtasks
+    (togglePill!.props.onPress as () => void)();
+    mocks.resetHookCursor();
+    const expandedTree = SmartViewPane({
+      kind: "today",
+      tasks: [parent],
+      subtasksByParentId: { "p-1": [sub1, sub2] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask,
+      onToggleTimer: vi.fn(),
+    });
+
+    expect(
+      findFirst(expandedTree, (n) => n.props.testID === "smart-view-subtasks-list-p-1")
+    ).not.toBeNull();
+    const subComplete = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-subtask-complete-s-2"
+    );
+    const subTitle = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-subtask-title-s-2"
+    );
+    expect(subComplete?.props.disabled).toBe(false);
+    (subComplete!.props.onPress as () => void)();
+    expect(onToggleComplete).toHaveBeenCalledWith(sub2);
+    (subTitle!.props.onPress as () => void)();
+    expect(onEditTask).toHaveBeenCalledWith(sub2);
+
+    // Enter Selection Mode: subtask checkbox should be disabled and title tap should no-op
+    onEditTask.mockClear();
+    const selectBtn = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-select-mode-btn"
+    );
+    (selectBtn!.props.onPress as () => void)();
+    mocks.resetHookCursor();
+    const selectionTree = SmartViewPane({
+      kind: "today",
+      tasks: [parent],
+      subtasksByParentId: { "p-1": [sub1, sub2] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask,
+      onToggleTimer: vi.fn(),
+    });
+
+    const subCompleteInSelection = findFirst(
+      selectionTree,
+      (n) => n.props.testID === "smart-view-subtask-complete-s-2"
+    );
+    const subTitleInSelection = findFirst(
+      selectionTree,
+      (n) => n.props.testID === "smart-view-subtask-title-s-2"
+    );
+    expect(subCompleteInSelection?.props.disabled).toBe(true);
+    expect(subTitleInSelection?.props.disabled).toBe(true);
+    (subTitleInSelection!.props.onPress as () => void)();
+    expect(onEditTask).not.toHaveBeenCalled();
+  });
+
+  it("filters Bulk Move destination lists for single-list vs multi-list selections", () => {
+    const lists = [
+      { id: "l-1", name: "Inbox" },
+      { id: "l-2", name: "Work" },
+      { id: "l-3", name: "Home" },
+    ];
+    expect(
+      filterSmartViewMoveLists(lists, [{ listId: "l-1" }, { listId: "l-1" }])
+    ).toEqual([
+      { id: "l-2", name: "Work" },
+      { id: "l-3", name: "Home" },
+    ]);
+    expect(
+      filterSmartViewMoveLists(lists, [{ listId: "l-1" }, { listId: "l-2" }])
+    ).toEqual(lists);
+  });
+
+  it("summarizes Bulk Delete targets with direct vs request counts and subtasksByParentId", () => {
+    const directParent: SmartViewTask = {
+      id: "d-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Direct",
+      completed: false,
+      canDeleteDirectly: true,
+    };
+    const requestParent: SmartViewTask = {
+      id: "r-1",
+      listId: "l-2",
+      listName: "Shared",
+      text: "Request",
+      completed: false,
+      canDeleteDirectly: false,
+      isOwner: false,
+    };
+    const summary = summarizeSmartViewBulkDeleteTargets(
+      [directParent, requestParent],
+      {
+        "d-1": [
+          {
+            id: "s-1",
+            listId: "l-1",
+            listName: "Inbox",
+            text: "Sub 1",
+            completed: false,
+            parentId: "d-1",
+          },
+          {
+            id: "s-2",
+            listId: "l-1",
+            listName: "Inbox",
+            text: "Sub 2",
+            completed: false,
+            parentId: "d-1",
+          },
+        ],
+      }
+    );
+
+    expect(summary).toEqual({
+      directCount: 1,
+      requestCount: 1,
+      subtaskCount: 2,
+      totalCount: 2,
+    });
   });
 });

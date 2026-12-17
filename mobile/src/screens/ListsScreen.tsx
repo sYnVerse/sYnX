@@ -108,6 +108,7 @@ interface ListsScreenProps {
   activeTimeInsights?: boolean;
   onSelectTimeInsights?: (active: boolean) => void;
   isTwoPane?: boolean;
+  hasActiveTimer?: boolean;
   /** Set when the Pinned List widget's switch button opened the app to choose its list. */
   pickPinnedListRequestId?: number | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
@@ -123,6 +124,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   activeTimeInsights: controlledTimeInsights,
   onSelectTimeInsights,
   isTwoPane = false,
+  hasActiveTimer: propHasActiveTimer,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
 }) => {
@@ -308,12 +310,35 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     timeZone: smartViewTimeZone,
     counts: smartViewCounts,
     groups: smartViewGroups,
+    subtasksByParentId,
     toggleComplete: toggleSmartComplete,
     toggleTimer: toggleSmartTimer,
     saveEditedTask: saveSmartEditedTask,
     rescheduleOverdue: rescheduleSmartOverdue,
     isReschedulingOverdue,
+    quickScheduleTask,
+    quickSchedulingIds,
   } = useSmartViews({ fallbackLists: lists });
+
+  const hasActiveTimer = useMemo(
+    () =>
+      propHasActiveTimer ??
+      smartViewSourceTodos.some((t) => t.startedAt != null && !t.completed),
+    [propHasActiveTimer, smartViewSourceTodos]
+  );
+
+  const availableSmartViewLists = useMemo(
+    () =>
+      (lists ?? [])
+        .filter(
+          (l) =>
+            !l.archivedAt &&
+            !l.isArchived &&
+            (l.ownerId === user?.userId || l.shareMode === "public_edit")
+        )
+        .map((l) => ({ id: l.id, name: l.name })),
+    [lists, user?.userId]
+  );
 
   const searchableTodos: GlobalSearchTodo[] = useMemo(
     () =>
@@ -690,6 +715,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           <SmartViewPane
             kind={activeSmartView}
             tasks={smartViewGroups[activeSmartView]}
+            subtasksByParentId={subtasksByParentId}
             isLoading={allTodosLoading}
             nowMs={smartViewNowMs}
             timeZone={smartViewTimeZone}
@@ -703,6 +729,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             onToggleTimer={(task) => void toggleSmartTimer(task)}
             onRescheduleOverdue={(target) => void rescheduleSmartOverdue(target)}
             isReschedulingOverdue={isReschedulingOverdue}
+            onQuickSchedule={(task, target) => void quickScheduleTask(task, target)}
+            quickSchedulingIds={quickSchedulingIds}
+            availableLists={availableSmartViewLists}
+            hasActiveTimer={hasActiveTimer}
           />
           <TaskModal
             visible={!!editingSmartTask}
@@ -710,14 +740,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             isSubtask={Boolean(editingSmartTask?.parentId)}
             taskId={editingSmartTask?.id}
             currentListId={editingSmartTask?.listId}
-            availableLists={(lists ?? [])
-              .filter(
-                (l) =>
-                  !l.archivedAt &&
-                  !l.isArchived &&
-                  (l.ownerId === user?.userId || l.shareMode === "public_edit")
-              )
-              .map((l) => ({ id: l.id, name: l.name }))}
+            availableLists={availableSmartViewLists}
             initialText={editingSmartTask?.text}
             initialPriority={(editingSmartTask?.priority as PriorityLevel) ?? "none"}
             initialRecurrence={(editingSmartTask?.recurrence as RecurrencePattern) ?? "none"}
@@ -769,6 +792,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               { kind: "today", label: "Today" },
               { kind: "overdue", label: "Overdue" },
               { kind: "upcoming", label: "Upcoming" },
+              { kind: "unscheduled", label: "Unscheduled" },
             ] as const
           ).map(({ kind, label }) => {
             const count = smartViewCounts[kind];

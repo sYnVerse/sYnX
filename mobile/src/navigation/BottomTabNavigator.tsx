@@ -169,13 +169,30 @@ const MainAppContent: React.FC = () => {
     isLoading: smartViewsLoading,
     nowMs: smartViewNowMs,
     timeZone: smartViewTimeZone,
+    counts: smartViewCounts,
     groups: smartViewGroups,
+    subtasksByParentId,
     toggleComplete: toggleSmartComplete,
     toggleTimer: toggleSmartTimer,
     saveEditedTask: saveSmartEditedTask,
     rescheduleOverdue: rescheduleSmartOverdue,
     isReschedulingOverdue,
+    quickScheduleTask,
+    quickSchedulingIds,
   } = useSmartViews();
+
+  const availableSmartViewLists = useMemo(
+    () =>
+      allListsData
+        .filter(
+          (l) =>
+            !l.archivedAt &&
+            !l.isArchived &&
+            (l.ownerId === user?.userId || l.shareMode === "public_edit")
+        )
+        .map((l) => ({ id: l.id, name: l.name })),
+    [allListsData, user?.userId]
+  );
 
   const runningTimers = useMemo(
     () =>
@@ -1069,6 +1086,7 @@ const MainAppContent: React.FC = () => {
                   <ListsScreen
                     activeListId={activeListId}
                     isTwoPane={isTwoPane}
+                    hasActiveTimer={runningTimers.length > 0}
                     activeSmartView={activeSmartView}
                     onSelectSmartView={(kind) => {
                       if (kind !== null) setActiveTimeInsights(false);
@@ -1116,6 +1134,7 @@ const MainAppContent: React.FC = () => {
                       <SmartViewPane
                         kind={activeSmartView}
                         tasks={smartViewGroups[activeSmartView]}
+                        subtasksByParentId={subtasksByParentId}
                         isLoading={smartViewsLoading}
                         nowMs={smartViewNowMs}
                         timeZone={smartViewTimeZone}
@@ -1128,6 +1147,10 @@ const MainAppContent: React.FC = () => {
                         onToggleTimer={(task) => void toggleSmartTimer(task)}
                         onRescheduleOverdue={(target) => void rescheduleSmartOverdue(target)}
                         isReschedulingOverdue={isReschedulingOverdue}
+                        onQuickSchedule={(task, target) => void quickScheduleTask(task, target)}
+                        quickSchedulingIds={quickSchedulingIds}
+                        availableLists={availableSmartViewLists}
+                        hasActiveTimer={runningTimers.length > 0}
                       />
                       <TaskModal
                         visible={!!editingSmartTask}
@@ -1135,15 +1158,7 @@ const MainAppContent: React.FC = () => {
                         isSubtask={Boolean(editingSmartTask?.parentId)}
                         taskId={editingSmartTask?.id}
                         currentListId={editingSmartTask?.listId}
-                        availableLists={allListsData
-                          .filter(
-                            (l) =>
-                              !l.archivedAt &&
-                              !l.isArchived &&
-                              (l.ownerId === user?.userId ||
-                                l.shareMode === "public_edit")
-                          )
-                          .map((l) => ({ id: l.id, name: l.name }))}
+                        availableLists={availableSmartViewLists}
                         initialText={editingSmartTask?.text}
                         initialPriority={
                           (editingSmartTask?.priority as PriorityLevel) ?? "none"
@@ -1194,7 +1209,17 @@ const MainAppContent: React.FC = () => {
               ) : null}
             </View>
           )}
-          {activeTab === "calendar" && <CalendarScreen listId={activeListId} />}
+          {activeTab === "calendar" && (
+            <CalendarScreen
+              listId={activeListId}
+              unscheduledCount={smartViewCounts.unscheduled}
+              onOpenUnscheduled={() => {
+                setActiveTimeInsights(false);
+                setActiveSmartView("unscheduled");
+                handleTabSwitch("lists");
+              }}
+            />
+          )}
           {activeTab === "settings" && (
             <SettingsScreen
               onDirtyChange={setSettingsDirty}

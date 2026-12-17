@@ -7,12 +7,16 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import {
   API_ENDPOINTS,
+  computeQuickScheduleReminderAt,
   getLocalTimeZone,
   getSmartViewCounts,
   groupSmartViewTasks,
+  groupSubtasksByParentId,
   isForgottenTimer,
+  reminderNotificationIdentifier,
   type OverdueRescheduleTarget,
   type PriorityLevel,
+  type QuickScheduleTarget,
   type RecurrencePattern,
   type SmartViewTask,
   type SubtaskCompletionAction,
@@ -39,6 +43,9 @@ export function useSmartViews(options?: {
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
+  const [quickSchedulingIds, setQuickSchedulingIds] = useState<Set<string>>(
+    () => new Set()
+  );
 
   useEffect(() => {
     const updateNow = () => setNowMs(Date.now());
@@ -122,6 +129,10 @@ export function useSmartViews(options?: {
   const groups = useMemo(
     () => groupSmartViewTasks(sourceTodos, nowMs, timeZone),
     [nowMs, sourceTodos, timeZone]
+  );
+  const subtasksByParentId = useMemo(
+    () => groupSubtasksByParentId(sourceTodos),
+    [sourceTodos]
   );
 
   const syncCachesAndWidgets = useCallback(
@@ -307,6 +318,96 @@ export function useSmartViews(options?: {
     [isReschedulingOverdue, queryClient, showError, showSuccess, showToast, timeZone]
   );
 
+  const quickScheduleTask = useCallback(
+    async (task: SmartViewTask, target: QuickScheduleTarget) => {
+      if (task.canEdit === false) return;
+      if (quickSchedulingIds.has(task.id)) return;
+      if (!getMobileOnlineStatus()) {
+        showError("You're offline. Connect to schedule tasks.");
+        return;
+      }
+
+      setQuickSchedulingIds((prev) => {
+        const next = new Set(prev);
+        next.add(task.id);
+        return next;
+      });
+
+      try {
+        const reminderAt = computeQuickScheduleReminderAt(
+          target,
+          Date.now(),
+          timeZone
+        );
+        await callMobileApi(API_ENDPOINTS.todos.update(task.id), {
+          reminderAt,
+        });
+
+        queryClient.setQueryData<SmartViewTask[]>(
+          ["todos", "all"],
+          (prev) =>
+            prev
+              ? prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t))
+              : prev
+        );
+
+        void import("../services/notifications")
+          .then(({ scheduleLocalNotification }) =>
+            scheduleLocalNotification(
+              reminderNotificationIdentifier(task.id),
+              task.listName || "Reminder",
+              task.text,
+              reminderAt,
+              {
+                todoId: task.id,
+                listId: task.listId,
+                accountUserId: user?.userId,
+                recurrence: task.recurrence,
+                expectedReminderAt: reminderAt,
+              }
+            )
+          )
+          .catch(() => {});
+
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["todos", task.listId] }),
+          queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
+          queryClient.invalidateQueries({ queryKey: ["lists"] }),
+          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+        ]);
+
+        void import("../services/widgetSync")
+          .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
+          .catch(() => {});
+
+        const targetLabel =
+          target === "today"
+            ? "Today"
+            : target === "tomorrow"
+              ? "Tomorrow"
+              : "Next Week";
+        showSuccess(`Scheduled for ${targetLabel}`);
+      } catch (err) {
+        showError(getErrorMessage(err, "Couldn't schedule task"));
+      } finally {
+        setQuickSchedulingIds((prev) => {
+          if (!prev.has(task.id)) return prev;
+          const next = new Set(prev);
+          next.delete(task.id);
+          return next;
+        });
+      }
+    },
+    [
+      queryClient,
+      quickSchedulingIds,
+      showError,
+      showSuccess,
+      timeZone,
+      user?.userId,
+    ]
+  );
+
   return {
     sourceTodos,
     isLoading,
@@ -315,10 +416,13 @@ export function useSmartViews(options?: {
     timeZone,
     counts,
     groups,
+    subtasksByParentId,
     toggleComplete,
     toggleTimer,
     saveEditedTask,
     rescheduleOverdue,
     isReschedulingOverdue,
+    quickScheduleTask,
+    quickSchedulingIds: quickSchedulingIds as ReadonlySet<string>,
   };
 }
