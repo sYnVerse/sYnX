@@ -462,6 +462,78 @@ export const RescheduleOverdueSchema = v.object({
 
 export type RescheduleOverdueInput = v.InferOutput<typeof RescheduleOverdueSchema>;
 
+export const BATCH_TODO_MAX_IDS = 100;
+
+const BatchTodoIdsSchema = v.pipe(
+  v.array(v.pipe(v.string(), v.minLength(1))),
+  v.minLength(1, "At least one task ID is required"),
+  v.maxLength(BATCH_TODO_MAX_IDS, `At most ${BATCH_TODO_MAX_IDS} task IDs are allowed`)
+);
+
+export const BatchTodoActionSchema = v.variant("action", [
+  v.object({
+    action: v.literal("complete"),
+    ids: BatchTodoIdsSchema,
+    completed: v.optional(v.boolean()),
+    subtaskAction: v.optional(SubtaskCompletionActionSchema),
+    source: v.optional(CompletionSourceSchema),
+  }),
+  v.object({
+    action: v.literal("reschedule"),
+    ids: BatchTodoIdsSchema,
+    reminderAt: v.nullable(v.pipe(v.number(), v.finite())),
+    updateRecurrenceAnchor: v.optional(v.boolean()),
+  }),
+  v.object({
+    action: v.literal("move"),
+    ids: BatchTodoIdsSchema,
+    targetListId: v.pipe(v.string(), v.minLength(1, "Target list ID is required")),
+  }),
+  v.object({
+    action: v.literal("delete"),
+    ids: BatchTodoIdsSchema,
+  }),
+]);
+
+export type BatchTodoActionInput = v.InferOutput<typeof BatchTodoActionSchema>;
+
+export type BatchTodoSkipReason =
+  | "not_found"
+  | "forbidden"
+  | "list_archived"
+  | "already_in_list"
+  | "subtask_cannot_move_independently"
+  | "subtask_cannot_be_rescheduled"
+  | "destination_list_full"
+  | "bad_request";
+
+export type BatchTodoSkippedItem = {
+  id: string;
+  reason: BatchTodoSkipReason;
+};
+
+export type BatchOpenSubtasksConflict = {
+  id: string;
+  text: string;
+  openSubtaskCount: number;
+  pendingDeleteCount: number;
+};
+
+export interface BatchTodoResponse {
+  success: boolean;
+  action: "complete" | "reschedule" | "move" | "delete";
+  updatedListIds: string[];
+  completedIds?: string[];
+  rescheduledIds?: string[];
+  alreadyCompletedIds?: string[];
+  openSubtasksConflicts?: BatchOpenSubtasksConflict[];
+  movedIds?: string[];
+  deletedIds?: string[];
+  requestedIds?: string[];
+  alreadyRequestedIds?: string[];
+  skipped: BatchTodoSkippedItem[];
+}
+
 export const DecideDeleteRequestSchema = v.object({
   decision: v.picklist(["approve", "decline"], 'decision must be "approve" or "decline"'),
 });

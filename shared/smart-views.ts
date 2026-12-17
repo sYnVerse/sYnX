@@ -29,6 +29,8 @@ export interface SmartViewTask {
   canEdit?: boolean;
   isOwner?: boolean;
   shareMode?: string;
+  pendingDelete?: boolean;
+  canDeleteDirectly?: boolean;
   version?: number | null;
 }
 
