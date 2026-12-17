@@ -1,4 +1,4 @@
-import { API_ENDPOINTS, isForgottenTimer } from "@synx/shared";
+import { API_ENDPOINTS, isForgottenTimer, type SubtaskCompletionAction } from "@synx/shared";
 import type { SmartViewTask } from "@synx/shared/smart-views";
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { callWebApi } from "~/lib/api-client";
@@ -15,6 +15,11 @@ export interface CompleteSmartViewTaskCallbacks {
   onSuccess: () => void;
   onError: (message: string) => void;
   onForgottenTimer?: (details: ForgottenTimerDetails) => void;
+  onOpenSubtasksError?: (
+    task: SmartViewTask,
+    openSubtaskCount: number,
+    pendingDeleteCount?: number
+  ) => void;
 }
 
 /**
@@ -22,7 +27,8 @@ export interface CompleteSmartViewTaskCallbacks {
  */
 export async function completeSmartViewTask(
   task: SmartViewTask,
-  callbacks: CompleteSmartViewTaskCallbacks
+  callbacks: CompleteSmartViewTaskCallbacks,
+  subtaskAction?: SubtaskCompletionAction
 ): Promise<void> {
   if (task.canEdit === false) return;
 
@@ -33,9 +39,28 @@ export async function completeSmartViewTask(
         ...(task.recurrence && task.recurrence !== "none"
           ? { expectedReminderAt: task.reminderAt ?? null }
           : {}),
+        ...(subtaskAction ? { subtaskAction } : {}),
         source: "web",
       },
     });
+
+    if (res.status === 409) {
+      const errData = (await res.json().catch(() => null)) as {
+        code?: string;
+        openSubtaskCount?: number;
+        pendingDeleteCount?: number;
+      } | null;
+      if (errData?.code === "open_subtasks" && callbacks.onOpenSubtasksError) {
+        callbacks.onOpenSubtasksError(
+          task,
+          typeof errData.openSubtaskCount === "number" ? errData.openSubtaskCount : 1,
+          typeof errData.pendingDeleteCount === "number" ? errData.pendingDeleteCount : undefined
+        );
+        return;
+      }
+      callbacks.onError("Couldn't update task");
+      return;
+    }
 
     if (!res.ok) {
       callbacks.onError("Couldn't update task");

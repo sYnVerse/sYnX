@@ -50,6 +50,8 @@ interface CalendarViewProps {
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   onDiscardDraft?: (todoId?: string) => void;
   availableLists?: Array<{ id: string; name: string }>;
+  allListsUnscheduledCount?: number;
+  onOpenAllListsUnscheduled?: () => void;
 }
 
 export function CalendarView({
@@ -69,6 +71,8 @@ export function CalendarView({
   recoveredDrafts,
   onDiscardDraft,
   availableLists,
+  allListsUnscheduledCount,
+  onOpenAllListsUnscheduled,
 }: CalendarViewProps) {
   const fetcher = useFetcher<{
     success?: boolean;
@@ -709,9 +713,27 @@ export function CalendarView({
               ${isDragOverUnscheduled ? "bg-themeAccentBg/15 ring-2 ring-themeAccentRing/60" : ""}
             `}
           >
-            <h3 className="hidden md:block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-3 px-1">
-              📥 Unscheduled Tasks ({unscheduledList.length})
-            </h3>
+            <div
+              className={`${
+                onOpenAllListsUnscheduled ? "flex" : "hidden md:flex"
+              } items-center justify-between gap-2 mb-3 px-1`}
+            >
+              <h3 className="hidden md:block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                📥 Unscheduled Tasks ({unscheduledList.length})
+              </h3>
+              {onOpenAllListsUnscheduled && (
+                <button
+                  type="button"
+                  data-testid="calendar-unscheduled-all-lists"
+                  onClick={onOpenAllListsUnscheduled}
+                  className="ml-auto text-[10px] font-semibold px-2 py-0.5 rounded-full bg-themeAccentBg text-themeAccentText border border-themeAccentRing/25 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                >
+                  {allListsUnscheduledCount != null
+                    ? `All lists (${allListsUnscheduledCount})`
+                    : "All lists"}
+                </button>
+              )}
+            </div>
             
             <p className="text-[10px] text-slate-500 mb-4 px-1 leading-normal">
               {canSetReminders
