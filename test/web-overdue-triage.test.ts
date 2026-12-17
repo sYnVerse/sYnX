@@ -290,6 +290,142 @@ describe("web overdue triage & Today cue (#397)", () => {
     expect(String(passedBadge!.props.className)).toContain("amber");
   });
 
+  it("SmartViewPanel renders quick-schedule buttons on unscheduled editable rows only and expands inline subtasks", () => {
+    const onQuickSchedule = vi.fn();
+    const onToggleComplete = vi.fn();
+    const editableTask: SmartViewTask = {
+      id: "unsched-edit",
+      listId: "l1",
+      listName: "Inbox",
+      text: "Unscheduled editable",
+      completed: false,
+      canEdit: true,
+    };
+    const readOnlyTask: SmartViewTask = {
+      id: "unsched-ro",
+      listId: "l2",
+      listName: "Shared",
+      text: "Unscheduled readonly",
+      completed: false,
+      canEdit: false,
+    };
+    const subtask: SmartViewTask = {
+      id: "sub-inline-1",
+      listId: "l1",
+      listName: "Inbox",
+      parentId: "unsched-edit",
+      text: "Nested subtask",
+      completed: false,
+      canEdit: true,
+    };
+
+    mocks.beginRender();
+    const tree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [editableTask, readOnlyTask],
+      subtasksByParentId: { "unsched-edit": [subtask] },
+      canSetReminders: true,
+      onBack: vi.fn(),
+      onJumpToList: vi.fn(),
+      onToggleComplete,
+      onToggleTimer: vi.fn(),
+      onEditTask: vi.fn(),
+      onQuickSchedule,
+    });
+
+    const todayBtn = findFirst(
+      tree,
+      (n) => n.props["data-testid"] === "smart-view-quick-today-unsched-edit"
+    );
+    const tomorrowBtn = findFirst(
+      tree,
+      (n) => n.props["data-testid"] === "smart-view-quick-tomorrow-unsched-edit"
+    );
+    expect(todayBtn).toBeTruthy();
+    expect(tomorrowBtn).toBeTruthy();
+    expect(
+      findFirst(tree, (n) => n.props["data-testid"] === "smart-view-quick-today-unsched-ro")
+    ).toBeNull();
+
+    // Hidden when canSetReminders is false or in Selection Mode
+    mocks.beginRender();
+    const readOnlyReminderTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [editableTask],
+      canSetReminders: false,
+      onBack: vi.fn(),
+      onJumpToList: vi.fn(),
+      onToggleComplete,
+      onToggleTimer: vi.fn(),
+      onEditTask: vi.fn(),
+      onQuickSchedule,
+    });
+    expect(
+      findFirst(
+        readOnlyReminderTree,
+        (n) => n.props["data-testid"] === "smart-view-quick-today-unsched-edit"
+      )
+    ).toBeNull();
+
+    mocks.beginRender();
+    const selectionTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [editableTask],
+      canSetReminders: true,
+      isSelectionMode: true,
+      onBack: vi.fn(),
+      onJumpToList: vi.fn(),
+      onToggleComplete,
+      onToggleTimer: vi.fn(),
+      onEditTask: vi.fn(),
+      onQuickSchedule,
+    });
+    expect(
+      findFirst(
+        selectionTree,
+        (n) => n.props["data-testid"] === "smart-view-quick-today-unsched-edit"
+      )
+    ).toBeNull();
+
+    (todayBtn!.props.onClick as () => void)();
+    (tomorrowBtn!.props.onClick as () => void)();
+    expect(onQuickSchedule).toHaveBeenNthCalledWith(1, editableTask, "today");
+    expect(onQuickSchedule).toHaveBeenNthCalledWith(2, editableTask, "tomorrow");
+
+    // Toggle subtask expansion and re-render
+    const toggleBtn = findFirst(
+      tree,
+      (n) => n.props["data-testid"] === "smart-view-subtasks-toggle-unsched-edit"
+    );
+    expect(toggleBtn).toBeTruthy();
+    (toggleBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
+      stopPropagation: () => {},
+    });
+
+    mocks.beginRender();
+    const expandedTree = SmartViewPanel({
+      kind: "unscheduled",
+      tasks: [editableTask, readOnlyTask],
+      subtasksByParentId: { "unsched-edit": [subtask] },
+      canSetReminders: true,
+      onBack: vi.fn(),
+      onJumpToList: vi.fn(),
+      onToggleComplete,
+      onToggleTimer: vi.fn(),
+      onEditTask: vi.fn(),
+      onQuickSchedule,
+    });
+    const subCompleteBtn = findFirst(
+      expandedTree,
+      (n) => n.props["data-testid"] === "smart-view-subtask-complete-sub-inline-1"
+    );
+    expect(subCompleteBtn).toBeTruthy();
+    (subCompleteBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
+      stopPropagation: () => {},
+    });
+    expect(onToggleComplete).toHaveBeenCalledWith(subtask);
+  });
+
   it("TodoItem tints overdue reminders rose and passed-earlier-today reminders amber", () => {
     const nowMs = Date.UTC(2026, 11, 15, 14, 0, 0);
     const baseTodo: Todo = {
@@ -634,6 +770,54 @@ describe("web overdue triage & Today cue (#397)", () => {
 
       expect(onForgottenTimer).not.toHaveBeenCalled();
       expect(onSuccess).toHaveBeenCalledTimes(2);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("invokes onOpenSubtasksError on HTTP 409 open_subtasks without calling onError, and forwards subtaskAction", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              error: "Task has open subtasks",
+              code: "open_subtasks",
+              openSubtaskCount: 2,
+              pendingDeleteCount: 1,
+            }),
+            { status: 409 }
+          )
+        )
+        .mockResolvedValueOnce(new Response(JSON.stringify({ success: true }), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const onSuccess = vi.fn();
+      const onError = vi.fn();
+      const onOpenSubtasksError = vi.fn();
+
+      const task: SmartViewTask = {
+        id: "parent-1",
+        listId: "l1",
+        listName: "Inbox",
+        text: "Parent task",
+        completed: false,
+        canEdit: true,
+      };
+
+      await completeSmartViewTask(task, { onSuccess, onError, onOpenSubtasksError });
+
+      expect(onOpenSubtasksError).toHaveBeenCalledTimes(1);
+      expect(onOpenSubtasksError).toHaveBeenCalledWith(task, 2, 1);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+
+      await completeSmartViewTask(task, { onSuccess, onError, onOpenSubtasksError }, "promote");
+      const [, retryInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+      expect(JSON.parse(retryInit.body as string)).toEqual({
+        completed: true,
+        subtaskAction: "promote",
+        source: "web",
+      });
+      expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(onError).not.toHaveBeenCalled();
     });
   });

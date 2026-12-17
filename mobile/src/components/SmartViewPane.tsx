@@ -55,6 +55,11 @@ const VIEW_LABELS: Record<
     emptyTitle: "Clear week ahead",
     emptyBody: "Tasks due over the next 7 days will appear here.",
   },
+  unscheduled: {
+    title: "Unscheduled",
+    emptyTitle: "No unscheduled tasks",
+    emptyBody: "Tasks without a scheduled reminder across all your lists will appear here.",
+  },
 };
 
 function formatReminderLabel(reminderAt?: number | null): string {

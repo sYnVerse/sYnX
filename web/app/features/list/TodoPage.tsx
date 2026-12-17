@@ -14,10 +14,12 @@ import {
   canArchiveList,
   canMoveTaskInDirection,
   clearArchivePromptDismissed,
+  computeQuickScheduleReminderAt,
   describeDeleteTarget,
   formatCompletionDurationLabel,
   formatRescheduledToast,
   getCategoryTagEmoji,
+  getIncompleteSubtasks,
   hasNonExpiredRecoveredDraftForTodo,
   isForgottenTimer,
   isListCompleted,
@@ -27,15 +29,18 @@ import {
   parseDismissedArchivePrompts,
   resolveTaskSortMode,
   serializeDismissedArchivePrompts,
+  shouldPromptSubtaskCompletion,
   shouldSuggestArchivingList,
   taskSortStorageKey,
   getEditableOverdueTasks,
   getSmartViewCounts,
   groupSmartViewTasks,
+  groupSubtasksByParentId,
   type BatchOpenSubtasksConflict,
   type ListActivityEntry,
   type OverdueRescheduleTarget,
   type PendingDeleteRequest,
+  type QuickScheduleTarget,
   type SmartViewKind,
   type SmartViewTask,
   type SubtaskCompletionAction,
@@ -241,6 +246,12 @@ export default function TodoPage({
   const [smartViewLoading, setSmartViewLoading] = useState(false);
   const [smartViewRefreshSeq, setSmartViewRefreshSeq] = useState(0);
   const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
+  const [quickSchedulingIds, setQuickSchedulingIds] = useState<Set<string>>(() => new Set());
+  const [smartViewSubtaskPrompt, setSmartViewSubtaskPrompt] = useState<{
+    task: SmartViewTask;
+    openSubtaskCount: number;
+    pendingDeleteCount?: number;
+  } | null>(null);
   const [prevSmartListId, setPrevSmartListId] = useState(effectiveActiveListId);
   if (effectiveActiveListId !== prevSmartListId) {
     setPrevSmartListId(effectiveActiveListId);
@@ -727,9 +738,51 @@ export default function TodoPage({
     [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
   );
 
+  const runSignedInSmartViewComplete = async (
+    task: SmartViewTask,
+    subtaskAction?: SubtaskCompletionAction
+  ) => {
+    await completeSmartViewTask(
+      task,
+      {
+        onSuccess: () => {
+          setSmartViewRefreshSeq((s) => s + 1);
+          revalidator.revalidate();
+        },
+        onError: (message) => {
+          showToast(message);
+        },
+        onForgottenTimer: (details) => {
+          setForgottenTimerPrompt(details);
+        },
+        onOpenSubtasksError: (conflictTask, openSubtaskCount, pendingDeleteCount) => {
+          setSmartViewSubtaskPrompt({
+            task: conflictTask,
+            openSubtaskCount,
+            pendingDeleteCount,
+          });
+        },
+      },
+      subtaskAction
+    );
+  };
+
   const handleSmartViewToggleComplete = async (task: SmartViewTask) => {
     if (task.canEdit === false) return;
     if (!isLoggedIn) {
+      if (
+        !task.completed &&
+        shouldPromptSubtaskCompletion(task, true, smartViewSourceTodos)
+      ) {
+        const incompleteSubtasks = getIncompleteSubtasks(task, smartViewSourceTodos);
+        const pendingDeleteCount = incompleteSubtasks.filter((s) => s.pendingDelete).length;
+        setSmartViewSubtaskPrompt({
+          task,
+          openSubtaskCount: incompleteSubtasks.length,
+          ...(pendingDeleteCount > 0 ? { pendingDeleteCount } : {}),
+        });
+        return;
+      }
       handleGuestAction("setCompleted", {
         id: task.id,
         listId: task.listId,
@@ -737,18 +790,67 @@ export default function TodoPage({
       });
       return;
     }
-    await completeSmartViewTask(task, {
-      onSuccess: () => {
-        setSmartViewRefreshSeq((s) => s + 1);
-        revalidator.revalidate();
-      },
-      onError: (message) => {
-        showToast(message);
-      },
-      onForgottenTimer: (details) => {
-        setForgottenTimerPrompt(details);
-      },
-    });
+    await runSignedInSmartViewComplete(task);
+  };
+
+  const handleConfirmSmartViewSubtaskCompletion = async (
+    subtaskAction: SubtaskCompletionAction
+  ) => {
+    const prompt = smartViewSubtaskPrompt;
+    if (!prompt) return;
+    setSmartViewSubtaskPrompt(null);
+    if (!isLoggedIn) {
+      handleGuestAction("setCompleted", {
+        id: prompt.task.id,
+        listId: prompt.task.listId,
+        completed: true,
+        subtaskAction,
+      });
+      return;
+    }
+    await runSignedInSmartViewComplete(prompt.task, subtaskAction);
+  };
+
+  const handleSmartViewQuickSchedule = async (
+    task: SmartViewTask,
+    target: QuickScheduleTarget
+  ) => {
+    if (task.canEdit === false || !canSetReminders) return;
+    if (quickSchedulingIds.has(task.id)) return;
+    const reminderAt = computeQuickScheduleReminderAt(target, Date.now(), smartViewTimeZone);
+    const targetLabel =
+      target === "today" ? "Today" : target === "tomorrow" ? "Tomorrow" : "Next week";
+    if (!isLoggedIn) {
+      handleGuestAction("updateReminder", {
+        id: task.id,
+        listId: task.listId,
+        reminderAt,
+        updateRecurrenceAnchor: false,
+      });
+      showToast(`⏰ Scheduled for ${targetLabel}`);
+      return;
+    }
+    setQuickSchedulingIds((prev) => new Set(prev).add(task.id));
+    try {
+      const res = await callWebApi(API_ENDPOINTS.todos.update(task.id), {
+        body: { reminderAt },
+      });
+      if (!res.ok) {
+        showToast("Couldn't schedule task");
+        return;
+      }
+      setSmartViewRefreshSeq((s) => s + 1);
+      revalidator.revalidate();
+      showToast(`⏰ Scheduled for ${targetLabel}`);
+    } catch {
+      showToast("Couldn't schedule task");
+    } finally {
+      setQuickSchedulingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(task.id);
+        return next;
+      });
+    }
   };
 
   const handleSmartViewToggleTimer = async (task: SmartViewTask, nowMs: number) => {
@@ -1118,6 +1220,18 @@ export default function TodoPage({
         (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
     );
   }, [activeSmartView, smartViewGroups, pendingBulkDeleteHiddenIds]);
+
+  const subtasksByParentId = useMemo(() => {
+    const filtered =
+      pendingBulkDeleteHiddenIds.size === 0
+        ? smartViewSourceTodos
+        : smartViewSourceTodos.filter(
+            (t) =>
+              !pendingBulkDeleteHiddenIds.has(t.id) &&
+              (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
+          );
+    return groupSubtasksByParentId(filtered);
+  }, [smartViewSourceTodos, pendingBulkDeleteHiddenIds]);
 
   const selectableVisibleIds = useMemo(() => {
     if (activeSmartView) {
@@ -2401,10 +2515,12 @@ export default function TodoPage({
             <SmartViewPanel
               kind={activeSmartView}
               tasks={visibleSmartViewTasks}
+              subtasksByParentId={subtasksByParentId}
               isLoading={smartViewLoading}
               timerNow={timerNow || undefined}
               nowMs={smartViewNow}
               timeZone={smartViewTimeZone}
+              canSetReminders={canSetReminders}
               loggedTodaySeconds={loggedTodaySeconds}
               onBack={() => setActiveSmartView(null)}
               onJumpToList={(targetId) => {
@@ -2414,6 +2530,8 @@ export default function TodoPage({
               onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
               onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
               onEditTask={(task) => setEditingSmartViewTodo(task)}
+              onQuickSchedule={(task, target) => void handleSmartViewQuickSchedule(task, target)}
+              quickSchedulingIds={quickSchedulingIds}
               onRescheduleOverdue={
                 canSetReminders ? (target) => void handleRescheduleOverdue(target) : undefined
               }
@@ -2553,6 +2671,14 @@ export default function TodoPage({
                 recoveredDrafts={recoveredDrafts}
                 onDiscardDraft={clearRecoveredDraft}
                 availableLists={editableLists}
+                allListsUnscheduledCount={smartViewCounts.unscheduled}
+                onOpenAllListsUnscheduled={() => {
+                  if (isLoggedIn && serverSmartViewTodos.length === 0) {
+                    setSmartViewLoading(true);
+                  }
+                  setActiveTimeInsights(false);
+                  setActiveSmartView("unscheduled");
+                }}
               />
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
@@ -3000,6 +3126,25 @@ export default function TodoPage({
           />
         )}
 
+        {smartViewSubtaskPrompt && (
+          <SubtaskCompletionModal
+            prompt={{
+              todo: {
+                id: smartViewSubtaskPrompt.task.id,
+                listId: smartViewSubtaskPrompt.task.listId,
+                text: smartViewSubtaskPrompt.task.text,
+                completed: smartViewSubtaskPrompt.task.completed,
+                priority: (smartViewSubtaskPrompt.task.priority as Todo["priority"]) ?? "none",
+                createdAt: smartViewSubtaskPrompt.task.createdAt ?? 0,
+              },
+              incompleteCount: smartViewSubtaskPrompt.openSubtaskCount,
+              pendingDeleteCount: smartViewSubtaskPrompt.pendingDeleteCount,
+            }}
+            onConfirm={(action) => void handleConfirmSmartViewSubtaskCompletion(action)}
+            onCancel={() => setSmartViewSubtaskPrompt(null)}
+          />
+        )}
+
         <BulkDeleteConfirmModal
           open={Boolean(bulkDeleteConfirmState)}
           summary={bulkDeleteConfirmState?.summary ?? null}
@@ -3087,7 +3232,7 @@ export default function TodoPage({
         )}
 
         {/* One-time display name offer outside Profile (Profile shows it inline). */}
-        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && !detailsTodo && (
+        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && !smartViewSubtaskPrompt && !detailsTodo && (
           <div
             role="status"
             className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left"
