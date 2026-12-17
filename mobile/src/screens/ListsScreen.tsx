@@ -190,12 +190,15 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       setLocalTimeInsights(active);
     }
   };
-  const activeSmartView = isTwoPane ? (controlledSmartView ?? null) : localSmartView;
+  const isControlledSmartView = onSelectSmartView !== undefined;
+  const activeSmartView = isControlledSmartView
+    ? (controlledSmartView ?? null)
+    : localSmartView;
   const setSmartView = (kind: SmartViewKind | null) => {
     if (kind !== null) {
       setTimeInsights(false);
     }
-    if (isTwoPane && onSelectSmartView) {
+    if (onSelectSmartView) {
       onSelectSmartView(kind);
     } else {
       setLocalSmartView(kind);

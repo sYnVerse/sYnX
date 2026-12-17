@@ -510,6 +510,9 @@ const MainAppContent: React.FC = () => {
   ]);
 
   const switchTabWithRefresh = (targetTab: TabType) => {
+    if (!isTwoPane && targetTab !== "lists") {
+      setActiveSmartView(null);
+    }
     setActiveTab(targetTab);
     if (targetTab === "lists") {
       queryClient.invalidateQueries({ queryKey: ["lists"] });
@@ -557,6 +560,8 @@ const MainAppContent: React.FC = () => {
     if (activeTab === targetTab) {
       if (targetTab === "settings" && !isTwoPane) {
         confirmUnsavedSettingsIfNeeded(() => setSettingsResetCount((c) => c + 1));
+      } else if (targetTab === "lists" && !isTwoPane) {
+        setActiveSmartView(null);
       }
       return;
     }
