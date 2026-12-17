@@ -409,10 +409,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               disabled={selectionMode || isOptimisticPending}
               style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
               onPress={() => {
-                if (selectionMode) {
-                  if (isSelectable) onToggleSelect?.(item);
-                  return;
-                }
                 if (isOptimisticPending) return;
                 onOpenSubtasks(item);
               }}

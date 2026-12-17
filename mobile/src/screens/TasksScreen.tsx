@@ -1140,7 +1140,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         );
 
         if (firstResult.completedIds.length > 0 || firstResult.rescheduledIds.length > 0) {
-          await reconcileBatchNotifications("complete", firstResult.completedIds);
+          await reconcileBatchNotifications("complete", [
+            ...firstResult.completedIds,
+            ...firstResult.rescheduledIds,
+          ]);
           await invalidateAfterBatch(firstResult.updatedListIds);
         }
 
@@ -1175,7 +1178,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                     new Set([...firstResult.updatedListIds, ...followUp.updatedListIds])
                   ),
                 };
-                await reconcileBatchNotifications("complete", followUp.completedIds);
+                await reconcileBatchNotifications("complete", [
+                  ...followUp.completedIds,
+                  ...followUp.rescheduledIds,
+                ]);
                 await invalidateAfterBatch(combined.updatedListIds);
                 showBatchOutcomeToast(combined);
                 exitSelectionMode();
@@ -1195,7 +1201,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return;
       }
 
-      await reconcileBatchNotifications("complete", firstResult.completedIds);
+      await reconcileBatchNotifications("complete", [
+        ...firstResult.completedIds,
+        ...firstResult.rescheduledIds,
+      ]);
       await invalidateAfterBatch(firstResult.updatedListIds);
       showBatchOutcomeToast(firstResult);
       if (!firstResult.failedError) {
@@ -1905,7 +1914,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           keyExtractor={(row) => (row.kind === "task" ? row.task.id : "completed-header")}
-          contentContainerStyle={{ paddingBottom: getListBottomPadding(insets.bottom) }}
+          contentContainerStyle={{
+            paddingBottom:
+              getListBottomPadding(insets.bottom) +
+              (isSelectionMode && selectedCount > 0 ? (hasActiveTimer ? 158 : 84) : 0),
+          }}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching || (isFetching && !isLoading)}
@@ -2374,7 +2387,7 @@ const styles = StyleSheet.create({
   },
   headerTextBtn: {
     minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     borderRadius: 14,
     borderWidth: 1,
     alignItems: "center",
