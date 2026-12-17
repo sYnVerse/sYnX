@@ -7,7 +7,8 @@ export type ShortcutAction =
   | "prev_task"
   | "toggle_cheat_sheet"
   | "close_cheat_sheet"
-  | "toggle_global_search";
+  | "toggle_global_search"
+  | "exit_selection_mode";
 
 export interface ShortcutKeyEventLike {
   key: string;
@@ -21,6 +22,7 @@ export interface ResolveShortcutOptions {
   isModalOpen?: boolean;
   isCheatSheetOpen?: boolean;
   isGlobalSearchOpen?: boolean;
+  isSelectionMode?: boolean;
 }
 
 const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
@@ -100,6 +102,16 @@ export function resolveShortcutAction(
     return null;
   }
 
+  if (
+    e.key === "Escape" &&
+    options.isSelectionMode &&
+    !options.isModalOpen &&
+    !options.isCheatSheetOpen &&
+    !options.isGlobalSearchOpen
+  ) {
+    return "exit_selection_mode";
+  }
+
   if (e.key === "?" && options.isCheatSheetOpen && !options.isModalOpen && !options.isGlobalSearchOpen) {
     return "toggle_cheat_sheet";
   }
@@ -134,12 +146,14 @@ export interface UseKeyboardShortcutsOptions {
   isModalOpen?: boolean;
   isCheatSheetOpen?: boolean;
   isGlobalSearchOpen?: boolean;
+  isSelectionMode?: boolean;
   onFocusSearch?: () => boolean | void;
   onFocusQuickAdd?: () => boolean | void;
   onNavigateTask?: (direction: "next" | "prev") => void;
   onToggleCheatSheet?: () => void;
   onCloseCheatSheet?: () => void;
   onToggleGlobalSearch?: () => void;
+  onExitSelectionMode?: () => void;
 }
 
 /**
@@ -151,12 +165,14 @@ export function useKeyboardShortcuts({
   isModalOpen = false,
   isCheatSheetOpen = false,
   isGlobalSearchOpen = false,
+  isSelectionMode = false,
   onFocusSearch,
   onFocusQuickAdd,
   onNavigateTask,
   onToggleCheatSheet,
   onCloseCheatSheet,
   onToggleGlobalSearch,
+  onExitSelectionMode,
 }: UseKeyboardShortcutsOptions): void {
   const handlersRef = useRef({
     onFocusSearch,
@@ -165,6 +181,7 @@ export function useKeyboardShortcuts({
     onToggleCheatSheet,
     onCloseCheatSheet,
     onToggleGlobalSearch,
+    onExitSelectionMode,
   });
 
   useEffect(() => {
@@ -175,6 +192,7 @@ export function useKeyboardShortcuts({
       onToggleCheatSheet,
       onCloseCheatSheet,
       onToggleGlobalSearch,
+      onExitSelectionMode,
     };
   });
 
@@ -189,6 +207,7 @@ export function useKeyboardShortcuts({
           (!isCheatSheetOpen && !isGlobalSearchOpen && domModalOpen),
         isCheatSheetOpen,
         isGlobalSearchOpen,
+        isSelectionMode,
       });
       if (!action) return;
 
@@ -224,6 +243,10 @@ export function useKeyboardShortcuts({
           e.preventDefault();
           handlers.onToggleGlobalSearch?.();
           break;
+        case "exit_selection_mode":
+          e.preventDefault();
+          handlers.onExitSelectionMode?.();
+          break;
       }
     };
 
@@ -231,5 +254,5 @@ export function useKeyboardShortcuts({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [enabled, isModalOpen, isCheatSheetOpen, isGlobalSearchOpen]);
+  }, [enabled, isModalOpen, isCheatSheetOpen, isGlobalSearchOpen, isSelectionMode]);
 }

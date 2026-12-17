@@ -5,6 +5,7 @@ export interface CallWebApiOptions {
   signal?: AbortSignal;
   headers?: HeadersInit;
   credentials?: RequestCredentials;
+  keepalive?: boolean;
 }
 
 /**
@@ -35,6 +36,10 @@ export function callWebApi(
 
   if (options?.credentials !== undefined) {
     init.credentials = options.credentials;
+  }
+
+  if (options?.keepalive !== undefined) {
+    init.keepalive = options.keepalive;
   }
 
   return fetch(endpoint.path, init);

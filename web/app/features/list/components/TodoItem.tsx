@@ -100,6 +100,10 @@ export interface TodoItemProps {
   onReorderSubtasks?: (parentId: string, orderedIds: string[]) => void;
   hasUnsavedDraft?: boolean;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  isSelectionMode?: boolean;
+  isSelected?: boolean;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
 }
 
 export function TodoItem({
@@ -131,6 +135,10 @@ export function TodoItem({
   onReorderSubtasks,
   hasUnsavedDraft = false,
   recoveredDrafts,
+  isSelectionMode = false,
+  isSelected = false,
+  selectedIds,
+  onToggleSelect,
 }: TodoItemProps) {
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } = useContext(GuestContext);
   // A task's reminder text goes to the user who set the reminder, so guests or
@@ -478,18 +486,75 @@ export function TodoItem({
       (canEdit && !todo.pendingDelete)
   );
 
+  const handleRowClick = (e: React.MouseEvent<HTMLLIElement>) => {
+    if (!canEdit || !onToggleSelect) return;
+    if (isSelectionMode) {
+      e.stopPropagation();
+      if (e.shiftKey) e.preventDefault();
+      onToggleSelect(todo.id, { shiftKey: e.shiftKey });
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      onToggleSelect(todo.id, { shiftKey: e.shiftKey });
+    }
+  };
+
   return (
     <div className="flex flex-col w-full relative">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
       <li
         data-task-nav-item="true"
+        data-testid={`todo-row-${todo.id}`}
         tabIndex={-1}
+        onClick={handleRowClick}
         className={`group flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-2 sm:gap-x-3 border transition-all duration-300 min-w-0 relative focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus-within:z-40 hover:z-20
           ${isSubtask 
             ? "bg-transparent border-transparent py-1.5 px-2 hover:bg-white/[0.02] rounded-lg" 
             : "bg-white/[0.02] hover:bg-white/[0.05] border-white/[0.04] p-3.5 rounded-xl shadow-sm"
           }
+          ${isSelectionMode && canEdit ? "cursor-pointer select-none" : ""}
+          ${isSelectionMode && isSelected ? "!border-themeAccentRing/60 !bg-themeAccentBg/20" : ""}
           ${optimisticCompleted || flashComplete ? "opacity-60" : "opacity-100"}`}
       >
+        {isSelectionMode ? (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={Boolean(isSelected)}
+            aria-label={`Select "${optimisticText}"`}
+            data-testid={`select-checkbox-${todo.id}`}
+            disabled={!canEdit}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!canEdit || !onToggleSelect) return;
+              if (e.shiftKey) e.preventDefault();
+              onToggleSelect(todo.id, { shiftKey: e.shiftKey });
+            }}
+            className={`flex-shrink-0 rounded border-2 flex items-center justify-center transition-all duration-150 ${
+              isSubtask ? "w-4 h-4" : "w-5 h-5"
+            } ${
+              !canEdit
+                ? "border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed"
+                : isSelected
+                  ? "bg-themeAccentFrom border-themeAccentFrom cursor-pointer"
+                  : "border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer"
+            }`}
+          >
+            {isSelected && (
+              <svg
+                className={`text-white ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="3.5"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            )}
+          </button>
+        ) : (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -525,6 +590,7 @@ export function TodoItem({
             )}
           </button>
         </form>
+        )}
 
         {isEditing && canEditText ? (
           <form
@@ -587,6 +653,8 @@ export function TodoItem({
                     : optimisticText
               }
               onClick={(e) => {
+                if (isSelectionMode) return;
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                 if (!onOpenDetails) return;
                 // Open immediately for keyboard activation or when double-click rename is unavailable.
                 if (e.detail === 0 || optimisticCompleted || !canEditText) {
@@ -607,6 +675,7 @@ export function TodoItem({
                 }, 250);
               }}
               onDoubleClick={() => {
+                if (isSelectionMode) return;
                 if (openDetailsClickTimerRef.current != null) {
                   window.clearTimeout(openDetailsClickTimerRef.current);
                   openDetailsClickTimerRef.current = null;
@@ -691,7 +760,7 @@ export function TodoItem({
             </>
           );
 
-          if (onOpenDetails) {
+          if (onOpenDetails && !isSelectionMode) {
             return (
               <button
                 key={badge.kind}
@@ -720,7 +789,7 @@ export function TodoItem({
         })}
 
         {/* Task Timer Start / Running Pill */}
-        {canEdit && !optimisticCompleted && (
+        {!isSelectionMode && canEdit && !optimisticCompleted && (
           optimisticStartedAt != null ? (
             <button
               type="button"
@@ -766,7 +835,7 @@ export function TodoItem({
         )}
 
         {/* Add Subtask Button (only for parent tasks) */}
-        {canEdit && !isSubtask && !optimisticCompleted && (
+        {!isSelectionMode && canEdit && !isSubtask && !optimisticCompleted && (
           <button
             type="button"
             onClick={() => setShowAddSubtask(!showAddSubtask)}
@@ -779,7 +848,7 @@ export function TodoItem({
           </button>
         )}
 
-        {canEdit && !optimisticCompleted && !todo.pendingDelete && onMoveUp && onMoveDown && (
+        {!isSelectionMode && canEdit && !optimisticCompleted && !todo.pendingDelete && onMoveUp && onMoveDown && (
           <div className="flex items-center gap-0.5">
             <button
               type="button"
@@ -822,7 +891,7 @@ export function TodoItem({
           </div>
         )}
 
-        {canShowMoreMenu && (
+        {!isSelectionMode && canShowMoreMenu && (
           <>
             <button
               ref={moreButtonRef}
@@ -947,6 +1016,10 @@ export function TodoItem({
                     ? () => subDown.orderedIds && onReorderSubtasks(todo.id, subDown.orderedIds)
                     : undefined
                 }
+                isSelectionMode={isSelectionMode}
+                isSelected={Boolean(selectedIds?.has(sub.id))}
+                selectedIds={selectedIds}
+                onToggleSelect={onToggleSelect}
               />
             );
           })}
@@ -988,6 +1061,10 @@ export function TodoItem({
                 nowMs={nowMs}
                 timeZone={timeZone}
                 searchQuery={searchQuery}
+                isSelectionMode={isSelectionMode}
+                isSelected={Boolean(selectedIds?.has(sub.id))}
+                selectedIds={selectedIds}
+                onToggleSelect={onToggleSelect}
               />
             ))}
 

@@ -32,11 +32,13 @@ import {
   getEditableOverdueTasks,
   getSmartViewCounts,
   groupSmartViewTasks,
+  type BatchOpenSubtasksConflict,
   type ListActivityEntry,
   type OverdueRescheduleTarget,
   type PendingDeleteRequest,
   type SmartViewKind,
   type SmartViewTask,
+  type SubtaskCompletionAction,
   type TimeStatsResponse,
 } from "@synx/shared";
 import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
@@ -91,6 +93,19 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
 import { GuestImportModal } from "./components/GuestImportModal";
 import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
+import { BulkActionBar } from "./components/BulkActionBar";
+import {
+  BulkDeleteConfirmModal,
+  type BulkDeleteSummary,
+} from "./components/BulkDeleteConfirmModal";
+import { useTaskSelection } from "./hooks/useTaskSelection";
+import {
+  createPendingBulkDeleteController,
+  executeBatchTodoAction,
+  formatBatchResultToast,
+  type AggregatedBatchResult,
+  type BatchActionPayload,
+} from "./batch-actions";
 import { GUEST_STORAGE_KEY } from "./guest-lists";
 import {
   GUEST_IMPORT_DISMISSED_KEY,
@@ -198,6 +213,7 @@ export default function TodoPage({
     guestContextValue,
     handleGuestAction,
     rescheduleOverdue,
+    batchAction,
   } = useGuestLists({
     isLoggedIn,
     userId,
@@ -848,52 +864,6 @@ export default function TodoPage({
     });
   }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
 
-  useKeyboardShortcuts({
-    isCheatSheetOpen: showKeyboardShortcuts,
-    isGlobalSearchOpen: showGlobalSearch,
-    onFocusSearch: () => {
-      if (!searchInputRef.current) return false;
-      searchInputRef.current.focus();
-      return true;
-    },
-    onFocusQuickAdd: () => {
-      if (!inputRef.current) return false;
-      inputRef.current.focus();
-      return true;
-    },
-    onNavigateTask: (direction) => {
-      if (typeof document === "undefined") return;
-      const items = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]')
-      );
-      if (items.length === 0) return;
-      const activeEl = document.activeElement as HTMLElement | null;
-      const currentIndex = activeEl
-        ? items.findIndex((el) => el === activeEl || el.contains(activeEl))
-        : -1;
-      const nextIndex =
-        direction === "next"
-          ? currentIndex < 0 || currentIndex >= items.length - 1
-            ? 0
-            : currentIndex + 1
-          : currentIndex <= 0
-            ? items.length - 1
-            : currentIndex - 1;
-      const target = items[nextIndex];
-      target?.focus();
-      target?.scrollIntoView?.({ block: "nearest" });
-    },
-    onToggleCheatSheet: () => {
-      setShowKeyboardShortcuts((prev) => !prev);
-    },
-    onCloseCheatSheet: () => {
-      setShowKeyboardShortcuts(false);
-    },
-    onToggleGlobalSearch: () => {
-      setShowGlobalSearch((prev) => !prev);
-    },
-  });
-
   const handleAdjustForgottenDuration = useCallback(
     async (durationMinutes: number | null) => {
       if (!forgottenTimerPrompt || forgottenTimerSaving) return;
@@ -1059,6 +1029,23 @@ export default function TodoPage({
     }
   }, [listTodosWithSubtaskAction, reorderFetcher.state, reorderFetcher.formData]);
 
+  const [pendingBulkDeleteHiddenIds, setPendingBulkDeleteHiddenIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [pendingBulkDeleteController] = useState(() =>
+    createPendingBulkDeleteController()
+  );
+  const pendingBulkDeleteControllerRef = useRef(pendingBulkDeleteController);
+
+  const todosWithoutPendingBulkDelete = useMemo(() => {
+    if (pendingBulkDeleteHiddenIds.size === 0) return todosWithOptimisticReorder;
+    return todosWithOptimisticReorder.filter(
+      (t) =>
+        !pendingBulkDeleteHiddenIds.has(t.id) &&
+        (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
+    );
+  }, [todosWithOptimisticReorder, pendingBulkDeleteHiddenIds]);
+
   // Visible todos and counts
   const {
     optimisticTodos,
@@ -1071,9 +1058,123 @@ export default function TodoPage({
     activeCount,
     progress,
     clearCompletedNeedsApproval,
-  } = useVisibleTodos({ todos: todosWithOptimisticReorder, filter, searchQuery, sortBy });
+  } = useVisibleTodos({ todos: todosWithoutPendingBulkDelete, filter, searchQuery, sortBy });
 
   const completedSectionOpen = completedOpenListId === effectiveActiveListId;
+  const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
+
+  const visibleSmartViewTasks = useMemo(() => {
+    if (!activeSmartView) return [];
+    const group = smartViewGroups[activeSmartView];
+    if (pendingBulkDeleteHiddenIds.size === 0) return group;
+    return group.filter(
+      (t) =>
+        !pendingBulkDeleteHiddenIds.has(t.id) &&
+        (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
+    );
+  }, [activeSmartView, smartViewGroups, pendingBulkDeleteHiddenIds]);
+
+  const selectableVisibleIds = useMemo(() => {
+    if (activeSmartView) {
+      return visibleSmartViewTasks
+        .filter((t) => t.canEdit !== false)
+        .map((t) => t.id);
+    }
+    if (activeTimeInsights || viewMode !== "list" || !canEdit || isActiveListArchived) {
+      return [];
+    }
+    const ids: string[] = [];
+    const appendParentWithSubtasks = (parent: Todo) => {
+      ids.push(parent.id);
+      const children = subtasksMap[parent.id] || [];
+      for (const sub of children) {
+        if (!sub.completed) {
+          ids.push(sub.id);
+        }
+      }
+    };
+    for (const parent of activeParents) {
+      appendParentWithSubtasks(parent);
+    }
+    if (completedSectionOpen) {
+      for (const parent of completedParents) {
+        appendParentWithSubtasks(parent);
+      }
+    }
+    return ids;
+  }, [
+    activeSmartView,
+    visibleSmartViewTasks,
+    activeTimeInsights,
+    viewMode,
+    canEdit,
+    isActiveListArchived,
+    activeParents,
+    completedParents,
+    completedSectionOpen,
+    subtasksMap,
+  ]);
+
+  const {
+    isSelectionMode,
+    selectedIds,
+    selectedIdList,
+    selectedCount,
+    isAllSelected,
+    enterSelectionMode,
+    exitSelectionMode,
+    toggleSelect,
+    selectAll,
+    deselectAll,
+  } = useTaskSelection(selectableVisibleIds);
+
+  useKeyboardShortcuts({
+    isCheatSheetOpen: showKeyboardShortcuts,
+    isGlobalSearchOpen: showGlobalSearch,
+    isSelectionMode,
+    onFocusSearch: () => {
+      if (!searchInputRef.current) return false;
+      searchInputRef.current.focus();
+      return true;
+    },
+    onFocusQuickAdd: () => {
+      if (!inputRef.current) return false;
+      inputRef.current.focus();
+      return true;
+    },
+    onNavigateTask: (direction) => {
+      if (typeof document === "undefined") return;
+      const items = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]')
+      );
+      if (items.length === 0) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const currentIndex = activeEl
+        ? items.findIndex((el) => el === activeEl || el.contains(activeEl))
+        : -1;
+      const nextIndex =
+        direction === "next"
+          ? currentIndex < 0 || currentIndex >= items.length - 1
+            ? 0
+            : currentIndex + 1
+          : currentIndex <= 0
+            ? items.length - 1
+            : currentIndex - 1;
+      const target = items[nextIndex];
+      target?.focus();
+      target?.scrollIntoView?.({ block: "nearest" });
+    },
+    onToggleCheatSheet: () => {
+      setShowKeyboardShortcuts((prev) => !prev);
+    },
+    onCloseCheatSheet: () => {
+      setShowKeyboardShortcuts(false);
+    },
+    onToggleGlobalSearch: () => {
+      setShowGlobalSearch((prev) => !prev);
+    },
+    onExitSelectionMode: exitSelectionMode,
+  });
 
   const detailsTodo = detailsTodoId
     ? optimisticTodos.find((t) => t.id === detailsTodoId) ?? null
@@ -1086,7 +1187,6 @@ export default function TodoPage({
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
-  const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
   const activeOverdueCount =
     canEdit && canSetReminders && !isActiveListArchived
       ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
@@ -1465,6 +1565,403 @@ export default function TodoPage({
     )
     .map((l) => ({ id: l.id, name: l.name }));
 
+  const bulkMoveDestinations = useMemo(() => {
+    if (!isSelectionMode || selectedIdList.length === 0) return editableLists;
+    if (!activeSmartView) {
+      return editableLists.filter((l) => l.id !== effectiveActiveListId);
+    }
+    const selectedListIds = new Set<string>();
+    for (const task of visibleSmartViewTasks) {
+      if (selectedIds.has(task.id)) {
+        selectedListIds.add(task.listId);
+      }
+    }
+    if (selectedListIds.size === 1) {
+      const onlyListId = Array.from(selectedListIds)[0];
+      return editableLists.filter((l) => l.id !== onlyListId);
+    }
+    return editableLists;
+  }, [
+    isSelectionMode,
+    selectedIdList.length,
+    editableLists,
+    activeSmartView,
+    effectiveActiveListId,
+    visibleSmartViewTasks,
+    selectedIds,
+  ]);
+
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
+  const [bulkDeleteConfirmState, setBulkDeleteConfirmState] = useState<{
+    ids: string[];
+    summary: BulkDeleteSummary;
+  } | null>(null);
+  const [pendingBulkSubtaskConflicts, setPendingBulkSubtaskConflicts] = useState<{
+    conflicts: BatchOpenSubtasksConflict[];
+    partialResult: AggregatedBatchResult;
+  } | null>(null);
+
+  const prevSelectionContextRef = useRef<string>(
+    `${effectiveActiveListId ?? ""}|${activeSmartView ?? ""}|${activeTimeInsights}|${viewMode}`
+  );
+  useEffect(() => {
+    const nextKey = `${effectiveActiveListId ?? ""}|${activeSmartView ?? ""}|${activeTimeInsights}|${viewMode}`;
+    if (prevSelectionContextRef.current !== nextKey) {
+      prevSelectionContextRef.current = nextKey;
+      exitSelectionMode();
+      if (pendingBulkDeleteControllerRef.current?.hasPending()) {
+        void pendingBulkDeleteControllerRef.current.flush({ keepalive: false });
+      }
+    }
+  }, [
+    effectiveActiveListId,
+    activeSmartView,
+    activeTimeInsights,
+    viewMode,
+    exitSelectionMode,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUnload = () => {
+      if (pendingBulkDeleteControllerRef.current?.hasPending()) {
+        void pendingBulkDeleteControllerRef.current.flush({ keepalive: true });
+      }
+    };
+    window.addEventListener("beforeunload", handleUnload);
+    window.addEventListener("pagehide", handleUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleUnload);
+      window.removeEventListener("pagehide", handleUnload);
+    };
+  }, []);
+
+  const executeBatchMutation = useCallback(
+    async (
+      payload: BatchActionPayload,
+      options?: { keepalive?: boolean }
+    ): Promise<AggregatedBatchResult> => {
+      if (!isLoggedIn && !isSharedServerList) {
+        return batchAction(payload);
+      }
+      return executeBatchTodoAction(payload, { keepalive: options?.keepalive });
+    },
+    [isLoggedIn, isSharedServerList, batchAction]
+  );
+
+  const refreshAfterBatch = useCallback(() => {
+    if (isLoggedIn || isSharedServerList) {
+      revalidator.revalidate();
+    }
+    setSmartViewRefreshSeq((s) => s + 1);
+  }, [isLoggedIn, isSharedServerList, revalidator]);
+
+  const handleBulkComplete = useCallback(async () => {
+    if (selectedIdList.length === 0 || isBulkSubmitting) return;
+    setIsBulkSubmitting(true);
+    try {
+      const result = await executeBatchMutation({
+        action: "complete",
+        ids: selectedIdList,
+        completed: true,
+        source: "web",
+      });
+
+      if (result.openSubtasksConflicts.length > 0 && !result.failedError) {
+        setPendingBulkSubtaskConflicts({
+          conflicts: result.openSubtasksConflicts,
+          partialResult: result,
+        });
+        if (result.completedIds.length > 0 || result.rescheduledIds.length > 0) {
+          refreshAfterBatch();
+        }
+        return;
+      }
+
+      refreshAfterBatch();
+      showToast(formatBatchResultToast(result));
+      if (!result.failedError) {
+        exitSelectionMode();
+      }
+    } finally {
+      setIsBulkSubmitting(false);
+    }
+  }, [
+    selectedIdList,
+    isBulkSubmitting,
+    executeBatchMutation,
+    refreshAfterBatch,
+    showToast,
+    exitSelectionMode,
+  ]);
+
+  const handleBulkSubtaskConflictConfirm = useCallback(
+    async (subtaskAction: SubtaskCompletionAction) => {
+      const pending = pendingBulkSubtaskConflicts;
+      if (!pending) return;
+      setPendingBulkSubtaskConflicts(null);
+      setIsBulkSubmitting(true);
+      try {
+        const conflictIds = pending.conflicts.map((c) => c.id);
+        const followUp = await executeBatchMutation({
+          action: "complete",
+          ids: conflictIds,
+          completed: true,
+          subtaskAction,
+          source: "web",
+        });
+
+        const merged: AggregatedBatchResult = {
+          ...pending.partialResult,
+          completedIds: [
+            ...pending.partialResult.completedIds,
+            ...followUp.completedIds,
+          ],
+          rescheduledIds: [
+            ...pending.partialResult.rescheduledIds,
+            ...followUp.rescheduledIds,
+          ],
+          alreadyCompletedIds: [
+            ...pending.partialResult.alreadyCompletedIds,
+            ...followUp.alreadyCompletedIds,
+          ],
+          skipped: [...pending.partialResult.skipped, ...followUp.skipped],
+          openSubtasksConflicts: followUp.openSubtasksConflicts,
+          failedError: followUp.failedError,
+          remainingCount: followUp.failedError ? followUp.remainingCount : 0,
+        };
+        refreshAfterBatch();
+        showToast(formatBatchResultToast(merged));
+        exitSelectionMode();
+      } finally {
+        setIsBulkSubmitting(false);
+      }
+    },
+    [
+      pendingBulkSubtaskConflicts,
+      executeBatchMutation,
+      refreshAfterBatch,
+      showToast,
+      exitSelectionMode,
+    ]
+  );
+
+  const handleBulkSubtaskConflictCancel = useCallback(() => {
+    const pending = pendingBulkSubtaskConflicts;
+    setPendingBulkSubtaskConflicts(null);
+    if (!pending) return;
+    const { partialResult } = pending;
+    if (
+      partialResult.completedIds.length > 0 ||
+      partialResult.rescheduledIds.length > 0
+    ) {
+      showToast(formatBatchResultToast(partialResult));
+      exitSelectionMode();
+    }
+  }, [pendingBulkSubtaskConflicts, showToast, exitSelectionMode]);
+
+  const handleBulkReschedule = useCallback(
+    async (reminderAt: number | null) => {
+      if (selectedIdList.length === 0 || isBulkSubmitting) return;
+      setIsBulkSubmitting(true);
+      try {
+        const result = await executeBatchMutation({
+          action: "reschedule",
+          ids: selectedIdList,
+          reminderAt,
+          updateRecurrenceAnchor: false,
+        });
+        refreshAfterBatch();
+        showToast(formatBatchResultToast(result));
+        if (!result.failedError) {
+          exitSelectionMode();
+        }
+      } finally {
+        setIsBulkSubmitting(false);
+      }
+    },
+    [
+      selectedIdList,
+      isBulkSubmitting,
+      executeBatchMutation,
+      refreshAfterBatch,
+      showToast,
+      exitSelectionMode,
+    ]
+  );
+
+  const handleBulkMoveToList = useCallback(
+    async (targetListId: string) => {
+      if (selectedIdList.length === 0 || isBulkSubmitting) return;
+      setIsBulkSubmitting(true);
+      try {
+        const result = await executeBatchMutation({
+          action: "move",
+          ids: selectedIdList,
+          targetListId,
+        });
+        refreshAfterBatch();
+        showToast(formatBatchResultToast(result));
+        if (!result.failedError) {
+          exitSelectionMode();
+        }
+      } finally {
+        setIsBulkSubmitting(false);
+      }
+    },
+    [
+      selectedIdList,
+      isBulkSubmitting,
+      executeBatchMutation,
+      refreshAfterBatch,
+      showToast,
+      exitSelectionMode,
+    ]
+  );
+
+  const handleRequestBulkDelete = useCallback(() => {
+    if (selectedIdList.length === 0) return;
+    let directDeleteCount = 0;
+    let requestDeleteCount = 0;
+    let parentWithSubtasksCount = 0;
+
+    if (activeSmartView) {
+      const taskById = new Map(visibleSmartViewTasks.map((t) => [t.id, t]));
+      for (const id of selectedIdList) {
+        const task = taskById.get(id);
+        const canDirect = !isLoggedIn || Boolean(task?.canDeleteDirectly ?? task?.isOwner);
+        if (canDirect) {
+          directDeleteCount += 1;
+        } else {
+          requestDeleteCount += 1;
+        }
+        if (
+          task &&
+          !task.parentId &&
+          smartViewSourceTodos.some((other) => other.parentId === task.id)
+        ) {
+          parentWithSubtasksCount += 1;
+        }
+      }
+    } else {
+      const todoById = new Map(optimisticTodos.map((t) => [t.id, t]));
+      for (const id of selectedIdList) {
+        const todo = todoById.get(id);
+        const canDirect =
+          !isLoggedIn || !isSharedServerList || isOwner || Boolean(todo?.canDeleteDirectly);
+        if (canDirect) {
+          directDeleteCount += 1;
+        } else {
+          requestDeleteCount += 1;
+        }
+        if (
+          todo &&
+          !todo.parentId &&
+          optimisticTodos.some((other) => other.parentId === todo.id)
+        ) {
+          parentWithSubtasksCount += 1;
+        }
+      }
+    }
+
+    setBulkDeleteConfirmState({
+      ids: [...selectedIdList],
+      summary: {
+        totalCount: selectedIdList.length,
+        directDeleteCount,
+        requestDeleteCount,
+        parentWithSubtasksCount,
+      },
+    });
+  }, [
+    selectedIdList,
+    activeSmartView,
+    visibleSmartViewTasks,
+    smartViewSourceTodos,
+    isLoggedIn,
+    optimisticTodos,
+    isSharedServerList,
+    isOwner,
+  ]);
+
+  const handleConfirmBulkDelete = useCallback(() => {
+    const confirmState = bulkDeleteConfirmState;
+    if (!confirmState) return;
+    setBulkDeleteConfirmState(null);
+
+    const idsToDelete = confirmState.ids;
+    const idSet = new Set(idsToDelete);
+
+    setPendingBulkDeleteHiddenIds((prev) => {
+      const next = new Set(prev);
+      for (const id of idsToDelete) next.add(id);
+      return next;
+    });
+    exitSelectionMode();
+
+    const restoreHidden = () => {
+      setPendingBulkDeleteHiddenIds((prev) => {
+        const next = new Set(prev);
+        for (const id of idSet) next.delete(id);
+        return next;
+      });
+    };
+
+    pendingBulkDeleteControllerRef.current?.schedule({
+      ids: idsToDelete,
+      durationMs: 5000,
+      onRestore: restoreHidden,
+      onCommit: async (commitIds, { keepalive }) => {
+        const result = await executeBatchMutation(
+          { action: "delete", ids: commitIds },
+          { keepalive }
+        );
+        if (keepalive) return;
+
+        if (result.failedError) {
+          restoreHidden();
+          showToast(formatBatchResultToast(result));
+          return;
+        }
+
+        restoreHidden();
+        refreshAfterBatch();
+        if (
+          result.requestedIds.length > 0 ||
+          result.alreadyRequestedIds.length > 0 ||
+          result.skipped.length > 0
+        ) {
+          showToast(formatBatchResultToast(result));
+        }
+      },
+    });
+
+    showToast(
+      `Deleted ${idsToDelete.length} ${idsToDelete.length === 1 ? "task" : "tasks"}`,
+      {
+        durationMs: 5000,
+        actions: [
+          {
+            label: "Undo",
+            testId: "toast-undo-bulk-delete",
+            onClick: () => {
+              pendingBulkDeleteControllerRef.current?.undo();
+              dismissToast();
+              showToast("↩ Restored tasks");
+            },
+          },
+        ],
+      }
+    );
+  }, [
+    bulkDeleteConfirmState,
+    exitSelectionMode,
+    executeBatchMutation,
+    refreshAfterBatch,
+    showToast,
+    dismissToast,
+  ]);
+
   return (
     <GuestContext.Provider value={guestContextValue}>
       <div className="min-h-screen md:h-screen bg-themeBg text-slate-100 flex flex-col md:grid md:grid-cols-[minmax(0,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto md:overflow-hidden font-sans w-full max-w-[100vw]">
@@ -1834,7 +2331,7 @@ export default function TodoPage({
           ) : activeSmartView ? (
             <SmartViewPanel
               kind={activeSmartView}
-              tasks={smartViewGroups[activeSmartView]}
+              tasks={visibleSmartViewTasks}
               isLoading={smartViewLoading}
               timerNow={timerNow || undefined}
               nowMs={smartViewNow}
@@ -1852,6 +2349,15 @@ export default function TodoPage({
                 canSetReminders ? (target) => void handleRescheduleOverdue(target) : undefined
               }
               isReschedulingOverdue={isReschedulingOverdue}
+              isSelectionMode={isSelectionMode}
+              selectedIds={selectedIds}
+              selectedCount={selectedCount}
+              isAllSelected={isAllSelected}
+              onEnterSelectionMode={() => enterSelectionMode()}
+              onExitSelectionMode={exitSelectionMode}
+              onSelectAll={selectAll}
+              onDeselectAll={deselectAll}
+              onToggleSelect={toggleSelect}
             />
           ) : (
             <>
@@ -1916,6 +2422,14 @@ export default function TodoPage({
             ownDisplayName={ownDisplayName}
             showToast={showToast}
             searchInputRef={searchInputRef}
+            isSelectionMode={isSelectionMode}
+            hasSelectableTasks={selectableVisibleIds.length > 0}
+            selectedCount={selectedCount}
+            isAllSelected={isAllSelected}
+            onEnterSelectionMode={() => enterSelectionMode()}
+            onExitSelectionMode={exitSelectionMode}
+            onSelectAll={selectAll}
+            onDeselectAll={deselectAll}
           />
 
           {/* Inline Overdue Triage Banner */}
@@ -2015,6 +2529,10 @@ export default function TodoPage({
                       onReorderSubtasks={(parentId, orderedIds) =>
                         handleReorderTasks(orderedIds, parentId)
                       }
+                      isSelectionMode={isSelectionMode}
+                      isSelected={selectedIds.has(todo.id)}
+                      selectedIds={selectedIds}
+                      onToggleSelect={toggleSelect}
                     />
                   );
                 })}
@@ -2054,12 +2572,34 @@ export default function TodoPage({
                       nowMs={smartViewNow}
                       timeZone={smartViewTimeZone}
                       searchQuery={searchQuery}
+                      isSelectionMode={isSelectionMode}
+                      isSelected={selectedIds.has(todo.id)}
+                      selectedIds={selectedIds}
+                      onToggleSelect={toggleSelect}
                     />
                   ))}
               </ul>
             )}
           </div>
             </>
+          )}
+
+          {isSelectionMode && (
+            <BulkActionBar
+              selectedCount={selectedCount}
+              isAllSelected={isAllSelected}
+              isSubmitting={isBulkSubmitting}
+              hasRunningTimer={runningTimers.length > 0}
+              canSetReminders={canSetReminders}
+              moveDestinations={bulkMoveDestinations}
+              onSelectAll={selectAll}
+              onDeselectAll={deselectAll}
+              onCancelSelection={exitSelectionMode}
+              onComplete={() => void handleBulkComplete()}
+              onReschedule={(reminderAt) => void handleBulkReschedule(reminderAt)}
+              onMoveToList={(targetListId) => void handleBulkMoveToList(targetListId)}
+              onRequestDelete={handleRequestBulkDelete}
+            />
           )}
 
           <StickyActiveTimerBar
@@ -2359,6 +2899,44 @@ export default function TodoPage({
           prompt={subtaskPromptState}
           onConfirm={confirmSubtaskCompletion}
           onCancel={cancelSubtaskCompletion}
+        />
+
+        {pendingBulkSubtaskConflicts && (
+          <SubtaskCompletionModal
+            prompt={{
+              todo: {
+                id: pendingBulkSubtaskConflicts.conflicts[0].id,
+                listId: effectiveActiveListId ?? "",
+                text: pendingBulkSubtaskConflicts.conflicts[0].text,
+                completed: false,
+                priority: "none",
+                createdAt: 0,
+              },
+              incompleteCount: pendingBulkSubtaskConflicts.conflicts.reduce(
+                (sum, c) => sum + c.openSubtaskCount,
+                0
+              ),
+              pendingDeleteCount: pendingBulkSubtaskConflicts.conflicts.reduce(
+                (sum, c) => sum + c.pendingDeleteCount,
+                0
+              ),
+            }}
+            titleOverride={
+              pendingBulkSubtaskConflicts.conflicts.length > 1
+                ? `Complete ${pendingBulkSubtaskConflicts.conflicts.length} tasks with open subtasks?`
+                : undefined
+            }
+            onConfirm={(action) => void handleBulkSubtaskConflictConfirm(action)}
+            onCancel={handleBulkSubtaskConflictCancel}
+          />
+        )}
+
+        <BulkDeleteConfirmModal
+          open={Boolean(bulkDeleteConfirmState)}
+          summary={bulkDeleteConfirmState?.summary ?? null}
+          isSubmitting={isBulkSubmitting}
+          onConfirm={() => void handleConfirmBulkDelete()}
+          onCancel={() => setBulkDeleteConfirmState(null)}
         />
 
         <GuestImportModal
