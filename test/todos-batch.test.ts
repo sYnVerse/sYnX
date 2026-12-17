@@ -81,6 +81,7 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
     });
 
     await db.exec("DELETE FROM pending_delete_requests");
+    await db.exec("DELETE FROM task_completions");
     await db.exec("DELETE FROM list_activity");
     await db.exec("DELETE FROM list_archives");
     await db.exec("DELETE FROM shared_list_access");
@@ -91,6 +92,7 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
   afterEach(async () => {
     vi.useRealTimers();
     await db.exec("DELETE FROM pending_delete_requests");
+    await db.exec("DELETE FROM task_completions");
     await db.exec("DELETE FROM list_activity");
     await db.exec("DELETE FROM list_archives");
     await db.exec("DELETE FROM shared_list_access");
@@ -900,6 +902,179 @@ describe("POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)", 
 
       expect(byId.get("t-readonly")?.pendingDelete).toBe(false);
       expect(byId.get("t-readonly")?.canDeleteDirectly).toBe(false);
+    });
+  });
+
+  describe("audit hardening edge cases", () => {
+    it("orders bulk complete subtasks-before-parents when completing and parents-before-subtasks when uncompleting", async () => {
+      const now = Date.UTC(2026, 3, 10, 12, 0, 0);
+      await db
+        .prepare("INSERT INTO lists (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)")
+        .bind("l-order", "Order Test", userId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, text, completed, created_at) VALUES (?, ?, ?, 0, ?)")
+        .bind("p-order", "l-order", "Parent", now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, parent_id, text, completed, created_at) VALUES (?, ?, ?, ?, 0, ?)")
+        .bind("s-order", "l-order", "p-order", "Subtask", now + 1)
+        .run();
+
+      // Parent-first order in request should still complete both without openSubtasksConflicts
+      const completeRes = await callBatch("POST", {
+        action: "complete",
+        ids: ["p-order", "s-order"],
+        completed: true,
+      });
+      expect(completeRes.status).toBe(200);
+      const completePayload = (await completeRes.json()) as BatchTodoResponse;
+      expect(completePayload.openSubtasksConflicts).toBeUndefined();
+      expect(completePayload.completedIds).toEqual(["s-order", "p-order"]);
+
+      // Subtask-first order when uncompleting should still uncomplete both without parent_completed error
+      const uncompleteRes = await callBatch("POST", {
+        action: "complete",
+        ids: ["s-order", "p-order"],
+        completed: false,
+      });
+      expect(uncompleteRes.status).toBe(200);
+      const uncompletePayload = (await uncompleteRes.json()) as BatchTodoResponse;
+      expect(uncompletePayload.skipped).toEqual([]);
+      expect(uncompletePayload.completedIds).toEqual(["p-order", "s-order"]);
+    });
+
+    it("dedupes cascade-deleted subtasks in bulk delete while still deleting collaborator-owned subtasks under requested parents", async () => {
+      const now = Date.UTC(2026, 3, 10, 12, 0, 0);
+      await db
+        .prepare("INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, ?, ?, 'private', ?)")
+        .bind("l-del-own", "Owned", userId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind("p-own", "l-del-own", "Own Parent", userId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, parent_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind("s-own", "l-del-own", "p-own", "Own Subtask", userId, now + 1)
+        .run();
+
+      // Deleting [subtask, parent] in either order deletes parent cleanly with skipped: []
+      const ownRes = await callBatch("POST", {
+        action: "delete",
+        ids: ["s-own", "p-own"],
+      });
+      expect(ownRes.status).toBe(200);
+      const ownPayload = (await ownRes.json()) as BatchTodoResponse;
+      expect(ownPayload.deletedIds).toEqual(["p-own"]);
+      expect(ownPayload.skipped).toEqual([]);
+
+      // Shared list: parent owned by otherOwnerId, subtask created by collaborator userId
+      await db
+        .prepare("INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, ?, ?, 'public_edit', ?)")
+        .bind("l-del-shared", "Shared", otherOwnerId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
+        .bind(userId, "l-del-shared", now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind("p-theirs", "l-del-shared", "Their Parent", otherOwnerId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, parent_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind("s-mine", "l-del-shared", "p-theirs", "My Subtask", userId, now + 1)
+        .run();
+
+      const sharedRes = await callBatch("POST", {
+        action: "delete",
+        ids: ["p-theirs", "s-mine"],
+      });
+      expect(sharedRes.status).toBe(200);
+      const sharedPayload = (await sharedRes.json()) as BatchTodoResponse;
+      expect(sharedPayload.requestedIds).toEqual(["p-theirs"]);
+      expect(sharedPayload.deletedIds).toEqual(["s-mine"]);
+      expect(sharedPayload.skipped).toEqual([]);
+    });
+
+    it("handles mid-batch CompletionAttributionError and InvalidSubtaskParentError per item without aborting earlier rows", async () => {
+      const now = Date.UTC(2026, 3, 10, 12, 0, 0);
+      await db
+        .prepare("INSERT INTO lists (id, name, owner_id, share_mode, created_at) VALUES (?, ?, ?, 'public_edit', ?)")
+        .bind("l-attr", "Shared Attr", otherOwnerId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
+        .bind(userId, "l-attr", now)
+        .run();
+
+      // Completed by userId (can be uncompleted by userId)
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, text, completed, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)"
+        )
+        .bind("t-mine-done", "l-attr", "Mine done", userId, now)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, source) VALUES (?, ?, ?, ?, ?, ?, 'app')"
+        )
+        .bind("comp-mine", "t-mine-done", "l-attr", "Mine done", userId, now)
+        .run();
+      // Completed by otherOwnerId (cannot be uncompleted by collaborator userId -> CompletionAttributionError)
+      await db
+        .prepare(
+          "INSERT INTO todos (id, list_id, text, completed, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)"
+        )
+        .bind("t-owner-done", "l-attr", "Owner done", otherOwnerId, now + 1)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, source) VALUES (?, ?, ?, ?, ?, ?, 'app')"
+        )
+        .bind("comp-owner", "t-owner-done", "l-attr", "Owner done", otherOwnerId, now)
+        .run();
+
+      const res = await callBatch("POST", {
+        action: "complete",
+        ids: ["t-mine-done", "t-owner-done"],
+        completed: false,
+      });
+      expect(res.status).toBe(200);
+      const payload = (await res.json()) as BatchTodoResponse;
+      expect(payload.completedIds).toEqual(["t-mine-done"]);
+      expect(payload.updatedListIds).toEqual(["l-attr"]);
+      expect(payload.skipped).toEqual([{ id: "t-owner-done", reason: "forbidden" }]);
+
+      // Reopening a subtask whose parent is completed -> InvalidSubtaskParentError -> bad_request
+      await db
+        .prepare("INSERT INTO lists (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)")
+        .bind("l-sub-err", "Own Sub Err", userId, now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, text, completed, created_at) VALUES (?, ?, ?, 1, ?)")
+        .bind("p-done", "l-sub-err", "Parent done", now)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, parent_id, text, completed, created_at) VALUES (?, ?, ?, ?, 1, ?)")
+        .bind("s-done", "l-sub-err", "p-done", "Subtask done", now + 1)
+        .run();
+      await db
+        .prepare("INSERT INTO todos (id, list_id, text, completed, created_at) VALUES (?, ?, ?, 1, ?)")
+        .bind("t-other-done", "l-sub-err", "Other done", now + 2)
+        .run();
+
+      const subRes = await callBatch("POST", {
+        action: "complete",
+        ids: ["t-other-done", "s-done"],
+        completed: false,
+      });
+      expect(subRes.status).toBe(200);
+      const subPayload = (await subRes.json()) as BatchTodoResponse;
+      expect(subPayload.completedIds).toEqual(["t-other-done"]);
+      expect(subPayload.updatedListIds).toEqual(["l-sub-err"]);
+      expect(subPayload.skipped).toEqual([{ id: "s-done", reason: "bad_request" }]);
     });
   });
 });

@@ -1,6 +1,7 @@
 import {
   API_ENDPOINTS,
   BATCH_TODO_MAX_IDS,
+  computeQuickScheduleReminderAt,
   type ApiEndpoint,
   type BatchOpenSubtasksConflict,
   type BatchTodoActionInput,
@@ -381,81 +382,20 @@ export interface BulkReschedulePresets {
 }
 
 /**
- * Computes quick-pick reminder timestamps in the user's local timezone:
- * - Today: 9:00 AM today if still in the future, otherwise next full hour (or 23:59)
+ * Computes quick-pick reminder timestamps in `timeZone` (or local timezone):
+ * - Today: 9:00 AM today if still in the future, otherwise next full hour (or 23:59:59)
  * - Tomorrow: 9:00 AM tomorrow
  * - Next week: next Monday at 9:00 AM (+7 days if today is Monday)
  */
-export function getBulkReschedulePresets(nowMs: number = Date.now()): BulkReschedulePresets {
-  const now = new Date(nowMs);
-
-  const todayNine = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    9,
-    0,
-    0,
-    0
-  ).getTime();
-  let today = todayNine;
-  if (today <= nowMs) {
-    if (now.getHours() < 23) {
-      today = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        now.getHours() + 1,
-        0,
-        0,
-        0
-      ).getTime();
-    } else {
-      const endOfMinute = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        23,
-        59,
-        0,
-        0
-      ).getTime();
-      const endOfDay = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        23,
-        59,
-        59,
-        0
-      ).getTime();
-      today = endOfMinute > nowMs ? endOfMinute : endOfDay;
-    }
-  }
-
-  const tomorrow = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + 1,
-    9,
-    0,
-    0,
-    0
-  ).getTime();
-
-  const dayOfWeek = now.getDay(); // 0 = Sun, 1 = Mon, ...
-  const daysUntilNextMonday = ((8 - dayOfWeek) % 7) || 7;
-  const nextWeek = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + daysUntilNextMonday,
-    9,
-    0,
-    0,
-    0
-  ).getTime();
-
-  return { today, tomorrow, nextWeek };
+export function getBulkReschedulePresets(
+  nowMs: number = Date.now(),
+  timeZone?: string
+): BulkReschedulePresets {
+  return {
+    today: computeQuickScheduleReminderAt("today", nowMs, timeZone),
+    tomorrow: computeQuickScheduleReminderAt("tomorrow", nowMs, timeZone),
+    nextWeek: computeQuickScheduleReminderAt("next_week", nowMs, timeZone),
+  };
 }
 
 export interface PendingBulkDeleteParams {

@@ -2082,7 +2082,9 @@ export default function TodoPage({
 
         if (result.failedError) {
           restoreHidden();
-          showToast(formatBatchResultToast(result));
+          if (!pendingBulkDeleteControllerRef.current?.hasPending()) {
+            showToast(formatBatchResultToast(result));
+          }
           return;
         }
 
@@ -2104,9 +2106,10 @@ export default function TodoPage({
         }
         refreshAfterBatch();
         if (
-          result.requestedIds.length > 0 ||
-          result.alreadyRequestedIds.length > 0 ||
-          result.skipped.length > 0
+          !pendingBulkDeleteControllerRef.current?.hasPending() &&
+          (result.requestedIds.length > 0 ||
+            result.alreadyRequestedIds.length > 0 ||
+            result.skipped.length > 0)
         ) {
           showToast(formatBatchResultToast(result));
         }
@@ -2788,6 +2791,7 @@ export default function TodoPage({
               isSubmitting={isBulkSubmitting}
               hasRunningTimer={runningTimers.length > 0}
               canSetReminders={canSetReminders}
+              timeZone={smartViewTimeZone}
               moveDestinations={bulkMoveDestinations}
               onSelectAll={selectAll}
               onDeselectAll={deselectAll}

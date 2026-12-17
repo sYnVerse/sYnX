@@ -1046,10 +1046,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const reconcileBatchNotifications = React.useCallback(
     async (
-      action: "complete" | "reschedule" | "delete",
+      action: "complete" | "reschedule" | "delete" | "move",
       ids: readonly string[],
-      reminderAt?: number | null
+      reminderAt?: number | null,
+      moveTarget?: { listId: string; listName: string }
     ) => {
+      if (ids.length === 0) return;
       const { cancelLocalNotification, scheduleLocalNotification } = await import(
         "../services/notifications"
       );
@@ -1083,6 +1085,33 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 accountUserId: user?.userId,
                 recurrence: task.recurrence,
                 expectedReminderAt: reminderAt,
+              }
+            ).catch(() => {});
+          })
+        );
+        return;
+      }
+      if (action === "move" && moveTarget) {
+        const todoById = new Map((rawTodos ?? []).map((t) => [t.id, t]));
+        const nowMs = Date.now();
+        await Promise.all(
+          ids.map(async (id) => {
+            const task = todoById.get(id);
+            if (!task || typeof task.reminderAt !== "number" || task.reminderAt <= nowMs) {
+              return;
+            }
+            const notifId = reminderNotificationIdentifier(id);
+            await scheduleLocalNotification(
+              notifId,
+              moveTarget.listName || "Reminder",
+              task.text,
+              task.reminderAt,
+              {
+                todoId: id,
+                listId: moveTarget.listId,
+                accountUserId: user?.userId,
+                recurrence: task.recurrence,
+                expectedReminderAt: task.reminderAt,
               }
             ).catch(() => {});
           })
@@ -1273,6 +1302,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           ids: selectedIdList,
           targetListId,
         });
+        if (result.movedIds.length > 0) {
+          const destList =
+            eligibleMoveLists.find((l) => l.id === targetListId) ??
+            allLists.find((l) => l.id === targetListId);
+          await reconcileBatchNotifications("move", result.movedIds, undefined, {
+            listId: targetListId,
+            listName: destList?.name || "Reminder",
+          });
+        }
         await invalidateAfterBatch(result.updatedListIds);
         showBatchOutcomeToast(result);
         if (!result.failedError) {
@@ -1282,7 +1320,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         setBulkBusy(false);
       }
     },
-    [bulkBusy, exitSelectionMode, invalidateAfterBatch, selectedIdList, showBatchOutcomeToast, showToast]
+    [
+      allLists,
+      bulkBusy,
+      eligibleMoveLists,
+      exitSelectionMode,
+      invalidateAfterBatch,
+      reconcileBatchNotifications,
+      selectedIdList,
+      showBatchOutcomeToast,
+      showToast,
+    ]
   );
 
   const scheduleBulkDelete = React.useCallback(
