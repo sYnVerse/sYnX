@@ -260,6 +260,15 @@ describe("mobile batchActions", () => {
       const p2 = getBulkReschedulePresets(late);
       expect(p2.today).toBe(new Date(2026, 11, 16, 23, 59, 59, 0).getTime());
     });
+
+    it("respects an explicit timeZone", () => {
+      // 2026-12-17T07:15:00Z = 2026-12-16 23:15:00 in America/Los_Angeles (PST, UTC-8)
+      const laLate = Date.UTC(2026, 11, 17, 7, 15, 0, 0);
+      const presets = getBulkReschedulePresets(laLate, "America/Los_Angeles");
+      expect(presets.today).toBe(Date.UTC(2026, 11, 17, 7, 59, 59, 0));
+      // Tomorrow 9:00 AM PST = 17:00 UTC on 2026-12-17
+      expect(presets.tomorrow).toBe(Date.UTC(2026, 11, 17, 17, 0, 0, 0));
+    });
   });
 
   describe("createPendingBulkDeleteController", () => {
@@ -357,6 +366,27 @@ describe("mobile batchActions", () => {
       expect(copy.confirmMessage).toContain("1 will be sent as delete request");
       expect(copy.confirmMessage).toContain("1 subtask");
       expect(copy.confirmMessage).toContain("5 seconds");
+    });
+
+    it("uses singular grammar and button label when requestCount === 1", () => {
+      const copy = formatBulkDeleteCopy({
+        directCount: 0,
+        requestCount: 1,
+        subtaskCount: 0,
+        totalCount: 1,
+      });
+      expect(copy.confirmMessage).toContain("This task was");
+      expect(copy.confirmMessage).not.toContain("These task was");
+      expect(copy.confirmButtonLabel).toBe("Send Request");
+
+      const pluralCopy = formatBulkDeleteCopy({
+        directCount: 0,
+        requestCount: 2,
+        subtaskCount: 0,
+        totalCount: 2,
+      });
+      expect(pluralCopy.confirmMessage).toContain("These tasks were");
+      expect(pluralCopy.confirmButtonLabel).toBe("Send Requests");
     });
 
     it("prunes selection against visible selectable IDs", () => {

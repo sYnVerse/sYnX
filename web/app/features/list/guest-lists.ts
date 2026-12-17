@@ -99,8 +99,13 @@ export function applyGuestBatchAction(
 
   if (payload.action === "complete") {
     const completedFlag = payload.completed ?? true;
+    const orderedIds = [...uniqueIds].sort((a, b) => {
+      const aIsSubtask = findTodo(a)?.todo.parentId != null ? 1 : 0;
+      const bIsSubtask = findTodo(b)?.todo.parentId != null ? 1 : 0;
+      return completedFlag ? bIsSubtask - aIsSubtask : aIsSubtask - bIsSubtask;
+    });
 
-    for (const id of uniqueIds) {
+    for (const id of orderedIds) {
       const found = findTodo(id);
       if (!found) {
         result.skipped.push({ id, reason: "not_found" });

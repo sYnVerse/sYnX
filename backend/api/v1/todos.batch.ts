@@ -10,7 +10,6 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import {
   getListAccess,
-  mapTodoConcurrencyError,
 } from "../../services/api-helpers.server";
 import {
   getArchivedListMap,
@@ -22,6 +21,8 @@ import {
 } from "../../services/list-activity.server";
 import { requestOrPerformDelete } from "../../services/pending-deletes.server";
 import {
+  CompletionAttributionError,
+  InvalidSubtaskParentError,
   OpenSubtasksError,
   TodoManager,
   TodoNotFoundError,
@@ -190,7 +191,14 @@ export async function action({ request, context }: ApiRouteArgs) {
         return tz;
       };
 
-      for (const { row, access } of editableRows) {
+      // Process subtasks before parents when completing, and parents before subtasks when uncompleting.
+      const orderedCompleteRows = [...editableRows].sort((a, b) => {
+        const aIsSubtask = a.row.parent_id != null ? 1 : 0;
+        const bIsSubtask = b.row.parent_id != null ? 1 : 0;
+        return completedFlag ? bIsSubtask - aIsSubtask : aIsSubtask - bIsSubtask;
+      });
+
+      for (const { row, access } of orderedCompleteRows) {
         const reminderOwnerId = row.reminder_user_id || user.userId;
         const timeZone = await getCachedTimeZone(reminderOwnerId);
         const completerTimeZone =
@@ -253,8 +261,14 @@ export async function action({ request, context }: ApiRouteArgs) {
             skipped.push({ id: row.id, reason: "not_found" });
             continue;
           }
-          const mapped = mapTodoConcurrencyError(err);
-          if (mapped) return mapped;
+          if (err instanceof CompletionAttributionError) {
+            skipped.push({ id: row.id, reason: "forbidden" });
+            continue;
+          }
+          if (err instanceof InvalidSubtaskParentError) {
+            skipped.push({ id: row.id, reason: "bad_request" });
+            continue;
+          }
           throw err;
         }
       }
@@ -300,8 +314,14 @@ export async function action({ request, context }: ApiRouteArgs) {
             skipped.push({ id: row.id, reason: "not_found" });
             continue;
           }
-          const mapped = mapTodoConcurrencyError(err);
-          if (mapped) return mapped;
+          if (err instanceof CompletionAttributionError) {
+            skipped.push({ id: row.id, reason: "forbidden" });
+            continue;
+          }
+          if (err instanceof InvalidSubtaskParentError) {
+            skipped.push({ id: row.id, reason: "bad_request" });
+            continue;
+          }
           throw err;
         }
       }
@@ -425,7 +445,18 @@ export async function action({ request, context }: ApiRouteArgs) {
         }
       }
     } else if (parsed.action === "delete") {
-      for (const { row, access } of editableRows) {
+      // Process parents before subtasks so cascade-deleted subtasks can be skipped cleanly.
+      const orderedDeleteRows = [...editableRows].sort((a, b) => {
+        const aIsSubtask = a.row.parent_id != null ? 1 : 0;
+        const bIsSubtask = b.row.parent_id != null ? 1 : 0;
+        return aIsSubtask - bIsSubtask;
+      });
+      const deletedIdSet = new Set<string>();
+
+      for (const { row, access } of orderedDeleteRows) {
+        if (row.parent_id != null && deletedIdSet.has(row.parent_id)) {
+          continue;
+        }
         const result = await requestOrPerformDelete(db, {
           listId: row.list_id,
           userId: user.userId,
@@ -439,6 +470,7 @@ export async function action({ request, context }: ApiRouteArgs) {
 
         if (result.kind === "deleted") {
           deletedIds.push(row.id);
+          deletedIdSet.add(row.id);
           affectedListIds.add(row.list_id);
           if (row.reminder_at != null) {
             highUrgencyLists.add(row.list_id);

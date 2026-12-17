@@ -320,6 +320,32 @@ describe("web batch-actions (#397, #447)", () => {
       expect(updatedLists[1].todos.every((t) => t.listId === "list-b")).toBe(true);
     });
 
+    it("completes parent and open subtask together in parent-first order with zero openSubtasksConflicts, and uncompletes in subtask-first order", () => {
+      const lists = makeGuestLists();
+
+      const completeRes = applyGuestBatchAction(lists, {
+        action: "complete",
+        ids: ["p1", "s1"],
+        completed: true,
+        source: "web",
+      });
+      expect(completeRes.result.openSubtasksConflicts).toEqual([]);
+      expect(completeRes.result.completedIds).toEqual(["s1", "p1"]);
+      expect(completeRes.updatedLists[0].todos.find((t) => t.id === "p1")?.completed).toBe(true);
+      expect(completeRes.updatedLists[0].todos.find((t) => t.id === "s1")?.completed).toBe(true);
+
+      const uncompleteRes = applyGuestBatchAction(completeRes.updatedLists, {
+        action: "complete",
+        ids: ["s1", "p1"],
+        completed: false,
+        source: "web",
+      });
+      expect(uncompleteRes.result.skipped).toEqual([]);
+      expect(uncompleteRes.result.completedIds).toEqual(["p1", "s1"]);
+      expect(uncompleteRes.updatedLists[0].todos.find((t) => t.id === "p1")?.completed).toBe(false);
+      expect(uncompleteRes.updatedLists[0].todos.find((t) => t.id === "s1")?.completed).toBe(false);
+    });
+
     it("deletes tasks and cascades to subtasks", () => {
       const lists = makeGuestLists();
 
@@ -422,7 +448,7 @@ describe("web batch-actions (#397, #447)", () => {
       expect(presets.nextWeek).toBe(new Date(2026, 3, 20, 9, 0, 0, 0).getTime());
     });
 
-    it("clamps Today to 23:59:59.000 of the current local day when called at 23:59:30", () => {
+    it("clamps Today to 23:59:59.000 of the current local day when called at 23:15:00 or 23:59:30 and respects explicit timeZone", () => {
       const lateNight = new Date(2026, 3, 15, 23, 59, 30, 0).getTime();
       const presets = getBulkReschedulePresets(lateNight);
       const todayDate = new Date(presets.today);
@@ -430,6 +456,13 @@ describe("web batch-actions (#397, #447)", () => {
       expect(todayDate.getMonth()).toBe(3);
       expect(todayDate.getDate()).toBe(15);
       expect(presets.today).toBe(new Date(2026, 3, 15, 23, 59, 59, 0).getTime());
+
+      // 2026-04-16T06:15:00Z = 2026-04-15 23:15:00 in America/Los_Angeles (PDT, UTC-7)
+      const laLate = Date.UTC(2026, 3, 16, 6, 15, 0, 0);
+      const laPresets = getBulkReschedulePresets(laLate, "America/Los_Angeles");
+      expect(laPresets.today).toBe(Date.UTC(2026, 3, 16, 6, 59, 59, 0));
+      // Tomorrow 9:00 AM PDT = 16:00 UTC on 2026-04-16
+      expect(laPresets.tomorrow).toBe(Date.UTC(2026, 3, 16, 16, 0, 0, 0));
     });
   });
 });

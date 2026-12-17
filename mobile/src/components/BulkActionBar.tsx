@@ -86,13 +86,24 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   });
   const [timePickerKey, setTimePickerKey] = useState(0);
 
+  const isActive = visible && selectedCount >= 1;
+  const [wasActive, setWasActive] = useState(isActive);
+  if (isActive !== wasActive) {
+    setWasActive(isActive);
+    if (!isActive) {
+      setRescheduleOpenedAt(null);
+      setMoveVisible(false);
+      setPickerStep(null);
+    }
+  }
+
   const rescheduleVisible = rescheduleOpenedAt !== null;
   const presets = useMemo(
     () => (rescheduleOpenedAt !== null ? getBulkReschedulePresets(rescheduleOpenedAt) : null),
     [rescheduleOpenedAt]
   );
 
-  if (!visible || selectedCount < 1) {
+  if (!isActive) {
     return null;
   }
 

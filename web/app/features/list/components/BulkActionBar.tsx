@@ -13,6 +13,7 @@ interface BulkActionBarProps {
   isSubmitting?: boolean;
   hasRunningTimer?: boolean;
   canSetReminders?: boolean;
+  timeZone?: string;
   moveDestinations: BulkMoveListOption[];
   onSelectAll: () => void;
   onDeselectAll: () => void;
@@ -35,6 +36,7 @@ export function BulkActionBar({
   isSubmitting = false,
   hasRunningTimer = false,
   canSetReminders = true,
+  timeZone,
   moveDestinations,
   onSelectAll,
   onDeselectAll,
@@ -49,11 +51,12 @@ export function BulkActionBar({
   const [customDateTime, setCustomDateTime] = useState(() =>
     toLocalDateTimeInputValue(Date.now() + 60 * 60 * 1000)
   );
+  const [customDateTimeError, setCustomDateTimeError] = useState<string | null>(null);
 
   const rescheduleBtnRef = useRef<HTMLButtonElement | null>(null);
   const moveBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const [presets, setPresets] = useState(() => getBulkReschedulePresets());
+  const [presets, setPresets] = useState(() => getBulkReschedulePresets(Date.now(), timeZone));
 
   if (selectedCount <= 0) return null;
 
@@ -62,7 +65,15 @@ export function BulkActionBar({
   const handleApplyCustom = () => {
     if (!customDateTime) return;
     const parsed = new Date(customDateTime).getTime();
-    if (!Number.isFinite(parsed)) return;
+    if (!Number.isFinite(parsed)) {
+      setCustomDateTimeError("Pick a valid date and time");
+      return;
+    }
+    if (parsed <= Date.now()) {
+      setCustomDateTimeError("Pick a time in the future");
+      return;
+    }
+    setCustomDateTimeError(null);
     setRescheduleOpen(false);
     onReschedule(parsed);
   };
@@ -117,7 +128,10 @@ export function BulkActionBar({
                 onClick={() => {
                   setMoveOpen(false);
                   if (!rescheduleOpen) {
-                    setPresets(getBulkReschedulePresets());
+                    const nowMs = Date.now();
+                    setPresets(getBulkReschedulePresets(nowMs, timeZone));
+                    setCustomDateTime(toLocalDateTimeInputValue(nowMs + 60 * 60 * 1000));
+                    setCustomDateTimeError(null);
                   }
                   setRescheduleOpen((prev) => !prev);
                 }}
@@ -153,6 +167,7 @@ export function BulkActionBar({
                     {new Date(presets.today).toLocaleTimeString(undefined, {
                       hour: "numeric",
                       minute: "2-digit",
+                      ...(timeZone ? { timeZone } : {}),
                     })}
                   </span>
                 </button>
@@ -183,6 +198,7 @@ export function BulkActionBar({
                       weekday: "short",
                       month: "short",
                       day: "numeric",
+                      ...(timeZone ? { timeZone } : {}),
                     })}
                   </span>
                 </button>
@@ -208,10 +224,21 @@ export function BulkActionBar({
                     id="bulk-reschedule-custom-input"
                     type="datetime-local"
                     value={customDateTime}
-                    onChange={(e) => setCustomDateTime(e.target.value)}
+                    onChange={(e) => {
+                      setCustomDateTime(e.target.value);
+                      if (customDateTimeError) setCustomDateTimeError(null);
+                    }}
                     data-testid="bulk-reschedule-custom-input"
                     className="w-full text-xs rounded-lg bg-white/[0.05] border border-white/[0.1] text-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
                   />
+                  {customDateTimeError && (
+                    <p
+                      data-testid="bulk-reschedule-custom-error"
+                      className="text-[11px] text-rose-300 px-0.5"
+                    >
+                      {customDateTimeError}
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={handleApplyCustom}
