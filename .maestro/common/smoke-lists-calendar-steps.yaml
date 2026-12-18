@@ -137,9 +137,10 @@ appId: io.christran.synx
 - assertVisible: "Actions for Maestro Smoke List v2"
 
 # Verify Unscheduled Smart View pill on Lists and Calendar shortcut (#446).
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "smart-view-pill-unscheduled"
+    direction: UP
     timeout: 10000
 - tapOn:
     id: "smart-view-pill-unscheduled"
