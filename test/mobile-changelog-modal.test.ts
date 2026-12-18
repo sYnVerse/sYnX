@@ -38,6 +38,9 @@ const mocks = vi.hoisted(() => {
   const Sparkles = function Sparkles() {
     return null;
   };
+  const Snowflake = function Snowflake() {
+    return null;
+  };
 
   function flattenStyle(style: unknown): Record<string, any> {
     if (!style) return {};
@@ -75,7 +78,7 @@ const mocks = vi.hoisted(() => {
     useSafeAreaInsets: () => viewport.insets,
   };
 
-  const lucide = { X, Sparkles };
+  const lucide = { X, Sparkles, Snowflake };
 
   const themeContext = {
     useTheme: () => ({

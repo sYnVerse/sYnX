@@ -21,6 +21,7 @@ import {
   type TodoItem,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
+import { ChristmasSparkleBurst } from "./ChristmasSparkleBurst";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
 import { createDragHandleGesture } from "../utils/dragHandleGesture";
 import { formatReminderPillLabel, priorityColor } from "../utils/format";
@@ -95,8 +96,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onToggleSelect,
   onEnterSelectionMode,
 }) => {
-  const { theme, resolvedMode } = useTheme();
+  const { theme, resolvedMode, isChristmasTheme, festiveAnimationsActive, notifyTaskCompleted } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
+  const [sparkleSeq, setSparkleSeq] = useState(0);
   const isOptimisticPending = isTempTodoId(item.id);
   const isDragEnabled =
     !selectionMode && !isOptimisticPending && (canDragReorder || canDragPriority);
@@ -280,6 +282,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           ]}
           onPress={() => {
             if (!canEdit || isOptimisticPending) return;
+            if (!item.completed) {
+              if (festiveAnimationsActive) {
+                setSparkleSeq((s) => s + 1);
+              }
+              notifyTaskCompleted?.();
+            }
             onToggleCompleted(item);
           }}
           accessibilityRole="checkbox"
@@ -293,11 +301,20 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           <View
             style={[
               styles.checkbox,
-              { borderColor: theme.accent },
-              item.completed && { backgroundColor: theme.accent },
+              {
+                borderColor:
+                  item.completed && isChristmasTheme ? theme.success : theme.accent,
+              },
+              item.completed && {
+                backgroundColor: isChristmasTheme ? theme.success : theme.accent,
+              },
             ]}
           >
             {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+            <ChristmasSparkleBurst
+              triggerSeq={sparkleSeq}
+              enabled={Boolean(festiveAnimationsActive)}
+            />
           </View>
         </TouchableOpacity>
       )}

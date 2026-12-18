@@ -269,12 +269,15 @@ export function relativeLuminance(hex: string): number {
 
 /**
  * Resolves the effective light or dark theme mode given the user's preference
- * ('dark' | 'light' | 'system') and the current OS color scheme (#176).
+ * ('dark' | 'light' | 'system' | 'christmas') and the current OS color scheme (#176).
  */
 export function resolveThemeMode(
-  preference: "dark" | "light" | "system",
+  preference: "dark" | "light" | "system" | "christmas",
   systemScheme: "dark" | "light" | null | undefined
 ): "dark" | "light" {
+  if (preference === "christmas") {
+    return "dark";
+  }
   if (preference === "system") {
     return systemScheme === "light" ? "light" : "dark";
   }

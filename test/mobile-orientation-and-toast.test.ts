@@ -198,6 +198,14 @@ vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
 vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
 vi.mock("expo-blur", () => mocks.expoBlur);
+vi.mock("react-native-svg", () => ({
+  default: "Svg",
+  Svg: "Svg",
+  Path: "Path",
+  Circle: "Circle",
+  Ellipse: "Ellipse",
+  Rect: "Rect",
+}));
 vi.mock("expo-haptics", () => mocks.expoHaptics);
 vi.mock("lucide-react-native", () => mocks.lucideIcons);
 vi.mock("../mobile/src/context/ThemeContext", () => ({

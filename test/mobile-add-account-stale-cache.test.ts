@@ -387,6 +387,14 @@ vi.mock("expo-linking", () => ({
   addEventListener: vi.fn(() => ({ remove: vi.fn() })),
 }));
 vi.mock("expo-blur", () => ({ BlurView: "BlurView" }));
+vi.mock("react-native-svg", () => ({
+  default: "Svg",
+  Svg: "Svg",
+  Path: "Path",
+  Circle: "Circle",
+  Ellipse: "Ellipse",
+  Rect: "Rect",
+}));
 vi.mock("expo-haptics", () => ({ impactAsync: vi.fn(async () => {}), ImpactFeedbackStyle: { Light: "light" } }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: "SafeAreaView",

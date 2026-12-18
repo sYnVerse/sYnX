@@ -60,6 +60,7 @@
     "test/mobile-snooze-preferences.test.ts",
     "test/mobile-welcome-tutorial.test.ts",
     "test/mobile-changelog-modal.test.ts",
+    "test/mobile-christmas-theme.test.ts",
     "test/mobile-changelog-seen.test.ts",
     "test/mobile-csv-export.test.ts",
     "test/mobile-ota-toast-and-badge.test.ts",

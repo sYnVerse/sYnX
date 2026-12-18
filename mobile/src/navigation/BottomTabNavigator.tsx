@@ -35,6 +35,7 @@ import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { showAppAlert } from "../utils/appAlert";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
+import { ChristmasSnowOverlay } from "../components/ChristmasSnowOverlay";
 import { PushPromptProvider } from "../context/PushPromptContext";
 import { useToast } from "../context/ToastContext";
 import { typography } from "../theme/theme";
@@ -108,7 +109,7 @@ const MainAppContent: React.FC = () => {
     logoutAll,
     isLoading,
   } = useAuth();
-  const { theme } = useTheme();
+  const { theme, festiveAnimationsActive, isAppActive } = useTheme();
   const { showToast, showError, dismissToast } = useToast();
   const [testLoginError, setTestLoginError] = useState<string | null>(null);
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
@@ -1286,6 +1287,11 @@ const MainAppContent: React.FC = () => {
             isUpdatePending: updateState.isUpdatePending,
             isNativeUpdateRequired: updateState.nativeUpdate.isUpdateRequired,
           })}
+        />
+
+        <ChristmasSnowOverlay
+          active={Boolean(festiveAnimationsActive)}
+          paused={!isAppActive}
         />
 
         {syncStatusText ? (

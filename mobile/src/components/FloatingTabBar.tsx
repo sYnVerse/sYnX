@@ -6,6 +6,11 @@ import * as Haptics from "expo-haptics";
 import { CheckSquare, Calendar as CalendarIcon, FolderKanban, Settings as SettingsIcon } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
+import {
+  ChristmasFrostTrim,
+  ChristmasSleighGlide,
+  ChristmasSnowman,
+} from "./ChristmasNavDecorations";
 
 export type TabType = "tasks" | "calendar" | "lists" | "settings";
 
@@ -21,7 +26,15 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   settingsBadge = false,
 }) => {
   const insets = useSafeAreaInsets();
-  const { theme, resolvedMode, hapticsEnabled } = useTheme();
+  const {
+    theme,
+    resolvedMode,
+    hapticsEnabled,
+    isChristmasTheme,
+    festiveAnimationsActive,
+    isAppActive,
+    taskCompletedSeq,
+  } = useTheme();
 
   const handlePress = (tab: TabType) => {
     if (tab !== activeTab) {
@@ -50,20 +63,35 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
         },
       ]}
     >
-      <BlurView
-        intensity={Platform.OS === "ios" ? 75 : 90}
-        tint={resolvedMode === "light" ? "light" : "dark"}
-        style={[
-          styles.floatingBar,
-          {
-            backgroundColor: theme.tabBarBg,
-            borderColor: theme.tabBarBorder,
-            shadowColor: theme.shadowColor,
-          },
-        ]}
-        accessibilityRole="tablist"
-      >
-        {tabs.map(({ id, label, Icon }) => {
+      <View style={styles.barWrap}>
+        {isChristmasTheme ? (
+          <>
+            <ChristmasSleighGlide
+              active={Boolean(festiveAnimationsActive)}
+              paused={!isAppActive}
+            />
+            <ChristmasSnowman
+              bounceSeq={taskCompletedSeq ?? 0}
+              animate={Boolean(festiveAnimationsActive)}
+            />
+          </>
+        ) : null}
+        <BlurView
+          intensity={isChristmasTheme ? (Platform.OS === "ios" ? 80 : 95) : Platform.OS === "ios" ? 75 : 90}
+          tint={resolvedMode === "light" ? "light" : "dark"}
+          style={[
+            styles.floatingBar,
+            {
+              backgroundColor: theme.tabBarBg,
+              borderColor: theme.tabBarBorder,
+              shadowColor: theme.shadowColor,
+            },
+            isChristmasTheme && styles.christmasFloatingBar,
+          ]}
+          accessibilityRole="tablist"
+        >
+          {isChristmasTheme ? <ChristmasFrostTrim /> : null}
+          {tabs.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           const showBadge = id === "settings" && settingsBadge;
           return (
@@ -112,7 +140,8 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
             </TouchableOpacity>
           );
         })}
-      </BlurView>
+        </BlurView>
+      </View>
     </View>
   );
 };
@@ -126,12 +155,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     zIndex: 100,
   },
+  barWrap: {
+    width: "100%",
+    maxWidth: 440,
+    position: "relative",
+  },
   floatingBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
     width: "100%",
-    maxWidth: 440,
     borderRadius: 24,
     borderWidth: 1,
     paddingVertical: 8,
@@ -141,6 +174,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.15,
     shadowRadius: 16,
+  },
+  christmasFloatingBar: {
+    borderWidth: 1.25,
+    shadowOpacity: 0.28,
   },
   tabItem: {
     flex: 1,
