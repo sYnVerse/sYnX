@@ -76,8 +76,6 @@ const TEST_ACCOUNT_SEEDS = [
   { userId: "user_mobile_e2e_5", email: "mobile-e2e-5@e2e.local", displayName: "Test Account 5" },
 ] as const;
 
-export { formatSessionExpiredMessage };
-
 export interface AuthUser {
   userId: string;
   email: string;
