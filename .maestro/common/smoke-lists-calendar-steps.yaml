@@ -136,11 +136,17 @@ appId: io.christran.synx
     timeout: 15000
 - assertVisible: "Actions for Maestro Smoke List v2"
 
-# Verify Unscheduled Smart View pill on Lists and Calendar shortcut (#446).
+# Verify Unscheduled Smart View pill on Lists (collapsed by default) and Calendar shortcut (#446, #462).
 - scrollUntilVisible:
     element:
-      id: "smart-view-pill-unscheduled"
+      id: "lists-smart-views-toggle"
     direction: UP
+    timeout: 10000
+- tapOn:
+    id: "lists-smart-views-toggle"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pill-unscheduled"
     timeout: 10000
 - tapOn:
     id: "smart-view-pill-unscheduled"
