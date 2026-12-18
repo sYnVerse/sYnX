@@ -81,13 +81,31 @@ const mocks = vi.hoisted(() => {
     put: vi.fn(),
     delete: vi.fn(),
   };
+  const queryCache = new Map<string, unknown>();
+  const getQueryData = vi.fn((key: unknown) => queryCache.get(JSON.stringify(key)));
+  const setQueryData = vi.fn((key: unknown, updater: unknown) => {
+    const serialized = JSON.stringify(key);
+    const prev = queryCache.get(serialized);
+    const next = typeof updater === "function" ? (updater as (old: unknown) => unknown)(prev) : updater;
+    queryCache.set(serialized, next);
+    return next;
+  });
+  const cancelQueries = vi.fn().mockResolvedValue(undefined);
   const invalidateQueries = vi.fn().mockResolvedValue(undefined);
+  const resetQueryCache = () => {
+    queryCache.clear();
+  };
   const syncAllWidgets = vi.fn().mockResolvedValue(undefined);
   const promptForgottenTimerAdjustment = vi.fn();
+  const notificationAsync = vi.fn(async () => {});
+  const triggerErrorHaptic = vi.fn();
+  const triggerImpactHaptic = vi.fn();
+  const rescheduleOverdue = vi.fn();
   const showError = vi.fn();
   const showSuccess = vi.fn();
   const showToast = vi.fn();
   const alert = vi.fn();
+  const themeState = { hapticsEnabled: true };
 
   return {
     jsxRuntime,
@@ -102,13 +120,23 @@ const mocks = vi.hoisted(() => {
     IconMock,
     useTimeStats,
     apiClient,
+    queryCache,
+    getQueryData,
+    setQueryData,
+    cancelQueries,
     invalidateQueries,
+    resetQueryCache,
     syncAllWidgets,
     promptForgottenTimerAdjustment,
+    notificationAsync,
+    triggerErrorHaptic,
+    triggerImpactHaptic,
+    rescheduleOverdue,
     showError,
     showSuccess,
     showToast,
     alert,
+    themeState,
   };
 });
 
@@ -134,13 +162,22 @@ vi.mock("../mobile/src/components/BulkActionBar", () => ({
   BulkActionBar: () => null,
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+  useQuery: ({ queryKey }: { queryKey: unknown }) => ({
+    data: mocks.queryCache.get(JSON.stringify(queryKey)),
+    isLoading: false,
+    refetch: vi.fn(),
+  }),
+  useQueryClient: () => ({
+    getQueryData: mocks.getQueryData,
+    setQueryData: mocks.setQueryData,
+    cancelQueries: mocks.cancelQueries,
+    invalidateQueries: mocks.invalidateQueries,
+  }),
 }));
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
   getMobileOnlineStatus: () => true,
-  rescheduleOverdue: vi.fn(),
+  rescheduleOverdue: mocks.rescheduleOverdue,
 }));
 vi.mock("../mobile/src/context/ToastContext", () => ({
   useToast: () => ({
@@ -152,7 +189,7 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
 }));
 vi.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "Success", Error: "Error" },
-  notificationAsync: vi.fn(async () => {}),
+  notificationAsync: mocks.notificationAsync,
 }));
 vi.mock("../mobile/src/services/calendar", () => ({
   syncTaskToNativeCalendar: vi.fn(async () => {}),
@@ -162,7 +199,8 @@ vi.mock("../mobile/src/services/listNames", () => ({
 }));
 vi.mock("../mobile/src/utils/feedback", () => ({
   getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
-  triggerErrorHaptic: vi.fn(),
+  triggerErrorHaptic: mocks.triggerErrorHaptic,
+  triggerImpactHaptic: mocks.triggerImpactHaptic,
 }));
 vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
   promptForgottenTimerAdjustment: mocks.promptForgottenTimerAdjustment,
@@ -193,6 +231,7 @@ vi.mock("../mobile/src/hooks/useTimeStats", () => ({
 }));
 vi.mock("../mobile/src/context/ThemeContext", () => ({
   useTheme: () => ({
+    hapticsEnabled: mocks.themeState.hapticsEnabled,
     theme: {
       accent: "#6366f1",
       accentLight: "#e0e7ff",
@@ -214,7 +253,10 @@ import {
   filterSmartViewMoveLists,
   summarizeSmartViewBulkDeleteTargets,
 } from "../mobile/src/components/SmartViewPane";
-import { useSmartViews } from "../mobile/src/hooks/useSmartViews";
+import {
+  resetSmartViewLocksForTest,
+  useSmartViews,
+} from "../mobile/src/hooks/useSmartViews";
 
 describe("mobile SmartViewPane (#394)", () => {
   beforeEach(() => {
@@ -422,6 +464,9 @@ describe("mobile useSmartViews", () => {
     mocks.apiClient.put.mockReset();
     mocks.apiClient.delete.mockReset();
     mocks.resetHooks();
+    mocks.resetQueryCache();
+    resetSmartViewLocksForTest();
+    mocks.themeState.hapticsEnabled = true;
   });
 
   it("toggleComplete calls apiClient.post (not apiClient.put) on /api/v1/todos/:id/completed", async () => {
@@ -924,7 +969,9 @@ describe("mobile useSmartViews", () => {
     completeBtn.onPress!();
     completeBtn.onPress!();
 
-    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
 
     // Settle the first retry and verify lock clears for subsequent attempts
     mocks.syncAllWidgets.mockClear();
@@ -1003,7 +1050,9 @@ describe("mobile useSmartViews", () => {
     firstPromptButtons.find((b) => b.text === "Yes, complete all")!.onPress!();
     // Choosing "No, keep open" while retry is pending is ignored
     firstPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
-    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
 
     // New check-off of the same task from hook 2 while retry is pending is ignored
     await stickyBarHook.toggleComplete(task);
@@ -1147,7 +1196,9 @@ describe("mobile useSmartViews", () => {
     const firstTap = smartViewHook.toggleComplete(taskA);
     const secondTap = stickyBarHook.toggleComplete(taskA);
 
-    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    });
 
     // Other tasks are not blocked while taskA is in flight
     await smartViewHook.toggleComplete(taskB);
@@ -1188,6 +1239,908 @@ describe("mobile useSmartViews", () => {
     // After settling, taskA can be completed again
     await smartViewHook.toggleComplete(taskA);
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+  });
+
+  it("optimistically updates ['todos', 'all'] and ['todos', listId] before POST resolves, triggers haptics, and preserves SmartViewTask fields on success", async () => {
+    let resolvePost!: (value: { data: unknown }) => void;
+    const postPromise = new Promise<{ data: unknown }>((resolve) => {
+      resolvePost = resolve;
+    });
+    mocks.apiClient.post.mockReturnValueOnce(postPromise);
+
+    const task: SmartViewTask = {
+      id: "opt-1",
+      listId: "list-opt",
+      listName: "Work",
+      text: "Unscheduled task",
+      completed: false,
+      reminderAt: null,
+      startedAt: 1734278000000,
+      canEdit: true,
+      isOwner: true,
+      shareMode: "private",
+      canDeleteDirectly: true,
+    };
+    const sibling: SmartViewTask = {
+      id: "opt-2",
+      listId: "list-opt",
+      listName: "Work",
+      text: "Sibling task",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task, sibling]);
+    mocks.setQueryData(["todos", "list-opt"], [
+      {
+        id: "opt-1",
+        listId: "list-opt",
+        text: "Unscheduled task",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        startedAt: 1734278000000,
+      },
+      {
+        id: "opt-2",
+        listId: "list-opt",
+        text: "Sibling task",
+        completed: false,
+        createdAt: 2,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const { toggleComplete } = useSmartViews();
+    const pendingToggle = toggleComplete(task);
+
+    // Immediately updated synchronously before cancelQueries/POST resolve
+    const optimisticAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optimisticList = mocks.getQueryData(["todos", "list-opt"]) as {
+      id: string;
+      completed: boolean;
+      startedAt?: number | null;
+    }[];
+    expect(optimisticAll.find((t) => t.id === "opt-1")?.completed).toBe(true);
+    expect(optimisticAll.find((t) => t.id === "opt-1")?.startedAt).toBeUndefined();
+    expect(optimisticAll.find((t) => t.id === "opt-2")?.completed).toBe(false);
+    expect(optimisticList.find((t) => t.id === "opt-1")?.completed).toBe(true);
+    expect(mocks.notificationAsync).toHaveBeenCalledWith("Success");
+    expect(mocks.cancelQueries).toHaveBeenCalledWith({ queryKey: ["todos", "all"] });
+    expect(mocks.cancelQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-opt"] });
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    });
+
+    resolvePost({
+      data: {
+        success: true,
+        todo: {
+          id: "opt-1",
+          listId: "list-opt",
+          text: "Unscheduled task",
+          completed: true,
+          createdAt: 1,
+          priority: "none",
+          reminderSent: false,
+          recurrence: "none",
+          version: 3,
+        },
+        rescheduled: false,
+        updatedSubtasks: [],
+      },
+    });
+    await pendingToggle;
+
+    const confirmedAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const confirmedTask = confirmedAll.find((t) => t.id === "opt-1");
+    expect(confirmedTask?.completed).toBe(true);
+    expect(confirmedTask?.version).toBe(3);
+    expect(confirmedTask?.listName).toBe("Work");
+    expect(confirmedTask?.canEdit).toBe(true);
+    expect(confirmedTask?.isOwner).toBe(true);
+    expect(confirmedTask?.shareMode).toBe("private");
+    expect(confirmedTask?.canDeleteDirectly).toBe(true);
+  });
+
+  it("rolls back ['todos', 'all'] and ['todos', listId], triggers error haptic, and shows error toast on failure", async () => {
+    let rejectPost!: (err: Error) => void;
+    const postPromise = new Promise<never>((_resolve, reject) => {
+      rejectPost = reject;
+    });
+    mocks.apiClient.post.mockReturnValueOnce(postPromise);
+
+    const task: SmartViewTask = {
+      id: "rb-1",
+      listId: "list-rb",
+      listName: "Inbox",
+      text: "Will fail",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const sibling: SmartViewTask = {
+      id: "rb-2",
+      listId: "list-rb",
+      listName: "Inbox",
+      text: "Sibling stays completed",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task, sibling]);
+    mocks.setQueryData(["todos", "list-rb"], [
+      {
+        id: "rb-1",
+        listId: "list-rb",
+        text: "Will fail",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+      {
+        id: "rb-2",
+        listId: "list-rb",
+        text: "Sibling stays completed",
+        completed: false,
+        createdAt: 2,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const { toggleComplete } = useSmartViews();
+    const pendingToggle = toggleComplete(task);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      (mocks.getQueryData(["todos", "all"]) as SmartViewTask[]).find((t) => t.id === "rb-1")
+        ?.completed
+    ).toBe(true);
+
+    // Simulate a concurrent sibling update while rb-1 is in flight
+    mocks.setQueryData(["todos", "all"], (prev: SmartViewTask[]) =>
+      prev.map((t) => (t.id === "rb-2" ? { ...t, completed: true } : t))
+    );
+
+    rejectPost(new Error("Network error"));
+    await pendingToggle;
+
+    const rolledBackAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const rolledBackList = mocks.getQueryData(["todos", "list-rb"]) as {
+      id: string;
+      completed: boolean;
+    }[];
+    expect(rolledBackAll.find((t) => t.id === "rb-1")?.completed).toBe(false);
+    expect(rolledBackAll.find((t) => t.id === "rb-2")?.completed).toBe(true);
+    expect(rolledBackList.find((t) => t.id === "rb-1")?.completed).toBe(false);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Network error");
+  });
+
+  it("opens promptOpenSubtasksAlert immediately with zero network call when sourceTodos has open subtasks, and handles 'complete', 'promote', rollback, Cancel, and dismiss", async () => {
+    const parent: SmartViewTask = {
+      id: "local-parent",
+      listId: "list-sub",
+      listName: "Inbox",
+      text: "Parent with subtasks",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+      isOwner: true,
+      shareMode: "private",
+    };
+    const sub1: SmartViewTask = {
+      id: "local-sub-1",
+      listId: "list-sub",
+      listName: "Inbox",
+      text: "Open subtask 1",
+      completed: false,
+      parentId: "local-parent",
+      pendingDelete: true,
+      canEdit: true,
+      isOwner: true,
+      shareMode: "private",
+    };
+    const sub2: SmartViewTask = {
+      id: "local-sub-2",
+      listId: "list-sub",
+      listName: "Inbox",
+      text: "Done subtask",
+      completed: true,
+      parentId: "local-parent",
+      canEdit: true,
+    };
+
+    const seedCaches = () => {
+      mocks.setQueryData(["todos", "all"], [parent, sub1, sub2]);
+      mocks.setQueryData(["todos", "list-sub"], [
+        {
+          id: "local-parent",
+          listId: "list-sub",
+          text: "Parent with subtasks",
+          completed: false,
+          createdAt: 1,
+          priority: "none",
+          reminderSent: false,
+          recurrence: "none",
+        },
+        {
+          id: "local-sub-1",
+          listId: "list-sub",
+          text: "Open subtask 1",
+          completed: false,
+          parentId: "local-parent",
+          pendingDelete: true,
+          createdAt: 2,
+          priority: "none",
+          reminderSent: false,
+          recurrence: "none",
+        },
+        {
+          id: "local-sub-2",
+          listId: "list-sub",
+          text: "Done subtask",
+          completed: true,
+          parentId: "local-parent",
+          createdAt: 3,
+          priority: "none",
+          reminderSent: false,
+          recurrence: "none",
+        },
+      ]);
+    };
+
+    seedCaches();
+    const hook = useSmartViews();
+
+    // 1. Tap checkbox -> opens alert immediately with zero network call and NO optimistic hide
+    await hook.toggleComplete(parent);
+    expect(mocks.apiClient.post).not.toHaveBeenCalled();
+    expect(mocks.notificationAsync).not.toHaveBeenCalled();
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    const [title, message, buttons, options] = mocks.alert.mock.calls[0] as [
+      string,
+      string,
+      { text: string; style?: string; onPress?: () => void }[],
+      { cancelable?: boolean; onDismiss?: () => void },
+    ];
+    expect(title).toBe("Complete subtasks too?");
+    expect(message).toContain("1 incomplete subtask waiting for delete approval");
+    expect(options.cancelable).toBe(true);
+    expect(
+      (mocks.getQueryData(["todos", "all"]) as SmartViewTask[]).find(
+        (t) => t.id === "local-parent"
+      )?.completed
+    ).toBe(false);
+
+    // Duplicate tap while prompt is open is blocked
+    await hook.toggleComplete(parent);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    // 2. Cancel releases lock -> re-tapping opens prompt again; Android dismiss releases lock too
+    buttons.find((b) => b.style === "cancel")!.onPress!();
+    await hook.toggleComplete(parent);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+    expect(mocks.apiClient.post).not.toHaveBeenCalled();
+    const secondOptions = mocks.alert.mock.calls[1][3] as { onDismiss?: () => void };
+    secondOptions.onDismiss!();
+
+    // 3. Choose 'Yes, complete all' -> optimistic complete for parent + sub1, then rollback on failure
+    await hook.toggleComplete(parent);
+    expect(mocks.alert).toHaveBeenCalledTimes(3);
+    let rejectComplete!: (err: Error) => void;
+    mocks.apiClient.post.mockReturnValueOnce(
+      new Promise<never>((_res, rej) => {
+        rejectComplete = rej;
+      })
+    );
+    const thirdButtons = mocks.alert.mock.calls[2][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    thirdButtons.find((b) => b.text === "Yes, complete all")!.onPress!();
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    });
+    const optCompleteAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optCompleteList = mocks.getQueryData(["todos", "list-sub"]) as {
+      id: string;
+      completed: boolean;
+    }[];
+    expect(optCompleteAll.find((t) => t.id === "local-parent")?.completed).toBe(true);
+    expect(optCompleteAll.find((t) => t.id === "local-sub-1")?.completed).toBe(true);
+    expect(optCompleteList.find((t) => t.id === "local-parent")?.completed).toBe(true);
+    expect(optCompleteList.find((t) => t.id === "local-sub-1")?.completed).toBe(true);
+    expect(mocks.notificationAsync).toHaveBeenCalledWith("Success");
+
+    rejectComplete(new Error("Complete all failed"));
+    await vi.waitFor(() => {
+      expect(mocks.showError).toHaveBeenCalledWith("Complete all failed");
+    });
+    const rolledAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const rolledList = mocks.getQueryData(["todos", "list-sub"]) as {
+      id: string;
+      completed: boolean;
+    }[];
+    expect(rolledAll.find((t) => t.id === "local-parent")?.completed).toBe(false);
+    expect(rolledAll.find((t) => t.id === "local-sub-1")?.completed).toBe(false);
+    expect(rolledList.find((t) => t.id === "local-parent")?.completed).toBe(false);
+    expect(rolledList.find((t) => t.id === "local-sub-1")?.completed).toBe(false);
+
+    // 4. Choose 'No, keep open' ('promote') -> optimistic promote, then server confirm preserves null parentId & SmartViewTask fields
+    seedCaches();
+    let resolvePromote!: (value: { data: unknown }) => void;
+    mocks.apiClient.post.mockReturnValueOnce(
+      new Promise<{ data: unknown }>((res) => {
+        resolvePromote = res;
+      })
+    );
+    await hook.toggleComplete(parent);
+    expect(mocks.alert).toHaveBeenCalledTimes(4);
+    const fourthButtons = mocks.alert.mock.calls[3][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    fourthButtons.find((b) => b.text === "No, keep open")!.onPress!();
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
+    const optPromoteAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    expect(optPromoteAll.find((t) => t.id === "local-parent")?.completed).toBe(true);
+    expect(optPromoteAll.find((t) => t.id === "local-sub-1")?.parentId).toBeUndefined();
+
+    resolvePromote({
+      data: {
+        success: true,
+        todo: {
+          id: "local-parent",
+          listId: "list-sub",
+          text: "Parent with subtasks",
+          completed: true,
+          createdAt: 1,
+          priority: "none",
+          reminderSent: false,
+          recurrence: "none",
+        },
+        updatedSubtasks: [
+          // Simulated JSON serialization where `parentId: undefined` is omitted
+          {
+            id: "local-sub-1",
+            listId: "list-sub",
+            text: "Open subtask 1",
+            completed: false,
+            createdAt: 2,
+            priority: "none",
+            reminderSent: false,
+            recurrence: "none",
+          },
+        ],
+      },
+    });
+    await vi.waitFor(() => {
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "all"] });
+    });
+    const finalAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const finalPromotedSub = finalAll.find((t) => t.id === "local-sub-1");
+    expect(finalPromotedSub?.parentId).toBeNull();
+    expect(finalPromotedSub?.listName).toBe("Inbox");
+    expect(finalPromotedSub?.canEdit).toBe(true);
+  });
+
+  it("stale-cache 409 open_subtasks rolls back optimistic cache updates and opens the prompt without showError", async () => {
+    const parent: SmartViewTask = {
+      id: "stale-parent",
+      listId: "list-stale",
+      listName: "Inbox",
+      text: "Stale parent",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [parent]);
+    mocks.setQueryData(["todos", "list-stale"], [
+      {
+        id: "stale-parent",
+        listId: "list-stale",
+        text: "Stale parent",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    mocks.apiClient.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    });
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(parent);
+
+    expect(
+      (mocks.getQueryData(["todos", "all"]) as SmartViewTask[]).find(
+        (t) => t.id === "stale-parent"
+      )?.completed
+    ).toBe(false);
+    expect(
+      (
+        mocks.getQueryData(["todos", "list-stale"]) as {
+          id: string;
+          completed: boolean;
+        }[]
+      ).find((t) => t.id === "stale-parent")?.completed
+    ).toBe(false);
+    expect(mocks.showError).not.toHaveBeenCalled();
+    expect(mocks.triggerErrorHaptic).not.toHaveBeenCalled();
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it("defers ['todos', 'all'] invalidation until the last concurrent toggleComplete settles", async () => {
+    let resolveA!: (value: { data: unknown }) => void;
+    let resolveB!: (value: { data: unknown }) => void;
+    mocks.apiClient.post
+      .mockReturnValueOnce(
+        new Promise((res) => {
+          resolveA = res;
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((res) => {
+          resolveB = res;
+        })
+      );
+
+    const taskA: SmartViewTask = {
+      id: "conc-a",
+      listId: "list-conc",
+      listName: "Inbox",
+      text: "Task A",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const taskB: SmartViewTask = {
+      id: "conc-b",
+      listId: "list-conc",
+      listName: "Inbox",
+      text: "Task B",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [taskA, taskB]);
+
+    const { toggleComplete } = useSmartViews();
+    const pA = toggleComplete(taskA);
+    const pB = toggleComplete(taskB);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
+
+    resolveA({ data: { success: true } });
+    await pA;
+
+    // Task B is still in flight, so ["todos", "all"] must NOT be invalidated yet
+    expect(mocks.invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: ["todos", "all"],
+    });
+
+    resolveB({ data: { success: true } });
+    await pB;
+
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["todos", "all"],
+    });
+  });
+
+  it("quickScheduleTask optimistically updates ['todos', 'all'] and ['todos', listId] before PUT resolves and rolls back on failure", async () => {
+    let resolvePut!: (value: { data: unknown }) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((res) => {
+        resolvePut = res;
+      })
+    );
+
+    const task: SmartViewTask = {
+      id: "qs-1",
+      listId: "list-qs",
+      listName: "Inbox",
+      text: "Schedule me",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const sibling: SmartViewTask = {
+      id: "qs-2",
+      listId: "list-qs",
+      listName: "Inbox",
+      text: "Sibling",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task, sibling]);
+    mocks.setQueryData(["todos", "list-qs"], [
+      {
+        id: "qs-1",
+        listId: "list-qs",
+        text: "Schedule me",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const { quickScheduleTask } = useSmartViews();
+    const pending = quickScheduleTask(task, "tomorrow");
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optList = mocks.getQueryData(["todos", "list-qs"]) as {
+      id: string;
+      reminderAt?: number;
+    }[];
+    expect(typeof optAll.find((t) => t.id === "qs-1")?.reminderAt).toBe("number");
+    expect(optAll.find((t) => t.id === "qs-2")?.reminderAt).toBeNull();
+    expect(typeof optList[0].reminderAt).toBe("number");
+    expect(mocks.triggerImpactHaptic).toHaveBeenCalledWith(true);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(1);
+    });
+    resolvePut({ data: { ok: true } });
+    await pending;
+    expect(mocks.showSuccess).toHaveBeenCalledWith("Scheduled for Tomorrow");
+
+    // Failure rollback preserves sibling
+    let rejectPut!: (err: Error) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectPut = rej;
+      })
+    );
+    mocks.setQueryData(["todos", "all"], [task, sibling]);
+    mocks.setQueryData(["todos", "list-qs"], [
+      {
+        id: "qs-1",
+        listId: "list-qs",
+        text: "Schedule me",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const failPending = quickScheduleTask(task, "today");
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(2);
+    });
+    mocks.setQueryData(["todos", "all"], (prev: SmartViewTask[]) =>
+      prev.map((t) => (t.id === "qs-2" ? { ...t, completed: true } : t))
+    );
+    rejectPut(new Error("Schedule failed"));
+    await failPending;
+
+    const rolledAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const rolledList = mocks.getQueryData(["todos", "list-qs"]) as {
+      id: string;
+      reminderAt?: number;
+    }[];
+    expect(rolledAll.find((t) => t.id === "qs-1")?.reminderAt).toBeNull();
+    expect(rolledAll.find((t) => t.id === "qs-2")?.completed).toBe(true);
+    expect(rolledList[0].reminderAt).toBeUndefined();
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Schedule failed");
+  });
+
+  it("toggleTimer optimistically updates startedAt before API resolves and rolls back on failure", async () => {
+    let resolveStart!: (value: { data: unknown }) => void;
+    mocks.apiClient.post.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveStart = res;
+      })
+    );
+
+    const task: SmartViewTask = {
+      id: "tm-1",
+      listId: "list-tm",
+      listName: "Work",
+      text: "Timer task",
+      completed: false,
+      startedAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task]);
+    mocks.setQueryData(["todos", "list-tm"], [
+      {
+        id: "tm-1",
+        listId: "list-tm",
+        text: "Timer task",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        startedAt: null,
+      },
+    ]);
+
+    const { toggleTimer } = useSmartViews();
+    const p1 = toggleTimer(task);
+    // Duplicate rapid tap while in flight is ignored
+    const p2 = toggleTimer(task);
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optList = mocks.getQueryData(["todos", "list-tm"]) as {
+      id: string;
+      startedAt?: number | null;
+    }[];
+    expect(typeof optAll[0].startedAt).toBe("number");
+    expect(typeof optList[0].startedAt).toBe("number");
+    expect(mocks.triggerImpactHaptic).toHaveBeenCalledWith(true);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    });
+    resolveStart({ data: { ok: true } });
+    await Promise.all([p1, p2]);
+
+    // Stop timer failure rolls back startedAt
+    let rejectStop!: (err: Error) => void;
+    mocks.apiClient.delete.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectStop = rej;
+      })
+    );
+    const runningTask: SmartViewTask = { ...task, startedAt: 1734278400000 };
+    mocks.setQueryData(["todos", "all"], [runningTask]);
+    mocks.setQueryData(["todos", "list-tm"], [
+      {
+        id: "tm-1",
+        listId: "list-tm",
+        text: "Timer task",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        startedAt: 1734278400000,
+      },
+    ]);
+
+    const stopPending = toggleTimer(runningTask);
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].startedAt).toBeNull();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.delete).toHaveBeenCalledTimes(1);
+    });
+    rejectStop(new Error("Timer failed"));
+    await stopPending;
+
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].startedAt).toBe(
+      1734278400000
+    );
+    expect(
+      (mocks.getQueryData(["todos", "list-tm"]) as { startedAt?: number | null }[])[0].startedAt
+    ).toBe(1734278400000);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Timer failed");
+  });
+
+  it("saveEditedTask optimistically updates across lists before PUT resolves and rolls back + rethrows on failure", async () => {
+    let resolveMove!: (value: { data: unknown }) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveMove = res;
+      })
+    );
+
+    const task: SmartViewTask = {
+      id: "ed-1",
+      listId: "list-a",
+      listName: "Inbox",
+      text: "Old title",
+      completed: false,
+      priority: "none",
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task]);
+    mocks.setQueryData(["todos", "list-a"], [
+      {
+        id: "ed-1",
+        listId: "list-a",
+        text: "Old title",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+    mocks.setQueryData(["todos", "list-b"], []);
+
+    const { saveEditedTask } = useSmartViews({
+      fallbackLists: [
+        { id: "list-a", name: "Inbox" },
+        { id: "list-b", name: "Work" },
+      ],
+    });
+
+    const movePending = saveEditedTask(task, {
+      text: "New title",
+      priority: "high",
+      listId: "list-b",
+    });
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optListA = mocks.getQueryData(["todos", "list-a"]) as { id: string }[];
+    const optListB = mocks.getQueryData(["todos", "list-b"]) as {
+      id: string;
+      text: string;
+      listId: string;
+    }[];
+    expect(optAll[0].text).toBe("New title");
+    expect(optAll[0].listId).toBe("list-b");
+    expect(optAll[0].listName).toBe("Work");
+    expect(optListA).toHaveLength(0);
+    expect(optListB).toHaveLength(1);
+    expect(optListB[0].text).toBe("New title");
+    expect(optListB[0].listId).toBe("list-b");
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(1);
+    });
+    resolveMove({ data: { ok: true } });
+    await movePending;
+
+    // Failure restores all caches and rethrows
+    let rejectEdit!: (err: Error) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectEdit = rej;
+      })
+    );
+    mocks.setQueryData(["todos", "all"], [task]);
+    mocks.setQueryData(["todos", "list-a"], [
+      {
+        id: "ed-1",
+        listId: "list-a",
+        text: "Old title",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+    mocks.setQueryData(["todos", "list-b"], []);
+
+    const failPromise = saveEditedTask(task, { text: "Broken edit", listId: "list-b" });
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(2);
+    });
+    rejectEdit(new Error("Save failed"));
+    await expect(failPromise).rejects.toThrow("Save failed");
+
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].text).toBe("Old title");
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].listId).toBe("list-a");
+    expect((mocks.getQueryData(["todos", "list-a"]) as { id: string }[])).toHaveLength(1);
+    expect((mocks.getQueryData(["todos", "list-b"]) as { id: string }[])).toHaveLength(0);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Save failed");
+  });
+
+  it("rescheduleOverdue optimistically moves overdue tasks out of Overdue before API resolves and rolls back on failure", async () => {
+    let resolveResched!: (value: { updatedCount: number }) => void;
+    mocks.rescheduleOverdue.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveResched = res;
+      })
+    );
+
+    const oldReminder = Date.UTC(2020, 0, 1, 9, 0, 0);
+    const overdueTask: SmartViewTask = {
+      id: "ov-1",
+      listId: "list-ov",
+      listName: "Inbox",
+      text: "Overdue item",
+      completed: false,
+      reminderAt: oldReminder,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [overdueTask]);
+    mocks.setQueryData(["todos", "list-ov"], [
+      {
+        id: "ov-1",
+        listId: "list-ov",
+        text: "Overdue item",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderAt: oldReminder,
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const hook = useSmartViews();
+    const reschedPending = hook.rescheduleOverdue("tomorrow");
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optList = mocks.getQueryData(["todos", "list-ov"]) as {
+      id: string;
+      reminderAt?: number;
+    }[];
+    expect(optAll[0].reminderAt).toBeGreaterThan(oldReminder);
+    expect(optList[0].reminderAt).toBeGreaterThan(oldReminder);
+
+    await vi.waitFor(() => {
+      expect(mocks.rescheduleOverdue).toHaveBeenCalledTimes(1);
+    });
+    resolveResched({ updatedCount: 1 });
+    await reschedPending;
+    expect(mocks.showSuccess).toHaveBeenCalledWith("Rescheduled 1 overdue task to Tomorrow");
+
+    // Failure rollback
+    let rejectResched!: (err: Error) => void;
+    mocks.rescheduleOverdue.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectResched = rej;
+      })
+    );
+    mocks.setQueryData(["todos", "all"], [overdueTask]);
+    mocks.setQueryData(["todos", "list-ov"], [
+      {
+        id: "ov-1",
+        listId: "list-ov",
+        text: "Overdue item",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderAt: oldReminder,
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    mocks.resetHookCursor();
+    const hook2 = useSmartViews();
+    const failPending = hook2.rescheduleOverdue("today");
+    await vi.waitFor(() => {
+      expect(mocks.rescheduleOverdue).toHaveBeenCalledTimes(2);
+    });
+    rejectResched(new Error("Reschedule failed"));
+    await failPending;
+
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].reminderAt).toBe(
+      oldReminder
+    );
+    expect(
+      (mocks.getQueryData(["todos", "list-ov"]) as { reminderAt?: number }[])[0].reminderAt
+    ).toBe(oldReminder);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Reschedule failed");
   });
 });
 
@@ -1482,5 +2435,82 @@ describe("mobile SmartViewPane Phase 6 (#446, #295, Selection Mode)", () => {
       subtaskCount: 0,
       totalCount: 2,
     });
+  });
+
+  it("sets comfortable hitSlop on task and subtask checkboxes and forwards presses on tasks with subtasks in Unscheduled", () => {
+    const parent: SmartViewTask = {
+      id: "u-parent",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Parent with subtasks",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const sub: SmartViewTask = {
+      id: "u-sub-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Open subtask",
+      completed: false,
+      parentId: "u-parent",
+      canEdit: true,
+    };
+    const onToggleComplete = vi.fn();
+
+    const tree = SmartViewPane({
+      kind: "unscheduled",
+      tasks: [parent],
+      subtasksByParentId: { "u-parent": [sub] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+    });
+
+    const mainCheckbox = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-complete-u-parent"
+    );
+    expect(mainCheckbox).not.toBeNull();
+    expect(mainCheckbox!.props.hitSlop).toEqual({
+      top: 10,
+      bottom: 10,
+      left: 10,
+      right: 10,
+    });
+    (mainCheckbox!.props.onPress as () => void)();
+    expect(onToggleComplete).toHaveBeenCalledWith(parent);
+
+    // Expand inline subtasks and verify subtask checkbox hitSlop
+    const expandPill = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-subtasks-toggle-u-parent"
+    );
+    (expandPill!.props.onPress as () => void)();
+    mocks.resetHookCursor();
+    const expandedTree = SmartViewPane({
+      kind: "unscheduled",
+      tasks: [parent],
+      subtasksByParentId: { "u-parent": [sub] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+    });
+
+    const subCheckbox = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-subtask-complete-u-sub-1"
+    );
+    expect(subCheckbox).not.toBeNull();
+    expect(subCheckbox!.props.hitSlop).toEqual({
+      top: 10,
+      bottom: 10,
+      left: 10,
+      right: 10,
+    });
+    (subCheckbox!.props.onPress as () => void)();
+    expect(onToggleComplete).toHaveBeenCalledWith(sub);
   });
 });

@@ -991,6 +991,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                         ? toggleSelect(task.id)
                         : onToggleComplete(task)
                     }
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     accessibilityRole="checkbox"
                     accessibilityState={{
                       checked: isSelectionMode ? isSelected : task.completed,
@@ -1244,6 +1245,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                             testID={`smart-view-subtask-complete-${sub.id}`}
                             disabled={subCompleteDisabled}
                             onPress={() => onToggleComplete(sub)}
+                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: sub.completed }}
                             accessibilityLabel={`Complete ${sub.text}`}

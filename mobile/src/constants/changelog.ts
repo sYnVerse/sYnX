@@ -10,6 +10,25 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "FIX",
+        text: "Completing tasks in Unscheduled and other Smart Views now updates immediately with haptic feedback instead of waiting for the server.",
+      },
+      {
+        type: "FIX",
+        text: "Checking off a task with open subtasks in Unscheduled and other Smart Views now immediately prompts whether to complete or keep the subtasks open, and enlarges the checkbox tap target.",
+      },
+      {
+        type: "FIX",
+        text: "Quick-scheduling, starting or stopping timers, editing tasks, and rescheduling overdue tasks in Smart Views now update immediately with rollback if saving fails.",
+      },
+    ],
+  },
+  {
+    version: "v5.4.0",
+    date: "2026-12-17",
+    title: "What's new?",
+    changes: [
+      {
         type: "NEW",
         text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
       },
