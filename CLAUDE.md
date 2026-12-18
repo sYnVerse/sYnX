@@ -59,6 +59,10 @@ The web end-to-end suite lives in `e2e/` and runs with `npm run test:e2e` agains
 - If a check fails because package versions don't match the Expo SDK, fix it with `cd mobile && npx expo install --fix` (updates `package.json` and the lockfile together), then run the doctor again until all checks pass. Don't hand-edit versions or silence checks; report anything it can't fix.
 - In GitHub Actions, a failed `expo-doctor` run is a warning, not a required gate, so Expo package patch-version drift does not block a merge. Do not bump Expo or React Native versions just to clear that warning unless asked.
 
+## Mobile UI
+
+- Never place 4+ text/count pills in a single non-wrapping `flexDirection: "row"` inside mobile or two-pane sidebar containers (`ListsScreen`, etc.) — use a 2-column `flexWrap: "wrap"` grid or horizontal `ScrollView` with `numberOfLines={1}` so labels remain legible on narrow phones (~360dp) and unfolded foldable sidebars (~300dp).
+
 ## Database schema (D1 migrations)
 
 The D1 schema lives in `backend/migrations/` (numbered SQL files applied by Wrangler and recorded in the `d1_migrations` table). `backend/migrations/0000_baseline.sql` mirrors production as of Oct 27, 2026; later files build on it.
@@ -84,7 +88,7 @@ Every pull request gets a Preview URL from Workers Builds (`wrangler preview`), 
 Follow **`.claude/rules/versioning.md`** (canonical). Summary:
 
 - SemVer `MAJOR.MINOR.PATCH`: feature batch → minor; fixes → patch; breaking changes → major.
-- Same calendar day as the last release for that surface: append changelog bullets; do not bump again. A PR merging on a different day gets a new version + dated What's New entry.
+- Bump the version whenever a change goes out to users, even on the same day as the previous release (same-day hotfix → patch, or minor if it changes the UI). Only append to an existing version's changelog entry while that version is still unreleased; a mobile version counts as released only when it ships to real users, not when it merges to `main`. Changelog dates are plain Pacific calendar dates for the day of release, and several versions can share the same date.
 - **Mobile** single source of truth: `shared/mobile-version.ts`. After editing, run `cd mobile && npm run sync-version` so `mobile/package.json` and `mobile/app.json` match. `app.config.js` sets Expo `version` (Android `versionName` / iOS short version). Do not hand-edit EAS-managed `versionCode` / `buildNumber`.
 - **Web** (`WEB_VERSION` in `web/app/constants/changelog.ts`) is separate; bump only for user-facing web changes.
 - Changelog items within each version go NEW → IMPR → FIX (defined in `shared/changelog.ts`, enforced by `test/changelog-order.test.ts`).

@@ -6,6 +6,41 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-17",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar in Tasks to complete, reschedule, move, or delete multiple tasks at once (with a 5-second Undo window for bulk deletes).",
+      },
+      {
+        type: "NEW",
+        text: "Added the cross-list Unscheduled Smart View (with quick-schedule Today/Tomorrow actions and a Calendar shortcut), expandable inline subtasks in Smart Views, and Selection Mode bulk actions in Smart Views.",
+      },
+      {
+        type: "IMPR",
+        text: "Recurring tasks now keep their original schedule anchor when you reschedule a single occurrence or triage overdue tasks, with a choice in the task editor to update only this occurrence or the recurring schedule.",
+      },
+      {
+        type: "IMPR",
+        text: "Replaced system alert popups with themed in-app dialogs that match the rest of the app.",
+      },
+      {
+        type: "FIX",
+        text: "Checking off a task with open subtasks from Smart Views now asks whether to complete them or keep them open as top-level tasks instead of showing an error.",
+      },
+      {
+        type: "FIX",
+        text: "Now shows a toast notification when an account is signed out due to an expired session, and added an Open sYnX fallback button on the browser sign-in callback page for Android.",
+      },
+      {
+        type: "FIX",
+        text: "Adding a second account now immediately clears the previous account's cached lists and reconnects cleanly.",
+      },
+    ],
+  },
+  {
+    version: "v5.3.2",
     date: "2026-12-15",
     title: "What's new?",
     changes: [

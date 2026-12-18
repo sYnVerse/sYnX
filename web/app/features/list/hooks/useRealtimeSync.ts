@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRevalidator } from "react-router";
 import {
+  API_ENDPOINTS,
   SYNC_HEARTBEAT_INTERVAL_MS,
   SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE,
   SYNC_RECONNECTING_STATUS_DELAY_MS,
@@ -12,7 +13,9 @@ import {
   isTerminalSyncCloseCode,
   isTerminalSyncProbeStatus,
   parseSyncServerEvent,
+  type ApiEndpoint,
 } from "@synx/shared";
+import { callWebApi } from "~/lib/api-client";
 import { getWebSyncClientId } from "../realtime-client-id";
 
 export interface UseRealtimeSyncOptions {
@@ -134,13 +137,13 @@ function scheduleCtrlReconnect(
 async function handleNonTerminalChannelClose(params: {
   ctrl: ChannelController;
   siblingCtrl: ChannelController;
-  probeUrl: string;
+  probeEndpoint: ApiEndpoint;
   isEffectActive: () => boolean;
   onStatusSync: () => void;
   onRevalidate: () => void;
   onReconnect: () => void;
 }): Promise<void> {
-  const { ctrl, siblingCtrl, probeUrl, isEffectActive, onStatusSync, onRevalidate, onReconnect } =
+  const { ctrl, siblingCtrl, probeEndpoint, isEffectActive, onStatusSync, onRevalidate, onReconnect } =
     params;
   ctrl.consecutiveFailures += 1;
   if (
@@ -152,7 +155,7 @@ async function handleNonTerminalChannelClose(params: {
       ctrl.downSinceMs = Date.now();
       onStatusSync();
     }
-    const status = await probeEndpointStatus(probeUrl);
+    const status = await probeEndpointStatus(probeEndpoint);
     if (!isEffectActive() || ctrl.terminated) return;
     if (typeof status === "number" && isTerminalSyncProbeStatus(status)) {
       ctrl.terminated = true;
@@ -191,11 +194,10 @@ function buildWsBaseOrigin(): string {
   return `${proto}//${window.location.host}`;
 }
 
-async function probeEndpointStatus(url: string): Promise<number | null> {
+async function probeEndpointStatus(endpoint: ApiEndpoint): Promise<number | null> {
   if (typeof fetch !== "function") return null;
   try {
-    const res = await fetch(url, {
-      method: "GET",
+    const res = await callWebApi(endpoint, {
       credentials: "same-origin",
     });
     return res.status;
@@ -528,7 +530,7 @@ export function useRealtimeSync({
         void handleNonTerminalChannelClose({
           ctrl: userCtrl,
           siblingCtrl: listCtrlRef.current,
-          probeUrl: "/api/v1/lists",
+          probeEndpoint: API_ENDPOINTS.lists.list(),
           isEffectActive: () => effectActive,
           onStatusSync: syncReconnectingIndicator,
           onRevalidate: () => {
@@ -747,7 +749,7 @@ export function useRealtimeSync({
         void handleNonTerminalChannelClose({
           ctrl: listCtrl,
           siblingCtrl: userCtrlRef.current,
-          probeUrl: `/api/v1/lists/${encodeURIComponent(activeListId)}`,
+          probeEndpoint: API_ENDPOINTS.lists.get(activeListId),
           isEffectActive: () => effectActive,
           onStatusSync: syncReconnectingIndicator,
           onRevalidate: () => {

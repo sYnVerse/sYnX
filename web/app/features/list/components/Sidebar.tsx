@@ -382,6 +382,7 @@ export function Sidebar({
                         { kind: "today", label: "Today", icon: "☀️" },
                         { kind: "overdue", label: "Overdue", icon: "⚠️" },
                         { kind: "upcoming", label: "Upcoming", icon: "📆" },
+                        { kind: "unscheduled", label: "Unscheduled", icon: "📥" },
                       ] as const
                     ).map(({ kind, label, icon }) => {
                       const count = smartViewCounts?.[kind] ?? 0;

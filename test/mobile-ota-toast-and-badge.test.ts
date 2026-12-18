@@ -543,6 +543,7 @@ import { FloatingTabBar } from "../mobile/src/components/FloatingTabBar";
 import { ToastProvider } from "../mobile/src/context/ToastContext";
 // eslint-disable-next-line import/no-duplicates
 import { BottomTabNavigator } from "../mobile/src/navigation/BottomTabNavigator";
+import { getCurrentAppAlert, resetAppAlertsForTest } from "../mobile/src/utils/appAlert";
 import {
   resetUpdateStateForTesting,
   syncNativeUpdateContext,
@@ -686,14 +687,14 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     mocks.settingsBridge.setDirty?.(true);
     await flushAsync();
 
+    resetAppAlertsForTest();
     // Tapping Restart must see the latest Settings dirty state and prompt instead of reloading
     restartBtns[0].props.onPress();
     await flushAsync();
-    expect(mocks.reactNative.Alert.alert).toHaveBeenCalledWith(
-      "Unsaved Settings",
-      expect.any(String),
-      expect.any(Array)
-    );
+    const alert = getCurrentAppAlert();
+    expect(alert?.title).toBe("Unsaved Settings");
+    expect(typeof alert?.message).toBe("string");
+    expect(Array.isArray(alert?.buttons)).toBe(true);
     expect(mocks.updates.reloadAsync).not.toHaveBeenCalled();
   });
 
@@ -786,7 +787,7 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
       expect(apiClientSource).toContain(`config.headers["${header}"]`);
     }
     // Registration goes through the shared apiClient, so those headers are attached to it.
-    expect(notificationsSource).toContain('"/api/v1/devices"');
+    expect(notificationsSource).toContain("API_ENDPOINTS.devices.register()");
   });
 
   it("wires onListRemoved in BottomTabNavigator to purge list queries, switch active list, and show 4404 vs 4403 toast", async () => {

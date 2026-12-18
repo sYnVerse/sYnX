@@ -1,6 +1,8 @@
-import { isForgottenTimer } from "@synx/shared";
+import { API_ENDPOINTS, isForgottenTimer, type SubtaskCompletionAction } from "@synx/shared";
 import type { SmartViewTask } from "@synx/shared/smart-views";
-import type { CompletionSummary } from "@synx/backend/services/to-do-manager";
+import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
+import { callWebApi } from "~/lib/api-client";
+import type { GuestActionPayload } from "~/guest-context";
 
 export interface ForgottenTimerDetails {
   completionId: string;
@@ -13,6 +15,11 @@ export interface CompleteSmartViewTaskCallbacks {
   onSuccess: () => void;
   onError: (message: string) => void;
   onForgottenTimer?: (details: ForgottenTimerDetails) => void;
+  onOpenSubtasksError?: (
+    task: SmartViewTask,
+    openSubtaskCount: number,
+    pendingDeleteCount?: number
+  ) => void;
 }
 
 /**
@@ -20,22 +27,40 @@ export interface CompleteSmartViewTaskCallbacks {
  */
 export async function completeSmartViewTask(
   task: SmartViewTask,
-  callbacks: CompleteSmartViewTaskCallbacks
+  callbacks: CompleteSmartViewTaskCallbacks,
+  subtaskAction?: SubtaskCompletionAction
 ): Promise<void> {
   if (task.canEdit === false) return;
 
   try {
-    const res = await fetch(`/api/v1/todos/${encodeURIComponent(task.id)}/completed`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await callWebApi(API_ENDPOINTS.todos.setCompleted(task.id), {
+      body: {
         completed: !task.completed,
         ...(task.recurrence && task.recurrence !== "none"
           ? { expectedReminderAt: task.reminderAt ?? null }
           : {}),
+        ...(subtaskAction ? { subtaskAction } : {}),
         source: "web",
-      }),
+      },
     });
+
+    if (res.status === 409) {
+      const errData = (await res.json().catch(() => null)) as {
+        code?: string;
+        openSubtaskCount?: number;
+        pendingDeleteCount?: number;
+      } | null;
+      if (errData?.code === "open_subtasks" && callbacks.onOpenSubtasksError) {
+        callbacks.onOpenSubtasksError(
+          task,
+          typeof errData.openSubtaskCount === "number" ? errData.openSubtaskCount : 1,
+          typeof errData.pendingDeleteCount === "number" ? errData.pendingDeleteCount : undefined
+        );
+        return;
+      }
+      callbacks.onError("Couldn't update task");
+      return;
+    }
 
     if (!res.ok) {
       callbacks.onError("Couldn't update task");
@@ -48,7 +73,8 @@ export async function completeSmartViewTask(
 
     if (
       !task.completed &&
-      data?.completion?.durationSeconds != null &&
+      data?.completion?.id &&
+      data.completion.durationSeconds != null &&
       isForgottenTimer(data.completion.durationSeconds, task.durationMinutes)
     ) {
       callbacks.onForgottenTimer?.({
@@ -62,5 +88,98 @@ export async function completeSmartViewTask(
     callbacks.onSuccess();
   } catch {
     callbacks.onError("Couldn't update task");
+  }
+}
+
+export interface ToggleSmartViewTimerCallbacks {
+  onSuccess: () => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Start or stop the timer of a Smart View task for a signed-in Web user.
+ */
+export async function toggleSmartViewTimer(
+  task: SmartViewTask,
+  nowMs: number,
+  callbacks: ToggleSmartViewTimerCallbacks
+): Promise<void> {
+  if (task.canEdit === false) return;
+
+  try {
+    const isRunning = task.startedAt != null;
+    const res = await (isRunning
+      ? callWebApi(API_ENDPOINTS.todos.cancelStart(task.id))
+      : callWebApi(API_ENDPOINTS.todos.start(task.id), {
+          body: { startedAt: nowMs },
+        }));
+
+    if (!res.ok) {
+      callbacks.onError("Couldn't update timer");
+      return;
+    }
+
+    callbacks.onSuccess();
+  } catch {
+    callbacks.onError("Couldn't update timer");
+  }
+}
+
+export interface SmartViewBatchSaveInput {
+  todo: Todo;
+  dirtyFields: string[];
+  changes: Record<string, unknown>;
+  baseFields: Record<string, unknown>;
+  updateRecurrenceAnchor?: boolean;
+  targetListId?: string;
+}
+
+export interface SaveSmartViewBatchEditOptions {
+  isLoggedIn: boolean;
+  handleGuestAction: (intent: string, payload?: GuestActionPayload) => boolean | void;
+  onSuccess: () => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Persists a Smart View task edit from EditTaskModal for either Guest Mode or signed-in Web users.
+ */
+export async function saveSmartViewBatchEdit(
+  input: SmartViewBatchSaveInput,
+  options: SaveSmartViewBatchEditOptions
+): Promise<void> {
+  if (input.dirtyFields.length === 0 && !input.targetListId) {
+    return;
+  }
+  if (!options.isLoggedIn) {
+    options.handleGuestAction("updateTodo", {
+      id: input.todo.id,
+      listId: input.todo.listId,
+      ...(input.targetListId ? { targetListId: input.targetListId } : {}),
+      ...(input.updateRecurrenceAnchor !== undefined
+        ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+        : {}),
+      ...(input.changes as Record<string, unknown>),
+    });
+    return;
+  }
+  try {
+    const res = await callWebApi(API_ENDPOINTS.todos.update(input.todo.id), {
+      body: {
+        ...input.changes,
+        ...(input.updateRecurrenceAnchor !== undefined
+          ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+          : {}),
+        ...(input.targetListId ? { listId: input.targetListId } : {}),
+        baseFields: input.baseFields,
+      },
+    });
+    if (!res.ok) {
+      options.onError("Couldn't save task");
+      return;
+    }
+    options.onSuccess();
+  } catch {
+    options.onError("Couldn't save task");
   }
 }

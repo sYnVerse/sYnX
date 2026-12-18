@@ -108,7 +108,7 @@ describe("widget replay idempotency (#254)", () => {
       .bind(listId, "Repeating List", OWNER_ID, Date.now())
       .run();
 
-    const initialReminder = Date.UTC(2026, 10, 26, 17, 0, 0, 0);
+    const initialReminder = Date.now() - 60_000;
     const manager = new TodoManager(db, listId);
     const created = await manager.create(
       "Water plants",

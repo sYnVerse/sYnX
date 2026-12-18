@@ -42,7 +42,53 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "This list is Private.*"
     timeout: 10000
+# Verify "List is private" alert opens above ShareListModal and its buttons work.
+- extendedWaitUntil:
+    visible: "Copy Link"
+    timeout: 10000
+- tapOn: "Copy Link"
+- extendedWaitUntil:
+    visible: "List is private"
+    timeout: 10000
+- assertVisible: "Copy anyway"
+- assertVisible: "Make View-Only"
+- assertVisible: "Cancel"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "List is private"
+    timeout: 10000
+- assertVisible: "Share List Access"
+- assertVisible: "This list is Private.*"
+- tapOn: "Copy Link"
+- extendedWaitUntil:
+    visible: "List is private"
+    timeout: 10000
+- tapOn: "Copy anyway"
+- extendedWaitUntil:
+    visible: "Copied!"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible: "List is private"
+    timeout: 10000
 - tapOn: "Close"
+
+# Verify delete confirmation alert from list options and Cancel button.
+- tapOn: "List options for Maestro Smoke List v2"
+- extendedWaitUntil:
+    visible: "Delete Maestro Smoke List v2"
+    timeout: 10000
+- tapOn: "Delete Maestro Smoke List v2"
+- extendedWaitUntil:
+    visible: "Delete List"
+    timeout: 10000
+- assertVisible: "Are you sure you want to delete.*"
+- assertVisible: "Cancel"
+- assertVisible: "Delete"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Delete List"
+    timeout: 10000
+- assertVisible: "List options for Maestro Smoke List v2"
 
 # Verify CalendarScreen fire-and-close task creation (#303).
 - tapOn: "Calendar"
@@ -72,11 +118,13 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Archived \\(1\\).*"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn: "Archived \\(1\\).*"
 - scrollUntilVisible:
     element: "Actions for Maestro Smoke List v2"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn: "Actions for Maestro Smoke List v2"
 - extendedWaitUntil:
@@ -87,3 +135,38 @@ appId: io.christran.synx
     notVisible: "Archived \\(1\\).*"
     timeout: 15000
 - assertVisible: "Actions for Maestro Smoke List v2"
+
+# Verify Unscheduled Smart View pill on Lists and Calendar shortcut (#446).
+- scrollUntilVisible:
+    element:
+      id: "smart-view-pill-unscheduled"
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: "smart-view-pill-unscheduled"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pane-unscheduled"
+    timeout: 10000
+- tapOn:
+    id: "smart-view-back-btn"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pill-unscheduled"
+    timeout: 10000
+- tapOn: "Calendar"
+- extendedWaitUntil:
+    visible:
+      id: "calendar-unscheduled-btn"
+    timeout: 10000
+- tapOn:
+    id: "calendar-unscheduled-btn"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pane-unscheduled"
+    timeout: 10000
+- tapOn:
+    id: "smart-view-back-btn"
+- extendedWaitUntil:
+    visible: "Actions for Maestro Smoke List v2"
+    timeout: 10000

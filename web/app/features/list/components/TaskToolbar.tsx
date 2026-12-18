@@ -60,6 +60,14 @@ interface TaskToolbarProps {
   ownDisplayName: string | null | undefined;
   showToast: (msg: string) => void;
   searchInputRef?: RefObject<HTMLInputElement | null>;
+  isSelectionMode?: boolean;
+  hasSelectableTasks?: boolean;
+  selectedCount?: number;
+  isAllSelected?: boolean;
+  onEnterSelectionMode?: () => void;
+  onExitSelectionMode?: () => void;
+  onSelectAll?: () => void;
+  onDeselectAll?: () => void;
 }
 
 export function TaskToolbar({
@@ -95,6 +103,14 @@ export function TaskToolbar({
   ownDisplayName,
   showToast,
   searchInputRef,
+  isSelectionMode = false,
+  hasSelectableTasks = false,
+  selectedCount = 0,
+  isAllSelected = false,
+  onEnterSelectionMode,
+  onExitSelectionMode,
+  onSelectAll,
+  onDeselectAll,
 }: TaskToolbarProps) {
   return (
     <div className="flex flex-col gap-3.5 mb-5 border-b border-white/[0.04] pb-5 min-w-0">
@@ -219,6 +235,41 @@ export function TaskToolbar({
 
         {/* Action buttons (Clear completed, Share Popover) */}
         <div className="flex gap-3 items-center self-end sm:self-auto shrink-0">
+          {viewMode === "list" && canEdit && (hasSelectableTasks || isSelectionMode) && (
+            isSelectionMode ? (
+              <div className="flex items-center gap-1.5" data-testid="list-selection-controls">
+                <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
+                  {selectedCount} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={isAllSelected ? onDeselectAll : onSelectAll}
+                  data-testid="list-select-all"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
+                >
+                  {isAllSelected ? "Deselect all" : "Select all"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onExitSelectionMode}
+                  data-testid="list-select-mode-cancel"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onEnterSelectionMode}
+                data-testid="list-select-mode-toggle"
+                className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 border border-white/[0.06] transition-colors cursor-pointer"
+              >
+                Select
+              </button>
+            )
+          )}
+
           {completedCount > 0 && !pendingClearCompleted && (
             <clearFetcher.Form
               method="post"

@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform, Alert } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform } from "react-native";
 import { AlertTriangle, X } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "../context/ThemeContext";
@@ -11,6 +11,7 @@ import {
   type UpdateState,
 } from "../services/updates";
 import { typography, spacing } from "../theme/theme";
+import { showAppAlert } from "../utils/appAlert";
 
 interface NativeUpdateBannerProps {
   /** Optional override for update state (primarily for unit testing) */
@@ -53,7 +54,7 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
     });
 
     if (action.type === "message") {
-      Alert.alert("Update available", action.message);
+      showAppAlert("Update available", action.message);
       return;
     }
 
@@ -69,7 +70,7 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
     }
 
     if (!opened) {
-      Alert.alert(
+      showAppAlert(
         "Update available",
         "Could not open the update link. Please install the latest sYnX build from your maintainer."
       );

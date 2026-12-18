@@ -514,6 +514,11 @@ import {
   saveRecoveredDraft,
 } from "../mobile/src/services/recoveredDraftStorage";
 import { confirmSignOutWithDraftWarning } from "../mobile/src/services/signOutConfirmation";
+import {
+  getCurrentAppAlert,
+  resetAppAlertsForTest,
+  selectAppAlertButton,
+} from "../mobile/src/utils/appAlert";
 
 async function flushAsync(turns = 10) {
   for (let i = 0; i < turns; i++) {
@@ -1542,6 +1547,7 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(await countNonExpiredRecoveredDrafts({ userId: "user-1", now })).toBe(2);
     expect(await countNonExpiredRecoveredDrafts({ all: true, now })).toBe(3);
 
+    resetAppAlertsForTest();
     const onConfirm = vi.fn(async () => {
       await clearRecoveredDraftsForUser("user-1");
     });
@@ -1553,11 +1559,11 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     });
 
     expect(onNoDrafts).not.toHaveBeenCalled();
-    expect(mocks.reactNative.Alert.alert).toHaveBeenCalledTimes(1);
-    const [title, message, buttons] = mocks.reactNative.Alert.alert.mock.calls[0] as any[];
-    expect(title).toBe(SIGN_OUT_UNSAVED_TITLE);
-    expect(message).toBe(formatSignOutDraftWarning(2));
-    expect(buttons.map((b: any) => b.text)).toEqual([
+    const alert = getCurrentAppAlert();
+    expect(alert).not.toBeNull();
+    expect(alert?.title).toBe(SIGN_OUT_UNSAVED_TITLE);
+    expect(alert?.message).toBe(formatSignOutDraftWarning(2));
+    expect(alert?.buttons.map((b) => b.text)).toEqual([
       SIGN_OUT_CANCEL_LABEL,
       SIGN_OUT_CONFIRM_LABEL,
     ]);
@@ -1567,21 +1573,21 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(mocks.asyncStore.has(USER1_DRAFT_KEY)).toBe(true);
 
     // Confirm runs logout cleanup (clearing user-1 while leaving user-2 intact)
-    buttons.find((b: any) => b.text === SIGN_OUT_CONFIRM_LABEL).onPress();
+    selectAppAlertButton(alert!.buttons.find((b) => b.text === SIGN_OUT_CONFIRM_LABEL)!);
     await flushAsync();
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(mocks.asyncStore.has(USER1_DRAFT_KEY)).toBe(false);
     expect(mocks.asyncStore.has(USER2_DRAFT_KEY)).toBe(true);
 
     // Once user-1 has 0 drafts, sign-out proceeds with normal flow (onNoDrafts)
-    mocks.reactNative.Alert.alert.mockClear();
+    resetAppAlertsForTest();
     await confirmSignOutWithDraftWarning({
       userId: "user-1",
       onConfirm,
       onNoDrafts,
     });
     expect(onNoDrafts).toHaveBeenCalledTimes(1);
-    expect(mocks.reactNative.Alert.alert).not.toHaveBeenCalled();
+    expect(getCurrentAppAlert()).toBeNull();
 
     // Expired drafts do not trigger the unsaved-edits warning
     await clearRecoveredDraftsForUser();
@@ -1605,7 +1611,7 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
       onNoDrafts: onNoDraftsAll,
     });
     expect(onNoDraftsAll).toHaveBeenCalledTimes(1);
-    expect(mocks.reactNative.Alert.alert).not.toHaveBeenCalled();
+    expect(getCurrentAppAlert()).toBeNull();
   });
 
   it("queues newly failed saves behind an active reopen hold and promotes queued toasts when a recovered-draft save settles while the modal is open", async () => {

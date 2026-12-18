@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import * as Haptics from "expo-haptics";
-import { Alert, Platform } from "react-native";
-import { apiClient } from "../api/client";
+import { Platform } from "react-native";
+import { callMobileApi } from "../api/callMobileApi";
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
+  API_ENDPOINTS,
   QUICK_PICK_DURATION_MINUTES,
   SubtaskCompletionAction,
   TodoItem,
@@ -27,26 +28,74 @@ import { syncTaskToNativeCalendar } from "../services/calendar";
 import { getCachedListName } from "../services/listNames";
 import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
 import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
+import { showAppAlert } from "../utils/appAlert";
 import { isTempTodoId } from "../utils/optimisticIds";
 
 export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
 
-function promptOpenSubtasksAlert(
+export function promptOpenSubtasksAlert(
   openCount: number,
   onSelectAction: (action: SubtaskCompletionAction) => void,
-  pendingDeleteCount = 0
+  pendingDeleteCount = 0,
+  onCancel?: () => void
 ): void {
   const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount), pendingDeleteCount);
-  Alert.alert(
+  showAppAlert(
     prompt.title,
     prompt.message,
     [
-      { text: prompt.cancelLabel, style: "cancel" },
+      {
+        text: prompt.cancelLabel,
+        style: "cancel",
+        ...(onCancel ? { onPress: onCancel } : {}),
+      },
       { text: prompt.promoteLabel, onPress: () => onSelectAction("promote") },
       { text: prompt.completeLabel, onPress: () => onSelectAction("complete") },
     ],
-    { cancelable: true }
+    {
+      cancelable: true,
+      ...(onCancel ? { onDismiss: onCancel } : {}),
+    }
   );
+}
+
+/**
+ * Parses a 409 `open_subtasks` conflict error into open and pending-delete counts,
+ * returning `null` for any other error.
+ */
+export function parseOpenSubtasksConflict(
+  error: unknown,
+  queryClient?: QueryClient,
+  listId?: string,
+  todoId?: string
+): { openCount: number; pendingDeleteCount: number } | null {
+  if (
+    !axios.isAxiosError(error) ||
+    error.response?.status !== 409 ||
+    (error.response?.data as { code?: unknown } | undefined)?.code !== "open_subtasks"
+  ) {
+    return null;
+  }
+  const errData = error.response?.data as
+    | { openSubtaskCount?: unknown; pendingDeleteCount?: unknown }
+    | undefined;
+  const openCount =
+    typeof errData?.openSubtaskCount === "number" && errData.openSubtaskCount > 0
+      ? errData.openSubtaskCount
+      : 1;
+  let pendingDeleteCount: number;
+  if (typeof errData?.pendingDeleteCount === "number" && errData.pendingDeleteCount >= 0) {
+    pendingDeleteCount = errData.pendingDeleteCount;
+  } else if (queryClient && listId && todoId && typeof queryClient.getQueryData === "function") {
+    const cachedTodos = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+    const cachedParent = findTodoInCache(cachedTodos, todoId);
+    pendingDeleteCount = cachedParent
+      ? getIncompleteSubtasks(cachedParent, cachedTodos).filter((st) => st.pendingDelete).length
+      : 0;
+  } else {
+    pendingDeleteCount = 0;
+  }
+  return { openCount, pendingDeleteCount };
 }
 
 export interface TaskBaselineSnapshot {
@@ -273,7 +322,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
   const recordQuickPickDuration = useCallback(
     async (todoId: string, completionId: string, durationMinutes: number) => {
       try {
-        await apiClient.post(`/api/v1/completions/${completionId}/duration`, {
+        await callMobileApi(API_ENDPOINTS.completions.setDuration(completionId), {
           durationMinutes,
         });
         await queryClient.invalidateQueries({ queryKey: ["todo-completions", todoId] });
@@ -309,7 +358,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
           ...(completionId ? { completionId } : {}),
           ...(baseFields ? { baseFields } : {}),
         };
-        const res = await apiClient.post(`/api/v1/todos/${todoId}/undo-repeat`, body);
+        const res = await callMobileApi(API_ENDPOINTS.todos.undoRepeat(todoId), body);
         const data = res.data as { todo?: TodoItem; undone?: boolean } | undefined;
         const restored = data?.todo;
         if (listId && restored) {
@@ -375,7 +424,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         ...(baseFields ? { baseFields } : {}),
       };
-      const res = await apiClient.post(`/api/v1/todos/${id}/completed`, body);
+      const res = await callMobileApi(API_ENDPOINTS.todos.setCompleted(id), body);
       return res.data as SetCompletedResult;
     },
     onMutate: async ({ id, completed, subtaskAction }) => {
@@ -482,41 +531,19 @@ export function useSetTodoCompleted(listId: string | undefined) {
         showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
         return;
       }
-      if (
-        axios.isAxiosError(error) &&
-        error.response?.status === 409 &&
-        (error.response?.data as { code?: unknown } | undefined)?.code === "open_subtasks"
-      ) {
+      const openSubtasksConflict = parseOpenSubtasksConflict(error, queryClient, listId, vars.id);
+      if (openSubtasksConflict) {
         if (listId) {
           queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
         }
-        const errData = error.response?.data as
-          | { openSubtaskCount?: unknown; pendingDeleteCount?: unknown }
-          | undefined;
-        const openCount =
-          typeof errData?.openSubtaskCount === "number" && errData.openSubtaskCount > 0
-            ? errData.openSubtaskCount
-            : 1;
-        let pendingDeleteCount: number;
-        if (typeof errData?.pendingDeleteCount === "number" && errData.pendingDeleteCount >= 0) {
-          pendingDeleteCount = errData.pendingDeleteCount;
-        } else {
-          const cachedTodos = listId
-            ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
-            : undefined;
-          const cachedParent = findTodoInCache(cachedTodos, vars.id);
-          pendingDeleteCount = cachedParent
-            ? getIncompleteSubtasks(cachedParent, cachedTodos).filter((st) => st.pendingDelete).length
-            : 0;
-        }
         promptOpenSubtasksAlert(
-          openCount,
+          openSubtasksConflict.openCount,
           (subtaskAction) => {
             if (inFlightDesiredByIdRef.current.get(vars.id) === true) return;
             inFlightDesiredByIdRef.current.set(vars.id, true);
             mutation.mutate({ id: vars.id, completed: true, subtaskAction });
           },
-          pendingDeleteCount
+          openSubtasksConflict.pendingDeleteCount
         );
         return;
       }

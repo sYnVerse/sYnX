@@ -25,6 +25,7 @@ import * as sessionsRevoke from "./v1/sessions.revoke";
 import * as statsTime from "./v1/stats.time";
 import * as syncWs from "./v1/sync.ws";
 import * as todos from "./v1/todos";
+import * as todosBatch from "./v1/todos.batch";
 import * as todosClearCompleted from "./v1/todos.clear-completed";
 import * as todosReorder from "./v1/todos.reorder";
 import * as todosRescheduleOverdue from "./v1/todos.reschedule-overdue";
@@ -119,6 +120,7 @@ const API_ROUTES: RegisteredApiRoute[] = [
   idRoute("/api/v1/lists/:id/ws", listWs),
   idRoute("/api/v1/lists/:id", listById),
 
+  staticRoute("/api/v1/todos/batch", todosBatch),
   staticRoute("/api/v1/todos/clear-completed", todosClearCompleted),
   staticRoute("/api/v1/todos/reorder", todosReorder),
   staticRoute("/api/v1/todos/reschedule-overdue", todosRescheduleOverdue),

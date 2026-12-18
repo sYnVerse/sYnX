@@ -937,7 +937,7 @@ describe("TodoManager", () => {
     });
 
     it("creates, updates, advances, and rejects invalid biweekly/custom recurrence patterns (#301)", async () => {
-      const due = Date.UTC(2026, 11, 1, 9, 0, 0);
+      const due = Date.now() + 60 * 60 * 1000;
       const created = await manager.create(
         "Pay rent",
         "none",

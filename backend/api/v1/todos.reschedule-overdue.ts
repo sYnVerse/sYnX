@@ -152,7 +152,11 @@ export async function action({ request, context }: ApiRouteArgs) {
       return db
         .prepare(
           `UPDATE todos
-           SET reminder_at = ?,
+           SET recurrence_anchor_at = COALESCE(
+                 recurrence_anchor_at,
+                 CASE WHEN recurrence IS NOT NULL AND recurrence != 'none' THEN reminder_at ELSE NULL END
+               ),
+               reminder_at = ?,
                reminder_sent = 0,
                reminder_user_id = COALESCE(reminder_user_id, ?),
                version = COALESCE(version, 1) + 1

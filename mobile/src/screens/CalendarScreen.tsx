@@ -13,8 +13,8 @@ import { Calendar, DateData } from "react-native-calendars";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from "lucide-react-native";
-import { apiClient } from "../api/client";
-import { TodoItem, TodoList, type PriorityLevel } from "../shared";
+import { callMobileApi } from "../api/callMobileApi";
+import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from "../shared";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useTimeStats } from "../hooks/useTimeStats";
@@ -37,7 +37,11 @@ const getLocalDateString = (dateInput: Date | number = new Date()) => {
   return `${y}-${m}-${day}`;
 };
 
-export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
+export const CalendarScreen: React.FC<{
+  listId: string;
+  unscheduledCount?: number;
+  onOpenUnscheduled?: () => void;
+}> = ({ listId, unscheduledCount, onOpenUnscheduled }) => {
   const { theme, resolvedMode, hapticsEnabled } = useTheme();
   const { user } = useAuth();
   const { data: timeStats } = useTimeStats({
@@ -58,7 +62,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { data: listMeta } = useQuery({
     queryKey: ["list_meta", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/lists/${listId}`);
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
       return res.data.list as TodoList;
     },
     enabled: !!listId,
@@ -77,7 +81,7 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
   const { data: todos, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["todos", listId],
     queryFn: async () => {
-      const res = await apiClient.get(`/api/v1/todos?listId=${listId}`);
+      const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId!));
       return res.data.todos as TodoItem[];
     },
     enabled: !!listId && !!listMeta,
@@ -189,6 +193,36 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
               {loggedTodayBadge}
             </Text>
           </View>
+        ) : null}
+        {onOpenUnscheduled ? (
+          <TouchableOpacity
+            testID="calendar-unscheduled-btn"
+            style={[
+              styles.unscheduledPill,
+              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+            ]}
+            onPress={() => {
+              triggerImpactHaptic(hapticsEnabled);
+              onOpenUnscheduled();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              unscheduledCount != null
+                ? `Unscheduled tasks, ${unscheduledCount}`
+                : "Unscheduled tasks"
+            }
+            hitSlop={6}
+          >
+            <Text
+              style={[styles.unscheduledPillText, { color: theme.textPrimary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+            >
+              {unscheduledCount != null
+                ? `Unscheduled (${unscheduledCount})`
+                : "Unscheduled"}
+            </Text>
+          </TouchableOpacity>
         ) : null}
       </View>
 
@@ -478,6 +512,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   loggedTodayBadgeText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  unscheduledPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    minHeight: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unscheduledPillText: {
     fontSize: typography.xs,
     fontWeight: "700",
   },

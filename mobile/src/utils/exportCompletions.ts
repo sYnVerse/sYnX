@@ -1,7 +1,8 @@
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
+import { API_ENDPOINTS } from "../shared";
 import { getErrorMessage } from "./feedback";
 
 export type ExportCompletionsResult =
@@ -40,9 +41,11 @@ export async function exportCompletionsCsv(options?: {
   now?: Date;
 }): Promise<ExportCompletionsResult> {
   try {
-    const response = await apiClient.get<string>("/api/v1/completions/export", {
-      responseType: "text",
-    });
+    const response = await callMobileApi<string>(
+      API_ENDPOINTS.completions.export(),
+      undefined,
+      { responseType: "text" }
+    );
     const csvText = typeof response.data === "string" ? response.data : "";
 
     if (!hasCsvDataRows(csvText)) {

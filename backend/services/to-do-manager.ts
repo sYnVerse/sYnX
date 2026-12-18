@@ -1,4 +1,5 @@
 import {
+  isRecurring,
   nextReminderAt,
   normalizeRecurrence,
   type CompletionExportRow,
@@ -31,6 +32,7 @@ export interface Todo {
   reminderUserId?: string;
   parentId?: string;
   recurrence?: RecurrencePattern;
+  recurrenceAnchorAt?: number;
   durationMinutes?: number;
   /** Epoch ms when the active timer was started (null/undefined when idle). */
   startedAt?: number;
@@ -60,6 +62,7 @@ export interface TodoRow {
   reminder_user_id?: string | null;
   parent_id: string | null;
   recurrence: string | null;
+  recurrence_anchor_at?: number | null;
   duration_minutes: number | null;
   started_at?: number | null;
   started_by?: string | null;
@@ -820,6 +823,7 @@ export class TodoManager {
       reminderUserId: t.reminder_user_id || undefined,
       parentId: t.parent_id || undefined,
       recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
+      recurrenceAnchorAt: t.recurrence_anchor_at != null ? Number(t.recurrence_anchor_at) : undefined,
       durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
       startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
       startedBy: t.started_by || undefined,
@@ -1053,6 +1057,8 @@ export class TodoManager {
     const id = crypto.randomUUID();
     const createdAt = Date.now();
     const effectiveReminderUserId = reminderAt ? (reminderUserId ?? null) : null;
+    const recurrenceAnchorAt =
+      isRecurring(normalizedRecurrence) && reminderAt != null ? reminderAt : null;
     const minOrderRow = await this.db
       .prepare(
         parentId
@@ -1068,7 +1074,7 @@ export class TodoManager {
 
     const insertStmt = this.db
       .prepare(
-        "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, duration_minutes, created_by, sort_order, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
+        "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
       )
       .bind(
         id,
@@ -1082,6 +1088,7 @@ export class TodoManager {
         effectiveReminderUserId,
         parentId ?? null,
         normalizedRecurrence,
+        recurrenceAnchorAt,
         durationMinutes,
         createdBy ?? null,
         sortOrder
@@ -1116,6 +1123,7 @@ export class TodoManager {
         reminderUserId: effectiveReminderUserId || undefined,
         parentId,
         recurrence: normalizedRecurrence,
+        recurrenceAnchorAt: recurrenceAnchorAt ?? undefined,
         durationMinutes: durationMinutes !== null && durationMinutes !== undefined ? durationMinutes : undefined,
         sortOrder,
         createdBy: createdBy || undefined,
@@ -1196,6 +1204,10 @@ export class TodoManager {
       params.todo.reminder_sent !== null && params.todo.reminder_sent !== undefined
         ? Number(params.todo.reminder_sent)
         : null;
+    const prevRecurrenceAnchorAt =
+      params.todo.recurrence_anchor_at !== null && params.todo.recurrence_anchor_at !== undefined
+        ? Number(params.todo.recurrence_anchor_at)
+        : null;
     const estimatedMinutes =
       params.todo.duration_minutes !== null && params.todo.duration_minutes !== undefined
         ? Number(params.todo.duration_minutes)
@@ -1213,6 +1225,7 @@ export class TodoManager {
       durationSeconds,
       prevReminderAt,
       prevReminderSent,
+      prevRecurrenceAnchorAt,
       estimatedMinutes,
       params.timeZone ?? null,
       params.source,
@@ -1257,9 +1270,9 @@ export class TodoManager {
               `INSERT INTO task_completions (
                 id, todo_id, list_id, task_text, user_id, started_by, started_at,
                 completed_at, duration_seconds, reminder_at, previous_reminder_sent,
-                estimated_minutes, time_zone, source, op_id, voided_at
+                previous_recurrence_anchor_at, estimated_minutes, time_zone, source, op_id, voided_at
               )
-              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
               WHERE ${whereConditions.join(" AND ")}`
             )
             .bind(...baseBindings, ...whereBindings)
@@ -1268,8 +1281,8 @@ export class TodoManager {
               `INSERT INTO task_completions (
                 id, todo_id, list_id, task_text, user_id, started_by, started_at,
                 completed_at, duration_seconds, reminder_at, previous_reminder_sent,
-                estimated_minutes, time_zone, source, op_id, voided_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+                previous_recurrence_anchor_at, estimated_minutes, time_zone, source, op_id, voided_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
             )
             .bind(...baseBindings);
 
@@ -1512,7 +1525,13 @@ export class TodoManager {
       }
 
       const currentReminder = currentReminderAt ?? serverNow;
-      const nextReminder = nextReminderAt(currentReminder, String(recurrence), options.timeZone);
+      const nextReminder = nextReminderAt(
+        currentReminder,
+        String(recurrence),
+        options.timeZone,
+        todo.recurrence_anchor_at,
+        effectiveCompletedAt
+      );
       const descendants = await this.loadDescendantRows(id);
       const rowsToReset = descendants.filter(
         (r) => Boolean(r.completed) || r.started_at != null || r.started_by != null
@@ -1560,11 +1579,12 @@ export class TodoManager {
       }
 
       const extraParentPredicates = baseChecks.map((c) => c.sqlPredicate);
-      const updateSql = `UPDATE todos SET reminder_at = ?, reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS ?${
+      const updateSql = `UPDATE todos SET reminder_at = ?, recurrence_anchor_at = COALESCE(recurrence_anchor_at, ?), reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS ?${
         extraParentPredicates.length > 0 ? ` AND ${extraParentPredicates.join(" AND ")}` : ""
       }`;
       const updateBindings: unknown[] = [
         nextReminder,
+        currentReminder,
         id,
         this.listId,
         currentReminderAt,
@@ -2007,7 +2027,7 @@ export class TodoManager {
 
     const latestRow = await this.db
       .prepare(
-        `SELECT id, user_id, started_at, started_by, reminder_at, previous_reminder_sent
+        `SELECT id, user_id, started_at, started_by, reminder_at, previous_reminder_sent, previous_recurrence_anchor_at
          FROM task_completions
          WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
          ORDER BY completed_at DESC, rowid DESC
@@ -2021,6 +2041,7 @@ export class TodoManager {
         started_by: string | null;
         reminder_at: number | null;
         previous_reminder_sent: number | null;
+        previous_recurrence_anchor_at: number | null;
       }>();
 
     const row =
@@ -2039,6 +2060,11 @@ export class TodoManager {
 
     const serverNow = options.now ?? Date.now();
     const restoredReminderAt = row.reminder_at != null ? Number(row.reminder_at) : null;
+    const restoredRecurrenceAnchorAt = isRecurring(todo.recurrence)
+      ? row.previous_recurrence_anchor_at != null
+        ? Number(row.previous_recurrence_anchor_at)
+        : restoredReminderAt
+      : null;
     const prevSentRaw =
       row.previous_reminder_sent != null ? Number(row.previous_reminder_sent) : null;
     const restoredReminderSent = resolveRestoredReminderSent(
@@ -2073,12 +2099,13 @@ export class TodoManager {
       ...extraBindings,
     ];
     const undoSql = `UPDATE todos
-           SET completed = 0, reminder_at = ?, reminder_sent = ?, started_at = ?, started_by = ?, version = COALESCE(version, 1) + 1
+           SET completed = 0, reminder_at = ?, recurrence_anchor_at = ?, reminder_sent = ?, started_at = ?, started_by = ?, version = COALESCE(version, 1) + 1
            WHERE id = ? AND list_id = ?${
              extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
            } AND changes() > 0`;
     const undoBindings: unknown[] = [
       restoredReminderAt,
+      restoredRecurrenceAnchorAt,
       restoredReminderSent,
       restoredStartedAt,
       restoredStartedBy,
@@ -2180,6 +2207,7 @@ export class TodoManager {
     options: {
       reminderUserId?: string | null;
       baseFields?: TodoBaseFields;
+      updateRecurrenceAnchor?: boolean;
     } = {}
   ): Promise<Todo> {
     const setClauses: string[] = [];
@@ -2268,11 +2296,13 @@ export class TodoManager {
       });
     }
 
+    let normalizedRecurrenceInput: RecurrencePattern | undefined;
     if (fields.recurrence !== undefined) {
       const normalized = normalizeRecurrence(fields.recurrence);
       if (!normalized) {
         throw new Error(`Invalid recurrence pattern: ${String(fields.recurrence)}`);
       }
+      normalizedRecurrenceInput = normalized;
       setClauses.push("recurrence = ?");
       setBindings.push(normalized);
       diffClauses.push("COALESCE(recurrence, 'none') IS NOT ?");
@@ -2322,6 +2352,52 @@ export class TodoManager {
             ? Number(row.duration_minutes)
             : null) === val,
       });
+    }
+
+    if (fields.reminderAt !== undefined || normalizedRecurrenceInput !== undefined) {
+      const effectiveRecurrenceExpr =
+        normalizedRecurrenceInput !== undefined ? "?" : "COALESCE(recurrence, 'none')";
+      const effectiveRecurrenceBindings =
+        normalizedRecurrenceInput !== undefined ? [normalizedRecurrenceInput] : [];
+      const effectiveReminderExpr = fields.reminderAt !== undefined ? "?" : "reminder_at";
+      const effectiveReminderBindings =
+        fields.reminderAt !== undefined ? [fields.reminderAt ?? null] : [];
+
+      if (options.updateRecurrenceAnchor === false && normalizedRecurrenceInput === undefined) {
+        setClauses.push(
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL ELSE COALESCE(recurrence_anchor_at, reminder_at, ${effectiveReminderExpr}) END`
+        );
+        setBindings.push(
+          ...effectiveRecurrenceBindings,
+          ...effectiveReminderBindings,
+          ...effectiveReminderBindings
+        );
+      } else if (options.updateRecurrenceAnchor === false && normalizedRecurrenceInput !== undefined) {
+        setClauses.push(
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL WHEN COALESCE(recurrence, 'none') IS NOT ? THEN ${effectiveReminderExpr} ELSE COALESCE(recurrence_anchor_at, reminder_at, ${effectiveReminderExpr}) END`
+        );
+        setBindings.push(
+          ...effectiveRecurrenceBindings,
+          ...effectiveReminderBindings,
+          normalizedRecurrenceInput,
+          ...effectiveReminderBindings,
+          ...effectiveReminderBindings
+        );
+      } else if (fields.reminderAt !== undefined) {
+        setClauses.push(
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL ELSE ${effectiveReminderExpr} END`
+        );
+        setBindings.push(
+          ...effectiveRecurrenceBindings,
+          ...effectiveReminderBindings,
+          ...effectiveReminderBindings
+        );
+      } else if (normalizedRecurrenceInput !== undefined) {
+        setClauses.push(
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR reminder_at IS NULL THEN NULL WHEN COALESCE(recurrence, 'none') IS NOT ? OR recurrence_anchor_at IS NULL THEN reminder_at ELSE recurrence_anchor_at END`
+        );
+        setBindings.push(...effectiveRecurrenceBindings, normalizedRecurrenceInput);
+      }
     }
 
     if (setClauses.length === 0) {

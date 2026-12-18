@@ -1,7 +1,8 @@
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "../api/client";
+import { callMobileApi } from "../api/callMobileApi";
 import {
+  API_ENDPOINTS,
   SAVE_FAILED_TOAST,
   applyOptimisticReorder,
   isNotFoundErrorPayload,
@@ -189,7 +190,9 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       if (isTempTodoId(id)) {
         return { id, pendingApproval: false, skipped: true };
       }
-      const res = await apiClient.delete(`/api/v1/todos/${id}`);
+      const res = await callMobileApi<{ pendingApproval?: boolean; message?: string }>(
+        API_ENDPOINTS.todos.delete(id)
+      );
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
@@ -304,7 +307,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       requestId: string;
       decision: "approve" | "decline";
     }) => {
-      const res = await apiClient.post(`/api/v1/delete-requests/${requestId}`, { decision });
+      const res = await callMobileApi(API_ENDPOINTS.deleteRequests.decide(requestId), { decision });
       return res.data as { decision: string; listId?: string; targetType?: string };
     },
     onMutate: () => {
@@ -324,7 +327,10 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
 
   const createMutation = useMutation<CreateTaskResult, unknown, any, CreateTaskContext>({
     mutationFn: async (newTodo: any) => {
-      const res = await apiClient.post("/api/v1/todos", { ...newTodo, listId });
+      const res = await callMobileApi<{ todo: TodoItem; unarchivedList?: boolean }>(
+        API_ENDPOINTS.todos.create(),
+        { ...newTodo, listId }
+      );
       return {
         todo: res.data.todo as TodoItem,
         unarchivedList: Boolean(res.data?.unarchivedList),
@@ -410,7 +416,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           }
         );
       }
-      const res = await apiClient.put(`/api/v1/todos/${id}`, payload);
+      const res = await callMobileApi<{ todo: TodoItem }>(API_ENDPOINTS.todos.update(id), payload);
       return res.data.todo as TodoItem;
     },
     onMutate: async ({ id, payload }) => {
@@ -440,26 +446,63 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
 
       const applyOptimistic = () => {
         if (!listId) return;
-        const patchObj = (payload || {}) as Partial<TodoItem> & { reminderAt?: number | null };
+        const { updateRecurrenceAnchor, ...restPatch } = (payload || {}) as Partial<TodoItem> & {
+          reminderAt?: number | null;
+          updateRecurrenceAnchor?: boolean;
+        };
+        const buildOptimisticTodo = (item: TodoItem, extra?: Partial<TodoItem>): TodoItem => {
+          const nextReminderAt =
+            restPatch.reminderAt === null
+              ? undefined
+              : (restPatch.reminderAt ?? item.reminderAt);
+          const nextRecurrence = restPatch.recurrence ?? item.recurrence ?? "none";
+          const isRecurringNext = nextRecurrence !== "none";
+          let nextAnchor = item.recurrenceAnchorAt;
+          if (!isRecurringNext || nextReminderAt == null) {
+            nextAnchor = undefined;
+          } else if (restPatch.reminderAt !== undefined) {
+            if (updateRecurrenceAnchor === false) {
+              if (
+                restPatch.recurrence !== undefined &&
+                restPatch.recurrence !== (item.recurrence ?? "none")
+              ) {
+                nextAnchor = nextReminderAt;
+              } else {
+                nextAnchor = item.recurrenceAnchorAt ?? item.reminderAt ?? nextReminderAt;
+              }
+            } else {
+              nextAnchor = nextReminderAt;
+            }
+          } else if (restPatch.recurrence !== undefined) {
+            if (
+              restPatch.recurrence !== (item.recurrence ?? "none") ||
+              item.recurrenceAnchorAt == null
+            ) {
+              nextAnchor = nextReminderAt;
+            }
+          }
+          return {
+            ...item,
+            ...restPatch,
+            ...extra,
+            reminderAt: nextReminderAt,
+            recurrenceAnchorAt: nextAnchor,
+          };
+        };
+
         if (targetMoveListId) {
           const baselineItem = baselineByIdRef.current.get(id)?.itemSnapshot;
           queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
             removeTaskFromTodosCache(old, id)
           );
           if (baselineItem && queryClient.getQueryData<TodoItem[]>(["todos", targetMoveListId])) {
-            const movedItem: TodoItem = {
-              ...baselineItem,
-              ...patchObj,
+            const movedItem = buildOptimisticTodo(baselineItem, {
               listId: targetMoveListId,
               subtasks: baselineItem.subtasks?.map((s) => ({
                 ...s,
                 listId: targetMoveListId,
               })),
-              reminderAt:
-                patchObj.reminderAt === null
-                  ? undefined
-                  : (patchObj.reminderAt ?? baselineItem.reminderAt),
-            };
+            });
             queryClient.setQueryData<TodoItem[]>(["todos", targetMoveListId], (old) => {
               const existing = old ?? [];
               if (existing.some((t) => t.id === id)) {
@@ -471,14 +514,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           return;
         }
         queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          patchTodosCache(old, id, (item) => ({
-            ...item,
-            ...patchObj,
-            reminderAt:
-              patchObj.reminderAt === null
-                ? undefined
-                : (patchObj.reminderAt ?? item.reminderAt),
-          }))
+          patchTodosCache(old, id, (item) => buildOptimisticTodo(item))
         );
       };
 
@@ -693,7 +729,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
   >({
     mutationFn: async ({ orderedIds, parentId = null }: ReorderTasksVars) => {
       if (orderedIds.some(isTempTodoId)) return undefined;
-      const res = await apiClient.post("/api/v1/todos/reorder", {
+      const res = await callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.reorder(), {
         listId,
         parentId,
         orderedIds,

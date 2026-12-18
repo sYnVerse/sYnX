@@ -49,6 +49,7 @@ export interface TaskDraftValues {
   reminderAt?: number | null;
   recurrence?: RecurrencePattern;
   durationMinutes?: number | null;
+  updateRecurrenceAnchor?: boolean;
 }
 
 export interface RecoveredTaskDraft {
@@ -319,6 +320,11 @@ function normalizeParsedDraftObject(
   if (rawDraftValues.recurrence !== undefined) {
     draftValues.recurrence = normalizeRecurrence(rawDraftValues.recurrence || "none") ?? "none";
   }
+  if (typeof rawDraftValues.updateRecurrenceAnchor === "boolean") {
+    draftValues.updateRecurrenceAnchor = rawDraftValues.updateRecurrenceAnchor;
+  } else {
+    delete draftValues.updateRecurrenceAnchor;
+  }
   const candidate: RecoveredTaskDraft = {
     version: 1,
     kind: parsed.kind,
@@ -466,6 +472,12 @@ export function filterRecoveredDraftFields(
     assignDraftFieldValue(draftValues, draft.draftValues, field);
     assignBaseFieldValue(baseFields, draft.baseFields, field);
   }
+  if (
+    keptDirty.includes("reminderAt") &&
+    typeof draft.draftValues.updateRecurrenceAnchor === "boolean"
+  ) {
+    draftValues.updateRecurrenceAnchor = draft.draftValues.updateRecurrenceAnchor;
+  }
   const conflictingFields = draft.isConflict
     ? draft.conflictingFields.filter((f) => allowedSet.has(f))
     : [];
@@ -516,6 +528,13 @@ export function mergeRecoveredTaskDrafts(
         ? olderDraft
         : valueSource;
     assignBaseFieldValue(baseFields, baseSource.baseFields, field);
+  }
+  if (mergedDirty.includes("reminderAt")) {
+    const reminderSource = newerSet.has("reminderAt") ? newerDraft : olderDraft;
+    if (typeof reminderSource.draftValues.updateRecurrenceAnchor === "boolean") {
+      draftValues.updateRecurrenceAnchor =
+        reminderSource.draftValues.updateRecurrenceAnchor;
+    }
   }
 
   const olderConflicts = olderDraft.isConflict ? olderDraft.conflictingFields : [];

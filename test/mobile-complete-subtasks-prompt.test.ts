@@ -87,6 +87,11 @@ const mocks = vi.hoisted(() => {
 vi.mock("react", () => mocks.reactMod);
 vi.mock("../node_modules/react", () => mocks.reactMod);
 vi.mock("../node_modules/react/index.js", () => mocks.reactMod);
+vi.mock("../mobile/src/utils/appAlert", () => ({
+  showAppAlert: (title: string, message?: string, buttons?: any[], options?: any) => {
+    mocks.alertCalls.push({ title, message, buttons, options });
+  },
+}));
 vi.mock("@tanstack/react-query", async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
     "../node_modules/@tanstack/react-query/build/modern/index.js"
@@ -134,6 +139,7 @@ vi.mock("../mobile/src/services/listNames", () => ({
 
 import {
   completeTaskFromRequest,
+  parseOpenSubtasksConflict,
   useSetTodoCompleted,
 } from "../mobile/src/hooks/useSetTodoCompleted";
 
@@ -554,5 +560,53 @@ describe("check-off requests from widgets and reminders (#225)", () => {
     expect(mocks.alertCalls).toHaveLength(1);
     expect(mocks.alertCalls[0].title).toBe("Complete subtasks too?");
     expect(mocks.alertCalls[0].message).toContain("2 incomplete subtasks");
+  });
+
+  it("parseOpenSubtasksConflict handles missing counts, cached pendingDeleteCount fallback, and non-409/non-Axios errors", () => {
+    // Non-Axios / non-409 / wrong code return null
+    expect(parseOpenSubtasksConflict(new Error("boom"))).toBeNull();
+    expect(
+      parseOpenSubtasksConflict({ isAxiosError: true, response: { status: 500, data: { code: "open_subtasks" } } })
+    ).toBeNull();
+    expect(
+      parseOpenSubtasksConflict({ isAxiosError: true, response: { status: 409, data: { code: "version_conflict" } } })
+    ).toBeNull();
+
+    // Missing or non-positive openSubtaskCount defaults to 1, and explicit pendingDeleteCount >= 0 is used
+    expect(
+      parseOpenSubtasksConflict({
+        isAxiosError: true,
+        response: { status: 409, data: { code: "open_subtasks", openSubtaskCount: 0, pendingDeleteCount: 2 } },
+      })
+    ).toEqual({ openCount: 1, pendingDeleteCount: 2 });
+
+    // Falls back to counting incomplete pendingDelete subtasks in cached ["todos", listId]
+    const cachedParent = makeTodo({ id: "p-cache", text: "Parent" });
+    const pendingDelOpen = makeTodo({
+      id: "s-pd-open",
+      parentId: "p-cache",
+      completed: false,
+      pendingDelete: true,
+    });
+    const pendingDelDone = makeTodo({
+      id: "s-pd-done",
+      parentId: "p-cache",
+      completed: true,
+      pendingDelete: true,
+    });
+    const normalOpen = makeTodo({ id: "s-normal", parentId: "p-cache", completed: false });
+    mocks.queryClient.setQueryData(["todos", "list-1"], [cachedParent, pendingDelOpen, pendingDelDone, normalOpen]);
+
+    expect(
+      parseOpenSubtasksConflict(
+        {
+          isAxiosError: true,
+          response: { status: 409, data: { code: "open_subtasks", openSubtaskCount: 3 } },
+        },
+        mocks.queryClient,
+        "list-1",
+        "p-cache"
+      )
+    ).toEqual({ openCount: 3, pendingDeleteCount: 1 });
   });
 });

@@ -4,12 +4,14 @@ import type { SubtaskPromptState } from "../hooks/useSubtaskCompletionPrompt";
 
 interface SubtaskCompletionModalProps {
   prompt: SubtaskPromptState | null;
+  titleOverride?: string;
   onConfirm: (action: SubtaskCompletionAction) => void;
   onCancel: () => void;
 }
 
 export function SubtaskCompletionModal({
   prompt,
+  titleOverride,
   onConfirm,
   onCancel,
 }: SubtaskCompletionModalProps) {
@@ -35,7 +37,7 @@ export function SubtaskCompletionModal({
             id="subtask-completion-prompt-title"
             className="text-base font-bold text-slate-100 font-display mb-2"
           >
-            {copy.title}
+            {titleOverride ?? copy.title}
           </h3>
           <p className="text-xs text-slate-400 mb-6 leading-relaxed">{copy.message}</p>
           <div className="flex flex-col sm:flex-row gap-2 justify-end">

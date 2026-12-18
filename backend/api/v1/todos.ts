@@ -17,6 +17,7 @@ import { logListActivity } from "../../services/list-activity.server";
 import {
   listPendingDeletesForList,
   pendingTaskDeleteIds,
+  pendingTaskDeleteIdsForLists,
 } from "../../services/pending-deletes.server";
 import { TASK_LIMIT_ERROR, taskTextError } from "@synx/shared/write-limits";
 import {
@@ -62,10 +63,20 @@ export async function loader({  request, context  }: ApiRouteArgs) {
     const rawQ = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
 
     const listById = new Map(activeLists.map((l) => [l.id, l]));
-    const allListTodos = await TodoManager.listForLists(
-      db,
-      activeLists.map((l) => l.id)
-    );
+    const activeListIds = activeLists.map((l) => l.id);
+    const [allListTodos, pendingTaskIds] = await Promise.all([
+      TodoManager.listForLists(db, activeListIds),
+      pendingTaskDeleteIdsForLists(db, activeListIds),
+    ]);
+    const todosByListId = new Map<string, typeof allListTodos>();
+    for (const todo of allListTodos) {
+      let bucket = todosByListId.get(todo.listId);
+      if (!bucket) {
+        bucket = [];
+        todosByListId.set(todo.listId, bucket);
+      }
+      bucket.push(todo);
+    }
     const enrichedTodos = allListTodos
       .filter((t) => !rawQ || t.text.toLowerCase().includes(rawQ))
       .map((t) => {
@@ -73,12 +84,21 @@ export async function loader({  request, context  }: ApiRouteArgs) {
         const isOwner = listRow ? listRow.owner_id === user.userId : false;
         const shareMode = listRow?.share_mode || "private";
         const canEdit = isOwner || shareMode === "public_edit";
+        const listTodos = todosByListId.get(t.listId) ?? [];
         return {
           ...t,
           listName: listRow?.name ?? "",
           canEdit,
           isOwner,
           shareMode,
+          pendingDelete: pendingTaskIds.has(t.id),
+          canDeleteDirectly: canDeleteTaskDirectly({
+            tasks: listTodos,
+            taskId: t.id,
+            userId: user.userId,
+            isOwner,
+            canEdit,
+          }),
         };
       });
 

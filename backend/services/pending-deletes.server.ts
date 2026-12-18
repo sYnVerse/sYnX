@@ -563,3 +563,28 @@ export async function pendingTaskDeleteIds(
     .all<{ target_id: string }>();
   return new Set((results || []).map((r) => r.target_id));
 }
+
+/** Task ids across multiple lists that already have a pending delete request. */
+export async function pendingTaskDeleteIdsForLists(
+  db: D1Database,
+  listIds: readonly string[]
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (listIds.length === 0) return ids;
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
+    const chunk = listIds.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const { results } = await db
+      .prepare(
+        `SELECT target_id FROM pending_delete_requests
+         WHERE list_id IN (${placeholders}) AND target_type = 'task' AND target_id != ''`
+      )
+      .bind(...chunk)
+      .all<{ target_id: string }>();
+    for (const row of results || []) {
+      ids.add(row.target_id);
+    }
+  }
+  return ids;
+}

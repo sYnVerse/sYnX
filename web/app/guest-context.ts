@@ -17,6 +17,7 @@ export interface GuestActionPayload {
   parentId?: string | null;
   orderedIds?: string[];
   recurrence?: RecurrencePattern;
+  updateRecurrenceAnchor?: boolean;
   durationMinutes?: number | null;
   startedAt?: number | null;
   completed?: boolean;

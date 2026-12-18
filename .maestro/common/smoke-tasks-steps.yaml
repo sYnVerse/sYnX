@@ -34,6 +34,39 @@ appId: io.christran.synx
 - eraseText: 25
 - inputText: "Maestro Edited Task"
 - hideKeyboard
+# Verify unsaved-changes alert opens above TaskModal and both Cancel and Discard work.
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Unsaved changes"
+    timeout: 10000
+- assertVisible: "You have unsaved changes. Discard them?"
+- assertVisible: "Cancel"
+- assertVisible: "Discard"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Unsaved changes"
+    timeout: 10000
+- assertVisible: "Edit Task"
+- assertVisible: "Maestro Edited Task"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Unsaved changes"
+    timeout: 10000
+- tapOn: "Discard"
+- extendedWaitUntil:
+    notVisible: "Edit Task"
+    timeout: 10000
+- assertVisible: "Maestro Smoke Task"
+- tapOn: "Maestro Smoke Task"
+- extendedWaitUntil:
+    visible: "Edit Task"
+    timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
+- eraseText: 25
+- inputText: "Maestro Edited Task"
+- hideKeyboard
 - tapOn: "Save task"
 - extendedWaitUntil:
     visible: "Maestro Edited Task"
@@ -122,4 +155,93 @@ appId: io.christran.synx
 - tapOn: "Create task"
 - extendedWaitUntil:
     visible: "Submit report"
+    timeout: 15000
+
+# Verify Selection Mode & Floating Bulk Action Bar (#397, #447).
+- extendedWaitUntil:
+    visible:
+      id: "tasks-select-mode-btn"
+    timeout: 10000
+- tapOn:
+    id: "tasks-select-mode-btn"
+- extendedWaitUntil:
+    visible:
+      id: "tasks-selection-count"
+    timeout: 10000
+- assertVisible: "0 selected"
+- assertVisible:
+    id: "tasks-select-all-btn"
+- tapOn:
+    id: "tasks-selection-done-btn"
+- extendedWaitUntil:
+    notVisible:
+      id: "tasks-selection-count"
+    timeout: 10000
+
+# Long-press row enters Selection Mode and tap toggles a second row.
+- longPressOn: "Submit report"
+- extendedWaitUntil:
+    visible:
+      id: "bulk-action-bar"
+    timeout: 10000
+- assertVisible: "1 selected"
+- tapOn: "Water plants"
+- assertVisible: "2 selected"
+
+# Bulk Reschedule to Tomorrow.
+- tapOn:
+    id: "bulk-action-reschedule"
+- extendedWaitUntil:
+    visible:
+      id: "bulk-reschedule-tomorrow"
+    timeout: 10000
+- tapOn:
+    id: "bulk-reschedule-tomorrow"
+- extendedWaitUntil:
+    notVisible:
+      id: "bulk-action-bar"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Rescheduled 2 tasks"
+    timeout: 15000
+
+# Bulk Delete + atomic 5-second Undo.
+- longPressOn: "Submit report"
+- extendedWaitUntil:
+    visible:
+      id: "bulk-action-bar"
+    timeout: 10000
+- tapOn:
+    id: "bulk-action-delete"
+- extendedWaitUntil:
+    visible: "Delete 1 task?"
+    timeout: 10000
+- tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "Submit report"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "toast-undo-bulk-delete"
+    timeout: 10000
+- tapOn:
+    id: "toast-undo-bulk-delete"
+- extendedWaitUntil:
+    visible: "Submit report"
+    timeout: 10000
+
+# Bulk Complete.
+- longPressOn: "Submit report"
+- extendedWaitUntil:
+    visible:
+      id: "bulk-action-bar"
+    timeout: 10000
+- tapOn:
+    id: "bulk-action-complete"
+- extendedWaitUntil:
+    notVisible:
+      id: "bulk-action-bar"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Completed 1 task"
     timeout: 15000

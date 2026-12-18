@@ -1,10 +1,33 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.2.1";
+export const WEB_VERSION = "v7.3.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-17",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added the cross-list Unscheduled Smart View in the sidebar (with one-click Today/Tomorrow quick scheduling, Selection Mode, an \"All lists\" jump from the Calendar Unscheduled panel, and expandable inline subtasks across Smart Views).",
+      },
+      {
+        type: "NEW",
+        text: "Added Selection Mode and a floating Bulk Action Bar across list and Smart Views (Today, Overdue, Upcoming, Unscheduled) to complete, reschedule, move, or delete multiple tasks at once, with Shift+Click range select and a 5-second Undo window for bulk deletes.",
+      },
+      {
+        type: "IMPR",
+        text: "Recurring tasks now keep their original schedule anchor when you reschedule a single occurrence or triage overdue tasks, with a choice in the task editor to update only this occurrence or the recurring schedule.",
+      },
+      {
+        type: "FIX",
+        text: "Checking off a parent task with open subtasks from any Smart View now prompts you to complete them too, keep them open as top-level tasks, or cancel.",
+      },
+    ],
+  },
+  {
+    version: "v7.2.1",
     date: "2026-12-15",
     title: "What's new?",
     changes: [

@@ -60,6 +60,7 @@ export function resolveRecoveredTodoForModal(
     createdBy: s.createdBy ?? undefined,
     reminderUserId: s.reminderUserId ?? undefined,
     reminderAt: s.reminderAt ?? undefined,
+    recurrenceAnchorAt: s.recurrenceAnchorAt ?? undefined,
   };
 }
 
@@ -149,6 +150,7 @@ export interface EditTaskBatchSaveInput {
   dirtyFields: EditableTodoField[];
   changes: UpdateTodoInput;
   baseFields: TodoBaseFields;
+  updateRecurrenceAnchor?: boolean;
   targetListId?: string;
   fromDraftSavedAt?: number;
 }
@@ -801,7 +803,12 @@ export function useEditTaskBatchSave({
         isGuest: submission.isGuest,
         isSubtask: Boolean(input.todo.parentId),
         dirtyFields: input.dirtyFields,
-        draftValues: input.changes,
+        draftValues: {
+          ...input.changes,
+          ...(input.updateRecurrenceAnchor !== undefined
+            ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+            : {}),
+        },
         baseFields: input.baseFields,
         isConflict,
         conflictingFields,
@@ -868,6 +875,9 @@ export function useEditTaskBatchSave({
         }
         if (input.dirtyFields.includes("reminderAt")) {
           guestPayload.reminderAt = input.changes.reminderAt ?? null;
+          if (input.updateRecurrenceAnchor === false) {
+            guestPayload.updateRecurrenceAnchor = false;
+          }
         }
         if (input.dirtyFields.includes("recurrence") && input.changes.recurrence !== undefined) {
           guestPayload.recurrence = input.changes.recurrence;
@@ -895,7 +905,12 @@ export function useEditTaskBatchSave({
           isGuest: true,
           isSubtask: Boolean(input.todo.parentId),
           dirtyFields: input.dirtyFields,
-          draftValues: input.changes,
+          draftValues: {
+            ...input.changes,
+            ...(input.updateRecurrenceAnchor !== undefined
+              ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
+              : {}),
+          },
           baseFields: input.baseFields,
           isConflict: false,
           conflictingFields: [],
@@ -921,6 +936,9 @@ export function useEditTaskBatchSave({
       if (input.dirtyFields.includes("reminderAt")) {
         formPayload.reminderAt =
           input.changes.reminderAt != null ? String(input.changes.reminderAt) : "";
+        if (input.updateRecurrenceAnchor === false) {
+          formPayload.updateRecurrenceAnchor = "false";
+        }
       }
       if (input.dirtyFields.includes("recurrence") && input.changes.recurrence !== undefined) {
         formPayload.recurrence = input.changes.recurrence;

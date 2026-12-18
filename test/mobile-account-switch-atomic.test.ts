@@ -344,8 +344,14 @@ const mocks = vi.hoisted(() => {
 
   const clearWidgetPreferences = vi.fn(async () => {});
   const resetWidgetsLoggedOut = vi.fn();
+  const syncAllWidgets = vi.fn(async () => {});
+  const promptAuthAsync = vi.fn(async () => ({ type: "cancel" } as any));
   const resetTimeZoneSync = vi.fn();
   const resetDisplayNameSuggestion = vi.fn();
+  const showToast = vi.fn();
+  const showError = vi.fn();
+  const showSuccess = vi.fn();
+  const dismissToast = vi.fn();
 
   return {
     secureStoreMap,
@@ -360,8 +366,14 @@ const mocks = vi.hoisted(() => {
     clearSignedOutDeviceData,
     clearWidgetPreferences,
     resetWidgetsLoggedOut,
+    syncAllWidgets,
+    promptAuthAsync,
     resetTimeZoneSync,
     resetDisplayNameSuggestion,
+    showToast,
+    showError,
+    showSuccess,
+    dismissToast,
     triggerAppState: (next: string) => {
       for (const cb of [...appStateListeners]) cb(next);
     },
@@ -406,8 +418,18 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
     },
   }),
 }));
+vi.mock("../mobile/src/context/ToastContext", () => ({
+  useToast: () => ({
+    showToast: mocks.showToast,
+    showError: mocks.showError,
+    showSuccess: mocks.showSuccess,
+    dismissToast: mocks.dismissToast,
+  }),
+}));
 vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
   suggestionMessage: (name: string) => `Use ${name}?`,
+  maybePromptDisplayNameSuggestion: vi.fn(),
+  resetDisplayNameSuggestion: mocks.resetDisplayNameSuggestion,
 }));
 vi.mock("../mobile/src/hooks/settings/useAccountSettings", () => ({
   useAccountSettings: () => ({
@@ -446,7 +468,7 @@ vi.mock("../node_modules/expo-web-browser", () => ({
   openAuthSessionAsync: vi.fn(),
 }));
 vi.mock("expo-auth-session", () => ({
-  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
+  useAuthRequest: () => [{ codeVerifier: "pkce-verifier-1" }, null, mocks.promptAuthAsync],
 }));
 vi.mock("expo-local-authentication", () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
@@ -470,7 +492,7 @@ vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js"
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
 vi.mock("../node_modules/expo-auth-session", () => ({
-  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
+  useAuthRequest: () => [{ codeVerifier: "pkce-verifier-1" }, null, mocks.promptAuthAsync],
 }));
 vi.mock("expo-updates", () => ({
   runtimeVersion: "1.0.0",
@@ -493,10 +515,6 @@ vi.mock("../mobile/src/services/timeZoneSync", () => ({
   checkHomeTimeZone: vi.fn(async () => {}),
   resetTimeZoneSync: mocks.resetTimeZoneSync,
 }));
-vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
-  maybePromptDisplayNameSuggestion: vi.fn(),
-  resetDisplayNameSuggestion: mocks.resetDisplayNameSuggestion,
-}));
 vi.mock("../mobile/src/services/snoozePreferences", () => ({
   setSnoozeMinutesLocal: vi.fn(async () => {}),
 }));
@@ -509,7 +527,7 @@ vi.mock("../mobile/src/services/widgetPreferences", () => ({
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   resetWidgetsLoggedOut: mocks.resetWidgetsLoggedOut,
-  syncAllWidgets: vi.fn(async () => {}),
+  syncAllWidgets: mocks.syncAllWidgets,
 }));
 
 import {
@@ -909,10 +927,128 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     // Cleanup must have removed Account A ONCE and auto-switched cleanly to Account B
     // (NOT run a second cleanup that wipes Account B).
     expect(mocks.clearSignedOutDeviceData).toHaveBeenCalledTimes(1);
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      "Session expired for a@example.com. Please sign in again.",
+      "error",
+    );
     const storeAfter = parseMobileAccountStore(mocks.secureStoreMap.get(MOBILE_ACCOUNTS_STORE_KEY));
     expect(storeAfter.activeUserId).toBe("user-b");
     expect(storeAfter.accounts.map((a) => a.userId)).toEqual(["user-b"]);
     expect(getAuth().user?.userId).toBe("user-b");
+  });
+
+  it("shows a session-expired toast on cleared and select_account outcomes, but never on logout or skipped (#457)", async () => {
+    // 1) Single-account store -> "cleared" outcome shows toast with email
+    const tokSingle = makeJwt("user-a", "a@example.com");
+    mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokSingle);
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-a",
+        accounts: [
+          {
+            userId: "user-a",
+            email: "a@example.com",
+            accessToken: tokSingle,
+            refreshToken: "rt-a",
+            updatedAt: 1000,
+          },
+        ],
+      }),
+    );
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({ error: "invalid_grant" }, 400),
+    );
+
+    const getAuthCleared = mountAuth();
+    await flushAsync();
+    expect(getAuthCleared().user).toBeNull();
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      "Session expired for a@example.com. Please sign in again.",
+      "error",
+    );
+
+    // 2) 3-account store -> permanent refresh failure removes active account ("select_account") and shows toast
+    harness.resetTree();
+    mocks.secureStoreMap.clear();
+    vi.clearAllMocks();
+
+    const tokA = makeJwt("user-a", "a@example.com");
+    const tokB = makeJwt("user-b", "b@example.com");
+    const tokC = makeJwt("user-c", "c@example.com");
+    mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokA);
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-a",
+        accounts: [
+          { userId: "user-a", email: "a@example.com", accessToken: tokA, refreshToken: "rt-a", updatedAt: 3000 },
+          { userId: "user-b", email: "b@example.com", accessToken: tokB, refreshToken: "rt-b", updatedAt: 2000 },
+          { userId: "user-c", email: "c@example.com", accessToken: tokC, refreshToken: "rt-c", updatedAt: 1000 },
+        ],
+      }),
+    );
+
+    let rtACalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = String(init?.body ?? "");
+      if (body.includes("refresh_token=rt-a")) {
+        rtACalls += 1;
+        if (rtACalls === 1) {
+          return jsonResponse({ access_token: `${tokA}-fresh`, refresh_token: "rt-a" });
+        }
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      }
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+
+    const getAuthSelect = mountAuth();
+    await flushAsync();
+    expect(getAuthSelect().user?.userId).toBe("user-a");
+    expect(mocks.showToast).not.toHaveBeenCalled();
+
+    // Trigger foreground refresh failure on user-a -> select_account
+    mocks.triggerAppState("background");
+    mocks.triggerAppState("active");
+    await flushAsync();
+
+    expect(getAuthSelect().user).toBeNull();
+    expect(getAuthSelect().accounts.map((a) => a.userId)).toEqual(["user-b", "user-c"]);
+    expect(mocks.showToast).toHaveBeenCalledTimes(1);
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      "Session expired for a@example.com. Please sign in again.",
+      "error",
+    );
+
+    // 3) Repeated foreground refresh when no account is active ("skipped") does NOT re-toast
+    mocks.showToast.mockClear();
+    mocks.triggerAppState("background");
+    mocks.triggerAppState("active");
+    await flushAsync();
+    expect(mocks.showToast).not.toHaveBeenCalled();
+
+    // 4) Explicit user-initiated logout() and logoutAll() do NOT show the session-expired toast
+    harness.resetTree();
+    mocks.secureStoreMap.clear();
+    vi.clearAllMocks();
+    seedTwoAccounts("user-a");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({ access_token: makeJwt("user-a", "a@example.com"), refresh_token: "rt-a" }),
+    );
+    const getAuthLogout = mountAuth();
+    await flushAsync();
+    await getAuthLogout().logout();
+    await flushAsync();
+    expect(mocks.showToast).not.toHaveBeenCalled();
+
+    await getAuthLogout().logoutAll();
+    await flushAsync();
+    expect(mocks.showToast).not.toHaveBeenCalled();
   });
 
   it("drops stale controller refresh and avoids cross-account inflight coalescing", async () => {
@@ -974,6 +1110,62 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
       accountId: "user-a",
     });
     expect(committed).toEqual(["user-b:b-fresh"]);
+  });
+
+  it("syncs Android widgets with isAccountSwitch when exchangeCodeForToken adds a new account while another is active (#459)", async () => {
+    const tokA = makeJwt("user-a", "a@example.com");
+    const tokB = makeJwt("user-b", "b@example.com");
+    mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokA);
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-a",
+        accounts: [
+          {
+            userId: "user-a",
+            email: "a@example.com",
+            accessToken: tokA,
+            refreshToken: "rt-a",
+            updatedAt: 1000,
+          },
+        ],
+      }),
+    );
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = String(init?.body ?? "");
+      if (body.includes("grant_type=refresh_token")) {
+        return jsonResponse({ access_token: tokA, refresh_token: "rt-a" });
+      }
+      if (body.includes("grant_type=authorization_code") && body.includes("code=code-user-b")) {
+        return jsonResponse({ access_token: tokB, refresh_token: "rt-b" });
+      }
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+
+    const getAuth = mountAuth();
+    await flushAsync();
+    expect(getAuth().user?.userId).toBe("user-a");
+    mocks.syncAllWidgets.mockClear();
+
+    mocks.reactNative.Platform.OS = "android";
+    mocks.promptAuthAsync.mockResolvedValueOnce({
+      type: "success",
+      params: { code: "code-user-b" },
+    });
+
+    await getAuth().addAccount();
+    await flushAsync();
+
+    expect(getAuth().user?.userId).toBe("user-b");
+    expect(getAuth().accounts.map((a) => a.userId)).toEqual(["user-b", "user-a"]);
+    expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    expect(mocks.syncAllWidgets).toHaveBeenCalledWith(
+      undefined,
+      { isAccountSwitch: true },
+      "user-b",
+    );
   });
 
   it("formats short account ids and renders AccountSettingsSection display name & account switching controls", () => {

@@ -55,6 +55,11 @@ export interface TaskRowProps {
   onEdit: (item: TodoItem) => void;
   onOpenSubtasks: (item: TodoItem) => void;
   hasUnsavedDraft?: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  isSelectable?: boolean;
+  onToggleSelect?: (item: TodoItem) => void;
+  onEnterSelectionMode?: (item: TodoItem) => void;
 }
 
 /** One top-level task card in a list: checkbox, text, badges, priority edge stripe, and '+' subtask action. */
@@ -84,12 +89,18 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onEdit,
   onOpenSubtasks,
   hasUnsavedDraft = false,
+  selectionMode = false,
+  isSelected = false,
+  isSelectable = false,
+  onToggleSelect,
+  onEnterSelectionMode,
 }) => {
   const { theme, resolvedMode } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
   const isOptimisticPending = isTempTodoId(item.id);
-  const isDragEnabled = !isOptimisticPending && (canDragReorder || canDragPriority);
-  const activeDragging = isDraggingReorder || isDraggingPriority;
+  const isDragEnabled =
+    !selectionMode && !isOptimisticPending && (canDragReorder || canDragPriority);
+  const activeDragging = !selectionMode && (isDraggingReorder || isDraggingPriority);
 
   // The drag handle reads the latest handlers from the gesture object, so the PanResponder is
   // created once and never swapped out mid-drag when the row re-renders as the drag starts.
@@ -185,51 +196,111 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       }}
     >
       <TouchableOpacity
+        testID={`task-row-${item.id}`}
         activeOpacity={0.8}
-        disabled={activeDragging || isOptimisticPending}
+        disabled={
+          activeDragging ||
+          isOptimisticPending ||
+          (selectionMode && !isSelectable)
+        }
         style={[
           styles.todoCard,
           {
-            backgroundColor: theme.cardBg,
-            borderColor: activeDragging ? theme.accent : theme.cardBorder,
+            backgroundColor: selectionMode && isSelected ? theme.cardActiveBg : theme.cardBg,
+            borderColor:
+              activeDragging || (selectionMode && isSelected)
+                ? theme.accent
+                : theme.cardBorder,
             shadowColor: theme.shadowColor,
             borderLeftWidth: hasPriorityStripe ? 4 : 1,
             borderLeftColor: hasPriorityStripe ? priorityColor(prio, theme) : theme.cardBorder,
           },
-          isOptimisticPending && { opacity: 0.72 },
-        ]}
-        onPress={() => onEdit(item)}
-        accessibilityRole="button"
-        accessibilityLabel={`Edit task ${item.text}`}
-      >
-      <TouchableOpacity
-        disabled={!canEdit || isOptimisticPending}
-        style={[
-          styles.checkboxHit,
-          (!canEdit || isPending || isOptimisticPending) && { opacity: canEdit ? 0.85 : 0.7 },
+          (isOptimisticPending || (selectionMode && !isSelectable)) && { opacity: 0.6 },
         ]}
         onPress={() => {
-          if (!canEdit || isOptimisticPending) return;
-          onToggleCompleted(item);
+          if (selectionMode) {
+            if (isSelectable) {
+              onToggleSelect?.(item);
+            }
+            return;
+          }
+          onEdit(item);
         }}
-        accessibilityRole="checkbox"
-        accessibilityState={{
-          checked: item.completed,
-          disabled: !canEdit || isOptimisticPending,
+        onLongPress={() => {
+          if (selectionMode || !isSelectable || isOptimisticPending) return;
+          onEnterSelectionMode?.(item);
         }}
-        accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole={selectionMode ? "checkbox" : "button"}
+        accessibilityState={
+          selectionMode
+            ? { checked: isSelected, disabled: !isSelectable }
+            : undefined
+        }
+        accessibilityLabel={
+          selectionMode
+            ? `${isSelected ? "Deselect" : "Select"} task ${item.text}`
+            : `Edit task ${item.text}`
+        }
       >
-        <View
-          style={[
-            styles.checkbox,
-            { borderColor: theme.accent },
-            item.completed && { backgroundColor: theme.accent },
-          ]}
+      {selectionMode ? (
+        <TouchableOpacity
+          testID={`task-select-checkbox-${item.id}`}
+          disabled={!isSelectable || isOptimisticPending}
+          style={styles.checkboxHit}
+          onPress={() => {
+            if (!isSelectable || isOptimisticPending) return;
+            onToggleSelect?.(item);
+          }}
+          accessibilityRole="checkbox"
+          accessibilityState={{
+            checked: isSelected,
+            disabled: !isSelectable || isOptimisticPending,
+          }}
+          accessibilityLabel={`${isSelected ? "Deselect" : "Select"} ${item.text}`}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
-        </View>
-      </TouchableOpacity>
+          <View
+            style={[
+              styles.selectionCheckbox,
+              {
+                borderColor: isSelected ? theme.accent : theme.textMuted,
+                backgroundColor: isSelected ? theme.accent : "transparent",
+              },
+            ]}
+          >
+            {isSelected ? <Check size={13} color="#FFFFFF" strokeWidth={3} /> : null}
+          </View>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          disabled={!canEdit || isOptimisticPending}
+          style={[
+            styles.checkboxHit,
+            (!canEdit || isPending || isOptimisticPending) && { opacity: canEdit ? 0.85 : 0.7 },
+          ]}
+          onPress={() => {
+            if (!canEdit || isOptimisticPending) return;
+            onToggleCompleted(item);
+          }}
+          accessibilityRole="checkbox"
+          accessibilityState={{
+            checked: item.completed,
+            disabled: !canEdit || isOptimisticPending,
+          }}
+          accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <View
+            style={[
+              styles.checkbox,
+              { borderColor: theme.accent },
+              item.completed && { backgroundColor: theme.accent },
+            ]}
+          >
+            {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+          </View>
+        </TouchableOpacity>
+      )}
 
       <View style={styles.cardContent}>
         <Text
@@ -245,7 +316,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
         <View style={styles.badgeRow}>
           {item.startedAt && !item.completed ? (
-            canEdit && onToggleStart && !isOptimisticPending ? (
+            !selectionMode && canEdit && onToggleStart && !isOptimisticPending ? (
               <TouchableOpacity
                 style={[styles.pillBadge, { backgroundColor: theme.accent }]}
                 onPress={() => onToggleStart(item, Date.now())}
@@ -335,7 +406,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
           {subtaskCount > 0 && (
             <TouchableOpacity
-              disabled={isOptimisticPending}
+              disabled={selectionMode || isOptimisticPending}
               style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
               onPress={() => {
                 if (isOptimisticPending) return;
@@ -390,7 +461,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         </View>
       </View>
 
-      {canEdit && !item.completed && !item.startedAt && onToggleStart ? (
+      {!selectionMode && canEdit && !item.completed && !item.startedAt && onToggleStart ? (
         <TouchableOpacity
           disabled={isOptimisticPending}
           style={styles.actionBtn}
@@ -406,7 +477,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         </TouchableOpacity>
       ) : null}
 
-      {canEdit && (
+      {!selectionMode && canEdit && (
         <TouchableOpacity
           disabled={isOptimisticPending}
           style={styles.actionBtn}
@@ -471,6 +542,14 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 7,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  selectionCheckbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 4,
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",

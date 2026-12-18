@@ -1,8 +1,10 @@
+import { useState } from "react";
 import {
   formatLoggedTodayBadge,
   getSmartViewBounds,
   isReminderTimePassedToday,
   type OverdueRescheduleTarget,
+  type QuickScheduleTarget,
   type SmartViewKind,
   type SmartViewTask,
 } from "@synx/shared";
@@ -11,18 +13,31 @@ import { priorityConfig } from "../format";
 export interface SmartViewPanelProps {
   kind: SmartViewKind;
   tasks: SmartViewTask[];
+  subtasksByParentId?: Record<string, SmartViewTask[]>;
   isLoading?: boolean;
   timerNow?: number;
   nowMs?: number;
   timeZone?: string;
+  canSetReminders?: boolean;
   onBack: () => void;
   onJumpToList: (listId: string) => void;
   onToggleComplete: (task: SmartViewTask) => void;
   onToggleTimer: (task: SmartViewTask, nowMs: number) => void;
   onEditTask: (task: SmartViewTask) => void;
+  onQuickSchedule?: (task: SmartViewTask, target: QuickScheduleTarget) => void | Promise<void>;
+  quickSchedulingIds?: Set<string>;
   onRescheduleOverdue?: (target: OverdueRescheduleTarget) => void | Promise<void>;
   isReschedulingOverdue?: boolean;
   loggedTodaySeconds?: number;
+  isSelectionMode?: boolean;
+  selectedIds?: Set<string>;
+  selectedCount?: number;
+  isAllSelected?: boolean;
+  onEnterSelectionMode?: () => void;
+  onExitSelectionMode?: () => void;
+  onSelectAll?: () => void;
+  onDeselectAll?: () => void;
+  onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
 }
 
 const VIEW_META: Record<
@@ -46,6 +61,12 @@ const VIEW_META: Record<
     subtitle: "Tasks due over the next 7 days across all lists",
     emptyTitle: "Clear week ahead",
     emptyBody: "Tasks scheduled in the next 7 days will appear here.",
+  },
+  unscheduled: {
+    title: "Unscheduled",
+    subtitle: "Tasks without a scheduled reminder across all your lists",
+    emptyTitle: "No unscheduled tasks",
+    emptyBody: "Tasks without a scheduled reminder across all your lists will appear here.",
   },
 };
 
@@ -73,24 +94,39 @@ function formatElapsedShort(startedAt: number, nowMs: number): string {
 export function SmartViewPanel({
   kind,
   tasks,
+  subtasksByParentId,
   isLoading = false,
   timerNow = 0,
   nowMs,
   timeZone,
+  canSetReminders = true,
   onBack,
   onJumpToList,
   onToggleComplete,
   onToggleTimer,
   onEditTask,
+  onQuickSchedule,
+  quickSchedulingIds,
   onRescheduleOverdue,
   isReschedulingOverdue = false,
   loggedTodaySeconds = 0,
+  isSelectionMode = false,
+  selectedIds,
+  selectedCount = 0,
+  isAllSelected = false,
+  onEnterSelectionMode,
+  onExitSelectionMode,
+  onSelectAll,
+  onDeselectAll,
+  onToggleSelect,
 }: SmartViewPanelProps) {
+  const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(() => new Set());
   const meta = VIEW_META[kind];
   const loggedTodayBadge =
     kind === "today" ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
+  const hasSelectableTasks = tasks.some((t) => t.canEdit !== false);
   const hasEditableOverdue =
-    kind === "overdue" && Boolean(onRescheduleOverdue) && tasks.some((t) => t.canEdit !== false);
+    kind === "overdue" && Boolean(onRescheduleOverdue) && hasSelectableTasks;
   const todayBounds =
     kind === "today" && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
 
@@ -152,6 +188,40 @@ export function SmartViewPanel({
               </button>
             </div>
           )}
+          {(hasSelectableTasks || isSelectionMode) && onEnterSelectionMode && (
+            isSelectionMode ? (
+              <div className="flex items-center gap-1.5" data-testid="smart-view-selection-controls">
+                <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
+                  {selectedCount} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={isAllSelected ? onDeselectAll : onSelectAll}
+                  data-testid="smart-view-select-all"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
+                >
+                  {isAllSelected ? "Deselect all" : "Select all"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onExitSelectionMode}
+                  data-testid="smart-view-select-mode-cancel"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onEnterSelectionMode}
+                data-testid="smart-view-select-mode-toggle"
+                className="text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-xl px-3 py-1.5 transition-colors cursor-pointer"
+              >
+                Select
+              </button>
+            )
+          )}
           <button
             type="button"
             onClick={onBack}
@@ -178,106 +248,321 @@ export function SmartViewPanel({
         <ul className="space-y-2.5 overflow-y-auto pr-1 pb-6">
           {tasks.map((task) => {
             const canEdit = task.canEdit !== false;
+            const isSelected = Boolean(selectedIds?.has(task.id));
             const prio =
               task.priority && task.priority !== "none"
                 ? priorityConfig[task.priority as keyof typeof priorityConfig]
                 : null;
             const isRunning = task.startedAt != null;
+            const subtasks = subtasksByParentId?.[task.id] ?? [];
+            const hasSubtasks = subtasks.length > 0;
+            const completedSubtaskCount = subtasks.filter((s) => s.completed).length;
+            const isExpanded = expandedParentIds.has(task.id);
+            const isQuickScheduling = Boolean(quickSchedulingIds?.has(task.id));
             return (
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
               <li
                 key={task.id}
                 data-testid={`smart-view-task-${task.id}`}
-                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04] p-3.5 transition-colors"
+                onClick={(e) => {
+                  if (!canEdit || !onToggleSelect) return;
+                  if (isSelectionMode) {
+                    e.stopPropagation();
+                    if (e.shiftKey) e.preventDefault();
+                    onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                    return;
+                  }
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                  }
+                }}
+                className={`flex flex-col gap-2.5 rounded-xl border p-3.5 transition-colors ${
+                  isSelectionMode && isSelected
+                    ? "border-themeAccentRing/60 bg-themeAccentBg/20"
+                    : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04]"
+                } ${isSelectionMode && canEdit ? "cursor-pointer select-none" : ""}`}
               >
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    disabled={!canEdit}
-                    onClick={() => onToggleComplete(task)}
-                    aria-label={`Mark "${task.text}" complete`}
-                    className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                      canEdit
-                        ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
-                        : "border-slate-700 opacity-50 cursor-not-allowed"
-                    }`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    {isSelectionMode ? (
                       <button
                         type="button"
-                        onClick={() => (canEdit ? onEditTask(task) : onJumpToList(task.listId))}
-                        className="text-left text-sm font-medium text-slate-100 hover:text-themeAccentText transition-colors cursor-pointer break-words"
+                        role="checkbox"
+                        aria-checked={isSelected}
+                        aria-label={`Select "${task.text}"`}
+                        data-testid={`smart-view-select-checkbox-${task.id}`}
+                        disabled={!canEdit}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!canEdit || !onToggleSelect) return;
+                          if (e.shiftKey) e.preventDefault();
+                          onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                        }}
+                        className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
+                          !canEdit
+                            ? "border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed"
+                            : isSelected
+                              ? "bg-themeAccentFrom border-themeAccentFrom cursor-pointer"
+                              : "border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer"
+                        }`}
                       >
-                        {task.text}
-                      </button>
-                      {prio && (
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${prio.color}`}
-                        >
-                          {prio.label}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1">
-                      <button
-                        type="button"
-                        data-testid={`smart-view-list-badge-${task.id}`}
-                        onClick={() => onJumpToList(task.listId)}
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-themeAccentBg text-themeAccentText border border-themeAccentRing/25 hover:opacity-90 transition-opacity cursor-pointer"
-                      >
-                        {task.listName}
-                      </button>
-                      {task.reminderAt != null && (() => {
-                        const passedToday =
-                          kind === "today" &&
-                          nowMs != null &&
-                          isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
-                        return (
-                          <span
-                            data-testid={
-                              passedToday
-                                ? `smart-view-reminder-passed-${task.id}`
-                                : `smart-view-reminder-${task.id}`
-                            }
-                            className={`text-[11px] ${
-                              kind === "overdue"
-                                ? "text-rose-300 font-medium"
-                                : passedToday
-                                ? "text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-medium"
-                                : "text-slate-400"
-                            }`}
+                        {isSelected && (
+                          <svg
+                            className="w-3 h-3 text-white"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth="3.5"
                           >
-                            {formatReminderShort(task.reminderAt)}
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                          </svg>
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => onToggleComplete(task)}
+                        aria-label={`Mark "${task.text}" complete`}
+                        className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          canEdit
+                            ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
+                            : "border-slate-700 opacity-50 cursor-not-allowed"
+                        }`}
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (isSelectionMode || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                            if (canEdit) {
+                              onEditTask(task);
+                            } else {
+                              onJumpToList(task.listId);
+                            }
+                          }}
+                          className="text-left text-sm font-medium text-slate-100 hover:text-themeAccentText transition-colors cursor-pointer break-words"
+                        >
+                          {task.text}
+                        </button>
+                        {prio && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${prio.color}`}
+                          >
+                            {prio.label}
                           </span>
-                        );
-                      })()}
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <button
+                          type="button"
+                          data-testid={`smart-view-list-badge-${task.id}`}
+                          onClick={(e) => {
+                            if (isSelectionMode || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                            onJumpToList(task.listId);
+                          }}
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-themeAccentBg text-themeAccentText border border-themeAccentRing/25 hover:opacity-90 transition-opacity cursor-pointer"
+                        >
+                          {task.listName}
+                        </button>
+                        {hasSubtasks && (
+                          <button
+                            type="button"
+                            data-testid={`smart-view-subtasks-toggle-${task.id}`}
+                            aria-expanded={isExpanded}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedParentIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(task.id)) {
+                                  next.delete(task.id);
+                                } else {
+                                  next.add(task.id);
+                                }
+                                return next;
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 border border-white/[0.1] transition-colors cursor-pointer"
+                          >
+                            <svg
+                              className={`w-2.5 h-2.5 transition-transform duration-150 ${isExpanded ? "rotate-90" : ""}`}
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                            >
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                            <span>
+                              {completedSubtaskCount}/{subtasks.length}{" "}
+                              {subtasks.length === 1 ? "subtask" : "subtasks"}
+                            </span>
+                          </button>
+                        )}
+                        {task.reminderAt != null && (() => {
+                          const passedToday =
+                            kind === "today" &&
+                            nowMs != null &&
+                            isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
+                          return (
+                            <span
+                              data-testid={
+                                passedToday
+                                  ? `smart-view-reminder-passed-${task.id}`
+                                  : `smart-view-reminder-${task.id}`
+                              }
+                              className={`text-[11px] ${
+                                kind === "overdue"
+                                  ? "text-rose-300 font-medium"
+                                  : passedToday
+                                  ? "text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-medium"
+                                  : "text-slate-400"
+                              }`}
+                            >
+                              {formatReminderShort(task.reminderAt)}
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </div>
                   </div>
+
+                  {!isSelectionMode && canEdit && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {kind === "unscheduled" && canSetReminders && onQuickSchedule && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isQuickScheduling}
+                            data-testid={`smart-view-quick-today-${task.id}`}
+                            onClick={() => void onQuickSchedule(task, "today")}
+                            className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-themeAccentRing/30 bg-themeAccentBg/60 text-themeAccentText hover:bg-themeAccentBg disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            Today
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isQuickScheduling}
+                            data-testid={`smart-view-quick-tomorrow-${task.id}`}
+                            onClick={() => void onQuickSchedule(task, "tomorrow")}
+                            className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-200 hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            Tomorrow
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onToggleTimer(task, Date.now())}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                          isRunning
+                            ? "bg-amber-500/20 text-amber-200 border-amber-400/40"
+                            : "bg-white/[0.03] text-slate-300 border-white/[0.08] hover:bg-white/[0.06]"
+                        }`}
+                      >
+                        {isRunning
+                          ? `Stop (${formatElapsedShort(task.startedAt!, timerNow)})`
+                          : "Start"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditTask(task)}
+                        className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {canEdit && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onToggleTimer(task, Date.now())}
-                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
-                        isRunning
-                          ? "bg-amber-500/20 text-amber-200 border-amber-400/40"
-                          : "bg-white/[0.03] text-slate-300 border-white/[0.08] hover:bg-white/[0.06]"
-                      }`}
-                    >
-                      {isRunning
-                        ? `Stop (${formatElapsedShort(task.startedAt!, timerNow)})`
-                        : "Start"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditTask(task)}
-                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                  </div>
+                {hasSubtasks && isExpanded && (
+                  <ul
+                    data-testid={`smart-view-subtasks-list-${task.id}`}
+                    className="pl-6 ml-2.5 space-y-1.5 border-l border-white/[0.08]"
+                  >
+                    {subtasks.map((sub) => {
+                      const subCanEdit = sub.canEdit !== false;
+                      const subCompleteDisabled = !subCanEdit || isSelectionMode;
+                      return (
+                        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
+                        <li
+                          key={sub.id}
+                          data-testid={`smart-view-subtask-${sub.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.02] border border-white/[0.05] px-2.5 py-1.5"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <button
+                              type="button"
+                              disabled={subCompleteDisabled}
+                              data-testid={`smart-view-subtask-complete-${sub.id}`}
+                              aria-label={
+                                sub.completed
+                                  ? `Mark "${sub.text}" incomplete`
+                                  : `Mark "${sub.text}" complete`
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (isSelectionMode || !subCanEdit) return;
+                                onToggleComplete(sub);
+                              }}
+                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                sub.completed
+                                  ? `bg-themeAccentFrom border-themeAccentFrom text-white${isSelectionMode ? " opacity-50" : ""}`
+                                  : subCompleteDisabled
+                                    ? "border-slate-700 opacity-50"
+                                    : "border-slate-500 hover:border-themeAccentRing"
+                              } ${subCompleteDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+                            >
+                              {sub.completed && (
+                                <svg
+                                  className="w-2.5 h-2.5 text-white"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                  strokeWidth="3.5"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    d="M5 13l4 4L19 7"
+                                  />
+                                </svg>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`smart-view-subtask-title-${sub.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (isSelectionMode || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                                if (subCanEdit) {
+                                  onEditTask(sub);
+                                } else {
+                                  onJumpToList(sub.listId);
+                                }
+                              }}
+                              className={`text-left text-xs truncate transition-colors ${
+                                isSelectionMode ? "cursor-default" : "cursor-pointer"
+                              } ${
+                                sub.completed
+                                  ? "line-through text-slate-500"
+                                  : isSelectionMode
+                                    ? "text-slate-300"
+                                    : "text-slate-200 hover:text-themeAccentText"
+                              }`}
+                            >
+                              {sub.text}
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
               </li>
             );

@@ -1,4 +1,4 @@
-# Software Versioning & Same-Day Fix Policy
+# Software Versioning & Release Policy
 
 ## 1. Semantic Versioning (SemVer) Format
 Format: **MAJOR.MINOR.PATCH**
@@ -6,7 +6,7 @@ Format: **MAJOR.MINOR.PATCH**
 * **MINOR**: Bumps for backward-compatible features.
 * **PATCH**: Bumps for backward-compatible bug fixes.
 
-## 2. Same-Day Versioning Policy (CRITICAL)
-- **Do NOT bump version numbers multiple times on the same calendar day**: For incremental bug fixes, follow-ups, or minor revisions on the same day, do NOT increment SemVer versions repeatedly (e.g. do not bump `v5.1.2` -> `v5.1.3` -> `v5.1.4` on the same day).
-- **Consolidate Changelog Entries**: Append new changes as additional bullet points under the existing same-day release entry in `web/app/constants/changelog.ts` and `mobile/src/constants/changelog.ts`.
-- **Version Incrementing**: Only increment SemVer version numbers when making changes on a new calendar day or when explicitly requested by the user.
+## 2. Release-Based Versioning Policy (CRITICAL)
+- **Bump whenever a change goes out to users**: Bump the version for every user-facing release, even on the same calendar day as the previous release. A same-day hotfix gets a **patch** bump, or a **minor** bump if it changes the UI.
+- **Append only to unreleased versions**: Only add changes to an existing version's changelog entry in `web/app/constants/changelog.ts` or `mobile/src/constants/changelog.ts` while that version is still unreleased. A mobile version counts as released only when it ships to real users, not when it merges to `main`.
+- **Dates and separate surfaces**: Changelog dates stay plain Pacific calendar dates (`America/Los_Angeles`) for the day of release, and several versions can share the same date. Web and mobile versions stay separate, and a surface is bumped only when that PR changes it.

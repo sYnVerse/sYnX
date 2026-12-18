@@ -301,9 +301,14 @@ import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal"
 import { EditListModal } from "../mobile/src/components/EditListModal";
 import { ChangelogModal } from "../mobile/src/components/ChangelogModal";
 import { WelcomeTutorialModal } from "../mobile/src/components/WelcomeTutorialModal";
+import {
+  getCurrentAppAlert,
+  resetAppAlertsForTest,
+  selectAppAlertButton,
+} from "../mobile/src/utils/appAlert";
 import type { TodoItem, TodoList } from "../shared";
 
-const { Modal, View, TouchableOpacity, KeyboardAvoidingView, Alert } = mocks.reactNative;
+const { Modal, View, TouchableOpacity, KeyboardAvoidingView } = mocks.reactNative;
 
 function expandTree(node: unknown, stopAt: Set<unknown> = new Set()): unknown {
   if (node == null || typeof node !== "object") return node;
@@ -362,7 +367,7 @@ const sampleList: TodoList = {
 
 beforeEach(() => {
   mocks.resetHookState();
-  Alert.alert.mockReset();
+  resetAppAlertsForTest();
 });
 
 describe("confirmDiscardIfNeeded", () => {
@@ -370,43 +375,44 @@ describe("confirmDiscardIfNeeded", () => {
     const onClose = vi.fn();
     confirmDiscardIfNeeded(false, onClose);
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getCurrentAppAlert()).toBeNull();
   });
 
   it("asks before closing when there are unsaved changes, and does not close yet", () => {
     const onClose = vi.fn();
     confirmDiscardIfNeeded(true, onClose);
     expect(onClose).not.toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
-    const [title, message, buttons] = Alert.alert.mock.calls[0];
-    expect(title).toBe("Unsaved changes");
-    expect(message).toBe("You have unsaved changes. Discard them?");
-    expect(buttons.map((b: { text: string }) => b.text)).toEqual(["Cancel", "Discard"]);
+    const alert = getCurrentAppAlert();
+    expect(alert).not.toBeNull();
+    expect(alert?.title).toBe("Unsaved changes");
+    expect(alert?.message).toBe("You have unsaved changes. Discard them?");
+    expect(alert?.buttons.map((b) => b.text)).toEqual(["Cancel", "Discard"]);
   });
 
   it("keeps editing on Cancel: the modal stays open", () => {
     const onClose = vi.fn();
     confirmDiscardIfNeeded(true, onClose);
-    const cancel = Alert.alert.mock.calls[0][2][0];
+    const cancel = getCurrentAppAlert()!.buttons[0];
     expect(cancel.style).toBe("cancel");
     expect(cancel.onPress).toBeUndefined();
+    selectAppAlertButton(cancel);
     expect(onClose).not.toHaveBeenCalled();
   });
 
   it("closes only once when the user chooses Discard", () => {
     const onClose = vi.fn();
     confirmDiscardIfNeeded(true, onClose);
-    const discard = Alert.alert.mock.calls[0][2][1];
+    const discard = getCurrentAppAlert()!.buttons[1];
     expect(discard.style).toBe("destructive");
-    discard.onPress();
+    selectAppAlertButton(discard);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("uses a custom title and message when given", () => {
     confirmDiscardIfNeeded(true, vi.fn(), { title: "Leave list?", message: "Your edits will be lost." });
-    const [title, message] = Alert.alert.mock.calls[0];
-    expect(title).toBe("Leave list?");
-    expect(message).toBe("Your edits will be lost.");
+    const alert = getCurrentAppAlert();
+    expect(alert?.title).toBe("Leave list?");
+    expect(alert?.message).toBe("Your edits will be lost.");
   });
 });
 
@@ -485,9 +491,9 @@ describe("MobileModal", () => {
     });
     const [backdrop] = findAll(tree, (el) => el.type === TouchableOpacity);
     (backdrop.props.onPress as () => void)();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    Alert.alert.mock.calls[0][2][1].onPress();
+    selectAppAlertButton(getCurrentAppAlert()!.buttons[1]);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -498,7 +504,7 @@ describe("MobileModal", () => {
     });
     const [backdrop] = findAll(tree, (el) => el.type === TouchableOpacity);
     (backdrop.props.onPress as () => void)();
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getCurrentAppAlert()).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -508,7 +514,7 @@ describe("MobileModal", () => {
       onRequestClose: () => confirmDiscardIfNeeded(true, onClose),
     });
     ((tree as unknown as El).props.onRequestClose as () => void)();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 });
@@ -571,7 +577,7 @@ describe("mobile modal wiring", () => {
     expect(taskShell!.props.dismissible).not.toBe(false);
     (taskShell!.props.onRequestClose as () => void)();
     expect(onTaskClose).toHaveBeenCalledTimes(1);
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getCurrentAppAlert()).toBeNull();
 
     const taskInput = findFirst(taskTree, (el) => el.type === mocks.reactNative.TextInput);
     expect(taskInput).not.toBeNull();
@@ -589,15 +595,12 @@ describe("mobile modal wiring", () => {
       (el) => el.type === MobileModal
     );
     (dirtyTaskShell!.props.onRequestClose as () => void)();
-    expect(Alert.alert).toHaveBeenCalledWith(
-      "Unsaved changes",
-      "You have unsaved changes. Discard them?",
-      expect.any(Array)
-    );
+    expect(getCurrentAppAlert()?.title).toBe("Unsaved changes");
+    expect(getCurrentAppAlert()?.message).toBe("You have unsaved changes. Discard them?");
     expect(onTaskClose).toHaveBeenCalledTimes(1);
 
     // SubtaskEditModal (clean -> closes; dirty -> asks)
-    Alert.alert.mockReset();
+    resetAppAlertsForTest();
     const onSubtaskClose = vi.fn();
     mocks.resetHookState();
     mocks.beginRender();
@@ -633,15 +636,12 @@ describe("mobile modal wiring", () => {
       (el) => el.type === MobileModal
     );
     (dirtySubShell!.props.onRequestClose as () => void)();
-    expect(Alert.alert).toHaveBeenCalledWith(
-      "Unsaved changes",
-      "You have unsaved changes. Discard them?",
-      expect.any(Array)
-    );
+    expect(getCurrentAppAlert()?.title).toBe("Unsaved changes");
+    expect(getCurrentAppAlert()?.message).toBe("You have unsaved changes. Discard them?");
     expect(onSubtaskClose).toHaveBeenCalledTimes(1);
 
     // TaskBreakdownModal (clean -> closes; dirty newSubtaskText -> asks)
-    Alert.alert.mockReset();
+    resetAppAlertsForTest();
     const onBreakdownClose = vi.fn();
     mocks.resetHookState();
     mocks.beginRender();
@@ -677,10 +677,10 @@ describe("mobile modal wiring", () => {
       (el) => el.type === MobileModal
     );
     (dirtyBreakdownShell!.props.onRequestClose as () => void)();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).not.toBeNull();
 
     // EditListModal (clean -> closes; dirty name -> asks)
-    Alert.alert.mockReset();
+    resetAppAlertsForTest();
     const onEditListClose = vi.fn();
     mocks.resetHookState();
     mocks.beginRender();
@@ -714,7 +714,7 @@ describe("mobile modal wiring", () => {
       (el) => el.type === MobileModal
     );
     (dirtyListShell!.props.onRequestClose as () => void)();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).not.toBeNull();
   });
 
   it("wires ChangelogModal and WelcomeTutorialModal through MobileModal with backdrop dismiss", () => {

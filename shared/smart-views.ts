@@ -7,9 +7,11 @@ import {
   toWallClock,
 } from "./time-zone";
 
-export type SmartViewKind = "today" | "overdue" | "upcoming";
+export type SmartViewKind = "today" | "overdue" | "upcoming" | "unscheduled";
 
 export type OverdueRescheduleTarget = "today" | "tomorrow";
+
+export type QuickScheduleTarget = "today" | "tomorrow" | "next_week";
 
 export interface SmartViewTask {
   id: string;
@@ -19,6 +21,7 @@ export interface SmartViewTask {
   completed: boolean;
   priority?: PriorityLevel | string;
   recurrence?: RecurrencePattern | string;
+  recurrenceAnchorAt?: number | null;
   reminderAt?: number | null;
   reminderUserId?: string | null;
   durationMinutes?: number | null;
@@ -28,6 +31,8 @@ export interface SmartViewTask {
   canEdit?: boolean;
   isOwner?: boolean;
   shareMode?: string;
+  pendingDelete?: boolean;
+  canDeleteDirectly?: boolean;
   version?: number | null;
 }
 
@@ -94,18 +99,19 @@ export function getSmartViewBounds(
 }
 
 /**
- * Classifies an incomplete, reminder-bearing task into `overdue`, `today`,
- * or `upcoming` (next 7 calendar days after today), or returns `null`.
+ * Classifies an incomplete, top-level task into `overdue`, `today`,
+ * `upcoming` (next 7 calendar days after today), or `unscheduled`, or returns `null`.
+ * Subtasks (`parentId != null`) and completed tasks are always excluded (`null`).
  */
 export function classifySmartViewTask(
-  todo: Pick<SmartViewTask, "completed" | "reminderAt">,
+  todo: Pick<SmartViewTask, "completed" | "reminderAt" | "parentId">,
   nowMs: number,
   timeZone?: string,
   precomputedBounds?: SmartViewBounds
 ): SmartViewKind | null {
-  if (todo.completed) return null;
+  if (todo.completed || todo.parentId != null) return null;
   if (todo.reminderAt == null || !Number.isFinite(todo.reminderAt)) {
-    return null;
+    return "unscheduled";
   }
 
   const bounds = precomputedBounds ?? getSmartViewBounds(nowMs, timeZone);
@@ -129,9 +135,17 @@ function compareSmartViewTasks(a: SmartViewTask, b: SmartViewTask): number {
   return (a.createdAt ?? 0) - (b.createdAt ?? 0);
 }
 
+function compareUnscheduledTasks(a: SmartViewTask, b: SmartViewTask): number {
+  const prioDiff = priorityScore(a.priority) - priorityScore(b.priority);
+  if (prioDiff !== 0) return prioDiff;
+  return (a.createdAt ?? 0) - (b.createdAt ?? 0);
+}
+
 /**
- * Aggregates tasks across lists into `overdue`, `today`, and `upcoming` buckets,
- * sorted chronologically by `reminderAt` ascending (tie-breaking by priority, then `createdAt`).
+ * Aggregates top-level incomplete tasks across lists into `overdue`, `today`,
+ * `upcoming`, and `unscheduled` buckets.
+ * Scheduled buckets sort by `reminderAt` ascending (tie-breaking by priority, then `createdAt`);
+ * `unscheduled` sorts by priority ascending (high, medium, low, none), then `createdAt` ascending.
  */
 export function groupSmartViewTasks<T extends SmartViewTask>(
   todos: readonly T[],
@@ -143,6 +157,7 @@ export function groupSmartViewTasks<T extends SmartViewTask>(
     overdue: [],
     today: [],
     upcoming: [],
+    unscheduled: [],
   };
 
   for (const todo of todos) {
@@ -155,12 +170,13 @@ export function groupSmartViewTasks<T extends SmartViewTask>(
   grouped.overdue.sort(compareSmartViewTasks);
   grouped.today.sort(compareSmartViewTasks);
   grouped.upcoming.sort(compareSmartViewTasks);
+  grouped.unscheduled.sort(compareUnscheduledTasks);
 
   return grouped;
 }
 
 /**
- * Returns the item counts for `overdue`, `today`, and `upcoming` smart views.
+ * Returns the item counts for `overdue`, `today`, `upcoming`, and `unscheduled` smart views.
  */
 export function getSmartViewCounts(
   todos: readonly SmartViewTask[],
@@ -172,6 +188,7 @@ export function getSmartViewCounts(
     overdue: 0,
     today: 0,
     upcoming: 0,
+    unscheduled: 0,
   };
 
   for (const todo of todos) {
@@ -181,6 +198,148 @@ export function getSmartViewCounts(
     }
   }
   return counts;
+}
+
+/**
+ * Groups all subtasks (`parentId != null`) by `parentId`, ordering incomplete
+ * subtasks first and tie-breaking by `createdAt` ascending.
+ */
+export function groupSubtasksByParentId<
+  T extends Pick<SmartViewTask, "id" | "parentId" | "completed" | "createdAt">
+>(todos: readonly T[]): Record<string, T[]> {
+  const grouped: Record<string, T[]> = {};
+
+  for (const todo of todos) {
+    if (todo.parentId == null) continue;
+    let bucket = grouped[todo.parentId];
+    if (!bucket) {
+      bucket = [];
+      grouped[todo.parentId] = bucket;
+    }
+    bucket.push(todo);
+  }
+
+  for (const bucket of Object.values(grouped)) {
+    bucket.sort((a, b) => {
+      if (a.completed !== b.completed) {
+        return a.completed ? 1 : -1;
+      }
+      return (a.createdAt ?? 0) - (b.createdAt ?? 0);
+    });
+  }
+
+  return grouped;
+}
+
+/**
+ * Computes a quick-schedule `reminderAt` epoch ms in `timeZone`:
+ * - `"today"`: 9:00 AM today if strictly > `nowMs`; else next top-of-hour today (`hour + 1:00`) if `hour < 23`;
+ *   else clamped to `23:59:59` of today (never rolling into tomorrow).
+ * - `"tomorrow"`: 9:00 AM tomorrow.
+ * - `"next_week"`: next Monday at 9:00 AM (always +7 days if today is Monday).
+ */
+export function computeQuickScheduleReminderAt(
+  target: QuickScheduleTarget,
+  nowMs: number,
+  timeZone?: string
+): number {
+  const resolvedZone = resolveSmartViewTimeZone(timeZone);
+  const nowWall = toWallClock(nowMs, resolvedZone);
+  const todayMidnight = fromWallClock(
+    {
+      year: nowWall.year,
+      month: nowWall.month,
+      day: nowWall.day,
+      hour: 0,
+      minute: 0,
+      second: 0,
+      millisecond: 0,
+    },
+    resolvedZone
+  );
+
+  if (target === "today") {
+    const nineAmToday = fromWallClock(
+      {
+        year: nowWall.year,
+        month: nowWall.month,
+        day: nowWall.day,
+        hour: 9,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+      },
+      resolvedZone
+    );
+    if (nineAmToday > nowMs) {
+      return nineAmToday;
+    }
+    if (nowWall.hour < 23) {
+      return fromWallClock(
+        {
+          year: nowWall.year,
+          month: nowWall.month,
+          day: nowWall.day,
+          hour: nowWall.hour + 1,
+          minute: 0,
+          second: 0,
+          millisecond: 0,
+        },
+        resolvedZone
+      );
+    }
+    return fromWallClock(
+      {
+        year: nowWall.year,
+        month: nowWall.month,
+        day: nowWall.day,
+        hour: 23,
+        minute: 59,
+        second: 59,
+        millisecond: 0,
+      },
+      resolvedZone
+    );
+  }
+
+  if (target === "tomorrow") {
+    const tomorrowMidnight = addCalendarInterval(todayMidnight, "day", 1, resolvedZone);
+    const tomorrowWall = toWallClock(tomorrowMidnight, resolvedZone);
+    return fromWallClock(
+      {
+        year: tomorrowWall.year,
+        month: tomorrowWall.month,
+        day: tomorrowWall.day,
+        hour: 9,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+      },
+      resolvedZone
+    );
+  }
+
+  const utcDay = new Date(Date.UTC(nowWall.year, nowWall.month - 1, nowWall.day)).getUTCDay();
+  const daysUntilNextMonday = (8 - utcDay) % 7 || 7;
+  const nextMondayMidnight = addCalendarInterval(
+    todayMidnight,
+    "day",
+    daysUntilNextMonday,
+    resolvedZone
+  );
+  const nextMondayWall = toWallClock(nextMondayMidnight, resolvedZone);
+  return fromWallClock(
+    {
+      year: nextMondayWall.year,
+      month: nextMondayWall.month,
+      day: nextMondayWall.day,
+      hour: 9,
+      minute: 0,
+      second: 0,
+      millisecond: 0,
+    },
+    resolvedZone
+  );
 }
 
 function resolveSmartViewTimeZone(timeZone?: string): string {

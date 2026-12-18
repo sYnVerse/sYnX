@@ -6,10 +6,18 @@ const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
   let hookStates: unknown[] = [];
   let hookIndex = 0;
+  let refIndex = 0;
+  const refs: { current: unknown }[] = [];
 
   const resetHooks = () => {
     hookStates = [];
     hookIndex = 0;
+    refIndex = 0;
+    refs.length = 0;
+  };
+  const resetHookCursor = () => {
+    hookIndex = 0;
+    refIndex = 0;
   };
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -33,6 +41,13 @@ const mocks = vi.hoisted(() => {
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useRef: <T>(initial: T) => {
+      const idx = refIndex++;
+      if (!(idx in refs)) {
+        refs[idx] = { current: initial };
+      }
+      return refs[idx] as { current: T };
+    },
     useEffect: () => {},
   };
   react.default = react;
@@ -64,6 +79,7 @@ const mocks = vi.hoisted(() => {
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    delete: vi.fn(),
   };
   const invalidateQueries = vi.fn().mockResolvedValue(undefined);
   const syncAllWidgets = vi.fn().mockResolvedValue(undefined);
@@ -71,11 +87,13 @@ const mocks = vi.hoisted(() => {
   const showError = vi.fn();
   const showSuccess = vi.fn();
   const showToast = vi.fn();
+  const alert = vi.fn();
 
   return {
     jsxRuntime,
     react,
     resetHooks,
+    resetHookCursor,
     View,
     Text,
     ScrollView,
@@ -90,6 +108,7 @@ const mocks = vi.hoisted(() => {
     showError,
     showSuccess,
     showToast,
+    alert,
   };
 });
 
@@ -97,13 +116,22 @@ vi.mock("react", () => mocks.react);
 vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
 vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("react-native", () => ({
+  Alert: { alert: mocks.alert },
+  Platform: { OS: "ios" },
   View: mocks.View,
   Text: mocks.Text,
   ScrollView: mocks.ScrollView,
   TouchableOpacity: mocks.TouchableOpacity,
   ActivityIndicator: mocks.ActivityIndicator,
   AppState: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
-  StyleSheet: { create: <T,>(styles: T) => styles },
+  BackHandler: { addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
+  StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../mobile/src/components/BulkActionBar", () => ({
+  BulkActionBar: () => null,
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
@@ -119,22 +147,43 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
     showError: mocks.showError,
     showSuccess: mocks.showSuccess,
     showToast: mocks.showToast,
+    dismissToast: vi.fn(),
   }),
+}));
+vi.mock("expo-haptics", () => ({
+  NotificationFeedbackType: { Success: "Success", Error: "Error" },
+  notificationAsync: vi.fn(async () => {}),
+}));
+vi.mock("../mobile/src/services/calendar", () => ({
+  syncTaskToNativeCalendar: vi.fn(async () => {}),
+}));
+vi.mock("../mobile/src/services/listNames", () => ({
+  getCachedListName: () => "Inbox",
 }));
 vi.mock("../mobile/src/utils/feedback", () => ({
   getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
+  triggerErrorHaptic: vi.fn(),
 }));
 vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
   promptForgottenTimerAdjustment: mocks.promptForgottenTimerAdjustment,
+}));
+vi.mock("../mobile/src/utils/appAlert", () => ({
+  showAppAlert: mocks.alert,
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   syncAllWidgets: mocks.syncAllWidgets,
 }));
 vi.mock("lucide-react-native", () => ({
   ArrowLeft: mocks.IconMock,
+  Calendar: mocks.IconMock,
   Check: mocks.IconMock,
+  ChevronDown: mocks.IconMock,
+  ChevronRight: mocks.IconMock,
+  FolderInput: mocks.IconMock,
   Play: mocks.IconMock,
   Square: mocks.IconMock,
+  Trash2: mocks.IconMock,
+  X: mocks.IconMock,
 }));
 vi.mock("../mobile/src/context/AuthContext", () => ({
   useAuth: () => ({ user: { userId: "user-1", email: "u@example.com" } }),
@@ -160,12 +209,17 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
   }),
 }));
 
-import { SmartViewPane } from "../mobile/src/components/SmartViewPane";
+import {
+  SmartViewPane,
+  filterSmartViewMoveLists,
+  summarizeSmartViewBulkDeleteTargets,
+} from "../mobile/src/components/SmartViewPane";
 import { useSmartViews } from "../mobile/src/hooks/useSmartViews";
 
 describe("mobile SmartViewPane (#394)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.resetHooks();
   });
 
   it("renders tasks with source-list badges and invokes complete, jump, timer, and back callbacks", () => {
@@ -363,6 +417,10 @@ describe("mobile SmartViewPane (#394)", () => {
 describe("mobile useSmartViews", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.apiClient.post.mockReset();
+    mocks.apiClient.get.mockReset();
+    mocks.apiClient.put.mockReset();
+    mocks.apiClient.delete.mockReset();
     mocks.resetHooks();
   });
 
@@ -560,6 +618,869 @@ describe("mobile useSmartViews", () => {
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
     await vi.waitFor(() => {
       expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("toggleTimer picks todos.start (POST) vs todos.cancelStart (DELETE) on the shared /start path", async () => {
+    mocks.apiClient.post.mockResolvedValue({ data: { ok: true } });
+    mocks.apiClient.delete.mockResolvedValue({ data: { ok: true } });
+
+    const { toggleTimer } = useSmartViews();
+
+    await toggleTimer({
+      id: "task-timer-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Start me",
+      completed: false,
+      startedAt: null,
+      canEdit: true,
+    });
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/todos/task-timer-1/start",
+      expect.objectContaining({ startedAt: expect.any(Number) })
+    );
+    expect(mocks.apiClient.delete).not.toHaveBeenCalled();
+
+    await toggleTimer({
+      id: "task-timer-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Stop me",
+      completed: false,
+      startedAt: 1734278400000,
+      canEdit: true,
+    });
+
+    expect(mocks.apiClient.delete).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.delete).toHaveBeenCalledWith("/api/v1/todos/task-timer-1/start");
+  });
+
+  it("opens Alert.alert and invalidates list cache on 409 open_subtasks without calling showError", async () => {
+    mocks.apiClient.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2, pendingDeleteCount: 1 },
+      },
+    });
+
+    const task: SmartViewTask = {
+      id: "parent-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Parent task",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+    expect(mocks.showError).not.toHaveBeenCalled();
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    const [title, message, buttons] = mocks.alert.mock.calls[0] as [
+      string,
+      string,
+      { text: string; style?: string; onPress?: () => void }[],
+    ];
+    expect(title).toBe("Complete subtasks too?");
+    expect(message).toContain("2 incomplete subtasks");
+    expect(message).toContain("1 waiting for delete approval");
+    expect(buttons.map((b) => b.text)).toEqual(["Cancel", "No, keep open", "Yes, complete all"]);
+  });
+
+  it("retries with subtaskAction: 'complete', checks forgotten timer, and syncs widgets on 'Yes, complete all'", async () => {
+    mocks.apiClient.post
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "open_subtasks", openSubtaskCount: 2 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { completion: { id: "comp-99", durationSeconds: 36000 } },
+      });
+
+    const task: SmartViewTask = {
+      id: "parent-2",
+      listId: "list-2",
+      listName: "Work",
+      text: "Long parent",
+      completed: false,
+      durationMinutes: 20,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    const completeBtn = buttons.find((b) => b.text === "Yes, complete all");
+    expect(completeBtn).toBeTruthy();
+    completeBtn!.onPress!();
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/todos/parent-2/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "complete",
+        source: "app",
+      })
+    );
+    expect(mocks.promptForgottenTimerAdjustment).toHaveBeenCalledTimes(1);
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-2"] });
+    await vi.waitFor(() => {
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("retries with subtaskAction: 'promote' and expectedReminderAt for recurring tasks", async () => {
+    mocks.apiClient.post
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "open_subtasks", openSubtaskCount: 1 },
+        },
+      })
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "rec-parent",
+      listId: "list-3",
+      listName: "Home",
+      text: "Weekly review",
+      completed: false,
+      recurrence: "weekly",
+      reminderAt: 1734278400000,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    const promoteBtn = buttons.find((b) => b.text === "No, keep open");
+    expect(promoteBtn).toBeTruthy();
+    promoteBtn!.onPress!();
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/todos/rec-parent/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "promote",
+        expectedReminderAt: 1734278400000,
+        source: "app",
+      })
+    );
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-3"] });
+    await vi.waitFor(() => {
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("does not retry apiClient.post or syncAllWidgets when Cancel is pressed", async () => {
+    mocks.apiClient.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    });
+
+    const task: SmartViewTask = {
+      id: "parent-cancel",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Cancel me",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    const buttons = mocks.alert.mock.calls[0][2] as {
+      text: string;
+      style?: string;
+      onPress?: () => void;
+    }[];
+    const cancelBtn = buttons.find((b) => b.text === "Cancel");
+    expect(cancelBtn?.style).toBe("cancel");
+    cancelBtn?.onPress?.();
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
+  });
+
+  it("calls showError and skips syncAllWidgets when retry after choosing an action fails", async () => {
+    mocks.apiClient.post
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "open_subtasks", openSubtaskCount: 2 },
+        },
+      })
+      .mockRejectedValueOnce(new Error("Server error (500)"));
+
+    const task: SmartViewTask = {
+      id: "parent-retry-fail",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Retry fails",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    buttons.find((b) => b.text === "Yes, complete all")!.onPress!();
+
+    await vi.waitFor(() => {
+      expect(mocks.showError).toHaveBeenCalledWith("Server error (500)");
+    });
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
+  });
+
+  it("calls showError and does not open Alert.alert on non-open_subtasks 409 or 500", async () => {
+    const task: SmartViewTask = {
+      id: "conflict-1",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Version conflict",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+
+    mocks.apiClient.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { code: "version_conflict" } },
+    });
+    await toggleComplete(task);
+
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.showError).toHaveBeenCalledTimes(1);
+
+    mocks.showError.mockClear();
+    mocks.apiClient.post.mockRejectedValueOnce(new Error("Internal Server Error (500)"));
+    await toggleComplete(task);
+
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.showError).toHaveBeenCalledWith("Internal Server Error (500)");
+  });
+
+  it("blocks duplicate retry while first retry is in flight and clears the lock once settled", async () => {
+    let resolveFirstRetry!: (value: { data: { ok: boolean } }) => void;
+    const firstRetryPromise = new Promise<{ data: { ok: boolean } }>((resolve) => {
+      resolveFirstRetry = resolve;
+    });
+
+    mocks.apiClient.post
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "open_subtasks", openSubtaskCount: 2 },
+        },
+      })
+      .mockReturnValueOnce(firstRetryPromise)
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "parent-dedupe",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Dedupe retry",
+      completed: false,
+      canEdit: true,
+    };
+
+    const { toggleComplete } = useSmartViews();
+    await toggleComplete(task);
+
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    const completeBtn = buttons.find((b) => b.text === "Yes, complete all")!;
+
+    // Invoke twice while first retry is still pending
+    completeBtn.onPress!();
+    completeBtn.onPress!();
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // Settle the first retry and verify lock clears for subsequent attempts
+    mocks.syncAllWidgets.mockClear();
+    resolveFirstRetry({ data: { ok: true } });
+    await vi.waitFor(() => {
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["todos", "all"] });
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+
+    mocks.syncAllWidgets.mockClear();
+    completeBtn.onPress!();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("blocks second prompt and retry across hook instances while prompt or retry is active, and clears lock on failure", async () => {
+    let rejectFirstRetry!: (err: Error) => void;
+    const firstRetryPromise = new Promise<{ data: { ok: boolean } }>((_resolve, reject) => {
+      rejectFirstRetry = reject;
+    });
+
+    const conflict409 = {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    };
+
+    mocks.apiClient.post
+      .mockRejectedValueOnce(conflict409)
+      .mockReturnValueOnce(firstRetryPromise)
+      .mockResolvedValueOnce({ data: { ok: true } })
+      .mockRejectedValueOnce(conflict409)
+      .mockResolvedValueOnce({ data: { ok: true } })
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "parent-cross-instance-retry",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Cross-instance retry",
+      completed: false,
+      canEdit: true,
+    };
+    const otherTask: SmartViewTask = {
+      id: "other-unblocked-task",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Other task",
+      completed: false,
+      canEdit: true,
+    };
+
+    const listsScreenHook = useSmartViews();
+    const stickyBarHook = useSmartViews();
+
+    // Hook 1 triggers 409 and opens prompt 1
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+
+    // Second check-off from hook 2 while prompt 1 is unanswered is ignored
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+
+    const firstPromptButtons = mocks.alert.mock.calls[0][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+
+    // Start retry with "Yes, complete all" on hook 1's prompt
+    firstPromptButtons.find((b) => b.text === "Yes, complete all")!.onPress!();
+    // Choosing "No, keep open" while retry is pending is ignored
+    firstPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // New check-off of the same task from hook 2 while retry is pending is ignored
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    // Completing a different task is not blocked
+    await listsScreenHook.toggleComplete(otherTask);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+
+    // Fail the first retry and verify lock clears so hook 2 can complete and pick "No, keep open"
+    rejectFirstRetry(new Error("Temporary failure"));
+    await vi.waitFor(() => {
+      expect(mocks.showError).toHaveBeenCalledWith("Temporary failure");
+    });
+
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+
+    const secondPromptButtons = mocks.alert.mock.calls[1][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    mocks.syncAllWidgets.mockClear();
+    secondPromptButtons.find((b) => b.text === "No, keep open")!.onPress!();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(5);
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      5,
+      "/api/v1/todos/parent-cross-instance-retry/completed",
+      expect.objectContaining({
+        completed: true,
+        subtaskAction: "promote",
+        source: "app",
+      })
+    );
+
+    // After the retry settles, the task can be completed again
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(6);
+  });
+
+  it("releases the prompt lock on Cancel and on Android dismiss so the task can be completed again", async () => {
+    const conflict409 = {
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    };
+
+    mocks.apiClient.post
+      .mockRejectedValueOnce(conflict409)
+      .mockRejectedValueOnce(conflict409)
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const task: SmartViewTask = {
+      id: "parent-cancel-dismiss",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Cancel and dismiss",
+      completed: false,
+      canEdit: true,
+    };
+
+    const listsScreenHook = useSmartViews();
+    const stickyBarHook = useSmartViews();
+
+    // 1. Prompt opens -> blocked until Cancel is pressed
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+
+    const firstButtons = mocks.alert.mock.calls[0][2] as {
+      text: string;
+      style?: string;
+      onPress?: () => void;
+    }[];
+    firstButtons.find((b) => b.style === "cancel")!.onPress!();
+
+    // 2. After Cancel, task can be completed again -> second prompt opens -> blocked until dismissed
+    await stickyBarHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+
+    const secondOptions = mocks.alert.mock.calls[1][3] as {
+      cancelable?: boolean;
+      onDismiss?: () => void;
+    };
+    expect(secondOptions.cancelable).toBe(true);
+    expect(typeof secondOptions.onDismiss).toBe("function");
+    secondOptions.onDismiss!();
+
+    // 3. After dismiss, task can be completed again
+    await listsScreenHook.toggleComplete(task);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores double-tap check-off before 409 resolves without blocking other tasks, keeps prompt locked, and allows completion after settling", async () => {
+    let rejectInitial!: (err: unknown) => void;
+    const initialPromise = new Promise<{ data: { ok: boolean } }>((_resolve, reject) => {
+      rejectInitial = reject;
+    });
+
+    mocks.apiClient.post
+      .mockReturnValueOnce(initialPromise)
+      .mockResolvedValueOnce({ data: { ok: true } })
+      .mockResolvedValueOnce({ data: { ok: true } })
+      .mockResolvedValueOnce({ data: { ok: true } });
+
+    const taskA: SmartViewTask = {
+      id: "task-double-tap-a",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Task A",
+      completed: false,
+      canEdit: true,
+    };
+    const taskB: SmartViewTask = {
+      id: "task-other-b",
+      listId: "list-1",
+      listName: "Inbox",
+      text: "Task B",
+      completed: false,
+      canEdit: true,
+    };
+
+    const smartViewHook = useSmartViews();
+    const stickyBarHook = useSmartViews();
+
+    // Tap complete twice before the first request returns (across both hook instances)
+    const firstTap = smartViewHook.toggleComplete(taskA);
+    const secondTap = stickyBarHook.toggleComplete(taskA);
+
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+
+    // Other tasks are not blocked while taskA is in flight
+    await smartViewHook.toggleComplete(taskB);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/todos/task-other-b/completed",
+      expect.objectContaining({ completed: true, source: "app" })
+    );
+
+    // Resolve taskA's in-flight request with 409 open_subtasks -> only one prompt shown
+    rejectInitial({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { code: "open_subtasks", openSubtaskCount: 2 },
+      },
+    });
+    await Promise.all([firstTap, secondTap]);
+
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // Still blocked while prompt is unanswered
+    await stickyBarHook.toggleComplete(taskA);
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+
+    // Choose "Yes, complete all" and wait for retry to settle
+    const buttons = mocks.alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    mocks.syncAllWidgets.mockClear();
+    buttons.find((b) => b.text === "Yes, complete all")!.onPress!();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(3);
+      expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    });
+
+    // After settling, taskA can be completed again
+    await smartViewHook.toggleComplete(taskA);
+    expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("mobile SmartViewPane Phase 6 (#446, #295, Selection Mode)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.resetHooks();
+  });
+
+  it("renders Today/Tomorrow quick-schedule pills only on editable unscheduled tasks outside selection mode", () => {
+    const editableTask: SmartViewTask = {
+      id: "u-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Unscheduled editable",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const readOnlyTask: SmartViewTask = {
+      id: "u-2",
+      listId: "l-2",
+      listName: "Shared",
+      text: "Unscheduled read-only",
+      completed: false,
+      reminderAt: null,
+      canEdit: false,
+    };
+    const onQuickSchedule = vi.fn();
+
+    const tree = SmartViewPane({
+      kind: "unscheduled",
+      tasks: [editableTask, readOnlyTask],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onQuickSchedule,
+    });
+
+    const todayBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-quick-today-u-1"
+    );
+    const tomorrowBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-quick-tomorrow-u-1"
+    );
+    expect(todayBtn).not.toBeNull();
+    expect(tomorrowBtn).not.toBeNull();
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-quick-today-u-2")
+    ).toBeNull();
+
+    (todayBtn!.props.onPress as () => void)();
+    (tomorrowBtn!.props.onPress as () => void)();
+    expect(onQuickSchedule).toHaveBeenNthCalledWith(1, editableTask, "today");
+    expect(onQuickSchedule).toHaveBeenNthCalledWith(2, editableTask, "tomorrow");
+
+    // Enter Selection Mode and re-render: quick-schedule pills should be hidden
+    const selectBtn = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-select-mode-btn"
+    );
+    expect(selectBtn).not.toBeNull();
+    (selectBtn!.props.onPress as () => void)();
+
+    mocks.resetHookCursor();
+    const selectionTree = SmartViewPane({
+      kind: "unscheduled",
+      tasks: [editableTask, readOnlyTask],
+      onSelectList: vi.fn(),
+      onToggleComplete: vi.fn(),
+      onEditTask: vi.fn(),
+      onToggleTimer: vi.fn(),
+      onQuickSchedule,
+    });
+    expect(
+      findFirst(selectionTree, (n) => n.props.testID === "smart-view-quick-today-u-1")
+    ).toBeNull();
+  });
+
+  it("expands inline subtasks, shows 1/2 subtasks count, and guards subtask actions in Selection Mode", () => {
+    const parent: SmartViewTask = {
+      id: "p-1",
+      listId: "l-1",
+      listName: "Work",
+      text: "Parent task",
+      completed: false,
+      canEdit: true,
+    };
+    const sub1: SmartViewTask = {
+      id: "s-1",
+      listId: "l-1",
+      listName: "Work",
+      text: "Subtask 1",
+      completed: true,
+      parentId: "p-1",
+      canEdit: true,
+    };
+    const sub2: SmartViewTask = {
+      id: "s-2",
+      listId: "l-1",
+      listName: "Work",
+      text: "Subtask 2",
+      completed: false,
+      parentId: "p-1",
+      canEdit: true,
+    };
+    const onToggleComplete = vi.fn();
+    const onEditTask = vi.fn();
+
+    const tree = SmartViewPane({
+      kind: "today",
+      tasks: [parent],
+      subtasksByParentId: { "p-1": [sub1, sub2] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask,
+      onToggleTimer: vi.fn(),
+    });
+
+    const togglePill = findFirst(
+      tree,
+      (n) => n.props.testID === "smart-view-subtasks-toggle-p-1"
+    );
+    expect(togglePill).not.toBeNull();
+    expect(collectText(togglePill)).toContain("1/2 subtasks");
+    expect(
+      findFirst(tree, (n) => n.props.testID === "smart-view-subtasks-list-p-1")
+    ).toBeNull();
+
+    // Expand subtasks
+    (togglePill!.props.onPress as () => void)();
+    mocks.resetHookCursor();
+    const expandedTree = SmartViewPane({
+      kind: "today",
+      tasks: [parent],
+      subtasksByParentId: { "p-1": [sub1, sub2] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask,
+      onToggleTimer: vi.fn(),
+    });
+
+    expect(
+      findFirst(expandedTree, (n) => n.props.testID === "smart-view-subtasks-list-p-1")
+    ).not.toBeNull();
+    const subComplete = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-subtask-complete-s-2"
+    );
+    const subTitle = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-subtask-title-s-2"
+    );
+    expect(subComplete?.props.disabled).toBe(false);
+    (subComplete!.props.onPress as () => void)();
+    expect(onToggleComplete).toHaveBeenCalledWith(sub2);
+    (subTitle!.props.onPress as () => void)();
+    expect(onEditTask).toHaveBeenCalledWith(sub2);
+
+    // Enter Selection Mode: subtask checkbox should be disabled and title tap should no-op
+    onEditTask.mockClear();
+    const selectBtn = findFirst(
+      expandedTree,
+      (n) => n.props.testID === "smart-view-select-mode-btn"
+    );
+    (selectBtn!.props.onPress as () => void)();
+    mocks.resetHookCursor();
+    const selectionTree = SmartViewPane({
+      kind: "today",
+      tasks: [parent],
+      subtasksByParentId: { "p-1": [sub1, sub2] },
+      onSelectList: vi.fn(),
+      onToggleComplete,
+      onEditTask,
+      onToggleTimer: vi.fn(),
+    });
+
+    const subCompleteInSelection = findFirst(
+      selectionTree,
+      (n) => n.props.testID === "smart-view-subtask-complete-s-2"
+    );
+    const subTitleInSelection = findFirst(
+      selectionTree,
+      (n) => n.props.testID === "smart-view-subtask-title-s-2"
+    );
+    expect(subCompleteInSelection?.props.disabled).toBe(true);
+    expect(subTitleInSelection?.props.disabled).toBe(true);
+    (subTitleInSelection!.props.onPress as () => void)();
+    expect(onEditTask).not.toHaveBeenCalled();
+  });
+
+  it("filters Bulk Move destination lists for single-list vs multi-list selections", () => {
+    const lists = [
+      { id: "l-1", name: "Inbox" },
+      { id: "l-2", name: "Work" },
+      { id: "l-3", name: "Home" },
+    ];
+    expect(
+      filterSmartViewMoveLists(lists, [{ listId: "l-1" }, { listId: "l-1" }])
+    ).toEqual([
+      { id: "l-2", name: "Work" },
+      { id: "l-3", name: "Home" },
+    ]);
+    expect(
+      filterSmartViewMoveLists(lists, [{ listId: "l-1" }, { listId: "l-2" }])
+    ).toEqual(lists);
+  });
+
+  it("summarizes Bulk Delete targets with direct vs request counts and subtasksByParentId", () => {
+    const directParent: SmartViewTask = {
+      id: "d-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Direct",
+      completed: false,
+      canDeleteDirectly: true,
+    };
+    const requestParent: SmartViewTask = {
+      id: "r-1",
+      listId: "l-2",
+      listName: "Shared",
+      text: "Request",
+      completed: false,
+      canDeleteDirectly: false,
+      isOwner: false,
+    };
+    const summary = summarizeSmartViewBulkDeleteTargets(
+      [directParent, requestParent],
+      {
+        "d-1": [
+          {
+            id: "s-1",
+            listId: "l-1",
+            listName: "Inbox",
+            text: "Sub 1",
+            completed: false,
+            parentId: "d-1",
+          },
+          {
+            id: "s-2",
+            listId: "l-1",
+            listName: "Inbox",
+            text: "Sub 2",
+            completed: false,
+            parentId: "d-1",
+          },
+        ],
+      }
+    );
+
+    expect(summary).toEqual({
+      directCount: 1,
+      requestCount: 1,
+      subtaskCount: 2,
+      totalCount: 2,
+    });
+  });
+
+  it("counts cached fallback tasks with isOwner: true and undefined canDeleteDirectly as directCount", () => {
+    const fallbackOwnedTask: SmartViewTask = {
+      id: "fb-1",
+      listId: "l-1",
+      listName: "Inbox",
+      text: "Cached owned task",
+      completed: false,
+      canEdit: true,
+      isOwner: true,
+      canDeleteDirectly: undefined,
+    };
+    const fallbackSharedTask: SmartViewTask = {
+      id: "fb-2",
+      listId: "l-2",
+      listName: "Shared",
+      text: "Cached shared task",
+      completed: false,
+      canEdit: true,
+      isOwner: false,
+      canDeleteDirectly: undefined,
+    };
+
+    const summary = summarizeSmartViewBulkDeleteTargets([
+      fallbackOwnedTask,
+      fallbackSharedTask,
+    ]);
+
+    expect(summary).toEqual({
+      directCount: 1,
+      requestCount: 1,
+      subtaskCount: 0,
+      totalCount: 2,
     });
   });
 });

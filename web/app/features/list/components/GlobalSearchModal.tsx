@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WebModal } from "~/components/WebModal";
+import { callWebApi } from "~/lib/api-client";
 import {
+  API_ENDPOINTS,
   searchCrossList,
   splitHighlightSegments,
   type GlobalSearchList,
@@ -155,7 +157,7 @@ export function GlobalSearchModal({
     }
 
     let cancelled = false;
-    fetch("/api/v1/todos?scope=all")
+    callWebApi(API_ENDPOINTS.todos.listAll())
       .then(async (res) => {
         if (!res.ok) {
           throw new Error("Failed to load tasks");
