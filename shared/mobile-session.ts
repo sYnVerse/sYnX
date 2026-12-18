@@ -368,6 +368,14 @@ export type SessionRefreshController = {
   isRefreshing: () => boolean;
 };
 
+/** Formats a user-facing notice when an account's session expires and is cleared. */
+export function formatSessionExpiredMessage(email?: string | null): string {
+  const trimmed = typeof email === "string" ? email.trim() : "";
+  return trimmed
+    ? `Session expired for ${trimmed}. Please sign in again.`
+    : "Your session expired. Please sign in again.";
+}
+
 /**
  * Sign the user out only when the refresh token is missing or the issuer
  * rejected it (invalid / expired / reused). Transient network or 5xx must not.

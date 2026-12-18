@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   createSessionRefreshController,
+  formatSessionExpiredMessage,
   shouldSignOutAfterRefreshFailure,
   type SessionTokenStore,
   type RefreshResult,
@@ -296,5 +297,31 @@ describe("401 refresh-then-retry flow", () => {
     }
     expect(store.accessToken).toBeNull();
     expect(store.refreshToken).toBeNull();
+  });
+});
+
+describe("formatSessionExpiredMessage (#457)", () => {
+  it("includes the account email when available", () => {
+    expect(formatSessionExpiredMessage("user@example.com")).toBe(
+      "Session expired for user@example.com. Please sign in again.",
+    );
+    expect(formatSessionExpiredMessage("  alice@example.com  ")).toBe(
+      "Session expired for alice@example.com. Please sign in again.",
+    );
+  });
+
+  it("falls back to a generic notice when email is missing or blank", () => {
+    expect(formatSessionExpiredMessage(undefined)).toBe(
+      "Your session expired. Please sign in again.",
+    );
+    expect(formatSessionExpiredMessage(null)).toBe(
+      "Your session expired. Please sign in again.",
+    );
+    expect(formatSessionExpiredMessage("")).toBe(
+      "Your session expired. Please sign in again.",
+    );
+    expect(formatSessionExpiredMessage("   ")).toBe(
+      "Your session expired. Please sign in again.",
+    );
   });
 });

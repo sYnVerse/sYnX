@@ -31,6 +31,7 @@ import {
   MAX_MOBILE_ACCOUNTS,
   MOBILE_SESSION_ID_KEY,
   clearAllMobileAccounts,
+  formatSessionExpiredMessage,
   formatShortAccountId,
   mapRefreshFailureToSwitchError,
   migrateLegacyMobileSession,
@@ -45,6 +46,7 @@ import {
   type StoredMobileAccount,
   type SwitchAccountResult,
 } from "../shared/mobile-session";
+import { useToast } from "./ToastContext";
 import { API_ENDPOINTS } from "../shared";
 import { checkHomeTimeZone, resetTimeZoneSync } from "../services/timeZoneSync";
 import {
@@ -73,6 +75,8 @@ const TEST_ACCOUNT_SEEDS = [
   { userId: "user_mobile_e2e_4", email: "mobile-e2e-4@e2e.local", displayName: "Test Account 4" },
   { userId: "user_mobile_e2e_5", email: "mobile-e2e-5@e2e.local", displayName: "Test Account 5" },
 ] as const;
+
+export { formatSessionExpiredMessage };
 
 export interface AuthUser {
   userId: string;
@@ -181,6 +185,7 @@ async function fetchSessionUser(): Promise<(AuthUser & { displayName?: string | 
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { showToast } = useToast();
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accounts, setAccounts] = useState<StoredMobileAccount[]>([]);
@@ -275,12 +280,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       type ClearLocalOutcome =
         | { type: "skipped" }
-        | { type: "cleared" }
+        | { type: "cleared"; removedEmail: string | null }
         | {
             type: "removed";
-            outcome: Exclude<ReturnType<typeof removeMobileAccountOnSignOut>, { outcome: "clear_all" }>;
+            outcome: Exclude<ReturnType<typeof removeMobileAccountOnSignOut>, { outcome: "signed_out" }>;
             activeId: string | null;
             activeToken: string | null;
+            removedEmail: string | null;
           };
       const fallbackActiveId = activeAccountIdRef.current ?? userRef.current?.userId ?? null;
       const fallbackToken = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
@@ -292,10 +298,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!expectedUserId && store.accounts.length === 0 && !tokenRef.current && !activeAccountIdRef.current) {
           return { store, result: { type: "skipped" } };
         }
+        const removedEmail =
+          (activeId && store.accounts.find((a) => a.userId === activeId)?.email) ||
+          userRef.current?.email ||
+          null;
         if (store.accounts.length <= 1) {
           return {
             store: clearAllMobileAccounts(),
-            result: { type: "cleared" },
+            result: { type: "cleared", removedEmail },
           };
         }
         const activeToken =
@@ -305,12 +315,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (res.outcome === "auto_switched" || res.outcome === "select_account") {
           return {
             store: res.store,
-            result: { type: "removed", outcome: res, activeId, activeToken },
+            result: { type: "removed", outcome: res, activeId, activeToken, removedEmail },
           };
         }
         return {
           store: clearAllMobileAccounts(),
-          result: { type: "cleared" },
+          result: { type: "cleared", removedEmail },
         };
       });
 
@@ -341,6 +351,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (Platform.OS === "android") {
           await syncAllWidgets(undefined, { isAccountSwitch: true }, outcome.outcome.nextAccount.userId);
         }
+        showToast(formatSessionExpiredMessage(outcome.removedEmail), "error");
         return true;
       }
       if (outcome.type === "removed" && outcome.outcome.outcome === "select_account") {
@@ -355,6 +366,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAccounts(outcome.outcome.remainingAccounts);
         setToken(null);
         setUser(null);
+        showToast(formatSessionExpiredMessage(outcome.removedEmail), "error");
         return true;
       }
       await clearSignedOutDeviceData({ signedOutUserId: fallbackActiveId ?? undefined });
@@ -364,6 +376,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       setUser(null);
       setAccounts([]);
+      showToast(formatSessionExpiredMessage(outcome.removedEmail), "error");
       return true;
     })().finally(() => {
       if (clearLocalSessionInflight.current === run) {
@@ -373,7 +386,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     clearLocalSessionInflight.current = run;
     await run;
-  }, [applyAccessToken]);
+  }, [applyAccessToken, showToast]);
 
   const refreshUser = useCallback(async () => {
     const loaded = await fetchSessionUser();
