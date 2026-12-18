@@ -5,6 +5,7 @@ import { MAX_CATEGORY_LENGTH, MAX_LIST_NAME_LENGTH } from "@synx/shared/write-li
 import { PRESET_CATEGORIES } from "@synx/shared";
 import { WebModal } from "~/components/WebModal";
 import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
+import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
 import type { GuestList } from "../guest-lists";
 
 interface ListDialogsProps {
@@ -114,6 +115,8 @@ export function ListDialogs({
     !!listToEditCategory &&
     resolveCategoryValue(editCategorySelection, editCustomCategoryInput) !==
       (listToEditCategory.category || "");
+
+  useRegisterUnsavedChanges("list-dialogs", renameDirty || createDirty || editDirty);
 
   const requestCloseRename = () => {
     if (renameDirty) {

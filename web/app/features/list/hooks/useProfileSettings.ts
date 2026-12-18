@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FetcherWithComponents } from "react-router";
 import { useStoredValue } from "~/client-storage";
+import {
+  useRegisterUnsavedChanges,
+  useUnsavedChangesWarning,
+} from "~/hooks/useUnsavedChangesGuard";
 import { getLocalTimeZone, isValidTimeZone, listTimeZones } from "@synx/shared";
 
 interface SettingsData {
@@ -191,15 +195,8 @@ export function useProfileSettings({
     }
   };
 
-  useEffect(() => {
-    if (!isProfileOpen || !isSettingsDirty) return;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isProfileOpen, isSettingsDirty]);
+  useUnsavedChangesWarning(isProfileOpen && isSettingsDirty);
+  useRegisterUnsavedChanges("profile-settings", isProfileOpen && isSettingsDirty);
 
   // Reset the form when the saved settings change. Compared by value: the
   // loader returns a new settings object on every revalidation, which used to
