@@ -37,7 +37,11 @@ const getLocalDateString = (dateInput: Date | number = new Date()) => {
   return `${y}-${m}-${day}`;
 };
 
-export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
+export const CalendarScreen: React.FC<{
+  listId: string;
+  unscheduledCount?: number;
+  onOpenUnscheduled?: () => void;
+}> = ({ listId, unscheduledCount, onOpenUnscheduled }) => {
   const { theme, resolvedMode, hapticsEnabled } = useTheme();
   const { user } = useAuth();
   const { data: timeStats } = useTimeStats({
@@ -189,6 +193,36 @@ export const CalendarScreen: React.FC<{ listId: string }> = ({ listId }) => {
               {loggedTodayBadge}
             </Text>
           </View>
+        ) : null}
+        {onOpenUnscheduled ? (
+          <TouchableOpacity
+            testID="calendar-unscheduled-btn"
+            style={[
+              styles.unscheduledPill,
+              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+            ]}
+            onPress={() => {
+              triggerImpactHaptic(hapticsEnabled);
+              onOpenUnscheduled();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              unscheduledCount != null
+                ? `Unscheduled tasks, ${unscheduledCount}`
+                : "Unscheduled tasks"
+            }
+            hitSlop={6}
+          >
+            <Text
+              style={[styles.unscheduledPillText, { color: theme.textPrimary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+            >
+              {unscheduledCount != null
+                ? `Unscheduled (${unscheduledCount})`
+                : "Unscheduled"}
+            </Text>
+          </TouchableOpacity>
         ) : null}
       </View>
 
@@ -478,6 +512,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   loggedTodayBadgeText: {
+    fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  unscheduledPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    minHeight: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unscheduledPillText: {
     fontSize: typography.xs,
     fontWeight: "700",
   },

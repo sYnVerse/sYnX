@@ -108,6 +108,7 @@ interface ListsScreenProps {
   activeTimeInsights?: boolean;
   onSelectTimeInsights?: (active: boolean) => void;
   isTwoPane?: boolean;
+  hasActiveTimer?: boolean;
   /** Set when the Pinned List widget's switch button opened the app to choose its list. */
   pickPinnedListRequestId?: number | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
@@ -123,6 +124,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   activeTimeInsights: controlledTimeInsights,
   onSelectTimeInsights,
   isTwoPane = false,
+  hasActiveTimer: propHasActiveTimer,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
 }) => {
@@ -188,12 +190,15 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       setLocalTimeInsights(active);
     }
   };
-  const activeSmartView = isTwoPane ? (controlledSmartView ?? null) : localSmartView;
+  const isControlledSmartView = onSelectSmartView !== undefined;
+  const activeSmartView = isControlledSmartView
+    ? (controlledSmartView ?? null)
+    : localSmartView;
   const setSmartView = (kind: SmartViewKind | null) => {
     if (kind !== null) {
       setTimeInsights(false);
     }
-    if (isTwoPane && onSelectSmartView) {
+    if (onSelectSmartView) {
       onSelectSmartView(kind);
     } else {
       setLocalSmartView(kind);
@@ -308,12 +313,35 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     timeZone: smartViewTimeZone,
     counts: smartViewCounts,
     groups: smartViewGroups,
+    subtasksByParentId,
     toggleComplete: toggleSmartComplete,
     toggleTimer: toggleSmartTimer,
     saveEditedTask: saveSmartEditedTask,
     rescheduleOverdue: rescheduleSmartOverdue,
     isReschedulingOverdue,
+    quickScheduleTask,
+    quickSchedulingIds,
   } = useSmartViews({ fallbackLists: lists });
+
+  const hasActiveTimer = useMemo(
+    () =>
+      propHasActiveTimer ??
+      smartViewSourceTodos.some((t) => t.startedAt != null && !t.completed),
+    [propHasActiveTimer, smartViewSourceTodos]
+  );
+
+  const availableSmartViewLists = useMemo(
+    () =>
+      (lists ?? [])
+        .filter(
+          (l) =>
+            !l.archivedAt &&
+            !l.isArchived &&
+            (l.ownerId === user?.userId || l.shareMode === "public_edit")
+        )
+        .map((l) => ({ id: l.id, name: l.name })),
+    [lists, user?.userId]
+  );
 
   const searchableTodos: GlobalSearchTodo[] = useMemo(
     () =>
@@ -690,6 +718,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           <SmartViewPane
             kind={activeSmartView}
             tasks={smartViewGroups[activeSmartView]}
+            subtasksByParentId={subtasksByParentId}
             isLoading={allTodosLoading}
             nowMs={smartViewNowMs}
             timeZone={smartViewTimeZone}
@@ -703,6 +732,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             onToggleTimer={(task) => void toggleSmartTimer(task)}
             onRescheduleOverdue={(target) => void rescheduleSmartOverdue(target)}
             isReschedulingOverdue={isReschedulingOverdue}
+            onQuickSchedule={(task, target) => void quickScheduleTask(task, target)}
+            quickSchedulingIds={quickSchedulingIds}
+            availableLists={availableSmartViewLists}
+            hasActiveTimer={hasActiveTimer}
           />
           <TaskModal
             visible={!!editingSmartTask}
@@ -710,14 +743,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             isSubtask={Boolean(editingSmartTask?.parentId)}
             taskId={editingSmartTask?.id}
             currentListId={editingSmartTask?.listId}
-            availableLists={(lists ?? [])
-              .filter(
-                (l) =>
-                  !l.archivedAt &&
-                  !l.isArchived &&
-                  (l.ownerId === user?.userId || l.shareMode === "public_edit")
-              )
-              .map((l) => ({ id: l.id, name: l.name }))}
+            availableLists={availableSmartViewLists}
             initialText={editingSmartTask?.text}
             initialPriority={(editingSmartTask?.priority as PriorityLevel) ?? "none"}
             initialRecurrence={(editingSmartTask?.recurrence as RecurrencePattern) ?? "none"}
@@ -761,117 +787,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           </TouchableOpacity>
         ) : null}
       </View>
-
-      {searchQuery.trim().length === 0 ? (
-        <View style={styles.smartViewsStrip} testID="lists-smart-views-strip">
-          {(
-            [
-              { kind: "today", label: "Today" },
-              { kind: "overdue", label: "Overdue" },
-              { kind: "upcoming", label: "Upcoming" },
-            ] as const
-          ).map(({ kind, label }) => {
-            const count = smartViewCounts[kind];
-            const selected = activeSmartView === kind;
-            const isOverdueAlert = kind === "overdue" && count > 0;
-            return (
-              <TouchableOpacity
-                key={kind}
-                testID={`smart-view-pill-${kind}`}
-                style={[
-                  styles.smartViewPill,
-                  {
-                    backgroundColor: selected
-                      ? theme.accent
-                      : isOverdueAlert
-                        ? theme.danger + "1A"
-                        : theme.cardBg,
-                    borderColor: selected
-                      ? theme.accent
-                      : isOverdueAlert
-                        ? theme.danger
-                        : theme.cardBorder,
-                  },
-                ]}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  setSmartView(selected ? null : kind);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${label} smart view, ${count} tasks`}
-              >
-                <Text
-                  style={[
-                    styles.smartViewPillLabel,
-                    {
-                      color: selected
-                        ? "#FFFFFF"
-                        : isOverdueAlert
-                          ? theme.danger
-                          : theme.textPrimary,
-                    },
-                  ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.25}
-                >
-                  {label}
-                </Text>
-                <Text
-                  style={[
-                    styles.smartViewPillCount,
-                    {
-                      color: selected
-                        ? "#FFFFFF"
-                        : isOverdueAlert
-                          ? theme.danger
-                          : theme.textMuted,
-                    },
-                  ]}
-                >
-                  {count}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-          <TouchableOpacity
-            testID="smart-view-pill-insights"
-            style={[
-              styles.smartViewPill,
-              {
-                justifyContent: "flex-start",
-                backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
-                borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
-              },
-            ]}
-            onPress={() => {
-              triggerImpactHaptic();
-              if (!activeTimeInsights) {
-                setSmartView(null);
-              }
-              setTimeInsights(!activeTimeInsights);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Time Insights"
-            accessibilityState={{ selected: activeTimeInsights }}
-          >
-            <BarChart3
-              size={14}
-              color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
-            />
-            <Text
-              style={[
-                styles.smartViewPillLabel,
-                { color: activeTimeInsights ? "#FFFFFF" : theme.textPrimary },
-              ]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.25}
-            >
-              Insights
-            </Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
 
       {pickingPinnedList ? (
         <View
@@ -980,6 +895,117 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           keyExtractor={(item) => item.id}
           contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
           stickySectionHeadersEnabled={false}
+          ListHeaderComponent={
+            <View style={styles.smartViewsStrip} testID="lists-smart-views-strip">
+              <TouchableOpacity
+                testID="smart-view-pill-insights"
+                style={[
+                  styles.smartViewPill,
+                  styles.smartViewPillFullWidth,
+                  {
+                    backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
+                    borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
+                  },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  if (!activeTimeInsights) {
+                    setSmartView(null);
+                  }
+                  setTimeInsights(!activeTimeInsights);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Time Insights"
+                accessibilityState={{ selected: activeTimeInsights }}
+              >
+                <BarChart3
+                  size={14}
+                  color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.smartViewPillLabel,
+                    { color: activeTimeInsights ? "#FFFFFF" : theme.textPrimary },
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
+                >
+                  Insights
+                </Text>
+              </TouchableOpacity>
+              {(
+                [
+                  { kind: "today", label: "Today" },
+                  { kind: "overdue", label: "Overdue" },
+                  { kind: "upcoming", label: "Upcoming" },
+                  { kind: "unscheduled", label: "Unscheduled" },
+                ] as const
+              ).map(({ kind, label }) => {
+                const count = smartViewCounts[kind];
+                const selected = activeSmartView === kind;
+                const isOverdueAlert = kind === "overdue" && count > 0;
+                return (
+                  <TouchableOpacity
+                    key={kind}
+                    testID={`smart-view-pill-${kind}`}
+                    style={[
+                      styles.smartViewPill,
+                      {
+                        backgroundColor: selected
+                          ? theme.accent
+                          : isOverdueAlert
+                            ? theme.danger + "1A"
+                            : theme.cardBg,
+                        borderColor: selected
+                          ? theme.accent
+                          : isOverdueAlert
+                            ? theme.danger
+                            : theme.cardBorder,
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerImpactHaptic();
+                      setSmartView(selected ? null : kind);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`${label} smart view, ${count} tasks`}
+                  >
+                    <Text
+                      style={[
+                        styles.smartViewPillLabel,
+                        {
+                          color: selected
+                            ? "#FFFFFF"
+                            : isOverdueAlert
+                              ? theme.danger
+                              : theme.textPrimary,
+                        },
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.25}
+                    >
+                      {label}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.smartViewPillCount,
+                        {
+                          color: selected
+                            ? "#FFFFFF"
+                            : isOverdueAlert
+                              ? theme.danger
+                              : theme.textMuted,
+                        },
+                      ]}
+                    >
+                      {count}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          }
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -1885,6 +1911,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  smartViewPillFullWidth: {
+    flexBasis: "100%",
+    justifyContent: "center",
   },
   smartViewPillLabel: {
     flexShrink: 1,

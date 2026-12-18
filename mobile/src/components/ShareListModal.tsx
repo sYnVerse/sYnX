@@ -101,7 +101,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       copiedTimerRef.current = setTimeout(() => {
         setCopied(false);
         copiedTimerRef.current = null;
-      }, 2000);
+      }, 4000);
     }
     return ok;
   };

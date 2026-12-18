@@ -65,10 +65,10 @@ appId: io.christran.synx
     timeout: 10000
 - tapOn: "Copy anyway"
 - extendedWaitUntil:
-    notVisible: "List is private"
+    visible: "Copied!"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Copied!"
+    notVisible: "List is private"
     timeout: 10000
 - tapOn: "Close"
 
@@ -118,11 +118,13 @@ appId: io.christran.synx
 - scrollUntilVisible:
     element: "Archived \\(1\\).*"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn: "Archived \\(1\\).*"
 - scrollUntilVisible:
     element: "Actions for Maestro Smoke List v2"
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn: "Actions for Maestro Smoke List v2"
 - extendedWaitUntil:
@@ -133,3 +135,38 @@ appId: io.christran.synx
     notVisible: "Archived \\(1\\).*"
     timeout: 15000
 - assertVisible: "Actions for Maestro Smoke List v2"
+
+# Verify Unscheduled Smart View pill on Lists and Calendar shortcut (#446).
+- scrollUntilVisible:
+    element:
+      id: "smart-view-pill-unscheduled"
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: "smart-view-pill-unscheduled"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pane-unscheduled"
+    timeout: 10000
+- tapOn:
+    id: "smart-view-back-btn"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pill-unscheduled"
+    timeout: 10000
+- tapOn: "Calendar"
+- extendedWaitUntil:
+    visible:
+      id: "calendar-unscheduled-btn"
+    timeout: 10000
+- tapOn:
+    id: "calendar-unscheduled-btn"
+- extendedWaitUntil:
+    visible:
+      id: "smart-view-pane-unscheduled"
+    timeout: 10000
+- tapOn:
+    id: "smart-view-back-btn"
+- extendedWaitUntil:
+    visible: "Actions for Maestro Smoke List v2"
+    timeout: 10000
