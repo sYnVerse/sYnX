@@ -65,10 +65,10 @@ appId: io.christran.synx
     timeout: 10000
 - tapOn: "Copy anyway"
 - extendedWaitUntil:
-    notVisible: "List is private"
+    visible: "Copied!"
     timeout: 10000
 - extendedWaitUntil:
-    visible: "Copied!"
+    notVisible: "List is private"
     timeout: 10000
 - tapOn: "Close"
 
