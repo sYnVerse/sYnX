@@ -106,9 +106,10 @@ test.describe("Signed-in Auth & Profile Suite", () => {
     const user = createTestUser("profiler");
     await signInAs(page, user);
 
-    // Open Profile Modal
+    // Open Profile Modal and wait for initial timezone auto-init to settle
     await page.getByTitle("Profile, Statistics & Themes").click();
     await expect(page.getByText("Usage Metrics")).toBeVisible();
+    await expect(page.getByLabel("Home time zone")).not.toHaveValue("");
 
     // Change display name
     const newName = `Renamed ${user.displayName}`;
@@ -137,8 +138,9 @@ test.describe("Signed-in Auth & Profile Suite", () => {
     await expect(discordInput).toBeVisible();
     await discordInput.fill("https://discord.com/api/webhooks/123/abc");
 
-    // Save preferences
+    // Save preferences and wait for revalidation before closing/reloading
     await page.getByRole("button", { name: "Save Preferences" }).click();
+    await expect(page.locator("aside").getByText(newName)).toBeVisible();
 
     // Close modal
     await page.locator("div.fixed.inset-0 button").filter({ has: page.locator("svg path[d*='M6 18']") }).first().click();

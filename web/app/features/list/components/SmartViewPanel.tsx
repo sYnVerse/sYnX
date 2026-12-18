@@ -1,10 +1,13 @@
 import { useState } from "react";
 import {
+  UNSAVED_EDIT_BADGE_LABEL,
   formatLoggedTodayBadge,
   getSmartViewBounds,
+  hasNonExpiredRecoveredDraftForTodo,
   isReminderTimePassedToday,
   type OverdueRescheduleTarget,
   type QuickScheduleTarget,
+  type RecoveredTaskDraft,
   type SmartViewKind,
   type SmartViewTask,
 } from "@synx/shared";
@@ -39,6 +42,7 @@ export interface SmartViewPanelProps {
   onSelectAll?: () => void;
   onDeselectAll?: () => void;
   onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
+  recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   festiveSparklesEnabled?: boolean;
 }
 
@@ -121,6 +125,7 @@ export function SmartViewPanel({
   onSelectAll,
   onDeselectAll,
   onToggleSelect,
+  recoveredDrafts,
   festiveSparklesEnabled = false,
 }: SmartViewPanelProps) {
   const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(() => new Set());
@@ -377,6 +382,16 @@ export function SmartViewPanel({
                             {prio.label}
                           </span>
                         )}
+                        {recoveredDrafts &&
+                          hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, task.id) && (
+                            <span
+                              data-testid={`smart-view-unsaved-badge-${task.id}`}
+                              title={UNSAVED_EDIT_BADGE_LABEL}
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35 shrink-0"
+                            >
+                              {UNSAVED_EDIT_BADGE_LABEL}
+                            </span>
+                          )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-1">
                         <button
@@ -584,6 +599,16 @@ export function SmartViewPanel({
                             >
                               {sub.text}
                             </button>
+                            {recoveredDrafts &&
+                              hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, sub.id) && (
+                                <span
+                                  data-testid={`smart-view-unsaved-badge-${sub.id}`}
+                                  title={UNSAVED_EDIT_BADGE_LABEL}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35 shrink-0"
+                                >
+                                  {UNSAVED_EDIT_BADGE_LABEL}
+                                </span>
+                              )}
                           </div>
                         </li>
                       );

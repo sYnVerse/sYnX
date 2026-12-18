@@ -6,6 +6,7 @@ import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import { requestNotificationPermission } from "../format";
 import type { GuestList } from "../guest-lists";
 import { computeWebQuickAddState } from "../quick-add-form";
+import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
 
 interface CreateTaskFormProps {
   canEdit: boolean;
@@ -69,6 +70,15 @@ export function CreateTaskForm({
   const [manualPrioritySet, setManualPrioritySet] = useState(false);
   const [manualDurationSet, setManualDurationSet] = useState(false);
   const [now, setNow] = useState(0);
+
+  const isFormDirty =
+    canEdit &&
+    (rawText.trim().length > 0 ||
+      manualPrioritySet ||
+      manualDurationSet ||
+      dismissedTokens.length > 0 ||
+      reminderMode !== "none");
+  useRegisterUnsavedChanges("create-task-form", isFormDirty);
 
   const [prevIsCreating, setPrevIsCreating] = useState(isCreating);
   if (prevIsCreating !== isCreating) {

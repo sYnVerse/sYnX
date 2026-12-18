@@ -73,7 +73,15 @@ import { useRealtimeSync } from "./hooks/useRealtimeSync";
 
 import { CalendarView } from "~/components/calendar-view";
 import { EditTaskModal } from "~/components/calendar/EditTaskModal";
+import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
 import { WebModal } from "~/components/WebModal";
+import {
+  UnsavedChangesProvider,
+  useHasUnsavedChanges,
+  useIsCurrentlyDirty,
+  useUnsavedChangesBlocker,
+  useUnsavedChangesWarning,
+} from "~/hooks/useUnsavedChangesGuard";
 import {
   CompletedSectionToggle,
   Confetti,
@@ -134,11 +142,39 @@ import {
   withDismissedImportSignature,
 } from "./guest-import-dismissal";
 
+function TodoPageNavigationGuard() {
+  const hasUnsavedChanges = useHasUnsavedChanges();
+  const isCurrentlyDirty = useIsCurrentlyDirty();
+  useUnsavedChangesWarning(hasUnsavedChanges);
+  const { isBlocked, proceed, reset } = useUnsavedChangesBlocker(isCurrentlyDirty);
+  return (
+    <UnsavedChangesModal
+      open={isBlocked}
+      title="Unsaved changes"
+      message="You have unsaved changes. Leave this page and discard them?"
+      onCancel={reset}
+      onDiscard={proceed}
+    />
+  );
+}
+
 export default function TodoPage({
   isIndexRedirecting = false,
 }: {
   isIndexRedirecting?: boolean;
 } = {}) {
+  return (
+    <UnsavedChangesProvider>
+      <TodoPageContent isIndexRedirecting={isIndexRedirecting} />
+    </UnsavedChangesProvider>
+  );
+}
+
+function TodoPageContent({
+  isIndexRedirecting = false,
+}: {
+  isIndexRedirecting?: boolean;
+}) {
   const {
     userId,
     email,
@@ -1475,6 +1511,7 @@ export default function TodoPage({
     recoveredDrafts,
     draftCountsByList,
     submitBatchSave,
+    upsertActiveDraft,
     clearRecoveredDraft,
     notifyReopenedEditorClosed,
     reportInlineRenameFailure,
@@ -2622,6 +2659,7 @@ export default function TodoPage({
               onSelectAll={selectAll}
               onDeselectAll={deselectAll}
               onToggleSelect={toggleSelect}
+              recoveredDrafts={recoveredDrafts}
               festiveSparklesEnabled={festiveAnimationsActive}
             />
           ) : (
@@ -2747,6 +2785,7 @@ export default function TodoPage({
                 onBatchSave={submitBatchSave}
                 recoveredDraft={recoveredDraft}
                 recoveredDrafts={recoveredDrafts}
+                onAutoSaveDraft={upsertActiveDraft}
                 onDiscardDraft={clearRecoveredDraft}
                 availableLists={editableLists}
                 allListsUnscheduledCount={smartViewCounts.unscheduled}
@@ -2779,6 +2818,7 @@ export default function TodoPage({
                       canEdit={canEdit}
                       hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
                       recoveredDrafts={recoveredDrafts}
+                      onAutoSaveInlineDraft={upsertActiveDraft}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onOpenSubtasksError={promptForOpenSubtasks}
@@ -2832,6 +2872,7 @@ export default function TodoPage({
                       canEdit={canEdit}
                       hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
                       recoveredDrafts={recoveredDrafts}
+                      onAutoSaveInlineDraft={upsertActiveDraft}
                       onNotify={showToast}
                       onBeforeSetCompleted={maybePromptForCompletion}
                       onOpenSubtasksError={promptForOpenSubtasks}
@@ -3266,6 +3307,7 @@ export default function TodoPage({
               }}
               onBatchSave={submitBatchSave}
               recoveredDraft={detailsDraft}
+              onAutoSaveDraft={upsertActiveDraft}
               onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
               availableLists={editableLists}
               onClose={() => {
@@ -3299,6 +3341,9 @@ export default function TodoPage({
             onTimerTick={setTimerNow}
             onNotify={showToast}
             availableLists={editableLists}
+            recoveredDraft={recoveredDrafts[editingSmartViewTodo.id] ?? null}
+            onAutoSaveDraft={upsertActiveDraft}
+            onDiscardDraft={() => clearRecoveredDraft(editingSmartViewTodo.id)}
             onBatchSave={(input) => void handleSmartViewBatchSave(input)}
             onClose={() => setEditingSmartViewTodo(null)}
           />
@@ -3359,6 +3404,7 @@ export default function TodoPage({
 
         {/* Toast Notification */}
         <Toast message={toast.message} visible={toast.visible} actions={toast.actions} />
+        <TodoPageNavigationGuard />
       </div>
     </GuestContext.Provider>
   );

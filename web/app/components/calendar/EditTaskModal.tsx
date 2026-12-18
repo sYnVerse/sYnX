@@ -32,6 +32,8 @@ import {
   formatTaskCompletionStatsLine,
   getEstimateCalibrationSuggestion,
   getFieldDisplayLabel,
+  getRecoveredDraftScope,
+  getRecoveredDraftStorageKey,
   isCustomRecurrence,
   normalizeCustomRecurrence,
   resolveModalSaveBaseValues,
@@ -47,6 +49,8 @@ import {
 } from "@synx/shared";
 import { WebModal } from "~/components/WebModal";
 import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
+import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
+import { useTaskDraftAutoSave } from "~/features/list/draft-recovery-storage";
 
 export interface EditTaskModalProps {
   todo: Todo;
@@ -62,6 +66,7 @@ export interface EditTaskModalProps {
   onOpenTodo?: (todoId: string) => void;
   onBatchSave?: (input: EditTaskBatchSaveInput) => void;
   recoveredDraft?: RecoveredTaskDraft | null;
+  onAutoSaveDraft?: (draft: RecoveredTaskDraft) => void;
   onDiscardDraft?: () => void;
   availableLists?: Array<{ id: string; name: string }>;
 }
@@ -177,6 +182,7 @@ export function EditTaskModal({
   onOpenTodo,
   onBatchSave,
   recoveredDraft,
+  onAutoSaveDraft,
   onDiscardDraft,
   availableLists,
 }: EditTaskModalProps) {
@@ -409,6 +415,88 @@ export function EditTaskModal({
     (!isSubtask &&
       dateTime !== getDatetimeInputValue(openSaveBaseValues.reminderAt ?? undefined)) ||
     (!isSubtask && recurrence !== openSaveBaseValues.recurrence);
+
+  useRegisterUnsavedChanges(`edit-task-modal:${todo.id}`, isDirty || hasConflictUI);
+
+  const buildActiveDraft = (): RecoveredTaskDraft | null => {
+    const allowedFields: EditableTodoField[] = [];
+    if (canEditText) allowedFields.push("text");
+    allowedFields.push("priority", "durationMinutes");
+    if (!isSubtask && canSetReminders) {
+      allowedFields.push("reminderAt", "recurrence");
+    }
+
+    const currentValues: TaskDraftValues = {
+      text: text.trim(),
+      priority,
+      durationMinutes,
+      reminderAt: resolvedReminderAt,
+      recurrence,
+    };
+
+    const { dirtyFields, baseFields } = computeDirtyTodoFields(
+      currentValues,
+      openSaveBaseValues,
+      allowedFields
+    );
+    if (dirtyFields.length === 0) return null;
+
+    const draftValues: TaskDraftValues = {};
+    for (const field of dirtyFields) {
+      if (field === "text") draftValues.text = text;
+      else if (field === "priority") draftValues.priority = priority;
+      else if (field === "durationMinutes") draftValues.durationMinutes = durationMinutes;
+      else if (field === "reminderAt") {
+        draftValues.reminderAt = resolvedReminderAt;
+        if (showAnchorScope) {
+          draftValues.updateRecurrenceAnchor = updateRecurrenceAnchor;
+        }
+      } else if (field === "recurrence") {
+        draftValues.recurrence = recurrence;
+      }
+    }
+
+    return {
+      version: 1,
+      kind: isSubtask ? "subtaskModal" : "modal",
+      todoId: todo.id,
+      listId: todo.listId,
+      userId: isLoggedIn ? currentUserId : undefined,
+      isGuest: !isLoggedIn,
+      isSubtask,
+      dirtyFields,
+      draftValues,
+      baseFields,
+      isConflict: Boolean(activeDraft?.isConflict),
+      conflictingFields: activeDraft?.isConflict ? activeDraft.conflictingFields : [],
+      serverTodo: activeDraft?.isConflict ? activeDraft.serverTodo : undefined,
+      savedAt: Date.now(),
+    };
+  };
+
+  const hasRestoredDraftOnOpen = openDraftSavedAt != null;
+  const draftChangeKey = JSON.stringify([
+    text,
+    priority,
+    durationMinutes,
+    dateTime,
+    recurrence,
+    updateRecurrenceAnchor,
+  ]);
+
+  const { markSavedOrDiscarded } = useTaskDraftAutoSave({
+    enabled: canEdit && !listChanged,
+    isDirty,
+    todoId: todo.id,
+    changeKey: draftChangeKey,
+    buildDraft: buildActiveDraft,
+    onSaveDraft: onAutoSaveDraft,
+    onClearDraft: onDiscardDraft ? () => onDiscardDraft() : undefined,
+    fallbackStorageKey: getRecoveredDraftStorageKey(
+      getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId })
+    ),
+    preserveExistingDraft: hasRestoredDraftOnOpen || Boolean(activeDraft?.isConflict),
+  });
   const allConflictsResolved =
     !hasConflictUI || areAllConflictsResolved(conflictFields, conflictChoices);
   const saveDisabled = !text.trim() || customRecurrenceInvalid || !allConflictsResolved;
@@ -443,6 +531,7 @@ export function EditTaskModal({
 
   const handleDiscard = () => {
     setShowDiscardPrompt(false);
+    markSavedOrDiscarded();
     if (activeDraft) {
       onDiscardDraft?.();
     }
@@ -453,6 +542,25 @@ export function EditTaskModal({
       return;
     }
     onClose();
+  };
+
+  const handleDiscardRecoveredDraftBanner = () => {
+    markSavedOrDiscarded();
+    onDiscardDraft?.();
+    setOpenSaveBaseValues(openBaseValues);
+    setOpenDraftSavedAt(undefined);
+    setOpenDraftReminder(null);
+    setText(openBaseValues.text);
+    setPriority(openBaseValues.priority);
+    setDurationMinutes(openBaseValues.durationMinutes);
+    setDateTime(openBaseValues.reminderInputVal);
+    setRecurrence(openBaseValues.recurrence);
+    const parts = extractCustomRecurrenceParts(openBaseValues.recurrence);
+    setShowCustomRecurrence(isCustomRecurrence(openBaseValues.recurrence));
+    setCustomRecurrenceInterval(String(parts.interval));
+    setCustomRecurrenceUnit(parts.unit);
+    setTargetListId(todo.listId);
+    setConflictChoices({});
   };
 
   const formatConflictFieldValue = (
@@ -599,6 +707,7 @@ export function EditTaskModal({
       allowedFields
     );
 
+    markSavedOrDiscarded();
     if (onBatchSave) {
       onBatchSave({
         todo,
@@ -688,6 +797,24 @@ export function EditTaskModal({
               className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3.5 py-2.5 text-[11px] text-amber-200"
             >
               Changed on another device. Pick Keep mine or Use latest for each highlighted field before saving.
+            </div>
+          )}
+
+          {hasRestoredDraftOnOpen && Boolean(activeDraft) && !hasConflictUI && (
+            <div
+              role="status"
+              data-testid="edit-modal-restored-draft-banner"
+              className="flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 border border-amber-400/30 px-3.5 py-2 text-[11px] text-amber-200"
+            >
+              <span>Restored unsaved draft</span>
+              <button
+                type="button"
+                data-testid="edit-modal-discard-draft-btn"
+                onClick={handleDiscardRecoveredDraftBanner}
+                className="px-2 py-0.5 rounded-md font-semibold text-amber-100 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 transition-colors cursor-pointer shrink-0"
+              >
+                Discard
+              </button>
             </div>
           )}
 

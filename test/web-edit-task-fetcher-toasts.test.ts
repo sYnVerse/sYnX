@@ -65,6 +65,10 @@ const harness = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    createContext: <T>(defaultValue: T) => ({
+      _currentValue: defaultValue,
+      Provider: ({ children }: { children?: unknown }) => children,
+    }),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
   };
   react.default = react;

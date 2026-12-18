@@ -50,6 +50,10 @@ const mocks = vi.hoisted(() => {
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
     useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    createContext: <T>(defaultValue: T) => ({
+      _currentValue: defaultValue,
+      Provider: ({ children }: { children?: unknown }) => children,
+    }),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
     Suspense: ({ children }: { children?: unknown }) => children,
   };

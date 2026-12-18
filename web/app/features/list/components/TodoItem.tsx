@@ -11,6 +11,8 @@ import {
   formatElapsedTimerLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
+  getRecoveredDraftScope,
+  getRecoveredDraftStorageKey,
   getSmartViewBounds,
   hasNonExpiredRecoveredDraftForTodo,
   isReminderTimePassedToday,
@@ -22,6 +24,8 @@ import {
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { useOptimisticField } from "../hooks/useOptimisticField";
 import type { BatchSaveResponse } from "../hooks/useEditTaskBatchSave";
+import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
+import { useTaskDraftAutoSave } from "../draft-recovery-storage";
 import { priorityConfig } from "../format";
 import { getTaskDeleteLabel, getTaskRowBadges } from "../task-row-badges";
 import { FloatingPopover } from "./FloatingPopover";
@@ -101,6 +105,7 @@ export interface TodoItemProps {
   onReorderSubtasks?: (parentId: string, orderedIds: string[]) => void;
   hasUnsavedDraft?: boolean;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  onAutoSaveInlineDraft?: (draft: RecoveredTaskDraft) => void;
   isSelectionMode?: boolean;
   isSelected?: boolean;
   selectedIds?: Set<string>;
@@ -138,6 +143,7 @@ export function TodoItem({
   onReorderSubtasks,
   hasUnsavedDraft = false,
   recoveredDrafts,
+  onAutoSaveInlineDraft,
   isSelectionMode = false,
   isSelected = false,
   selectedIds,
@@ -217,6 +223,49 @@ export function TodoItem({
   const lastSubmittedEditRef = useRef<{ draftText: string; baseText: string } | null>(null);
   const [flashComplete, setFlashComplete] = useState(false);
   const lastRescheduleToastKey = useRef<string | null>(null);
+
+  const isInlineEditDirty =
+    isEditing && canEditText && editText.trim() !== todo.text.trim();
+  useRegisterUnsavedChanges(`inline-edit:${todo.id}`, isInlineEditDirty);
+
+  const existingInlineDraft = recoveredDrafts?.[todo.id];
+  const { markSavedOrDiscarded: markInlineSavedOrDiscarded } =
+    useTaskDraftAutoSave({
+      enabled: isEditing && canEditText,
+      isDirty: isInlineEditDirty,
+      todoId: todo.id,
+      changeKey: editText,
+      buildDraft: () => {
+        const trimmed = editText.trim();
+        if (!trimmed || trimmed === todo.text.trim()) return null;
+        return {
+          version: 1,
+          kind: "inlineText",
+          todoId: todo.id,
+          listId: todo.listId,
+          userId: isLoggedIn ? currentUserId : undefined,
+          isGuest: !isLoggedIn,
+          isSubtask,
+          dirtyFields: ["text"],
+          draftValues: { text: editText },
+          baseFields: { text: todo.text },
+          isConflict: Boolean(existingInlineDraft?.isConflict),
+          conflictingFields: existingInlineDraft?.isConflict
+            ? existingInlineDraft.conflictingFields
+            : [],
+          serverTodo: existingInlineDraft?.isConflict
+            ? existingInlineDraft.serverTodo
+            : undefined,
+          savedAt: Date.now(),
+        };
+      },
+      onSaveDraft: onAutoSaveInlineDraft,
+      onClearDraft: onInlineRenameCancel,
+      fallbackStorageKey: getRecoveredDraftStorageKey(
+        getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId })
+      ),
+      preserveExistingDraft: Boolean(existingInlineDraft?.isConflict),
+    });
 
   const handleToggleSuccess = useCallback(
     (data: {
@@ -419,6 +468,7 @@ export function TodoItem({
   const handleEditAction = () => {
     const trimmed = editText.trim();
     if (!trimmed || !canEditText) return;
+    markInlineSavedOrDiscarded();
     if (trimmed === todo.text) {
       setIsEditing(false);
       onInlineRenameSuccess?.(todo.id);
@@ -449,6 +499,7 @@ export function TodoItem({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
+      markInlineSavedOrDiscarded();
       setEditText(optimisticText);
       setIsEditing(false);
       onInlineRenameCancel?.(todo.id);
@@ -1019,6 +1070,7 @@ export function TodoItem({
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 reopenInlineDraft={reopenInlineDraft}
+                onAutoSaveInlineDraft={onAutoSaveInlineDraft}
                 onInlineRenameFailure={onInlineRenameFailure}
                 onInlineRenameSuccess={onInlineRenameSuccess}
                 onInlineRenameCancel={onInlineRenameCancel}
@@ -1079,6 +1131,7 @@ export function TodoItem({
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 reopenInlineDraft={reopenInlineDraft}
+                onAutoSaveInlineDraft={onAutoSaveInlineDraft}
                 onInlineRenameFailure={onInlineRenameFailure}
                 onInlineRenameSuccess={onInlineRenameSuccess}
                 onInlineRenameCancel={onInlineRenameCancel}

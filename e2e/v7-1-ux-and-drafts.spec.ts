@@ -204,4 +204,45 @@ test.describe("v7.1.0 / v7.1.1 UX improvements and sign-out draft warning (#391)
     await ownerContext.close();
     await collabContext.close();
   });
+
+  test("auto-saves clean edits without mid-typing banner and restores draft after reload", async ({
+    page,
+  }) => {
+    await suppressWhatsNew(page);
+    await signInAs(page, createTestUser("v71_autosave"));
+
+    await addTask(page, "Auto-save guard task");
+    await page
+      .locator("li", { hasText: "Auto-save guard task" })
+      .locator('[data-testid="task-title"]')
+      .click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.locator("#edit-task-text").fill("Auto-save guard task edited");
+
+    // Wait past the 400ms auto-save debounce; no false "Restored unsaved draft" banner appears mid-typing
+    await page.waitForTimeout(550);
+    await expect(dialog.getByTestId("edit-modal-restored-draft-banner")).not.toBeVisible();
+
+    // Reloading preserves the auto-saved draft and shows the "Unsaved edit" badge
+    await page.reload();
+    await waitForHydration(page);
+    const draftBadge = page.locator('[data-testid^="unsaved-draft-badge-"]').first();
+    await expect(draftBadge).toBeVisible();
+
+    // Opening via the badge restores the edited text and shows the restored-draft banner
+    await draftBadge.click();
+    const restoredDialog = page.getByRole("dialog");
+    await expect(restoredDialog).toBeVisible();
+    await expect(restoredDialog.getByTestId("edit-modal-restored-draft-banner")).toBeVisible();
+    await expect(restoredDialog.locator("#edit-task-text")).toHaveValue(
+      "Auto-save guard task edited"
+    );
+
+    // Discarding the restored draft clears the banner and reverts to server text
+    await restoredDialog.getByTestId("edit-modal-discard-draft-btn").click();
+    await expect(restoredDialog.getByTestId("edit-modal-restored-draft-banner")).not.toBeVisible();
+    await expect(restoredDialog.locator("#edit-task-text")).toHaveValue("Auto-save guard task");
+  });
 });

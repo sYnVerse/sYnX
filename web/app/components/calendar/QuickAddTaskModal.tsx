@@ -11,6 +11,7 @@ import {
 } from "~/features/list/quick-add-form";
 import { WebModal } from "~/components/WebModal";
 import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
+import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
 
 export interface QuickAddTaskModalProps {
   date: Date;
@@ -59,6 +60,7 @@ export function QuickAddTaskModal({
 
   const isDirty =
     text.trim().length > 0 || manualPriority != null || dismissedTokens.length > 0;
+  useRegisterUnsavedChanges("quick-add-task-modal", isDirty);
 
   const requestClose = () => {
     if (isDirty) {
