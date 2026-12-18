@@ -124,6 +124,7 @@ const MainAppContent: React.FC = () => {
   const otaToastShownRef = useRef(false);
   const appStateRef = useRef(AppState.currentState);
   const activeListIdRef = useRef<string | null>(null);
+  const accountSwitchEpochRef = useRef(0);
   useEffect(() => {
     activeListIdRef.current = activeListId;
   }, [activeListId]);
@@ -613,7 +614,9 @@ const MainAppContent: React.FC = () => {
     [queryClient, setPendingDeepLinkListId, showToast]
   );
 
-  const resolveActiveList = useCallback(async () => {
+  const resolveActiveList = useCallback(async (options?: { bypassCache?: boolean }) => {
+    const resolveEpoch = accountSwitchEpochRef.current;
+    const bypassCache = Boolean(options?.bypassCache);
     // Prefer a pending deep-linked list over inventing/picking an owned list.
     if (pendingDeepLinkListIdRef.current) {
       const deepLinkedId = pendingDeepLinkListIdRef.current;
@@ -633,6 +636,7 @@ const MainAppContent: React.FC = () => {
     const refreshListMetaInBackground = (listIdToVerify: string) => {
       callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listIdToVerify))
         .then(async (res) => {
+          if (accountSwitchEpochRef.current !== resolveEpoch) return;
           const refreshedList = res.data?.list as TodoList | undefined;
           if (refreshedList) {
             queryClient.setQueryData(["list_meta", listIdToVerify], refreshedList);
@@ -642,6 +646,7 @@ const MainAppContent: React.FC = () => {
           }
         })
         .catch(async (e: any) => {
+          if (accountSwitchEpochRef.current !== resolveEpoch) return;
           if (e?.response?.status === 403 || e?.response?.status === 404) {
             await recoverFromRemovedList(listIdToVerify);
           }
@@ -649,85 +654,97 @@ const MainAppContent: React.FC = () => {
     };
 
     try {
-      const lastId = await getLastActiveListId();
-      if (lastId) {
-        const cachedMeta = queryClient.getQueryData<TodoList>(["list_meta", lastId]);
-        const cachedIsArchived = Boolean(cachedMeta?.isArchived);
-        const hasCachedListData =
-          !cachedIsArchived &&
-          Boolean(
-            cachedMeta ||
-              queryClient.getQueryData(["todos", lastId]) ||
-              queryClient
-                .getQueryData<TodoList[]>(["lists", "all"])
-                ?.some((l) => l.id === lastId && !l.isArchived)
-          );
-        if (hasCachedListData) {
-          const resolved = pendingDeepLinkListIdRef.current ?? lastId;
-          activeListIdRef.current = resolved;
-          setActiveListId(resolved);
-          setListLoading(false);
-          if (!pendingDeepLinkListIdRef.current) {
-            refreshListMetaInBackground(lastId);
+      if (!bypassCache) {
+        const lastId = await getLastActiveListId();
+        if (accountSwitchEpochRef.current !== resolveEpoch) return;
+        if (lastId) {
+          const cachedMeta = queryClient.getQueryData<TodoList>(["list_meta", lastId]);
+          const cachedIsArchived = Boolean(cachedMeta?.isArchived);
+          const hasCachedListData =
+            !cachedIsArchived &&
+            Boolean(
+              cachedMeta ||
+                queryClient.getQueryData(["todos", lastId]) ||
+                queryClient
+                  .getQueryData<TodoList[]>(["lists", "all"])
+                  ?.some((l) => l.id === lastId && !l.isArchived)
+            );
+          if (hasCachedListData) {
+            const resolved = pendingDeepLinkListIdRef.current ?? lastId;
+            activeListIdRef.current = resolved;
+            setActiveListId(resolved);
+            setListLoading(false);
+            if (!pendingDeepLinkListIdRef.current) {
+              refreshListMetaInBackground(lastId);
+            }
+            return;
           }
+
+          if (cachedIsArchived && !pendingDeepLinkListIdRef.current) {
+            await setLastActiveListId(null);
+            if (accountSwitchEpochRef.current !== resolveEpoch) return;
+          } else {
+            try {
+              const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(lastId));
+              if (accountSwitchEpochRef.current !== resolveEpoch) return;
+              const fetchedList = res.data?.list as TodoList | undefined;
+              if (fetchedList) {
+                queryClient.setQueryData(["list_meta", lastId], fetchedList);
+              }
+              if (fetchedList?.isArchived && !pendingDeepLinkListIdRef.current) {
+                await setLastActiveListId(null);
+                if (accountSwitchEpochRef.current !== resolveEpoch) return;
+              } else {
+                const resolved = pendingDeepLinkListIdRef.current ?? lastId;
+                activeListIdRef.current = resolved;
+                setActiveListId(resolved);
+                return;
+              }
+            } catch (e: any) {
+              if (accountSwitchEpochRef.current !== resolveEpoch) return;
+              if (e?.response?.status === 403 || e?.response?.status === 404) {
+                await setLastActiveListId(null);
+                if (accountSwitchEpochRef.current !== resolveEpoch) return;
+              } else {
+                // Keep lastId if offline/network error
+                const resolved = pendingDeepLinkListIdRef.current ?? lastId;
+                activeListIdRef.current = resolved;
+                setActiveListId(resolved);
+                return;
+              }
+            }
+          }
+        }
+
+        const cachedLists = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+        const firstActiveCached = cachedLists?.find((l) => !l.isArchived);
+        if (firstActiveCached && !pendingDeepLinkListIdRef.current) {
+          const cachedFirstId = firstActiveCached.id;
+          activeListIdRef.current = cachedFirstId;
+          setActiveListId(cachedFirstId);
+          setListLoading(false);
+          refreshListMetaInBackground(cachedFirstId);
           return;
         }
-
-        if (cachedIsArchived && !pendingDeepLinkListIdRef.current) {
-          await setLastActiveListId(null);
-        } else {
-          try {
-            const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(lastId));
-            const fetchedList = res.data?.list as TodoList | undefined;
-            if (fetchedList) {
-              queryClient.setQueryData(["list_meta", lastId], fetchedList);
-            }
-            if (fetchedList?.isArchived && !pendingDeepLinkListIdRef.current) {
-              await setLastActiveListId(null);
-            } else {
-              const resolved = pendingDeepLinkListIdRef.current ?? lastId;
-              activeListIdRef.current = resolved;
-              setActiveListId(resolved);
-              return;
-            }
-          } catch (e: any) {
-            if (e?.response?.status === 403 || e?.response?.status === 404) {
-              await setLastActiveListId(null);
-            } else {
-              // Keep lastId if offline/network error
-              const resolved = pendingDeepLinkListIdRef.current ?? lastId;
-              activeListIdRef.current = resolved;
-              setActiveListId(resolved);
-              return;
-            }
-          }
-        }
-      }
-
-      const cachedLists = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
-      const firstActiveCached = cachedLists?.find((l) => !l.isArchived);
-      if (firstActiveCached && !pendingDeepLinkListIdRef.current) {
-        const cachedFirstId = firstActiveCached.id;
-        activeListIdRef.current = cachedFirstId;
-        setActiveListId(cachedFirstId);
-        setListLoading(false);
-        refreshListMetaInBackground(cachedFirstId);
-        return;
       }
 
       const id = await fetchOrCreateActiveListId();
+      if (accountSwitchEpochRef.current !== resolveEpoch) return;
       // Deep link may have arrived while we were resolving.
       const resolved = pendingDeepLinkListIdRef.current ?? id;
       activeListIdRef.current = resolved;
       setActiveListId(resolved);
     } catch (e: any) {
+      if (accountSwitchEpochRef.current !== resolveEpoch) return;
       console.error("Failed to resolve active list", e);
       if (!activeListIdRef.current) {
         setActiveListId(null);
         setListError(e.response?.data?.error || e.message || "Failed to load your lists.");
       }
     } finally {
-      setListLoading(false);
+      if (accountSwitchEpochRef.current === resolveEpoch) {
+        setListLoading(false);
+      }
     }
   }, [queryClient, recoverFromRemovedList]);
 
@@ -766,7 +783,13 @@ const MainAppContent: React.FC = () => {
   const wasSignedInRef = useRef(false);
   const prevActiveUserIdRef = useRef<string | null>(null);
   useEffect(() => {
+    return () => {
+      accountSwitchEpochRef.current += 1;
+    };
+  }, []);
+  useEffect(() => {
     if (!isSignedIn) {
+      accountSwitchEpochRef.current += 1;
       wasSignedInRef.current = false;
       prevActiveUserIdRef.current = null;
       activeListIdRef.current = null;
@@ -774,20 +797,28 @@ const MainAppContent: React.FC = () => {
     }
     const nextUserId = user?.userId ?? null;
     if (!wasSignedInRef.current) {
+      accountSwitchEpochRef.current += 1;
       wasSignedInRef.current = true;
       prevActiveUserIdRef.current = nextUserId;
       void resolveActiveList();
       return;
     }
     if (nextUserId && prevActiveUserIdRef.current && nextUserId !== prevActiveUserIdRef.current) {
+      const switchEpoch = ++accountSwitchEpochRef.current;
       prevActiveUserIdRef.current = nextUserId;
       pendingDeepLinkListIdRef.current = null;
       setPendingDeepLinkListId(null);
       activeListIdRef.current = null;
       setActiveListId(null);
       setActiveTab("tasks");
-      queryClient.clear();
-      void setLastActiveListId(null).then(() => resolveActiveList());
+      void (async () => {
+        await queryClient.cancelQueries();
+        if (accountSwitchEpochRef.current !== switchEpoch) return;
+        queryClient.clear();
+        await setLastActiveListId(null);
+        if (accountSwitchEpochRef.current !== switchEpoch) return;
+        await resolveActiveList({ bypassCache: true });
+      })();
       return;
     }
     if (nextUserId && !prevActiveUserIdRef.current) {
@@ -1044,7 +1075,7 @@ const MainAppContent: React.FC = () => {
         {listError ? (
           <>
             <Text style={[styles.subtitle, { color: theme.textMuted }]}>{listError}</Text>
-            <TouchableOpacity style={[styles.loginBtn, { backgroundColor: theme.accent }]} onPress={resolveActiveList}>
+            <TouchableOpacity style={[styles.loginBtn, { backgroundColor: theme.accent }]} onPress={() => void resolveActiveList()}>
               <Text style={styles.loginBtnText}>Retry</Text>
             </TouchableOpacity>
           </>

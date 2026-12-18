@@ -957,6 +957,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           typeof data.refresh_token === "string" && data.refresh_token ? data.refresh_token : null;
         await persistTokenPair(data.access_token, refreshTok, null);
         const decoded = tryDecodeJwtUser(data.access_token);
+        const prevUserId = activeAccountIdRef.current;
         if (decoded) {
           await clearWidgetPreferences().catch(() => {});
           resetWidgetsLoggedOut();
@@ -974,7 +975,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           triggerPushRegistrationForStore(nextStore);
         }
         await registerMobileSession(data.access_token, decoded?.userId);
-        applyAccessToken(data.access_token, decoded?.userId);
+        if (
+          applyAccessToken(data.access_token, decoded?.userId) &&
+          Platform.OS === "android" &&
+          decoded &&
+          prevUserId &&
+          prevUserId !== decoded.userId
+        ) {
+          void syncAllWidgets(undefined, { isAccountSwitch: true }, decoded.userId);
+        }
       }
     } catch (e) {
       console.error("Code exchange failed", e);

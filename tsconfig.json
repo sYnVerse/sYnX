@@ -26,6 +26,7 @@
     "test/mobile-app-lock.test.ts",
     "test/mobile-clipboard.test.ts",
     "test/mobile-account-switch-atomic.test.ts",
+    "test/mobile-add-account-stale-cache.test.ts",
     "test/mobile-modal-dismiss.test.ts",
     "test/mobile-calendar-soft-ask-context.test.ts",
     "test/mobile-calendar-reconcile.test.ts",

@@ -33,6 +33,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Now shows a toast notification when an account is signed out due to an expired session, and added an Open sYnX fallback button on the browser sign-in callback page for Android.",
       },
+      {
+        type: "FIX",
+        text: "Adding a second account now immediately clears the previous account's cached lists and reconnects cleanly.",
+      },
     ],
   },
   {

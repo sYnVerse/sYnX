@@ -344,6 +344,8 @@ const mocks = vi.hoisted(() => {
 
   const clearWidgetPreferences = vi.fn(async () => {});
   const resetWidgetsLoggedOut = vi.fn();
+  const syncAllWidgets = vi.fn(async () => {});
+  const promptAuthAsync = vi.fn(async () => ({ type: "cancel" } as any));
   const resetTimeZoneSync = vi.fn();
   const resetDisplayNameSuggestion = vi.fn();
   const showToast = vi.fn();
@@ -364,6 +366,8 @@ const mocks = vi.hoisted(() => {
     clearSignedOutDeviceData,
     clearWidgetPreferences,
     resetWidgetsLoggedOut,
+    syncAllWidgets,
+    promptAuthAsync,
     resetTimeZoneSync,
     resetDisplayNameSuggestion,
     showToast,
@@ -424,6 +428,8 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
 }));
 vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
   suggestionMessage: (name: string) => `Use ${name}?`,
+  maybePromptDisplayNameSuggestion: vi.fn(),
+  resetDisplayNameSuggestion: mocks.resetDisplayNameSuggestion,
 }));
 vi.mock("../mobile/src/hooks/settings/useAccountSettings", () => ({
   useAccountSettings: () => ({
@@ -462,7 +468,7 @@ vi.mock("../node_modules/expo-web-browser", () => ({
   openAuthSessionAsync: vi.fn(),
 }));
 vi.mock("expo-auth-session", () => ({
-  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
+  useAuthRequest: () => [{ codeVerifier: "pkce-verifier-1" }, null, mocks.promptAuthAsync],
 }));
 vi.mock("expo-local-authentication", () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
@@ -486,7 +492,7 @@ vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js"
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
 vi.mock("../node_modules/expo-auth-session", () => ({
-  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))],
+  useAuthRequest: () => [{ codeVerifier: "pkce-verifier-1" }, null, mocks.promptAuthAsync],
 }));
 vi.mock("expo-updates", () => ({
   runtimeVersion: "1.0.0",
@@ -509,10 +515,6 @@ vi.mock("../mobile/src/services/timeZoneSync", () => ({
   checkHomeTimeZone: vi.fn(async () => {}),
   resetTimeZoneSync: mocks.resetTimeZoneSync,
 }));
-vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
-  maybePromptDisplayNameSuggestion: vi.fn(),
-  resetDisplayNameSuggestion: mocks.resetDisplayNameSuggestion,
-}));
 vi.mock("../mobile/src/services/snoozePreferences", () => ({
   setSnoozeMinutesLocal: vi.fn(async () => {}),
 }));
@@ -525,7 +527,7 @@ vi.mock("../mobile/src/services/widgetPreferences", () => ({
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
   resetWidgetsLoggedOut: mocks.resetWidgetsLoggedOut,
-  syncAllWidgets: vi.fn(async () => {}),
+  syncAllWidgets: mocks.syncAllWidgets,
 }));
 
 import {
@@ -1108,6 +1110,62 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
       accountId: "user-a",
     });
     expect(committed).toEqual(["user-b:b-fresh"]);
+  });
+
+  it("syncs Android widgets with isAccountSwitch when exchangeCodeForToken adds a new account while another is active (#459)", async () => {
+    const tokA = makeJwt("user-a", "a@example.com");
+    const tokB = makeJwt("user-b", "b@example.com");
+    mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokA);
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: "user-a",
+        accounts: [
+          {
+            userId: "user-a",
+            email: "a@example.com",
+            accessToken: tokA,
+            refreshToken: "rt-a",
+            updatedAt: 1000,
+          },
+        ],
+      }),
+    );
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = String(init?.body ?? "");
+      if (body.includes("grant_type=refresh_token")) {
+        return jsonResponse({ access_token: tokA, refresh_token: "rt-a" });
+      }
+      if (body.includes("grant_type=authorization_code") && body.includes("code=code-user-b")) {
+        return jsonResponse({ access_token: tokB, refresh_token: "rt-b" });
+      }
+      return jsonResponse({ error: "unexpected" }, 500);
+    });
+
+    const getAuth = mountAuth();
+    await flushAsync();
+    expect(getAuth().user?.userId).toBe("user-a");
+    mocks.syncAllWidgets.mockClear();
+
+    mocks.reactNative.Platform.OS = "android";
+    mocks.promptAuthAsync.mockResolvedValueOnce({
+      type: "success",
+      params: { code: "code-user-b" },
+    });
+
+    await getAuth().addAccount();
+    await flushAsync();
+
+    expect(getAuth().user?.userId).toBe("user-b");
+    expect(getAuth().accounts.map((a) => a.userId)).toEqual(["user-b", "user-a"]);
+    expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
+    expect(mocks.syncAllWidgets).toHaveBeenCalledWith(
+      undefined,
+      { isAccountSwitch: true },
+      "user-b",
+    );
   });
 
   it("formats short account ids and renders AccountSettingsSection display name & account switching controls", () => {
