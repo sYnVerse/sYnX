@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectText, findFirst } from "./helpers/jsxTree";
 import { contrastRatio, resolveThemeMode } from "../shared/mobile-ux";
 import { christmasAccents, christmasTheme } from "../mobile/src/theme/theme";
-import themeContextRaw from "../mobile/src/context/ThemeContext.tsx?raw";
 import bottomTabNavigatorRaw from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 import mobilePkgJson from "../mobile/package.json";
 
@@ -110,6 +109,21 @@ const mocks = vi.hoisted(() => {
     return null;
   };
 
+  const storage = new Map<string, string>();
+  const appStateListeners: ((next: string) => void)[] = [];
+  const reduceMotionListeners: ((enabled: boolean) => void)[] = [];
+  let reduceMotionInitial = false;
+
+  const asyncStorage = {
+    getItem: vi.fn(async (k: string) => storage.get(k) ?? null),
+    setItem: vi.fn(async (k: string, v: string) => {
+      storage.set(k, v);
+    }),
+    removeItem: vi.fn(async (k: string) => {
+      storage.delete(k);
+    }),
+  };
+
   const reactNative = {
     View,
     Text,
@@ -119,6 +133,25 @@ const mocks = vi.hoisted(() => {
     Modal,
     KeyboardAvoidingView,
     Platform: { OS: "android" },
+    AppState: {
+      currentState: "active",
+      addEventListener: vi.fn((event: string, cb: (next: string) => void) => {
+        if (event === "change") appStateListeners.push(cb);
+        return { remove: vi.fn() };
+      }),
+    },
+    Appearance: {
+      getColorScheme: vi.fn(() => "dark"),
+      addChangeListener: vi.fn(() => ({ remove: vi.fn() })),
+    },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: vi.fn(async () => reduceMotionInitial),
+      addEventListener: vi.fn((event: string, cb: (enabled: boolean) => void) => {
+        if (event === "reduceMotionChanged") reduceMotionListeners.push(cb);
+        return { remove: vi.fn() };
+      }),
+    },
+    useColorScheme: vi.fn(() => "dark"),
     useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
     Easing: {
       linear: (t: number) => t,
@@ -150,6 +183,16 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const createContext = <T>(defaultValue: T) => {
+    const ctx = {
+      _currentValue: defaultValue,
+      Provider: ({ value, children }: { value?: T; children?: ReactNode }) => {
+        if (value !== undefined) ctx._currentValue = value;
+        return { type: "Provider", props: { value, children }, key: null };
+      },
+    };
+    return ctx;
+  };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
@@ -164,22 +207,29 @@ const mocks = vi.hoisted(() => {
       return [hookStates[idx] as T, setState] as const;
     },
     useEffect: (fn: () => void | (() => void)) => {
-      const entry: EffectEntry = { fn };
-      entry.cleanup = fn();
-      effects.push(entry);
+      const idx = hookIndex++;
+      if (!effects[idx]) {
+        const entry: EffectEntry = { fn };
+        entry.cleanup = fn();
+        effects[idx] = entry;
+      }
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T>(defaultValue: T) => ({
-      _currentValue: defaultValue,
-      Provider: ({ children }: { children?: ReactNode }) => children,
-    }),
+    createContext,
   };
   react.default = react;
 
   return {
     effects,
+    storage,
+    appStateListeners,
+    reduceMotionListeners,
+    setReduceMotionInitial: (v: boolean) => {
+      reduceMotionInitial = v;
+    },
+    asyncStorage,
     react,
     jsxRuntime,
     resetHooks,
@@ -212,6 +262,10 @@ vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
 vi.mock("react-native", () => mocks.reactNative);
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: mocks.asyncStorage,
+}));
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("expo-blur", () => ({ BlurView: mocks.BlurView }));
 vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
@@ -300,14 +354,79 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(resolveThemeMode("christmas", "dark")).toBe("dark");
   });
 
-  it("persists christmas mode & festive animations and respects AccessibilityInfo reduceMotion + AppState", () => {
-    expect(themeContextRaw).toContain("SYNX_THEME_MODE");
-    expect(themeContextRaw).toContain("SYNX_FESTIVE_ANIMATIONS");
-    expect(themeContextRaw).toContain('savedTheme === "christmas"');
-    expect(themeContextRaw).toContain("AccessibilityInfo.isReduceMotionEnabled");
-    expect(themeContextRaw).toContain("reduceMotionChanged");
-    expect(themeContextRaw).toContain("festiveAnimationsActive");
-    expect(themeContextRaw).toContain("notifyTaskCompleted");
+  it("persists christmas mode & festive animations and respects AccessibilityInfo reduceMotion + AppState", async () => {
+    mocks.storage.clear();
+    mocks.appStateListeners.length = 0;
+    mocks.reduceMotionListeners.length = 0;
+    mocks.setReduceMotionInitial(false);
+    mocks.storage.set("SYNX_THEME_MODE", "christmas");
+    mocks.storage.set("SYNX_FESTIVE_ANIMATIONS", "false");
+
+    const { ThemeProvider } = await vi.importActual<
+      typeof import("../mobile/src/context/ThemeContext")
+    >("../mobile/src/context/ThemeContext");
+
+    const renderProvider = () => {
+      mocks.beginRender();
+      const tree = ThemeProvider({ children: null }) as unknown as {
+        props: {
+          value: {
+            themeMode: string;
+            isChristmasTheme: boolean;
+            festiveAnimationsEnabled: boolean;
+            setThemeMode: (m: "dark" | "light" | "system" | "christmas") => Promise<void> | void;
+            setFestiveAnimationsEnabled: (enabled: boolean) => Promise<void> | void;
+            reduceMotionEnabled: boolean;
+            festiveAnimationsActive: boolean;
+            isAppActive: boolean;
+            taskCompletedSeq: number;
+            notifyTaskCompleted: () => void;
+          };
+        };
+      };
+      return tree.props.value;
+    };
+
+    renderProvider();
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+
+    let ctx = renderProvider();
+    expect(ctx.themeMode).toBe("christmas");
+    expect(ctx.isChristmasTheme).toBe(true);
+    expect(ctx.festiveAnimationsEnabled).toBe(false);
+    expect(ctx.festiveAnimationsActive).toBe(false);
+
+    await ctx.setFestiveAnimationsEnabled(true);
+    expect(mocks.storage.get("SYNX_FESTIVE_ANIMATIONS")).toBe("true");
+    ctx = renderProvider();
+    expect(ctx.festiveAnimationsActive).toBe(true);
+
+    // Reduce motion gates festiveAnimationsActive
+    mocks.reduceMotionListeners[0]?.(true);
+    ctx = renderProvider();
+    expect(ctx.reduceMotionEnabled).toBe(true);
+    expect(ctx.festiveAnimationsActive).toBe(false);
+
+    mocks.reduceMotionListeners[0]?.(false);
+    ctx = renderProvider();
+    expect(ctx.festiveAnimationsActive).toBe(true);
+
+    // notifyTaskCompleted increments taskCompletedSeq when active
+    ctx.notifyTaskCompleted();
+    ctx = renderProvider();
+    expect(ctx.taskCompletedSeq).toBe(1);
+
+    // AppState change updates isAppActive
+    mocks.appStateListeners[0]?.("background");
+    ctx = renderProvider();
+    expect(ctx.isAppActive).toBe(false);
+
+    await ctx.setThemeMode("dark");
+    expect(mocks.storage.get("SYNX_THEME_MODE")).toBe("dark");
+    ctx = renderProvider();
+    expect(ctx.isChristmasTheme).toBe(false);
 
     expect(bottomTabNavigatorRaw).toContain("ChristmasSnowOverlay");
     expect(bottomTabNavigatorRaw).toContain("paused={!isAppActive}");
@@ -339,7 +458,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
 
     // Pause when backgrounded
     mocks.stopAnimationMock.mockClear();
-    mocks.beginRender();
+    mocks.resetHooks();
     const pausedTree = ChristmasSnowOverlay({ active: true, paused: true }) as unknown as {
       props: {
         children: Array<{

@@ -396,7 +396,9 @@ export function TodoItem({
       if (festiveSparklesEnabled) {
         setSparkleSeq((s) => s + 1);
       }
-      onFestiveCelebrate?.();
+      if (!isLoggedIn) {
+        onFestiveCelebrate?.();
+      }
     }
     if (nextCompleted && !isRecurring) {
       setShowAddSubtask(false);

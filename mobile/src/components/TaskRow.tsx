@@ -96,7 +96,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onToggleSelect,
   onEnterSelectionMode,
 }) => {
-  const { theme, resolvedMode, isChristmasTheme, festiveAnimationsActive, notifyTaskCompleted } = useTheme();
+  const { theme, resolvedMode, isChristmasTheme, festiveAnimationsActive } = useTheme();
   const [translateY] = useState(() => new Animated.Value(0));
   const [sparkleSeq, setSparkleSeq] = useState(0);
   const isOptimisticPending = isTempTodoId(item.id);
@@ -282,11 +282,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           ]}
           onPress={() => {
             if (!canEdit || isOptimisticPending) return;
-            if (!item.completed) {
-              if (festiveAnimationsActive) {
-                setSparkleSeq((s) => s + 1);
-              }
-              notifyTaskCompleted?.();
+            const hasOpenSubtasks = (item.subtasks ?? []).some((s) => !s.completed);
+            if (!item.completed && !hasOpenSubtasks && festiveAnimationsActive) {
+              setSparkleSeq((s) => s + 1);
             }
             onToggleCompleted(item);
           }}

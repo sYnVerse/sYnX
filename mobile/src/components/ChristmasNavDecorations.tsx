@@ -182,7 +182,14 @@ export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({
   const [scale] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
-    if (!animate || bounceSeq <= 0) return;
+    if (!animate) {
+      translateY.stopAnimation();
+      scale.stopAnimation();
+      translateY.setValue(0);
+      scale.setValue(1);
+      return;
+    }
+    if (bounceSeq <= 0) return;
 
     translateY.setValue(0);
     scale.setValue(1);

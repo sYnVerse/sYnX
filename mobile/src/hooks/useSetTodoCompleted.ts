@@ -308,7 +308,7 @@ type SetCompletedContext = { seq: number };
 export function useSetTodoCompleted(listId: string | undefined) {
   const queryClient = useQueryClient();
   const { showError, showSuccess, showToast } = useToast();
-  const { hapticsEnabled } = useTheme();
+  const { hapticsEnabled, notifyTaskCompleted } = useTheme();
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
   const seqByIdRef = useRef<Map<string, number>>(new Map());
   const inFlightDesiredByIdRef = useRef<Map<string, boolean>>(new Map());
@@ -779,6 +779,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
               subtaskAction,
               baseFields: buildBaseFields(),
             });
+            notifyTaskCompleted?.();
           },
           pendingDeleteCount
         );
@@ -794,8 +795,11 @@ export function useSetTodoCompleted(listId: string | undefined) {
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         baseFields: buildBaseFields(),
       });
+      if (desired) {
+        notifyTaskCompleted?.();
+      }
     },
-    [hapticsEnabled, listId, mutation, queryClient, showError]
+    [hapticsEnabled, listId, mutation, notifyTaskCompleted, queryClient, showError]
   );
 
   const isPendingId = useCallback((id: string) => pendingIds.has(id), [pendingIds]);

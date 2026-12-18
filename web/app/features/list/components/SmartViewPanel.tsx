@@ -126,7 +126,10 @@ export function SmartViewPanel({
   const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(() => new Set());
   const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
   const triggerTaskSparkle = (task: SmartViewTask) => {
-    if (!task.completed && festiveSparklesEnabled) {
+    const hasOpenSubtasks = (subtasksByParentId?.[task.id] ?? []).some(
+      (s) => !s.completed
+    );
+    if (!task.completed && !hasOpenSubtasks && festiveSparklesEnabled) {
       setSparkleState((prev) => ({
         taskId: task.id,
         seq: (prev?.seq ?? 0) + 1,

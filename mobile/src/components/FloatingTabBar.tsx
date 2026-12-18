@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from "react-native";
 import { BlurView } from "expo-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   settingsBadge = false,
 }) => {
   const insets = useSafeAreaInsets();
+  const [barWidth, setBarWidth] = useState(380);
   const {
     theme,
     resolvedMode,
@@ -63,12 +64,21 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
         },
       ]}
     >
-      <View style={styles.barWrap}>
+      <View
+        style={styles.barWrap}
+        onLayout={(e) => {
+          const width = Math.round(e.nativeEvent.layout.width);
+          if (width > 0 && width !== barWidth) {
+            setBarWidth(width);
+          }
+        }}
+      >
         {isChristmasTheme ? (
           <>
             <ChristmasSleighGlide
               active={Boolean(festiveAnimationsActive)}
               paused={!isAppActive}
+              trackWidth={barWidth}
             />
             <ChristmasSnowman
               bounceSeq={taskCompletedSeq ?? 0}

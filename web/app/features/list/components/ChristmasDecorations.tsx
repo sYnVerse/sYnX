@@ -105,18 +105,24 @@ export function FrostSnowdriftTrim({
 
 export function ChristmasSleighGlide({
   active,
+  paused = false,
 }: {
   active: boolean;
+  paused?: boolean;
 }) {
   if (!active) return null;
 
   return (
     <div
       data-testid="christmas-sleigh-glide"
+      data-paused={paused ? "true" : "false"}
       aria-hidden="true"
       className="pointer-events-none select-none relative h-5 w-full overflow-hidden mb-1"
     >
-      <div className="absolute top-0.5 left-0 animate-christmas-sleigh-glide">
+      <div
+        className="absolute top-0.5 left-0 animate-christmas-sleigh-glide"
+        style={{ animationPlayState: paused ? "paused" : "running" }}
+      >
         <svg
           width="66"
           height="18"

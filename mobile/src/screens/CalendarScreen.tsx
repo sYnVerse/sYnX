@@ -42,7 +42,7 @@ export const CalendarScreen: React.FC<{
   unscheduledCount?: number;
   onOpenUnscheduled?: () => void;
 }> = ({ listId, unscheduledCount, onOpenUnscheduled }) => {
-  const { theme, resolvedMode, hapticsEnabled } = useTheme();
+  const { theme, resolvedMode, hapticsEnabled, isChristmasTheme } = useTheme();
   const { user } = useAuth();
   const { data: timeStats } = useTimeStats({
     range: "7d",
@@ -295,8 +295,13 @@ export const CalendarScreen: React.FC<{
                   <View
                     style={[
                       styles.checkbox,
-                      { borderColor: theme.accent },
-                      item.completed && { backgroundColor: theme.accent },
+                      {
+                        borderColor:
+                          item.completed && isChristmasTheme ? theme.success : theme.accent,
+                      },
+                      item.completed && {
+                        backgroundColor: isChristmasTheme ? theme.success : theme.accent,
+                      },
                     ]}
                   >
                     {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}

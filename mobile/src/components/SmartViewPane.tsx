@@ -192,22 +192,22 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   availableLists = [],
   hasActiveTimer = false,
 }) => {
-  const { theme, isChristmasTheme, festiveAnimationsActive, notifyTaskCompleted } = useTheme();
+  const { theme, isChristmasTheme, festiveAnimationsActive } = useTheme();
   const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
   const triggerSmartTaskCompletion = useCallback(
     (target: SmartViewTask) => {
-      if (!target.completed) {
-        if (festiveAnimationsActive) {
-          setSparkleState((prev) => ({
-            taskId: target.id,
-            seq: (prev?.seq ?? 0) + 1,
-          }));
-        }
-        notifyTaskCompleted?.();
+      const hasOpenSubtasks = (subtasksByParentId?.[target.id] ?? []).some(
+        (s) => !s.completed
+      );
+      if (!target.completed && !hasOpenSubtasks && festiveAnimationsActive) {
+        setSparkleState((prev) => ({
+          taskId: target.id,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
       }
       onToggleComplete(target);
     },
-    [festiveAnimationsActive, notifyTaskCompleted, onToggleComplete]
+    [festiveAnimationsActive, onToggleComplete, subtasksByParentId]
   );
   const { user } = useAuth();
   const { showToast, dismissToast } = useToast();
