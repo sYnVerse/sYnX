@@ -29,6 +29,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Checking off a task with open subtasks from Smart Views now asks whether to complete them or keep them open as top-level tasks instead of showing an error.",
       },
+      {
+        type: "FIX",
+        text: "Now shows a toast notification when an account is signed out due to an expired session, and added an Open sYnX fallback button on the browser sign-in callback page for Android.",
+      },
     ],
   },
   {
