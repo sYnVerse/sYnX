@@ -1,10 +1,25 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.3.0";
+export const WEB_VERSION = "v7.4.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-18",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added an opt-in Christmas (\"Winter Night\") theme with frosted-ice chrome, falling snow, a gliding Santa sleigh, a task-celebrating snowman, check-off sparkles, and a Festive animations toggle (respecting OS Reduce Motion).",
+      },
+      {
+        type: "IMPR",
+        text: "Added shared unsaved-changes navigation guards (beforeunload and in-app route blocking) across task/list modals, inline editing, task creation, and settings, plus debounced persistent draft auto-save with mobile tab-kill flush and one-click draft discard.",
+      },
+    ],
+  },
+  {
+    version: "v7.3.0",
     date: "2026-12-17",
     title: "What's new?",
     changes: [

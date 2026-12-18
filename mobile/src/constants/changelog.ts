@@ -6,6 +6,21 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-18",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added an opt-in Christmas (\"Winter Night\") theme with falling snow, a frosted-ice bottom nav bar, a gliding Santa sleigh, a task-celebrating snowman, check-off sparkles, and a Festive animations toggle (respecting OS Reduce Motion).",
+      },
+      {
+        type: "IMPR",
+        text: "Decluttered the Lists screen with compact Insights and collapsible Smart Views menu rows (showing Overdue and Today counts at a glance) plus persisted collapsible My lists, Shared with me, and Archived sections.",
+      },
+    ],
+  },
+  {
+    version: "v5.4.1",
     date: "2026-12-17",
     title: "What's new?",
     changes: [

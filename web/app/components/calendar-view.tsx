@@ -48,6 +48,7 @@ interface CalendarViewProps {
   onBatchSave?: (input: EditTaskBatchSaveInput) => void;
   recoveredDraft?: RecoveredTaskDraft | null;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  onAutoSaveDraft?: (draft: RecoveredTaskDraft) => void;
   onDiscardDraft?: (todoId?: string) => void;
   availableLists?: Array<{ id: string; name: string }>;
   allListsUnscheduledCount?: number;
@@ -69,6 +70,7 @@ export function CalendarView({
   onBatchSave,
   recoveredDraft,
   recoveredDrafts,
+  onAutoSaveDraft,
   onDiscardDraft,
   availableLists,
   allListsUnscheduledCount,
@@ -855,6 +857,7 @@ export function CalendarView({
             onOpenTodo={(id) => setEditingTodoId(id)}
             onBatchSave={onBatchSave}
             recoveredDraft={editingDraft}
+            onAutoSaveDraft={onAutoSaveDraft}
             onDiscardDraft={() => onDiscardDraft?.(editingTodo.id)}
             availableLists={availableLists}
             onClose={() => setEditingTodoId(null)}

@@ -2,24 +2,22 @@ import { Fragment, createElement, useCallback, useEffect, useMemo, useRef, useSt
 import { useFetcher } from "react-router";
 import type { Todo } from "@synx/backend/services/to-do-manager";
 import {
-  DISMISS_ACTION_LABEL,
+  isEditableTodoField,
+  isNotFoundErrorPayload,
+  isRecoveredDraftExpired,
+  isVersionConflictPayload,
+  mergeRecoveredTaskDrafts,
+  parseRecoveredTaskDraftMap,
   RECOVERED_DRAFT_TTL_MS,
   REOPEN_ACTION_LABEL,
+  serializeRecoveredTaskDraftMap,
   TASK_DELETED_TOAST,
+  DISMISS_ACTION_LABEL,
   countRecoveredDraftsByList,
   filterRecoveredDraftFields,
   getRecoveredDraftScope,
   getRecoveredDraftStorageKey,
   getRecoveryToastMessage,
-  isEditableTodoField,
-  isGuestRecoveredDraftStorageKey,
-  isNotFoundErrorPayload,
-  isRecoveredDraftExpired,
-  isRecoveredDraftStorageKey,
-  isVersionConflictPayload,
-  mergeRecoveredTaskDrafts,
-  parseRecoveredTaskDraftMap,
-  serializeRecoveredTaskDraftMap,
   type EditableTodoField,
   type RecoveredTaskDraft,
   type TodoBaseFields,
@@ -27,13 +25,19 @@ import {
 } from "@synx/shared";
 import {
   readStoredValue,
-  removeStoredValuesMatching,
   useStoredValue,
   writeStoredValueStrict,
 } from "~/client-storage";
 import type { GuestActionPayload } from "~/guest-context";
 import type { WebToastAction } from "../components/ui-bits";
+import {
+  countWebRecoveredDraftsForSignOut,
+  pruneExpiredDraftMap,
+  purgeWebRecoveredDraftsOnSignOut,
+} from "../draft-recovery-storage";
 import { EDIT_TASK_BATCH_FETCHER_KEY } from "./useFetcherToast";
+
+export { countWebRecoveredDraftsForSignOut, purgeWebRecoveredDraftsOnSignOut };
 
 export function resolveRecoveredTodoForModal(
   fallbackTodo: Todo,
@@ -64,59 +68,6 @@ export function resolveRecoveredTodoForModal(
   };
 }
 
-export function countWebRecoveredDraftsForSignOut(options?: {
-  userId?: string;
-  all?: boolean;
-  now?: number;
-}): number {
-  const now = options?.now ?? Date.now();
-  if (!options?.all && options?.userId) {
-    const key = getRecoveredDraftStorageKey(
-      getRecoveredDraftScope({ isGuest: false, userId: options.userId })
-    );
-    const raw = readStoredValue(key);
-    const { drafts } = parseRecoveredTaskDraftMap(raw, now, RECOVERED_DRAFT_TTL_MS);
-    return Object.keys(drafts).length;
-  }
-
-  if (typeof localStorage === "undefined") return 0;
-  let count = 0;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key || !isRecoveredDraftStorageKey(key) || isGuestRecoveredDraftStorageKey(key)) {
-        continue;
-      }
-      const raw = readStoredValue(key);
-      const { drafts } = parseRecoveredTaskDraftMap(raw, now, RECOVERED_DRAFT_TTL_MS);
-      count += Object.keys(drafts).length;
-    }
-  } catch {
-    // Storage unavailable
-  }
-  return count;
-}
-
-/**
- * Removes persisted recovery drafts for a signed-out user (or all signed-in
- * accounts when `all` is true or `userId` is omitted), leaving guest drafts intact.
- */
-export function purgeWebRecoveredDraftsOnSignOut(options?: {
-  userId?: string;
-  all?: boolean;
-}): void {
-  if (!options?.all && options?.userId) {
-    const key = getRecoveredDraftStorageKey(
-      getRecoveredDraftScope({ isGuest: false, userId: options.userId })
-    );
-    writeStoredValueStrict(key, null);
-    return;
-  }
-  removeStoredValuesMatching(
-    (key) => isRecoveredDraftStorageKey(key) && !isGuestRecoveredDraftStorageKey(key)
-  );
-}
-
 function submitFetcherSafely(
   submitFn: (payload: Record<string, string>, options: { method: "post" }) => unknown,
   payload: Record<string, string>
@@ -130,19 +81,6 @@ function submitFetcherSafely(
   } catch (err) {
     return Promise.reject(err);
   }
-}
-
-function pruneExpiredDraftMap(
-  drafts: Record<string, RecoveredTaskDraft>,
-  now: number = Date.now()
-): Record<string, RecoveredTaskDraft> {
-  const next: Record<string, RecoveredTaskDraft> = {};
-  for (const [key, draft] of Object.entries(drafts)) {
-    if (!isRecoveredDraftExpired(draft, now, RECOVERED_DRAFT_TTL_MS)) {
-      next[key] = draft;
-    }
-  }
-  return next;
 }
 
 export interface EditTaskBatchSaveInput {
@@ -1045,6 +983,22 @@ export function useEditTaskBatchSave({
     ]
   );
 
+  const upsertActiveDraft = useCallback(
+    (draft: RecoveredTaskDraft) => {
+      const targetStorageKey = storageKeyRef.current;
+      const scopedDraft: RecoveredTaskDraft = {
+        ...draft,
+        userId: isLoggedIn ? userId : undefined,
+        isGuest: isPersonalGuest,
+      };
+      hydratedPromptedKeysRef.current.add(
+        `${scopedDraft.todoId}:${scopedDraft.savedAt}`
+      );
+      upsertDraft(scopedDraft, targetStorageKey);
+    },
+    [isLoggedIn, isPersonalGuest, upsertDraft, userId]
+  );
+
   return {
     pendingSubmissions,
     handleSubmissionSettled,
@@ -1052,6 +1006,7 @@ export function useEditTaskBatchSave({
     recoveredDrafts: draftsByTodoId,
     draftCountsByList,
     submitBatchSave,
+    upsertActiveDraft,
     clearRecoveredDraft,
     notifyReopenedEditorClosed,
     reportInlineRenameFailure,

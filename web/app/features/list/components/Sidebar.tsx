@@ -4,6 +4,11 @@ import { ProfileAvatar } from "~/components/profile-avatar";
 import { isListCompleted, type PendingDeleteRequest, type SmartViewKind } from "@synx/shared";
 import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import type { GuestList } from "../guest-lists";
+import {
+  ChristmasSleighGlide,
+  ChristmasSnowman,
+  FrostSnowdriftTrim,
+} from "./ChristmasDecorations";
 
 interface SidebarProps {
   isSidebarOpen: boolean;
@@ -41,6 +46,10 @@ interface SidebarProps {
   smartViewCounts?: Record<SmartViewKind, number>;
   activeTimeInsights?: boolean;
   onSelectTimeInsights?: (active: boolean) => void;
+  isChristmasTheme?: boolean;
+  festiveAnimationsActive?: boolean;
+  isDocumentHidden?: boolean;
+  snowmanBounceSeq?: number;
 }
 
 export function Sidebar({
@@ -72,6 +81,10 @@ export function Sidebar({
   smartViewCounts,
   activeTimeInsights = false,
   onSelectTimeInsights,
+  isChristmasTheme = false,
+  festiveAnimationsActive = false,
+  isDocumentHidden = false,
+  snowmanBounceSeq = 0,
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
@@ -323,8 +336,12 @@ export function Sidebar({
       {/* ── Sidebar Component (Desktop and Mobile drawer) ──── */}
       <aside
         className={`fixed md:sticky top-0 left-0 bottom-0 z-40 md:z-10 h-full max-h-dvh md:h-screen md:max-h-screen w-[min(280px,85vw)] md:w-full md:max-w-none md:min-w-0 bg-themeSidebar border-r border-themeBorder p-5 flex flex-col justify-between overflow-hidden transition-transform duration-300 md:transform-none shadow-2xl md:shadow-none
+          ${isChristmasTheme ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]" : ""}
           ${isSidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
       >
+        {isChristmasTheme && (
+          <FrostSnowdriftTrim className="absolute top-0 left-0 right-0 z-20" />
+        )}
         <div className="flex-1 flex flex-col min-h-0">
           {/* Logo */}
           <div className="hidden md:flex items-center gap-3 mb-6">
@@ -514,6 +531,12 @@ export function Sidebar({
 
         {/* User profile bottom widget */}
         <div className="border-t border-themeBorder pt-4 mt-4 relative z-10 shrink-0">
+          {isChristmasTheme && (
+            <ChristmasSleighGlide
+              active={festiveAnimationsActive}
+              paused={isDocumentHidden}
+            />
+          )}
           {isLoggedIn ? (
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -550,6 +573,12 @@ export function Sidebar({
                 </div>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
+                {isChristmasTheme && (
+                  <ChristmasSnowman
+                    bounceSeq={snowmanBounceSeq}
+                    animate={festiveAnimationsActive}
+                  />
+                )}
                 <button
                   onClick={() => setIsProfileOpen(true)}
                   className="text-slate-400 hover:text-themeAccentText p-1.5 rounded-lg hover:bg-themeCardHover border border-transparent hover:border-white/5 transition-all duration-200 cursor-pointer"
@@ -585,15 +614,23 @@ export function Sidebar({
                   <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                   <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">Unsaved Guest</span>
                 </div>
-                <button
-                  onClick={() => setIsProfileOpen(true)}
-                  className="text-slate-400 hover:text-themeAccentText p-1 rounded-lg hover:bg-white/[0.04] transition-all duration-200 cursor-pointer bg-transparent"
-                  title="Guest Statistics & Themes"
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z" />
-                  </svg>
-                </button>
+                <div className="flex items-center gap-1">
+                  {isChristmasTheme && (
+                    <ChristmasSnowman
+                      bounceSeq={snowmanBounceSeq}
+                      animate={festiveAnimationsActive}
+                    />
+                  )}
+                  <button
+                    onClick={() => setIsProfileOpen(true)}
+                    className="text-slate-400 hover:text-themeAccentText p-1 rounded-lg hover:bg-white/[0.04] transition-all duration-200 cursor-pointer bg-transparent"
+                    title="Guest Statistics & Themes"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z" />
+                    </svg>
+                  </button>
+                </div>
               </div>
               <a
                 href={

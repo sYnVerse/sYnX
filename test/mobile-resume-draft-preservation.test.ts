@@ -379,6 +379,10 @@ const mocks = vi.hoisted(() => {
       getColorScheme: vi.fn(() => "dark"),
       addChangeListener: vi.fn(() => ({ remove: vi.fn() })),
     },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: vi.fn(async () => false),
+      addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+    },
     useColorScheme: vi.fn(() => "dark"),
     View: makeComp("View"),
     Text: makeComp("Text"),

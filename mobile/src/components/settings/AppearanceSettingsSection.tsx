@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, Switch, TouchableOpacity } from "react-native";
-import { Check, Palette, Vibrate } from "lucide-react-native";
+import { Check, Palette, Snowflake, Vibrate } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import type { ThemeMode } from "../../theme/theme";
 import { settingsStyles as styles } from "./settingsStyles";
@@ -13,12 +13,23 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string; preview: string; previewB
   { mode: "system", label: "System", preview: "auto" },
   { mode: "dark", label: "Modern Glass Dark", preview: "#0F172A" },
   { mode: "light", label: "Light Pastel", preview: "#FAF7F2", previewBorder: true },
+  { mode: "christmas", label: "Christmas (Winter Night)", preview: "#09141C", previewBorder: true },
 ];
 
 export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps> = ({
   triggerImpact,
 }) => {
-  const { theme, themeMode, setThemeMode, hapticsEnabled, setHapticsEnabled } = useTheme();
+  const {
+    theme,
+    themeMode,
+    setThemeMode,
+    hapticsEnabled,
+    setHapticsEnabled,
+    isChristmasTheme,
+    festiveAnimationsEnabled,
+    setFestiveAnimationsEnabled,
+    reduceMotionEnabled,
+  } = useTheme();
 
   return (
     <>
@@ -88,6 +99,33 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
             accessibilityLabel="Tactile haptic feedback"
           />
         </View>
+
+        {isChristmasTheme ? (
+          <View style={[styles.switchRow, { borderTopWidth: 1, borderTopColor: theme.cardBorder, marginTop: 4, paddingTop: 12 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, paddingRight: 8 }}>
+              <Snowflake size={18} color={theme.textSecondary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: theme.textPrimary }]}>Festive animations</Text>
+                <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
+                  {reduceMotionEnabled
+                    ? "Paused because OS Reduce Motion is enabled"
+                    : "Falling snow, sleigh glide, snowman & sparkles"}
+                </Text>
+              </View>
+            </View>
+            <Switch
+              testID="festive-animations-switch"
+              value={festiveAnimationsEnabled}
+              onValueChange={(val) => {
+                triggerImpact();
+                setFestiveAnimationsEnabled(val);
+              }}
+              trackColor={{ false: theme.inputBg, true: theme.accentLight }}
+              thumbColor={festiveAnimationsEnabled ? theme.accent : theme.textMuted}
+              accessibilityLabel="Festive animations"
+            />
+          </View>
+        ) : null}
       </View>
     </>
   );

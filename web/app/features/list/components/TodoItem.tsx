@@ -11,6 +11,8 @@ import {
   formatElapsedTimerLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
+  getRecoveredDraftScope,
+  getRecoveredDraftStorageKey,
   getSmartViewBounds,
   hasNonExpiredRecoveredDraftForTodo,
   isReminderTimePassedToday,
@@ -22,10 +24,13 @@ import {
 import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
 import { useOptimisticField } from "../hooks/useOptimisticField";
 import type { BatchSaveResponse } from "../hooks/useEditTaskBatchSave";
+import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
+import { useTaskDraftAutoSave } from "../draft-recovery-storage";
 import { priorityConfig } from "../format";
 import { getTaskDeleteLabel, getTaskRowBadges } from "../task-row-badges";
 import { FloatingPopover } from "./FloatingPopover";
 import { CompletedSectionToggle } from "./CompletedSectionToggle";
+import { ChristmasSparkleBurst } from "./ChristmasDecorations";
 
 export function renderHighlightedText(text: string, query: string) {
   const trimmed = query.trim();
@@ -100,10 +105,13 @@ export interface TodoItemProps {
   onReorderSubtasks?: (parentId: string, orderedIds: string[]) => void;
   hasUnsavedDraft?: boolean;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  onAutoSaveInlineDraft?: (draft: RecoveredTaskDraft) => void;
   isSelectionMode?: boolean;
   isSelected?: boolean;
   selectedIds?: Set<string>;
   onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
+  festiveSparklesEnabled?: boolean;
+  onFestiveCelebrate?: () => void;
 }
 
 export function TodoItem({
@@ -135,10 +143,13 @@ export function TodoItem({
   onReorderSubtasks,
   hasUnsavedDraft = false,
   recoveredDrafts,
+  onAutoSaveInlineDraft,
   isSelectionMode = false,
   isSelected = false,
   selectedIds,
   onToggleSelect,
+  festiveSparklesEnabled = false,
+  onFestiveCelebrate,
 }: TodoItemProps) {
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } = useContext(GuestContext);
   // A task's reminder text goes to the user who set the reminder, so guests or
@@ -175,6 +186,7 @@ export function TodoItem({
   const subtaskInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const [sparkleSeq, setSparkleSeq] = useState(0);
 
   const [isEditing, setIsEditing] = useState(false);
   const [prevIsSelectionMode, setPrevIsSelectionMode] = useState(isSelectionMode);
@@ -211,6 +223,49 @@ export function TodoItem({
   const lastSubmittedEditRef = useRef<{ draftText: string; baseText: string } | null>(null);
   const [flashComplete, setFlashComplete] = useState(false);
   const lastRescheduleToastKey = useRef<string | null>(null);
+
+  const isInlineEditDirty =
+    isEditing && canEditText && editText.trim() !== todo.text.trim();
+  useRegisterUnsavedChanges(`inline-edit:${todo.id}`, isInlineEditDirty);
+
+  const existingInlineDraft = recoveredDrafts?.[todo.id];
+  const { markSavedOrDiscarded: markInlineSavedOrDiscarded } =
+    useTaskDraftAutoSave({
+      enabled: isEditing && canEditText,
+      isDirty: isInlineEditDirty,
+      todoId: todo.id,
+      changeKey: editText,
+      buildDraft: () => {
+        const trimmed = editText.trim();
+        if (!trimmed || trimmed === todo.text.trim()) return null;
+        return {
+          version: 1,
+          kind: "inlineText",
+          todoId: todo.id,
+          listId: todo.listId,
+          userId: isLoggedIn ? currentUserId : undefined,
+          isGuest: !isLoggedIn,
+          isSubtask,
+          dirtyFields: ["text"],
+          draftValues: { text: editText },
+          baseFields: { text: todo.text },
+          isConflict: Boolean(existingInlineDraft?.isConflict),
+          conflictingFields: existingInlineDraft?.isConflict
+            ? existingInlineDraft.conflictingFields
+            : [],
+          serverTodo: existingInlineDraft?.isConflict
+            ? existingInlineDraft.serverTodo
+            : undefined,
+          savedAt: Date.now(),
+        };
+      },
+      onSaveDraft: onAutoSaveInlineDraft,
+      onClearDraft: onInlineRenameCancel,
+      fallbackStorageKey: getRecoveredDraftStorageKey(
+        getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId })
+      ),
+      preserveExistingDraft: Boolean(existingInlineDraft?.isConflict),
+    });
 
   const handleToggleSuccess = useCallback(
     (data: {
@@ -386,6 +441,14 @@ export function TodoItem({
     if (onBeforeSetCompleted?.(todo, nextCompleted)) {
       return;
     }
+    if (nextCompleted) {
+      if (festiveSparklesEnabled) {
+        setSparkleSeq((s) => s + 1);
+      }
+      if (!isLoggedIn) {
+        onFestiveCelebrate?.();
+      }
+    }
     if (nextCompleted && !isRecurring) {
       setShowAddSubtask(false);
     }
@@ -405,6 +468,7 @@ export function TodoItem({
   const handleEditAction = () => {
     const trimmed = editText.trim();
     if (!trimmed || !canEditText) return;
+    markInlineSavedOrDiscarded();
     if (trimmed === todo.text) {
       setIsEditing(false);
       onInlineRenameSuccess?.(todo.id);
@@ -435,6 +499,7 @@ export function TodoItem({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
+      markInlineSavedOrDiscarded();
       setEditText(optimisticText);
       setIsEditing(false);
       onInlineRenameCancel?.(todo.id);
@@ -562,41 +627,45 @@ export function TodoItem({
             )}
           </button>
         ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleToggleAction();
-          }}
-          className="flex-shrink-0"
-        >
-          <button
-            type="submit"
-            disabled={checkboxDisabled}
-            aria-busy={isToggling}
-            title={cannotReopenUnderCompletedParent ? "Reopen the parent task first" : undefined}
-            className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? "cursor-pointer" : "cursor-default opacity-80"}
-              ${isSubtask ? "w-4 h-4 border-slate-700" : "w-5 h-5 border-slate-700"}
-              ${!checkboxDisabled ? "hover:border-themeAccentFrom" : ""}
-              data-[checked=true]:bg-themeAccentFrom data-[checked=true]:border-themeAccentFrom`}
-            data-checked={optimisticCompleted || flashComplete}
+        <div className="relative flex-shrink-0">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleToggleAction();
+            }}
           >
-            {(optimisticCompleted || flashComplete) && (
-              <svg
-                className={`text-white animate-scale-up ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="3.5"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-            )}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={checkboxDisabled}
+              aria-busy={isToggling}
+              title={cannotReopenUnderCompletedParent ? "Reopen the parent task first" : undefined}
+              className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? "cursor-pointer" : "cursor-default opacity-80"}
+                ${isSubtask ? "w-4 h-4 border-slate-700" : "w-5 h-5 border-slate-700"}
+                ${!checkboxDisabled ? "hover:border-themeAccentFrom" : ""}
+                data-[checked=true]:bg-themeAccentFrom data-[checked=true]:border-themeAccentFrom`}
+              data-checked={optimisticCompleted || flashComplete}
+            >
+              {(optimisticCompleted || flashComplete) && (
+                <svg
+                  className={`text-white animate-scale-up ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="3.5"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M5 13l4 4L19 7"
+                  />
+                </svg>
+              )}
+            </button>
+          </form>
+          {festiveSparklesEnabled && sparkleSeq > 0 && (
+            <ChristmasSparkleBurst key={sparkleSeq} />
+          )}
+        </div>
         )}
 
         {isEditing && canEditText ? (
@@ -1001,6 +1070,7 @@ export function TodoItem({
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 reopenInlineDraft={reopenInlineDraft}
+                onAutoSaveInlineDraft={onAutoSaveInlineDraft}
                 onInlineRenameFailure={onInlineRenameFailure}
                 onInlineRenameSuccess={onInlineRenameSuccess}
                 onInlineRenameCancel={onInlineRenameCancel}
@@ -1027,6 +1097,8 @@ export function TodoItem({
                 isSelected={Boolean(selectedIds?.has(sub.id))}
                 selectedIds={selectedIds}
                 onToggleSelect={onToggleSelect}
+                festiveSparklesEnabled={festiveSparklesEnabled}
+                onFestiveCelebrate={onFestiveCelebrate}
               />
             );
           })}
@@ -1059,6 +1131,7 @@ export function TodoItem({
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 reopenInlineDraft={reopenInlineDraft}
+                onAutoSaveInlineDraft={onAutoSaveInlineDraft}
                 onInlineRenameFailure={onInlineRenameFailure}
                 onInlineRenameSuccess={onInlineRenameSuccess}
                 onInlineRenameCancel={onInlineRenameCancel}
@@ -1072,6 +1145,8 @@ export function TodoItem({
                 isSelected={Boolean(selectedIds?.has(sub.id))}
                 selectedIds={selectedIds}
                 onToggleSelect={onToggleSelect}
+                festiveSparklesEnabled={festiveSparklesEnabled}
+                onFestiveCelebrate={onFestiveCelebrate}
               />
             ))}
 

@@ -163,6 +163,7 @@ const mocks = vi.hoisted(() => {
     CheckSquare: IconStub,
     Wand2: IconStub,
     Timer: IconStub,
+    Snowflake: IconStub,
   };
 
   const theme = {

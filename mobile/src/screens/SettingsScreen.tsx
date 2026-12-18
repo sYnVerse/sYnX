@@ -97,6 +97,7 @@ const THEME_SUMMARY_LABELS: Record<ThemeMode, string> = {
   system: "System",
   dark: "Dark",
   light: "Light",
+  christmas: "Christmas",
 };
 
 interface RemoteSettingsSnapshot extends NotificationChannelsState {

@@ -28,8 +28,10 @@ import {
   Archive,
   ArchiveRestore,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   BarChart3,
+  CalendarClock,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import { showAppAlert } from "../utils/appAlert";
@@ -44,8 +46,12 @@ import {
   type PinnedWidgetConfig,
 } from "../services/widgetPreferences";
 import {
+  DEFAULT_LISTS_SECTION_PREFERENCES,
+  getListsSectionPreferences,
   getListsViewMode,
+  setListsSectionPreferences,
   setListsViewMode,
+  type ListsSectionPreferences,
   type ListsViewMode,
 } from "../services/listViewPreferences";
 import {
@@ -115,6 +121,17 @@ interface ListsScreenProps {
   onPickPinnedListHandled?: () => void;
 }
 
+interface ListsScreenSection {
+  key: "mine" | "shared" | "archived";
+  prefKey: keyof ListsSectionPreferences;
+  title: string;
+  data: TodoList[];
+  totalCount: number;
+  shared: boolean;
+  archived: boolean;
+  expanded: boolean;
+}
+
 export const ListsScreen: React.FC<ListsScreenProps> = ({
   activeListId,
   onSelectList,
@@ -145,10 +162,45 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const [activityHasMore, setActivityHasMore] = useState(false);
   const [activityError, setActivityError] = useState(false);
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
+  const [sectionPrefsState, setSectionPrefsState] = useState<{
+    userId: string | undefined;
+    prefs: ListsSectionPreferences;
+    dirty: boolean;
+  }>({
+    userId: user?.userId,
+    prefs: DEFAULT_LISTS_SECTION_PREFERENCES,
+    dirty: false,
+  });
+
+  if (sectionPrefsState.userId !== user?.userId) {
+    setSectionPrefsState({
+      userId: user?.userId,
+      prefs: DEFAULT_LISTS_SECTION_PREFERENCES,
+      dirty: false,
+    });
+  }
+  const sectionPrefs = sectionPrefsState.prefs;
 
   useEffect(() => {
-    getPinnedWidgetConfig(user?.userId).then(setPinnedConfig);
-    getListsViewMode().then(setViewMode);
+    let cancelled = false;
+    getPinnedWidgetConfig(user?.userId).then((cfg) => {
+      if (!cancelled) setPinnedConfig(cfg);
+    });
+    getListsViewMode().then((mode) => {
+      if (!cancelled) setViewMode(mode);
+    });
+    getListsSectionPreferences(user?.userId).then((prefs) => {
+      if (!cancelled) {
+        setSectionPrefsState((prev) =>
+          prev.userId === user?.userId && !prev.dirty
+            ? { ...prev, prefs }
+            : prev
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [user?.userId]);
 
   // Choosing the Pinned List widget's list (from the widget's switch button): tapping a
@@ -175,7 +227,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const taskSortPrefs = useTaskSortPreferences();
 
   const { archiveSuggestionsEnabled } = useArchivePreferences();
-  const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [localSmartView, setLocalSmartView] = useState<SmartViewKind | null>(null);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
@@ -260,22 +311,57 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     [ownedLists, archivedListsData]
   );
 
-  const listSections = useMemo(
+  const toggleSectionPref = (key: keyof ListsSectionPreferences) => {
+    const nextPrefs: ListsSectionPreferences = {
+      ...sectionPrefs,
+      [key]: !sectionPrefs[key],
+    };
+    setSectionPrefsState({
+      userId: user?.userId,
+      prefs: nextPrefs,
+      dirty: true,
+    });
+    void setListsSectionPreferences(nextPrefs, user?.userId);
+  };
+
+  const listSections = useMemo<ListsScreenSection[]>(
     () => [
-      { title: "My lists", data: ownedLists, shared: false, archived: false },
-      { title: "Shared with me", data: sharedLists, shared: true, archived: false },
+      {
+        key: "mine",
+        prefKey: "myListsExpanded",
+        title: `My lists (${ownedLists.length})`,
+        data: sectionPrefs.myListsExpanded ? ownedLists : [],
+        totalCount: ownedLists.length,
+        shared: false,
+        archived: false,
+        expanded: sectionPrefs.myListsExpanded,
+      },
+      {
+        key: "shared",
+        prefKey: "sharedListsExpanded",
+        title: `Shared with me (${sharedLists.length})`,
+        data: sectionPrefs.sharedListsExpanded ? sharedLists : [],
+        totalCount: sharedLists.length,
+        shared: true,
+        archived: false,
+        expanded: sectionPrefs.sharedListsExpanded,
+      },
       ...(!pickingPinnedList && archivedListsData.length > 0
         ? [
             {
+              key: "archived" as const,
+              prefKey: "archivedListsExpanded" as const,
               title: `Archived (${archivedListsData.length})`,
-              data: isArchivedExpanded ? archivedListsData : [],
+              data: sectionPrefs.archivedListsExpanded ? archivedListsData : [],
+              totalCount: archivedListsData.length,
               shared: false,
               archived: true,
+              expanded: sectionPrefs.archivedListsExpanded,
             },
           ]
         : []),
     ],
-    [ownedLists, sharedLists, pickingPinnedList, archivedListsData, isArchivedExpanded]
+    [ownedLists, sharedLists, pickingPinnedList, archivedListsData, sectionPrefs]
   );
 
   const { data: activeListTodos, refetch: refetchPreview } = useQuery({
@@ -896,16 +982,18 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           contentContainerStyle={{ paddingBottom: getTabScreenBottomPadding(insets.bottom) }}
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={
-            <View style={styles.smartViewsStrip} testID="lists-smart-views-strip">
+            <View
+              style={[
+                styles.menuCard,
+                { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+              ]}
+              testID="lists-menu-card"
+            >
               <TouchableOpacity
-                testID="smart-view-pill-insights"
+                testID="lists-insights-row"
                 style={[
-                  styles.smartViewPill,
-                  styles.smartViewPillFullWidth,
-                  {
-                    backgroundColor: activeTimeInsights ? theme.accent : theme.cardBg,
-                    borderColor: activeTimeInsights ? theme.accent : theme.cardBorder,
-                  },
+                  styles.menuRow,
+                  activeTimeInsights && { backgroundColor: theme.accentLight },
                 ]}
                 onPress={() => {
                   triggerImpactHaptic();
@@ -918,92 +1006,242 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                 accessibilityLabel="Time Insights"
                 accessibilityState={{ selected: activeTimeInsights }}
               >
-                <BarChart3
-                  size={14}
-                  color={activeTimeInsights ? "#FFFFFF" : theme.textSecondary}
-                />
-                <Text
+                <View
                   style={[
-                    styles.smartViewPillLabel,
-                    { color: activeTimeInsights ? "#FFFFFF" : theme.textPrimary },
+                    styles.menuIconWrap,
+                    {
+                      backgroundColor: activeTimeInsights
+                        ? theme.accent
+                        : theme.accentLight,
+                    },
                   ]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.25}
                 >
-                  Insights
-                </Text>
-              </TouchableOpacity>
-              {(
-                [
-                  { kind: "today", label: "Today" },
-                  { kind: "overdue", label: "Overdue" },
-                  { kind: "upcoming", label: "Upcoming" },
-                  { kind: "unscheduled", label: "Unscheduled" },
-                ] as const
-              ).map(({ kind, label }) => {
-                const count = smartViewCounts[kind];
-                const selected = activeSmartView === kind;
-                const isOverdueAlert = kind === "overdue" && count > 0;
-                return (
-                  <TouchableOpacity
-                    key={kind}
-                    testID={`smart-view-pill-${kind}`}
+                  <BarChart3
+                    size={18}
+                    color={activeTimeInsights ? "#FFFFFF" : theme.accent}
+                  />
+                </View>
+                <View style={styles.menuRowBody}>
+                  <Text
                     style={[
-                      styles.smartViewPill,
+                      styles.menuRowTitle,
                       {
-                        backgroundColor: selected
+                        color: activeTimeInsights
                           ? theme.accent
-                          : isOverdueAlert
-                            ? theme.danger + "1A"
-                            : theme.cardBg,
-                        borderColor: selected
-                          ? theme.accent
-                          : isOverdueAlert
-                            ? theme.danger
-                            : theme.cardBorder,
+                          : theme.textPrimary,
                       },
                     ]}
-                    onPress={() => {
-                      triggerImpactHaptic();
-                      setSmartView(selected ? null : kind);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`${label} smart view, ${count} tasks`}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.25}
                   >
-                    <Text
-                      style={[
-                        styles.smartViewPillLabel,
-                        {
-                          color: selected
-                            ? "#FFFFFF"
-                            : isOverdueAlert
-                              ? theme.danger
-                              : theme.textPrimary,
-                        },
-                      ]}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.25}
-                    >
-                      {label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.smartViewPillCount,
-                        {
-                          color: selected
-                            ? "#FFFFFF"
-                            : isOverdueAlert
-                              ? theme.danger
-                              : theme.textMuted,
-                        },
-                      ]}
-                    >
-                      {count}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                    Insights
+                  </Text>
+                  <Text
+                    style={[styles.menuRowSummary, { color: theme.textMuted }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    Focus time, streaks & accuracy
+                  </Text>
+                </View>
+                <ChevronRight
+                  size={18}
+                  color={activeTimeInsights ? theme.accent : theme.textMuted}
+                />
+              </TouchableOpacity>
+
+              <View
+                style={[styles.menuDivider, { backgroundColor: theme.cardBorder }]}
+              />
+
+              <TouchableOpacity
+                testID="lists-smart-views-toggle"
+                style={styles.menuRow}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  toggleSectionPref("smartViewsExpanded");
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Smart Views, ${sectionPrefs.smartViewsExpanded ? "expanded" : "collapsed"}`}
+                accessibilityState={{ expanded: sectionPrefs.smartViewsExpanded }}
+              >
+                <View
+                  style={[
+                    styles.menuIconWrap,
+                    {
+                      backgroundColor: activeSmartView
+                        ? theme.accent
+                        : theme.accentLight,
+                    },
+                  ]}
+                >
+                  <CalendarClock
+                    size={18}
+                    color={activeSmartView ? "#FFFFFF" : theme.accent}
+                  />
+                </View>
+                <View style={styles.menuRowBody}>
+                  <Text
+                    style={[
+                      styles.menuRowTitle,
+                      {
+                        color: activeSmartView ? theme.accent : theme.textPrimary,
+                      },
+                    ]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.25}
+                  >
+                    Smart Views
+                  </Text>
+                  <Text
+                    style={[styles.menuRowSummary, { color: theme.textMuted }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    Today, Overdue, Upcoming, Unscheduled
+                  </Text>
+                </View>
+                {!sectionPrefs.smartViewsExpanded &&
+                (smartViewCounts.overdue > 0 || smartViewCounts.today > 0) ? (
+                  <View style={styles.smartViewsBadges}>
+                    {smartViewCounts.overdue > 0 ? (
+                      <View
+                        testID="lists-smart-views-badge-overdue"
+                        style={[
+                          styles.smartViewSummaryBadge,
+                          {
+                            backgroundColor: theme.danger + "1A",
+                            borderColor: theme.danger + "55",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.smartViewSummaryBadgeText,
+                            { color: theme.danger },
+                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.2}
+                        >
+                          {smartViewCounts.overdue} overdue
+                        </Text>
+                      </View>
+                    ) : null}
+                    {smartViewCounts.today > 0 ? (
+                      <View
+                        testID="lists-smart-views-badge-today"
+                        style={[
+                          styles.smartViewSummaryBadge,
+                          {
+                            backgroundColor: theme.accentLight,
+                            borderColor: theme.accent + "44",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.smartViewSummaryBadgeText,
+                            { color: theme.accent },
+                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.2}
+                        >
+                          {smartViewCounts.today} today
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+                {sectionPrefs.smartViewsExpanded ? (
+                  <ChevronUp size={18} color={theme.textMuted} />
+                ) : (
+                  <ChevronDown size={18} color={theme.textMuted} />
+                )}
+              </TouchableOpacity>
+
+              {sectionPrefs.smartViewsExpanded ? (
+                <View
+                  testID="lists-smart-views-content"
+                  style={[
+                    styles.smartViewsAccordionBody,
+                    { borderTopColor: theme.cardBorder },
+                  ]}
+                >
+                  <View style={styles.smartViewsGrid}>
+                    {(
+                      [
+                        { kind: "today", label: "Today" },
+                        { kind: "overdue", label: "Overdue" },
+                        { kind: "upcoming", label: "Upcoming" },
+                        { kind: "unscheduled", label: "Unscheduled" },
+                      ] as const
+                    ).map(({ kind, label }) => {
+                      const count = smartViewCounts[kind];
+                      const selected = activeSmartView === kind;
+                      const isOverdueAlert = kind === "overdue" && count > 0;
+                      return (
+                        <TouchableOpacity
+                          key={kind}
+                          testID={`smart-view-pill-${kind}`}
+                          style={[
+                            styles.smartViewPill,
+                            {
+                              backgroundColor: selected
+                                ? theme.accent
+                                : isOverdueAlert
+                                  ? theme.danger + "1A"
+                                  : theme.inputBg,
+                              borderColor: selected
+                                ? theme.accent
+                                : isOverdueAlert
+                                  ? theme.danger
+                                  : theme.cardBorder,
+                            },
+                          ]}
+                          onPress={() => {
+                            triggerImpactHaptic();
+                            setSmartView(selected ? null : kind);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          accessibilityLabel={`${label} smart view, ${count} tasks`}
+                        >
+                          <Text
+                            style={[
+                              styles.smartViewPillLabel,
+                              {
+                                color: selected
+                                  ? "#FFFFFF"
+                                  : isOverdueAlert
+                                    ? theme.danger
+                                    : theme.textPrimary,
+                              },
+                            ]}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={1.25}
+                          >
+                            {label}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.smartViewPillCount,
+                              {
+                                color: selected
+                                  ? "#FFFFFF"
+                                  : isOverdueAlert
+                                    ? theme.danger
+                                    : theme.textMuted,
+                              },
+                            ]}
+                          >
+                            {count}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
             </View>
           }
           refreshControl={
@@ -1014,40 +1252,35 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               colors={[theme.accent]}
             />
           }
-          renderSectionHeader={({ section }) =>
-            section.archived ? (
-              <TouchableOpacity
-                style={[styles.sectionHeaderRow, styles.archivedSectionToggle]}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  setIsArchivedExpanded((prev) => !prev);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: isArchivedExpanded }}
-                accessibilityLabel={`${section.title}, ${isArchivedExpanded ? "expanded" : "collapsed"}`}
-              >
+          renderSectionHeader={({ section }) => (
+            <TouchableOpacity
+              testID={`lists-section-toggle-${section.key}`}
+              style={[styles.sectionHeaderRow, styles.collapsibleSectionToggle]}
+              onPress={() => {
+                triggerImpactHaptic();
+                toggleSectionPref(section.prefKey);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: section.expanded }}
+              accessibilityLabel={`${section.title}, ${section.expanded ? "expanded" : "collapsed"}`}
+            >
+              <View style={styles.sectionHeaderLeft}>
                 <Text style={[styles.sectionHeaderText, { color: theme.textMuted }]}>
                   {section.title}
                 </Text>
-                {isArchivedExpanded ? (
-                  <ChevronUp size={16} color={theme.textMuted} />
-                ) : (
-                  <ChevronDown size={16} color={theme.textMuted} />
-                )}
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionHeaderText, { color: theme.textMuted }]}>
-                  {section.title}
-                </Text>
-                {section.shared && section.data.length === 0 ? (
+                {section.shared && section.expanded && section.totalCount === 0 ? (
                   <Text style={[styles.sectionEmptyHint, { color: theme.textMuted }]}>
                     Open a shared link to add lists here
                   </Text>
                 ) : null}
               </View>
-            )
-          }
+              {section.expanded ? (
+                <ChevronUp size={16} color={theme.textMuted} />
+              ) : (
+                <ChevronDown size={16} color={theme.textMuted} />
+              )}
+            </TouchableOpacity>
+          )}
           renderItem={({ item, section }) => {
             const isActive = item.id === activeListId;
             const isPinned = pinnedConfig?.listId === item.id;
@@ -1700,11 +1933,16 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     fontWeight: "700",
   },
-  archivedSectionToggle: {
+  collapsibleSectionToggle: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     minHeight: MIN_TOUCH_TARGET - 8,
+  },
+  sectionHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: spacing.xs,
   },
   sectionHeaderRow: {
     marginTop: spacing.sm,
@@ -1879,8 +2117,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
     paddingHorizontal: spacing.sm,
     borderRadius: 12,
     borderWidth: 1,
@@ -1891,12 +2128,69 @@ const styles = StyleSheet.create({
     fontSize: typography.sm,
     paddingVertical: 8,
   },
-  smartViewsStrip: {
+  menuCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: "hidden",
+    marginBottom: spacing.sm,
+  },
+  menuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 11,
+    gap: 10,
+    minHeight: MIN_TOUCH_TARGET + 6,
+  },
+  menuIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  menuRowBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  menuRowTitle: {
+    fontSize: typography.sm,
+    fontWeight: "600",
+  },
+  menuRowSummary: {
+    fontSize: typography.xs,
+    marginTop: 1,
+  },
+  menuDivider: {
+    height: 1,
+    marginLeft: spacing.sm + 2 + 32 + 10,
+  },
+  smartViewsBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 4,
+    flexShrink: 1,
+  },
+  smartViewSummaryBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  smartViewSummaryBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  smartViewsAccordionBody: {
+    borderTopWidth: 1,
+    padding: spacing.sm,
+  },
+  smartViewsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.xs,
   },
   smartViewPill: {
     flexBasis: "47%",
@@ -1911,10 +2205,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
-  },
-  smartViewPillFullWidth: {
-    flexBasis: "100%",
-    justifyContent: "center",
   },
   smartViewPillLabel: {
     flexShrink: 1,

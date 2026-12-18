@@ -148,7 +148,7 @@ export function useSmartViews(options?: {
   }[];
 }) {
   const { user } = useAuth();
-  const { hapticsEnabled } = useTheme();
+  const { hapticsEnabled, notifyTaskCompleted } = useTheme();
   const { showError, showSuccess, showToast } = useToast();
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -354,6 +354,9 @@ export function useSmartViews(options?: {
       };
 
       try {
+        if (targetCompleted) {
+          notifyTaskCompleted?.();
+        }
         if (hapticsEnabled && Platform.OS !== "web") {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
             () => {}
@@ -490,7 +493,7 @@ export function useSmartViews(options?: {
         }
       }
     },
-    [hapticsEnabled, queryClient, showError, syncCachesAndWidgets, timeZone]
+    [hapticsEnabled, notifyTaskCompleted, queryClient, showError, syncCachesAndWidgets, timeZone]
   );
 
   const toggleComplete = useCallback(

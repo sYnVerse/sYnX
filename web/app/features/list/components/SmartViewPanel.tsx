@@ -1,14 +1,18 @@
 import { useState } from "react";
 import {
+  UNSAVED_EDIT_BADGE_LABEL,
   formatLoggedTodayBadge,
   getSmartViewBounds,
+  hasNonExpiredRecoveredDraftForTodo,
   isReminderTimePassedToday,
   type OverdueRescheduleTarget,
   type QuickScheduleTarget,
+  type RecoveredTaskDraft,
   type SmartViewKind,
   type SmartViewTask,
 } from "@synx/shared";
 import { priorityConfig } from "../format";
+import { ChristmasSparkleBurst } from "./ChristmasDecorations";
 
 export interface SmartViewPanelProps {
   kind: SmartViewKind;
@@ -38,6 +42,8 @@ export interface SmartViewPanelProps {
   onSelectAll?: () => void;
   onDeselectAll?: () => void;
   onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
+  recoveredDrafts?: Record<string, RecoveredTaskDraft>;
+  festiveSparklesEnabled?: boolean;
 }
 
 const VIEW_META: Record<
@@ -119,8 +125,23 @@ export function SmartViewPanel({
   onSelectAll,
   onDeselectAll,
   onToggleSelect,
+  recoveredDrafts,
+  festiveSparklesEnabled = false,
 }: SmartViewPanelProps) {
   const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(() => new Set());
+  const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
+  const triggerTaskSparkle = (task: SmartViewTask) => {
+    const hasOpenSubtasks = (subtasksByParentId?.[task.id] ?? []).some(
+      (s) => !s.completed
+    );
+    if (!task.completed && !hasOpenSubtasks && festiveSparklesEnabled) {
+      setSparkleState((prev) => ({
+        taskId: task.id,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
+    onToggleComplete(task);
+  };
   const meta = VIEW_META[kind];
   const loggedTodayBadge =
     kind === "today" ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
@@ -321,17 +342,22 @@ export function SmartViewPanel({
                         )}
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => onToggleComplete(task)}
-                        aria-label={`Mark "${task.text}" complete`}
-                        className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                          canEdit
-                            ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
-                            : "border-slate-700 opacity-50 cursor-not-allowed"
-                        }`}
-                      />
+                      <div className="relative mt-0.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => triggerTaskSparkle(task)}
+                          aria-label={`Mark "${task.text}" complete`}
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            canEdit
+                              ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
+                              : "border-slate-700 opacity-50 cursor-not-allowed"
+                          }`}
+                        />
+                        {festiveSparklesEnabled && sparkleState?.taskId === task.id && (
+                          <ChristmasSparkleBurst key={sparkleState.seq} />
+                        )}
+                      </div>
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -356,6 +382,16 @@ export function SmartViewPanel({
                             {prio.label}
                           </span>
                         )}
+                        {recoveredDrafts &&
+                          hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, task.id) && (
+                            <span
+                              data-testid={`smart-view-unsaved-badge-${task.id}`}
+                              title={UNSAVED_EDIT_BADGE_LABEL}
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35 shrink-0"
+                            >
+                              {UNSAVED_EDIT_BADGE_LABEL}
+                            </span>
+                          )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-1">
                         <button
@@ -496,44 +532,49 @@ export function SmartViewPanel({
                           className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.02] border border-white/[0.05] px-2.5 py-1.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <button
-                              type="button"
-                              disabled={subCompleteDisabled}
-                              data-testid={`smart-view-subtask-complete-${sub.id}`}
-                              aria-label={
-                                sub.completed
-                                  ? `Mark "${sub.text}" incomplete`
-                                  : `Mark "${sub.text}" complete`
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (isSelectionMode || !subCanEdit) return;
-                                onToggleComplete(sub);
-                              }}
-                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                sub.completed
-                                  ? `bg-themeAccentFrom border-themeAccentFrom text-white${isSelectionMode ? " opacity-50" : ""}`
-                                  : subCompleteDisabled
-                                    ? "border-slate-700 opacity-50"
-                                    : "border-slate-500 hover:border-themeAccentRing"
-                              } ${subCompleteDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
-                            >
-                              {sub.completed && (
-                                <svg
-                                  className="w-2.5 h-2.5 text-white"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  strokeWidth="3.5"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M5 13l4 4L19 7"
-                                  />
-                                </svg>
+                            <div className="relative shrink-0">
+                              <button
+                                type="button"
+                                disabled={subCompleteDisabled}
+                                data-testid={`smart-view-subtask-complete-${sub.id}`}
+                                aria-label={
+                                  sub.completed
+                                    ? `Mark "${sub.text}" incomplete`
+                                    : `Mark "${sub.text}" complete`
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (isSelectionMode || !subCanEdit) return;
+                                  triggerTaskSparkle(sub);
+                                }}
+                                className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                  sub.completed
+                                    ? `bg-themeAccentFrom border-themeAccentFrom text-white christmas-check-done${isSelectionMode ? " opacity-50" : ""}`
+                                    : subCompleteDisabled
+                                      ? "border-slate-700 opacity-50"
+                                      : "border-slate-500 hover:border-themeAccentRing"
+                                } ${subCompleteDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+                              >
+                                {sub.completed && (
+                                  <svg
+                                    className="w-2.5 h-2.5 text-white"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                    strokeWidth="3.5"
+                                  >
+                                    <path
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      d="M5 13l4 4L19 7"
+                                    />
+                                  </svg>
+                                )}
+                              </button>
+                              {festiveSparklesEnabled && sparkleState?.taskId === sub.id && (
+                                <ChristmasSparkleBurst key={sparkleState.seq} />
                               )}
-                            </button>
+                            </div>
                             <button
                               type="button"
                               data-testid={`smart-view-subtask-title-${sub.id}`}
@@ -558,6 +599,16 @@ export function SmartViewPanel({
                             >
                               {sub.text}
                             </button>
+                            {recoveredDrafts &&
+                              hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, sub.id) && (
+                                <span
+                                  data-testid={`smart-view-unsaved-badge-${sub.id}`}
+                                  title={UNSAVED_EDIT_BADGE_LABEL}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35 shrink-0"
+                                >
+                                  {UNSAVED_EDIT_BADGE_LABEL}
+                                </span>
+                              )}
                           </div>
                         </li>
                       );

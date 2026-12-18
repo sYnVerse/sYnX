@@ -41,7 +41,7 @@ export function ProgressRing({ percent }: { percent: number }) {
           cy="22"
           r="18"
           fill="none"
-          className="stroke-slate-800/80"
+          className="stroke-slate-800/80 progress-ring-track"
           strokeWidth="3"
         />
         <circle
@@ -49,7 +49,7 @@ export function ProgressRing({ percent }: { percent: number }) {
           cy="22"
           r="18"
           fill="none"
-          className="stroke-indigo-500"
+          className="stroke-indigo-500 progress-ring-fill"
           strokeWidth="3"
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -57,7 +57,7 @@ export function ProgressRing({ percent }: { percent: number }) {
           style={{ transition: "stroke-dashoffset 0.6s ease" }}
         />
       </svg>
-      <span className="absolute text-[11px] font-bold text-indigo-300">
+      <span className="absolute text-[11px] font-bold text-indigo-300 progress-ring-label">
         {pct}%
       </span>
     </div>
