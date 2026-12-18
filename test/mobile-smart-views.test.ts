@@ -99,6 +99,8 @@ const mocks = vi.hoisted(() => {
   const promptForgottenTimerAdjustment = vi.fn();
   const notificationAsync = vi.fn(async () => {});
   const triggerErrorHaptic = vi.fn();
+  const triggerImpactHaptic = vi.fn();
+  const rescheduleOverdue = vi.fn();
   const showError = vi.fn();
   const showSuccess = vi.fn();
   const showToast = vi.fn();
@@ -128,6 +130,8 @@ const mocks = vi.hoisted(() => {
     promptForgottenTimerAdjustment,
     notificationAsync,
     triggerErrorHaptic,
+    triggerImpactHaptic,
+    rescheduleOverdue,
     showError,
     showSuccess,
     showToast,
@@ -173,7 +177,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: mocks.apiClient,
   getMobileOnlineStatus: () => true,
-  rescheduleOverdue: vi.fn(),
+  rescheduleOverdue: mocks.rescheduleOverdue,
 }));
 vi.mock("../mobile/src/context/ToastContext", () => ({
   useToast: () => ({
@@ -196,6 +200,7 @@ vi.mock("../mobile/src/services/listNames", () => ({
 vi.mock("../mobile/src/utils/feedback", () => ({
   getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
   triggerErrorHaptic: mocks.triggerErrorHaptic,
+  triggerImpactHaptic: mocks.triggerImpactHaptic,
 }));
 vi.mock("../mobile/src/utils/forgottenTimerPrompt", () => ({
   promptForgottenTimerAdjustment: mocks.promptForgottenTimerAdjustment,
@@ -248,7 +253,10 @@ import {
   filterSmartViewMoveLists,
   summarizeSmartViewBulkDeleteTargets,
 } from "../mobile/src/components/SmartViewPane";
-import { useSmartViews } from "../mobile/src/hooks/useSmartViews";
+import {
+  resetSmartViewLocksForTest,
+  useSmartViews,
+} from "../mobile/src/hooks/useSmartViews";
 
 describe("mobile SmartViewPane (#394)", () => {
   beforeEach(() => {
@@ -457,6 +465,7 @@ describe("mobile useSmartViews", () => {
     mocks.apiClient.delete.mockReset();
     mocks.resetHooks();
     mocks.resetQueryCache();
+    resetSmartViewLocksForTest();
     mocks.themeState.hapticsEnabled = true;
   });
 
@@ -1682,6 +1691,456 @@ describe("mobile useSmartViews", () => {
     expect(mocks.showError).not.toHaveBeenCalled();
     expect(mocks.triggerErrorHaptic).not.toHaveBeenCalled();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it("defers ['todos', 'all'] invalidation until the last concurrent toggleComplete settles", async () => {
+    let resolveA!: (value: { data: unknown }) => void;
+    let resolveB!: (value: { data: unknown }) => void;
+    mocks.apiClient.post
+      .mockReturnValueOnce(
+        new Promise((res) => {
+          resolveA = res;
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((res) => {
+          resolveB = res;
+        })
+      );
+
+    const taskA: SmartViewTask = {
+      id: "conc-a",
+      listId: "list-conc",
+      listName: "Inbox",
+      text: "Task A",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const taskB: SmartViewTask = {
+      id: "conc-b",
+      listId: "list-conc",
+      listName: "Inbox",
+      text: "Task B",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [taskA, taskB]);
+
+    const { toggleComplete } = useSmartViews();
+    const pA = toggleComplete(taskA);
+    const pB = toggleComplete(taskB);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
+    });
+
+    resolveA({ data: { success: true } });
+    await pA;
+
+    // Task B is still in flight, so ["todos", "all"] must NOT be invalidated yet
+    expect(mocks.invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: ["todos", "all"],
+    });
+
+    resolveB({ data: { success: true } });
+    await pB;
+
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["todos", "all"],
+    });
+  });
+
+  it("quickScheduleTask optimistically updates ['todos', 'all'] and ['todos', listId] before PUT resolves and rolls back on failure", async () => {
+    let resolvePut!: (value: { data: unknown }) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((res) => {
+        resolvePut = res;
+      })
+    );
+
+    const task: SmartViewTask = {
+      id: "qs-1",
+      listId: "list-qs",
+      listName: "Inbox",
+      text: "Schedule me",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    const sibling: SmartViewTask = {
+      id: "qs-2",
+      listId: "list-qs",
+      listName: "Inbox",
+      text: "Sibling",
+      completed: false,
+      reminderAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task, sibling]);
+    mocks.setQueryData(["todos", "list-qs"], [
+      {
+        id: "qs-1",
+        listId: "list-qs",
+        text: "Schedule me",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const { quickScheduleTask } = useSmartViews();
+    const pending = quickScheduleTask(task, "tomorrow");
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optList = mocks.getQueryData(["todos", "list-qs"]) as {
+      id: string;
+      reminderAt?: number;
+    }[];
+    expect(typeof optAll.find((t) => t.id === "qs-1")?.reminderAt).toBe("number");
+    expect(optAll.find((t) => t.id === "qs-2")?.reminderAt).toBeNull();
+    expect(typeof optList[0].reminderAt).toBe("number");
+    expect(mocks.triggerImpactHaptic).toHaveBeenCalledWith(true);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(1);
+    });
+    resolvePut({ data: { ok: true } });
+    await pending;
+    expect(mocks.showSuccess).toHaveBeenCalledWith("Scheduled for Tomorrow");
+
+    // Failure rollback preserves sibling
+    let rejectPut!: (err: Error) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectPut = rej;
+      })
+    );
+    mocks.setQueryData(["todos", "all"], [task, sibling]);
+    mocks.setQueryData(["todos", "list-qs"], [
+      {
+        id: "qs-1",
+        listId: "list-qs",
+        text: "Schedule me",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const failPending = quickScheduleTask(task, "today");
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(2);
+    });
+    mocks.setQueryData(["todos", "all"], (prev: SmartViewTask[]) =>
+      prev.map((t) => (t.id === "qs-2" ? { ...t, completed: true } : t))
+    );
+    rejectPut(new Error("Schedule failed"));
+    await failPending;
+
+    const rolledAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const rolledList = mocks.getQueryData(["todos", "list-qs"]) as {
+      id: string;
+      reminderAt?: number;
+    }[];
+    expect(rolledAll.find((t) => t.id === "qs-1")?.reminderAt).toBeNull();
+    expect(rolledAll.find((t) => t.id === "qs-2")?.completed).toBe(true);
+    expect(rolledList[0].reminderAt).toBeUndefined();
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Schedule failed");
+  });
+
+  it("toggleTimer optimistically updates startedAt before API resolves and rolls back on failure", async () => {
+    let resolveStart!: (value: { data: unknown }) => void;
+    mocks.apiClient.post.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveStart = res;
+      })
+    );
+
+    const task: SmartViewTask = {
+      id: "tm-1",
+      listId: "list-tm",
+      listName: "Work",
+      text: "Timer task",
+      completed: false,
+      startedAt: null,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task]);
+    mocks.setQueryData(["todos", "list-tm"], [
+      {
+        id: "tm-1",
+        listId: "list-tm",
+        text: "Timer task",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        startedAt: null,
+      },
+    ]);
+
+    const { toggleTimer } = useSmartViews();
+    const p1 = toggleTimer(task);
+    // Duplicate rapid tap while in flight is ignored
+    const p2 = toggleTimer(task);
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optList = mocks.getQueryData(["todos", "list-tm"]) as {
+      id: string;
+      startedAt?: number | null;
+    }[];
+    expect(typeof optAll[0].startedAt).toBe("number");
+    expect(typeof optList[0].startedAt).toBe("number");
+    expect(mocks.triggerImpactHaptic).toHaveBeenCalledWith(true);
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    });
+    resolveStart({ data: { ok: true } });
+    await Promise.all([p1, p2]);
+
+    // Stop timer failure rolls back startedAt
+    let rejectStop!: (err: Error) => void;
+    mocks.apiClient.delete.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectStop = rej;
+      })
+    );
+    const runningTask: SmartViewTask = { ...task, startedAt: 1734278400000 };
+    mocks.setQueryData(["todos", "all"], [runningTask]);
+    mocks.setQueryData(["todos", "list-tm"], [
+      {
+        id: "tm-1",
+        listId: "list-tm",
+        text: "Timer task",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+        startedAt: 1734278400000,
+      },
+    ]);
+
+    const stopPending = toggleTimer(runningTask);
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].startedAt).toBeNull();
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.delete).toHaveBeenCalledTimes(1);
+    });
+    rejectStop(new Error("Timer failed"));
+    await stopPending;
+
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].startedAt).toBe(
+      1734278400000
+    );
+    expect(
+      (mocks.getQueryData(["todos", "list-tm"]) as { startedAt?: number | null }[])[0].startedAt
+    ).toBe(1734278400000);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Timer failed");
+  });
+
+  it("saveEditedTask optimistically updates across lists before PUT resolves and rolls back + rethrows on failure", async () => {
+    let resolveMove!: (value: { data: unknown }) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveMove = res;
+      })
+    );
+
+    const task: SmartViewTask = {
+      id: "ed-1",
+      listId: "list-a",
+      listName: "Inbox",
+      text: "Old title",
+      completed: false,
+      priority: "none",
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [task]);
+    mocks.setQueryData(["todos", "list-a"], [
+      {
+        id: "ed-1",
+        listId: "list-a",
+        text: "Old title",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+    mocks.setQueryData(["todos", "list-b"], []);
+
+    const { saveEditedTask } = useSmartViews({
+      fallbackLists: [
+        { id: "list-a", name: "Inbox" },
+        { id: "list-b", name: "Work" },
+      ],
+    });
+
+    const movePending = saveEditedTask(task, {
+      text: "New title",
+      priority: "high",
+      listId: "list-b",
+    });
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optListA = mocks.getQueryData(["todos", "list-a"]) as { id: string }[];
+    const optListB = mocks.getQueryData(["todos", "list-b"]) as {
+      id: string;
+      text: string;
+      listId: string;
+    }[];
+    expect(optAll[0].text).toBe("New title");
+    expect(optAll[0].listId).toBe("list-b");
+    expect(optAll[0].listName).toBe("Work");
+    expect(optListA).toHaveLength(0);
+    expect(optListB).toHaveLength(1);
+    expect(optListB[0].text).toBe("New title");
+    expect(optListB[0].listId).toBe("list-b");
+
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(1);
+    });
+    resolveMove({ data: { ok: true } });
+    await movePending;
+
+    // Failure restores all caches and rethrows
+    let rejectEdit!: (err: Error) => void;
+    mocks.apiClient.put.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectEdit = rej;
+      })
+    );
+    mocks.setQueryData(["todos", "all"], [task]);
+    mocks.setQueryData(["todos", "list-a"], [
+      {
+        id: "ed-1",
+        listId: "list-a",
+        text: "Old title",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+    mocks.setQueryData(["todos", "list-b"], []);
+
+    const failPromise = saveEditedTask(task, { text: "Broken edit", listId: "list-b" });
+    await vi.waitFor(() => {
+      expect(mocks.apiClient.put).toHaveBeenCalledTimes(2);
+    });
+    rejectEdit(new Error("Save failed"));
+    await expect(failPromise).rejects.toThrow("Save failed");
+
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].text).toBe("Old title");
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].listId).toBe("list-a");
+    expect((mocks.getQueryData(["todos", "list-a"]) as { id: string }[])).toHaveLength(1);
+    expect((mocks.getQueryData(["todos", "list-b"]) as { id: string }[])).toHaveLength(0);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Save failed");
+  });
+
+  it("rescheduleOverdue optimistically moves overdue tasks out of Overdue before API resolves and rolls back on failure", async () => {
+    let resolveResched!: (value: { updatedCount: number }) => void;
+    mocks.rescheduleOverdue.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveResched = res;
+      })
+    );
+
+    const oldReminder = Date.UTC(2020, 0, 1, 9, 0, 0);
+    const overdueTask: SmartViewTask = {
+      id: "ov-1",
+      listId: "list-ov",
+      listName: "Inbox",
+      text: "Overdue item",
+      completed: false,
+      reminderAt: oldReminder,
+      canEdit: true,
+    };
+    mocks.setQueryData(["todos", "all"], [overdueTask]);
+    mocks.setQueryData(["todos", "list-ov"], [
+      {
+        id: "ov-1",
+        listId: "list-ov",
+        text: "Overdue item",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderAt: oldReminder,
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    const hook = useSmartViews();
+    const reschedPending = hook.rescheduleOverdue("tomorrow");
+
+    const optAll = mocks.getQueryData(["todos", "all"]) as SmartViewTask[];
+    const optList = mocks.getQueryData(["todos", "list-ov"]) as {
+      id: string;
+      reminderAt?: number;
+    }[];
+    expect(optAll[0].reminderAt).toBeGreaterThan(oldReminder);
+    expect(optList[0].reminderAt).toBeGreaterThan(oldReminder);
+
+    await vi.waitFor(() => {
+      expect(mocks.rescheduleOverdue).toHaveBeenCalledTimes(1);
+    });
+    resolveResched({ updatedCount: 1 });
+    await reschedPending;
+    expect(mocks.showSuccess).toHaveBeenCalledWith("Rescheduled 1 overdue task to Tomorrow");
+
+    // Failure rollback
+    let rejectResched!: (err: Error) => void;
+    mocks.rescheduleOverdue.mockReturnValueOnce(
+      new Promise((_res, rej) => {
+        rejectResched = rej;
+      })
+    );
+    mocks.setQueryData(["todos", "all"], [overdueTask]);
+    mocks.setQueryData(["todos", "list-ov"], [
+      {
+        id: "ov-1",
+        listId: "list-ov",
+        text: "Overdue item",
+        completed: false,
+        createdAt: 1,
+        priority: "none",
+        reminderAt: oldReminder,
+        reminderSent: false,
+        recurrence: "none",
+      },
+    ]);
+
+    mocks.resetHookCursor();
+    const hook2 = useSmartViews();
+    const failPending = hook2.rescheduleOverdue("today");
+    await vi.waitFor(() => {
+      expect(mocks.rescheduleOverdue).toHaveBeenCalledTimes(2);
+    });
+    rejectResched(new Error("Reschedule failed"));
+    await failPending;
+
+    expect((mocks.getQueryData(["todos", "all"]) as SmartViewTask[])[0].reminderAt).toBe(
+      oldReminder
+    );
+    expect(
+      (mocks.getQueryData(["todos", "list-ov"]) as { reminderAt?: number }[])[0].reminderAt
+    ).toBe(oldReminder);
+    expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
+    expect(mocks.showError).toHaveBeenCalledWith("Reschedule failed");
   });
 });
 

@@ -17,6 +17,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "FIX",
         text: "Checking off a task with open subtasks in Unscheduled and other Smart Views now immediately prompts whether to complete or keep the subtasks open, and enlarges the checkbox tap target.",
       },
+      {
+        type: "FIX",
+        text: "Quick-scheduling, starting or stopping timers, editing tasks, and rescheduling overdue tasks in Smart Views now update immediately with rollback if saving fails.",
+      },
     ],
   },
   {
