@@ -73,7 +73,7 @@ export function nextReminderAt(
 
 export type SetCompletedFields = {
   completed: boolean;
-  reminderAt?: number;
+  reminderAt?: number | null;
   reminderSent?: boolean;
   recurrence?: string | null;
   recurrenceAnchorAt?: number | null;
