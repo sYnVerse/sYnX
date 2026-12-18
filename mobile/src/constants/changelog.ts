@@ -11,10 +11,6 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
-        text: "Upcoming Mobile v5.5.0 release.",
-      },
-      {
-        type: "IMPR",
         text: "Decluttered the Lists screen with compact Insights and collapsible Smart Views menu rows (showing Overdue and Today counts at a glance) plus persisted collapsible My lists, Shared with me, and Archived sections.",
       },
     ],
