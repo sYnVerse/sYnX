@@ -78,7 +78,9 @@ import { WebModal } from "~/components/WebModal";
 import {
   UnsavedChangesProvider,
   useHasUnsavedChanges,
-  useUnsavedChangesGuard,
+  useIsCurrentlyDirty,
+  useUnsavedChangesBlocker,
+  useUnsavedChangesWarning,
 } from "~/hooks/useUnsavedChangesGuard";
 import {
   CompletedSectionToggle,
@@ -142,7 +144,9 @@ import {
 
 function TodoPageNavigationGuard() {
   const hasUnsavedChanges = useHasUnsavedChanges();
-  const { isBlocked, proceed, reset } = useUnsavedChangesGuard(hasUnsavedChanges);
+  const isCurrentlyDirty = useIsCurrentlyDirty();
+  useUnsavedChangesWarning(hasUnsavedChanges);
+  const { isBlocked, proceed, reset } = useUnsavedChangesBlocker(isCurrentlyDirty);
   return (
     <UnsavedChangesModal
       open={isBlocked}

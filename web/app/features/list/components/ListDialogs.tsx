@@ -116,7 +116,10 @@ export function ListDialogs({
     resolveCategoryValue(editCategorySelection, editCustomCategoryInput) !==
       (listToEditCategory.category || "");
 
-  useRegisterUnsavedChanges("list-dialogs", renameDirty || createDirty || editDirty);
+  const clearListDialogsDirty = useRegisterUnsavedChanges(
+    "list-dialogs",
+    renameDirty || createDirty || editDirty
+  );
 
   const requestCloseRename = () => {
     if (renameDirty) {
@@ -163,6 +166,7 @@ export function ListDialogs({
         category: finalCategory,
       });
       closeCreateClean();
+      clearListDialogsDirty();
       navigate(href("/:id", { id: newId }));
     } else {
       listFetcher.submit(

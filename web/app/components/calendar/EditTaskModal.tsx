@@ -474,17 +474,28 @@ export function EditTaskModal({
     };
   };
 
+  const hasRestoredDraftOnOpen = openDraftSavedAt != null;
+  const draftChangeKey = JSON.stringify([
+    text,
+    priority,
+    durationMinutes,
+    dateTime,
+    recurrence,
+    updateRecurrenceAnchor,
+  ]);
+
   const { markSavedOrDiscarded } = useTaskDraftAutoSave({
     enabled: canEdit && !listChanged,
     isDirty,
     todoId: todo.id,
+    changeKey: draftChangeKey,
     buildDraft: buildActiveDraft,
     onSaveDraft: onAutoSaveDraft,
     onClearDraft: onDiscardDraft ? () => onDiscardDraft() : undefined,
     fallbackStorageKey: getRecoveredDraftStorageKey(
       getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId })
     ),
-    preserveExistingDraft: Boolean(activeDraft),
+    preserveExistingDraft: hasRestoredDraftOnOpen || Boolean(activeDraft?.isConflict),
   });
   const allConflictsResolved =
     !hasConflictUI || areAllConflictsResolved(conflictFields, conflictChoices);
@@ -789,7 +800,7 @@ export function EditTaskModal({
             </div>
           )}
 
-          {activeDraft && !hasConflictUI && (
+          {hasRestoredDraftOnOpen && Boolean(activeDraft) && !hasConflictUI && (
             <div
               role="status"
               data-testid="edit-modal-restored-draft-banner"

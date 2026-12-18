@@ -53,11 +53,22 @@ const mocks = vi.hoisted(() => {
     return false;
   };
 
-  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
-    type,
-    props: props ?? {},
-    key: key ?? null,
-  });
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
+    if (
+      type &&
+      typeof type === "object" &&
+      "_isProvider" in type &&
+      "_id" in type &&
+      typeof type._id === "symbol"
+    ) {
+      contexts.set(type._id, props?.value);
+    }
+    return {
+      type,
+      props: props ?? {},
+      key: key ?? null,
+    };
+  };
 
   const react: Record<string, unknown> = {
     jsx,
@@ -68,9 +79,14 @@ const mocks = vi.hoisted(() => {
       if (typeof type === "symbol") {
         return { type, props: { ...(props ?? {}), children }, key: null };
       }
-      if (type && typeof type === "object" && "_isProvider" in type) {
-        const ctx = type as { _id: symbol };
-        contexts.set(ctx._id, props?.value);
+      if (
+        type &&
+        typeof type === "object" &&
+        "_isProvider" in type &&
+        "_id" in type &&
+        typeof type._id === "symbol"
+      ) {
+        contexts.set(type._id, props?.value);
         return { type, props: { ...(props ?? {}), children }, key: null };
       }
       return { type, props: { ...(props ?? {}), children }, key: null };
@@ -100,6 +116,13 @@ const mocks = vi.hoisted(() => {
     },
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),
+    useRef: <T>(initial: T) => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = { current: initial };
+      }
+      return hookStates[idx] as { current: T };
+    },
     useEffect: (create: () => void | (() => void), deps?: unknown[]) => {
       const idx = hookIndex++;
       const existing = effects[idx];
@@ -302,50 +325,45 @@ describe("useUnsavedChangesGuard", () => {
   });
 
   it("aggregates dirty state across multiple registered sources", () => {
-    function Harness({ sources }: { sources: Array<[string, boolean]> }) {
+    function Harness({
+      firstDirty,
+      secondDirty,
+    }: {
+      firstDirty: boolean;
+      secondDirty: boolean;
+    }) {
       const providerEl = UnsavedChangesProvider({ children: null });
-      for (const [id, dirty] of sources) {
-        useRegisterUnsavedChanges(id, dirty);
-      }
+      useRegisterUnsavedChanges("edit-task-modal:t1", firstDirty);
+      useRegisterUnsavedChanges("create-task-form", secondDirty);
       return providerEl;
     }
 
     mocks.beginRender();
-    const initial = Harness({ sources: [["edit-task-modal:t1", false]] });
+    const initial = Harness({ firstDirty: false, secondDirty: false });
     mocks.flushEffects();
     expect((initial.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(false);
 
     mocks.beginRender();
-    Harness({ sources: [["edit-task-modal:t1", true]] });
+    Harness({ firstDirty: true, secondDirty: false });
     mocks.flushEffects();
 
     mocks.beginRender();
-    const afterAdd = Harness({ sources: [["edit-task-modal:t1", true]] });
+    const afterAdd = Harness({ firstDirty: true, secondDirty: false });
     expect((afterAdd.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(true);
 
     // Registering a second source keeps it dirty when the first clears
     mocks.beginRender();
-    Harness({
-      sources: [
-        ["edit-task-modal:t1", false],
-        ["create-task-form", true],
-      ],
-    });
+    Harness({ firstDirty: false, secondDirty: true });
     mocks.flushEffects();
 
     mocks.beginRender();
-    Harness({
-      sources: [
-        ["edit-task-modal:t1", false],
-        ["create-task-form", true],
-      ],
-    });
+    Harness({ firstDirty: false, secondDirty: true });
     expect(useHasUnsavedChanges()).toBe(true);
 
     // Unmounting clears remaining sources
     mocks.unmountAll();
     mocks.beginRender();
-    const afterUnmount = Harness({ sources: [] });
+    const afterUnmount = Harness({ firstDirty: false, secondDirty: false });
     expect((afterUnmount.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(
       false
     );

@@ -271,6 +271,7 @@ describe("Web draft recovery storage & auto-save", () => {
       enabled: true,
       isDirty: true,
       todoId: "todo-1",
+      changeKey: "Updated title",
       debounceMs: 400,
       buildDraft: () => makeDraft({ savedAt: Date.now() }),
       onSaveDraft,
@@ -291,6 +292,7 @@ describe("Web draft recovery storage & auto-save", () => {
       enabled: true,
       isDirty: true,
       todoId: "todo-1",
+      changeKey: "Tab killed edit",
       debounceMs: 400,
       buildDraft: () => makeDraft({ draftValues: { text: "Tab killed edit" }, savedAt: Date.now() }),
       onSaveDraft,
@@ -311,6 +313,7 @@ describe("Web draft recovery storage & auto-save", () => {
       enabled: true,
       isDirty: true,
       todoId: "todo-1",
+      changeKey: "Pagehide edit",
       debounceMs: 400,
       buildDraft: () => makeDraft({ draftValues: { text: "Pagehide edit" }, savedAt: Date.now() }),
       onSaveDraft,
@@ -330,6 +333,7 @@ describe("Web draft recovery storage & auto-save", () => {
       enabled: true,
       isDirty: true,
       todoId: "todo-1",
+      changeKey: "Pending cancel",
       debounceMs: 400,
       buildDraft: () => makeDraft({ savedAt: Date.now() }),
       onSaveDraft,
@@ -339,6 +343,68 @@ describe("Web draft recovery storage & auto-save", () => {
     markSavedOrDiscarded();
     vi.advanceTimersByTime(500);
     expect(onSaveDraft).not.toHaveBeenCalled();
+  });
+
+  it("re-arms debounce on sequential edits and clears auto-saved draft when reverted clean", () => {
+    const onSaveDraft = vi.fn();
+    const onClearDraft = vi.fn();
+
+    mocks.beginRender();
+    useTaskDraftAutoSave({
+      enabled: true,
+      isDirty: true,
+      todoId: "todo-seq",
+      changeKey: "First edit",
+      debounceMs: 400,
+      buildDraft: () =>
+        makeDraft({ todoId: "todo-seq", draftValues: { text: "First edit" }, savedAt: Date.now() }),
+      onSaveDraft,
+      onClearDraft,
+      preserveExistingDraft: false,
+    });
+    mocks.flushEffects();
+
+    vi.advanceTimersByTime(400);
+    expect(onSaveDraft).toHaveBeenCalledTimes(1);
+    expect(onSaveDraft.mock.calls[0][0].draftValues.text).toBe("First edit");
+
+    // Second edit updates changeKey and triggers a second debounced save
+    mocks.beginRender();
+    useTaskDraftAutoSave({
+      enabled: true,
+      isDirty: true,
+      todoId: "todo-seq",
+      changeKey: "Second edit",
+      debounceMs: 400,
+      buildDraft: () =>
+        makeDraft({ todoId: "todo-seq", draftValues: { text: "Second edit" }, savedAt: Date.now() }),
+      onSaveDraft,
+      onClearDraft,
+      preserveExistingDraft: false,
+    });
+    mocks.flushEffects();
+
+    vi.advanceTimersByTime(400);
+    expect(onSaveDraft).toHaveBeenCalledTimes(2);
+    expect(onSaveDraft.mock.calls[1][0].draftValues.text).toBe("Second edit");
+
+    // Reverting back to clean clears the auto-saved draft
+    mocks.beginRender();
+    useTaskDraftAutoSave({
+      enabled: true,
+      isDirty: false,
+      todoId: "todo-seq",
+      changeKey: "Original title",
+      debounceMs: 400,
+      buildDraft: () => null,
+      onSaveDraft,
+      onClearDraft,
+      preserveExistingDraft: false,
+    });
+    mocks.flushEffects();
+
+    expect(onClearDraft).toHaveBeenCalledTimes(1);
+    expect(onClearDraft).toHaveBeenCalledWith("todo-seq");
   });
 
   it("shows Unsaved edit badge in SmartViewPanel and counts/purges scoped drafts on sign-out", () => {

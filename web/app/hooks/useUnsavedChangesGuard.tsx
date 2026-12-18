@@ -1,10 +1,10 @@
 import {
   createContext,
-  createElement,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -42,17 +42,22 @@ export interface UnsavedChangesBlockerState {
  * (e.g. in standalone unit tests).
  */
 export function useUnsavedChangesBlocker(
-  hasUnsavedChanges: boolean
+  hasUnsavedChanges: boolean | (() => boolean)
 ): UnsavedChangesBlockerState {
   let blocker: ReturnType<typeof useBlocker> | undefined;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    blocker = useBlocker(
-      ({ currentLocation, nextLocation }) =>
-        hasUnsavedChanges &&
+    blocker = useBlocker(({ currentLocation, nextLocation }) => {
+      const dirty =
+        typeof hasUnsavedChanges === "function"
+          ? hasUnsavedChanges()
+          : hasUnsavedChanges;
+      return (
+        dirty &&
         (currentLocation.pathname !== nextLocation.pathname ||
           currentLocation.search !== nextLocation.search)
-    );
+      );
+    });
   } catch {
     blocker = undefined;
   }
@@ -82,18 +87,30 @@ export function useUnsavedChangesGuard(
   return useUnsavedChangesBlocker(hasUnsavedChanges);
 }
 
-interface UnsavedChangesRegistryContextValue {
+interface UnsavedChangesStateContextValue {
   hasUnsavedChanges: boolean;
+}
+
+interface UnsavedChangesActionsContextValue {
+  isCurrentlyDirty: () => boolean;
   setSourceDirty: (sourceId: string, dirty: boolean) => void;
 }
 
-const UnsavedChangesRegistryContext =
-  createContext<UnsavedChangesRegistryContextValue | null>(null);
+const UnsavedChangesStateContext =
+  createContext<UnsavedChangesStateContextValue | null>(null);
+const UnsavedChangesActionsContext =
+  createContext<UnsavedChangesActionsContextValue | null>(null);
 
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const [dirtySources, setDirtySources] = useState<Set<string>>(() => new Set());
+  const dirtySourcesRef = useRef<Set<string>>(new Set());
 
   const setSourceDirty = useCallback((sourceId: string, dirty: boolean) => {
+    if (dirty) {
+      dirtySourcesRef.current.add(sourceId);
+    } else {
+      dirtySourcesRef.current.delete(sourceId);
+    }
     setDirtySources((prev) => {
       const has = prev.has(sourceId);
       if (dirty === has) return prev;
@@ -107,42 +124,64 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const value = useMemo<UnsavedChangesRegistryContextValue>(
-    () => ({
-      hasUnsavedChanges: dirtySources.size > 0,
-      setSourceDirty,
-    }),
-    [dirtySources, setSourceDirty]
+  const isCurrentlyDirty = useCallback(
+    () => dirtySourcesRef.current.size > 0,
+    []
   );
 
-  return createElement(
-    UnsavedChangesRegistryContext.Provider,
-    { value },
-    children
+  const hasUnsavedChanges = dirtySources.size > 0;
+  const stateValue = useMemo<UnsavedChangesStateContextValue>(
+    () => ({ hasUnsavedChanges }),
+    [hasUnsavedChanges]
+  );
+  const actionsValue = useMemo<UnsavedChangesActionsContextValue>(
+    () => ({ isCurrentlyDirty, setSourceDirty }),
+    [isCurrentlyDirty, setSourceDirty]
+  );
+
+  return (
+    <UnsavedChangesStateContext.Provider value={stateValue}>
+      <UnsavedChangesActionsContext.Provider value={actionsValue}>
+        {children}
+      </UnsavedChangesActionsContext.Provider>
+    </UnsavedChangesStateContext.Provider>
   );
 }
 
 /**
  * Registers a component's dirty state with the nearest `UnsavedChangesProvider`
  * and clears it automatically on unmount or when `isDirty` becomes false.
- * Safe no-op when rendered outside a provider.
+ * Returns a synchronous clear helper for callers that navigate in the same tick
+ * as submitting/closing. Safe no-op when rendered outside a provider.
  */
 export function useRegisterUnsavedChanges(
   sourceId: string,
   isDirty: boolean
-): void {
-  const registry = useContext(UnsavedChangesRegistryContext);
+): () => void {
+  const actions = useContext(UnsavedChangesActionsContext);
 
   useEffect(() => {
-    if (!registry) return;
-    registry.setSourceDirty(sourceId, isDirty);
+    if (!actions) return;
+    actions.setSourceDirty(sourceId, isDirty);
     return () => {
-      registry.setSourceDirty(sourceId, false);
+      actions.setSourceDirty(sourceId, false);
     };
-  }, [registry, sourceId, isDirty]);
+  }, [actions, sourceId, isDirty]);
+
+  return useCallback(() => {
+    actions?.setSourceDirty(sourceId, false);
+  }, [actions, sourceId]);
 }
 
 export function useHasUnsavedChanges(): boolean {
-  const registry = useContext(UnsavedChangesRegistryContext);
-  return registry?.hasUnsavedChanges ?? false;
+  const state = useContext(UnsavedChangesStateContext);
+  return state?.hasUnsavedChanges ?? false;
+}
+
+export function useIsCurrentlyDirty(): () => boolean {
+  const actions = useContext(UnsavedChangesActionsContext);
+  return useCallback(
+    () => actions?.isCurrentlyDirty() ?? false,
+    [actions]
+  );
 }

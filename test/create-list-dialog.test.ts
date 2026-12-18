@@ -21,6 +21,12 @@ const mocks = vi.hoisted(() => {
     useState: <T,>(initial: T): [T, (v: T) => void] => [initial, () => {}],
     useCallback: <T extends (...args: never[]) => unknown>(fn: T): T => fn,
     useMemo: <T,>(fn: () => T): T => fn(),
+    useEffect: () => {},
+    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    createContext: <T,>(defaultValue: T) => ({
+      _currentValue: defaultValue,
+      Provider: ({ children }: { children?: unknown }) => children,
+    }),
     ...jsxRuntime,
   };
   return { react, jsxRuntime };

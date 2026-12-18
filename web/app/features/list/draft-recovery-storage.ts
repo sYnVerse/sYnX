@@ -127,6 +127,8 @@ export interface UseTaskDraftAutoSaveOptions {
   enabled: boolean;
   isDirty: boolean;
   todoId: string;
+  /** Deterministic representation of the current edited values so every change re-arms the debounce timer. */
+  changeKey: string;
   debounceMs?: number;
   buildDraft: () => RecoveredTaskDraft | null;
   onSaveDraft?: (draft: RecoveredTaskDraft) => void;
@@ -146,6 +148,7 @@ export function useTaskDraftAutoSave({
   enabled,
   isDirty,
   todoId,
+  changeKey,
   debounceMs = DEFAULT_DRAFT_AUTOSAVE_DEBOUNCE_MS,
   buildDraft,
   onSaveDraft,
@@ -202,29 +205,9 @@ export function useTaskDraftAutoSave({
   }, [cancelPendingSave]);
 
   useEffect(() => {
-    if (!enabled) {
-      cancelPendingSave();
+    if (!enabled || !isDirty) {
       return;
     }
-
-    if (!isDirty) {
-      cancelPendingSave();
-      if (autoSavedByUsRef.current && !preserveExistingDraft) {
-        autoSavedByUsRef.current = false;
-        if (onClearDraft) {
-          onClearDraft(todoId);
-        } else if (fallbackStorageKey) {
-          removeRecoveredDraftFromStorage(fallbackStorageKey, todoId);
-        }
-      }
-      return;
-    }
-
-    cancelPendingSave();
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      flushNow();
-    }, debounceMs);
 
     const handleVisibilityChange = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -243,7 +226,6 @@ export function useTaskDraftAutoSave({
     }
 
     return () => {
-      cancelPendingSave();
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
@@ -251,13 +233,45 @@ export function useTaskDraftAutoSave({
         window.removeEventListener("pagehide", handlePageHide);
       }
     };
+  }, [enabled, isDirty, flushNow]);
+
+  useEffect(() => {
+    if (!enabled) {
+      cancelPendingSave();
+      return;
+    }
+
+    if (!isDirty) {
+      cancelPendingSave();
+      if (autoSavedByUsRef.current && !preserveExistingDraft) {
+        autoSavedByUsRef.current = false;
+        const clearDraft = latestRef.current.onClearDraft;
+        if (clearDraft) {
+          clearDraft(todoId);
+        } else if (fallbackStorageKey) {
+          removeRecoveredDraftFromStorage(fallbackStorageKey, todoId);
+        }
+      }
+      return;
+    }
+
+    void changeKey;
+    cancelPendingSave();
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      flushNow();
+    }, debounceMs);
+
+    return () => {
+      cancelPendingSave();
+    };
   }, [
     enabled,
     isDirty,
     todoId,
+    changeKey,
     debounceMs,
     preserveExistingDraft,
-    onClearDraft,
     fallbackStorageKey,
     cancelPendingSave,
     flushNow,

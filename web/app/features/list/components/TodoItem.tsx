@@ -234,6 +234,7 @@ export function TodoItem({
       enabled: isEditing && canEditText,
       isDirty: isInlineEditDirty,
       todoId: todo.id,
+      changeKey: editText,
       buildDraft: () => {
         const trimmed = editText.trim();
         if (!trimmed || trimmed === todo.text.trim()) return null;
@@ -1069,6 +1070,7 @@ export function TodoItem({
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 reopenInlineDraft={reopenInlineDraft}
+                onAutoSaveInlineDraft={onAutoSaveInlineDraft}
                 onInlineRenameFailure={onInlineRenameFailure}
                 onInlineRenameSuccess={onInlineRenameSuccess}
                 onInlineRenameCancel={onInlineRenameCancel}
@@ -1129,6 +1131,7 @@ export function TodoItem({
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
                 reopenInlineDraft={reopenInlineDraft}
+                onAutoSaveInlineDraft={onAutoSaveInlineDraft}
                 onInlineRenameFailure={onInlineRenameFailure}
                 onInlineRenameSuccess={onInlineRenameSuccess}
                 onInlineRenameCancel={onInlineRenameCancel}
