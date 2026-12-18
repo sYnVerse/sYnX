@@ -261,6 +261,25 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       (el) => el.props["data-testid"] === "christmas-sleigh-glide"
     );
     expect(sleigh).toBeDefined();
+    expect(sleigh?.props["data-paused"]).toBe("false");
+    const runningSleighActor = findFirst(sleighTree, (el) =>
+      String(el.props.className ?? "").includes("animate-christmas-sleigh-glide")
+    );
+    expect((runningSleighActor?.props.style as Record<string, unknown>).animationPlayState).toBe(
+      "running"
+    );
+
+    const pausedSleighTree = ChristmasSleighGlide({ active: true, paused: true });
+    expect(
+      findFirst(pausedSleighTree, (el) => el.props["data-testid"] === "christmas-sleigh-glide")
+        ?.props["data-paused"]
+    ).toBe("true");
+    const pausedSleighActor = findFirst(pausedSleighTree, (el) =>
+      String(el.props.className ?? "").includes("animate-christmas-sleigh-glide")
+    );
+    expect((pausedSleighActor?.props.style as Record<string, unknown>).animationPlayState).toBe(
+      "paused"
+    );
 
     const staticSnowman = ChristmasSnowman({ bounceSeq: 0, animate: true });
     expect(

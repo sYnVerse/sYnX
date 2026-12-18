@@ -48,6 +48,7 @@ interface SidebarProps {
   onSelectTimeInsights?: (active: boolean) => void;
   isChristmasTheme?: boolean;
   festiveAnimationsActive?: boolean;
+  isDocumentHidden?: boolean;
   snowmanBounceSeq?: number;
 }
 
@@ -82,6 +83,7 @@ export function Sidebar({
   onSelectTimeInsights,
   isChristmasTheme = false,
   festiveAnimationsActive = false,
+  isDocumentHidden = false,
   snowmanBounceSeq = 0,
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
@@ -530,7 +532,10 @@ export function Sidebar({
         {/* User profile bottom widget */}
         <div className="border-t border-themeBorder pt-4 mt-4 relative z-10 shrink-0">
           {isChristmasTheme && (
-            <ChristmasSleighGlide active={festiveAnimationsActive} />
+            <ChristmasSleighGlide
+              active={festiveAnimationsActive}
+              paused={isDocumentHidden}
+            />
           )}
           {isLoggedIn ? (
             <div className="flex items-center justify-between gap-3">

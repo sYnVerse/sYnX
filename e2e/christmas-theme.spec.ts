@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoGuestList, suppressWhatsNew } from "./helpers";
+import { addTask, gotoGuestList, suppressWhatsNew } from "./helpers";
 
 test.describe("Web Christmas ('Winter Night') theme", () => {
   test("enables Christmas theme from What's New CTA, persists across reloads, and toggles festive animations", async ({ page }) => {
@@ -18,6 +18,12 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
     await expect(page.getByTestId("christmas-snow-overlay")).toHaveAttribute("data-paused", "false");
     await expect(page.getByTestId("christmas-sleigh-glide")).toBeVisible();
     await expect(page.getByTestId("christmas-snowman")).toBeVisible();
+
+    // Completing a guest task triggers the snowman bounce
+    await addTask(page, "Wrap holiday gifts");
+    const taskRow = page.locator("li", { hasText: "Wrap holiday gifts" });
+    await taskRow.locator("button[type='submit']").first().click();
+    await expect(page.getByTestId("christmas-snowman")).toHaveAttribute("data-bouncing", "true");
 
     // Persistence across reload
     await page.reload();

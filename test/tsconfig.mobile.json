@@ -47,6 +47,7 @@
     "mobile-snooze-preferences.test.ts",
     "mobile-welcome-tutorial.test.ts",
     "mobile-changelog-modal.test.ts",
+    "mobile-christmas-theme.test.ts",
     "mobile-changelog-seen.test.ts",
     "mobile-csv-export.test.ts",
     "mobile-ota-toast-and-badge.test.ts",

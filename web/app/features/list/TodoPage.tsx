@@ -782,6 +782,9 @@ export default function TodoPage({
       task,
       {
         onSuccess: () => {
+          if (!task.completed) {
+            triggerSnowmanBounce();
+          }
           setSmartViewRefreshSeq((s) => s + 1);
           revalidator.revalidate();
         },
@@ -829,9 +832,6 @@ export default function TodoPage({
       });
       return;
     }
-    if (!task.completed) {
-      triggerSnowmanBounce();
-    }
     await runSignedInSmartViewComplete(task);
   };
 
@@ -841,8 +841,8 @@ export default function TodoPage({
     const prompt = smartViewSubtaskPrompt;
     if (!prompt) return;
     setSmartViewSubtaskPrompt(null);
-    triggerSnowmanBounce();
     if (!isLoggedIn) {
+      triggerSnowmanBounce();
       handleGuestAction("setCompleted", {
         id: prompt.task.id,
         listId: prompt.task.listId,
@@ -1052,6 +1052,7 @@ export default function TodoPage({
       rescheduled: boolean;
       completion?: CompletionSummary | null;
     }) => {
+      triggerSnowmanBounce();
       if (
         isLoggedIn &&
         completion &&
@@ -1128,7 +1129,7 @@ export default function TodoPage({
         showToast("How long did it take?", { actions, durationMs: 6500 });
       }
     },
-    [isLoggedIn, submitCompletionAction, showToast, dismissToast]
+    [isLoggedIn, submitCompletionAction, showToast, dismissToast, triggerSnowmanBounce]
   );
 
   const {
@@ -2296,6 +2297,7 @@ export default function TodoPage({
           }}
           isChristmasTheme={isChristmasTheme}
           festiveAnimationsActive={festiveAnimationsActive}
+          isDocumentHidden={isDocumentHidden}
           snowmanBounceSeq={snowmanBounceSeq}
         />
 

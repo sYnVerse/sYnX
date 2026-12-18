@@ -22,6 +22,7 @@ import {
 import { getMobileOnlineStatus } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { ChristmasSparkleBurst } from "./ChristmasSparkleBurst";
 import { useToast } from "../context/ToastContext";
 import { promptOpenSubtasksAlert } from "../hooks/useSetTodoCompleted";
 import { useTaskSelection } from "../hooks/useTaskSelection";
@@ -191,7 +192,23 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   availableLists = [],
   hasActiveTimer = false,
 }) => {
-  const { theme } = useTheme();
+  const { theme, isChristmasTheme, festiveAnimationsActive } = useTheme();
+  const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
+  const triggerSmartTaskCompletion = useCallback(
+    (target: SmartViewTask) => {
+      const hasOpenSubtasks = (subtasksByParentId?.[target.id] ?? []).some(
+        (s) => !s.completed
+      );
+      if (!target.completed && !hasOpenSubtasks && festiveAnimationsActive) {
+        setSparkleState((prev) => ({
+          taskId: target.id,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+      onToggleComplete(target);
+    },
+    [festiveAnimationsActive, onToggleComplete, subtasksByParentId]
+  );
   const { user } = useAuth();
   const { showToast, dismissToast } = useToast();
   const queryClient = useQueryClient();
@@ -989,7 +1006,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     onPress={() =>
                       isSelectionMode
                         ? toggleSelect(task.id)
-                        : onToggleComplete(task)
+                        : triggerSmartTaskCompletion(task)
                     }
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     accessibilityRole="checkbox"
@@ -1004,11 +1021,17 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     style={[
                       styles.checkbox,
                       {
-                        borderColor: canEdit ? theme.accent : theme.cardBorder,
+                        borderColor: !canEdit
+                          ? theme.cardBorder
+                          : !isSelectionMode && task.completed && isChristmasTheme
+                          ? theme.success
+                          : theme.accent,
                         backgroundColor: (
                           isSelectionMode ? isSelected : task.completed
                         )
-                          ? theme.accent
+                          ? !isSelectionMode && isChristmasTheme
+                            ? theme.success
+                            : theme.accent
                           : "transparent",
                         opacity: canEdit ? 1 : 0.5,
                       },
@@ -1017,6 +1040,10 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     {(isSelectionMode ? isSelected : task.completed) ? (
                       <Check size={12} color="#FFFFFF" />
                     ) : null}
+                    <ChristmasSparkleBurst
+                      triggerSeq={sparkleState?.taskId === task.id ? sparkleState.seq : 0}
+                      enabled={Boolean(festiveAnimationsActive)}
+                    />
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1244,7 +1271,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                           <TouchableOpacity
                             testID={`smart-view-subtask-complete-${sub.id}`}
                             disabled={subCompleteDisabled}
-                            onPress={() => onToggleComplete(sub)}
+                            onPress={() => triggerSmartTaskCompletion(sub)}
                             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: sub.completed }}
@@ -1254,9 +1281,13 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                               {
                                 borderColor: subCompleteDisabled
                                   ? theme.cardBorder
+                                  : sub.completed && isChristmasTheme
+                                  ? theme.success
                                   : theme.accent,
                                 backgroundColor: sub.completed
-                                  ? theme.accent
+                                  ? isChristmasTheme
+                                    ? theme.success
+                                    : theme.accent
                                   : "transparent",
                                 opacity: subCompleteDisabled ? 0.5 : 1,
                               },
@@ -1265,6 +1296,10 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                             {sub.completed ? (
                               <Check size={10} color="#FFFFFF" />
                             ) : null}
+                            <ChristmasSparkleBurst
+                              triggerSeq={sparkleState?.taskId === sub.id ? sparkleState.seq : 0}
+                              enabled={Boolean(festiveAnimationsActive)}
+                            />
                           </TouchableOpacity>
                           <TouchableOpacity
                             testID={`smart-view-subtask-title-${sub.id}`}

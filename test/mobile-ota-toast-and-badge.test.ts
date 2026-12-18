@@ -413,6 +413,14 @@ vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks
 vi.mock("expo-linking", () => mocks.linking);
 vi.mock("../node_modules/expo-linking", () => mocks.linking);
 vi.mock("expo-blur", () => ({ BlurView: "BlurView" }));
+vi.mock("react-native-svg", () => ({
+  default: "Svg",
+  Svg: "Svg",
+  Path: "Path",
+  Circle: "Circle",
+  Ellipse: "Ellipse",
+  Rect: "Rect",
+}));
 vi.mock("expo-haptics", () => ({ impactAsync: vi.fn(async () => {}), ImpactFeedbackStyle: { Light: "light" } }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: "SafeAreaView",

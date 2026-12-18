@@ -1,4 +1,4 @@
-export type ThemeMode = "dark" | "light" | "system";
+export type ThemeMode = "dark" | "light" | "system" | "christmas";
 
 export interface ThemeColors {
   bg: string;
@@ -105,6 +105,42 @@ export const lightTheme: ThemeColors = {
   badgeSuccessBg: "rgba(4, 120, 87, 0.12)",
   badgeSuccessFg: "#047857",
   badgeSuccessBorder: "rgba(4, 120, 87, 0.35)",
+};
+
+export const christmasAccents = {
+  cranberry: "#E11D48",
+  hollyRed: "#DC2626",
+  evergreen: "#16A34A",
+  gold: "#F59E0B",
+  frostBorder: "rgba(186, 230, 253, 0.28)",
+  frostTint: "rgba(186, 230, 253, 0.1)",
+} as const;
+
+export const christmasTheme: ThemeColors = {
+  bg: "#09141C",
+  surface: "#0E1E2B",
+  cardBg: "#122533",
+  cardActiveBg: "#193245",
+  cardBorder: "rgba(186, 230, 253, 0.16)",
+  textPrimary: "#F8FAFC",
+  textSecondary: "#CBD5E1",
+  // #94A3B8 on #122533 ≈ 6.0:1 / on #09141C ≈ 7.3:1 (WCAG AA+)
+  textMuted: "#94A3B8",
+  accent: "#E11D48",
+  accentLight: "rgba(225, 29, 72, 0.18)",
+  onAccent: "#FFFFFF",
+  tabBarBg: "rgba(12, 28, 40, 0.72)",
+  tabBarBorder: "rgba(186, 230, 253, 0.28)",
+  inputBg: "#0E1E2B",
+  inputBorder: "rgba(186, 230, 253, 0.2)",
+  inputPlaceholder: "#94A3B8",
+  danger: "#DC2626",
+  warning: "#F59E0B",
+  success: "#16A34A",
+  shadowColor: "#02080D",
+  badgeSuccessBg: "rgba(22, 163, 74, 0.2)",
+  badgeSuccessFg: "#4ADE80",
+  badgeSuccessBorder: "rgba(22, 163, 74, 0.45)",
 };
 
 export interface CardThemePreset {
