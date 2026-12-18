@@ -89,6 +89,18 @@ import { TaskToolbar } from "./components/TaskToolbar";
 import { ProfileModal } from "./components/ProfileModal";
 import { ActivityLogModal } from "./components/ActivityLogModal";
 import { WhatsNewModal } from "./components/WhatsNewModal";
+import {
+  ChristmasSnowOverlay,
+  FrostSnowdriftTrim,
+} from "./components/ChristmasDecorations";
+import {
+  CHRISTMAS_THEME_ID,
+  FESTIVE_ANIMATIONS_STORAGE_KEY,
+  resolveFestiveAnimationsEnabled,
+  shouldRunFestiveAnimations,
+  useDocumentHidden,
+  usePrefersReducedMotion,
+} from "./christmas-theme";
 import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { GlobalSearchModal } from "./components/GlobalSearchModal";
 import { SmartViewPanel } from "./components/SmartViewPanel";
@@ -355,6 +367,30 @@ export default function TodoPage({
   // UX additions: theme, search, sort, share popup
   const [savedTheme, setSavedTheme] = useStoredValue("synx_theme");
   const theme = savedTheme || "midnight";
+  const isChristmasTheme = theme === CHRISTMAS_THEME_ID;
+  const [savedFestiveAnimations, setSavedFestiveAnimations] = useStoredValue(
+    FESTIVE_ANIMATIONS_STORAGE_KEY
+  );
+  const festiveAnimationsEnabled = resolveFestiveAnimationsEnabled(savedFestiveAnimations);
+  const setFestiveAnimationsEnabled = useCallback(
+    (enabled: boolean) => {
+      setSavedFestiveAnimations(enabled ? "true" : "false");
+    },
+    [setSavedFestiveAnimations]
+  );
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const isDocumentHidden = useDocumentHidden();
+  const festiveAnimationsActive = shouldRunFestiveAnimations({
+    theme,
+    festiveAnimationsEnabled,
+    prefersReducedMotion,
+  });
+  const [snowmanBounceSeq, setSnowmanBounceSeq] = useState(0);
+  const triggerSnowmanBounce = useCallback(() => {
+    if (festiveAnimationsActive) {
+      setSnowmanBounceSeq((s) => s + 1);
+    }
+  }, [festiveAnimationsActive]);
   const [searchQuery, setSearchQuery] = useState("");
   // Each list remembers its "Sort by" choice in this browser (Reminder Time
   // until one is picked). The server render and hydration use the default.
@@ -783,12 +819,18 @@ export default function TodoPage({
         });
         return;
       }
+      if (!task.completed) {
+        triggerSnowmanBounce();
+      }
       handleGuestAction("setCompleted", {
         id: task.id,
         listId: task.listId,
         completed: !task.completed,
       });
       return;
+    }
+    if (!task.completed) {
+      triggerSnowmanBounce();
     }
     await runSignedInSmartViewComplete(task);
   };
@@ -799,6 +841,7 @@ export default function TodoPage({
     const prompt = smartViewSubtaskPrompt;
     if (!prompt) return;
     setSmartViewSubtaskPrompt(null);
+    triggerSnowmanBounce();
     if (!isLoggedIn) {
       handleGuestAction("setCompleted", {
         id: prompt.task.id,
@@ -2156,6 +2199,12 @@ export default function TodoPage({
         {/* Confetti Celebration */}
         {showConfetti && <Confetti />}
 
+        {/* Winter Night Falling Snow */}
+        <ChristmasSnowOverlay
+          active={festiveAnimationsActive}
+          paused={isDocumentHidden}
+        />
+
         {/* ── Ambient Gradient Blobs ─────────────────────────── */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -top-32 -left-32 w-96 h-96 bg-themeAccentFrom/10 rounded-full blur-[120px]" />
@@ -2163,7 +2212,16 @@ export default function TodoPage({
         </div>
 
         {/* ── Mobile Header Bar ─────────────────────────────── */}
-        <header className="md:hidden flex items-center justify-between px-4 py-3 bg-themeSidebar border-b border-themeBorder relative z-20">
+        <header
+          className={`md:hidden flex items-center justify-between px-4 py-3 bg-themeSidebar border-b border-themeBorder relative z-20 ${
+            isChristmasTheme
+              ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
+              : ""
+          }`}
+        >
+          {isChristmasTheme && (
+            <FrostSnowdriftTrim className="absolute top-0 left-0 right-0 z-20" />
+          )}
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center shadow-lg">
               <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
@@ -2236,6 +2294,9 @@ export default function TodoPage({
             setActiveSmartView(null);
             setActiveTimeInsights(active);
           }}
+          isChristmasTheme={isChristmasTheme}
+          festiveAnimationsActive={festiveAnimationsActive}
+          snowmanBounceSeq={snowmanBounceSeq}
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
@@ -2320,7 +2381,16 @@ export default function TodoPage({
           )}
 
           {/* Header (Active list title + Progress) */}
-          <header className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/[0.04] pb-6 min-w-0">
+          <header
+            className={`mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0 relative ${
+              isChristmasTheme
+                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-5 py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
+                : "border-b border-white/[0.04] pb-6"
+            }`}
+          >
+            {isChristmasTheme && (
+              <FrostSnowdriftTrim className="absolute top-0 left-0 right-0 z-10" />
+            )}
             <div className="min-w-0 flex-1 overflow-hidden">
               {isEditingTitle && isOwner ? (
                 <div className="flex items-center gap-2 max-w-md">
@@ -2550,6 +2620,7 @@ export default function TodoPage({
               onSelectAll={selectAll}
               onDeselectAll={deselectAll}
               onToggleSelect={toggleSelect}
+              festiveSparklesEnabled={festiveAnimationsActive}
             />
           ) : (
             <>
@@ -2733,6 +2804,8 @@ export default function TodoPage({
                       isSelected={selectedIds.has(todo.id)}
                       selectedIds={selectedIds}
                       onToggleSelect={toggleSelect}
+                      festiveSparklesEnabled={festiveAnimationsActive}
+                      onFestiveCelebrate={triggerSnowmanBounce}
                     />
                   );
                 })}
@@ -2776,6 +2849,8 @@ export default function TodoPage({
                       isSelected={selectedIds.has(todo.id)}
                       selectedIds={selectedIds}
                       onToggleSelect={toggleSelect}
+                      festiveSparklesEnabled={festiveAnimationsActive}
+                      onFestiveCelebrate={triggerSnowmanBounce}
                     />
                   ))}
               </ul>
@@ -2871,6 +2946,9 @@ export default function TodoPage({
           stats={stats}
           theme={theme}
           changeTheme={changeTheme}
+          festiveAnimationsEnabled={festiveAnimationsEnabled}
+          setFestiveAnimationsEnabled={setFestiveAnimationsEnabled}
+          prefersReducedMotion={prefersReducedMotion}
           emailEnabled={emailEnabled}
           setEmailEnabled={setEmailEnabled}
           smsEnabled={smsEnabled}
@@ -3054,6 +3132,8 @@ export default function TodoPage({
         <WhatsNewModal
           isChangelogOpen={isChangelogOpen}
           handleCloseChangelog={handleCloseChangelog}
+          isChristmasTheme={isChristmasTheme}
+          onEnableChristmasTheme={() => changeTheme(CHRISTMAS_THEME_ID)}
         />
 
         {/* ── Modals / Dialogs ───────────────────────────────── */}

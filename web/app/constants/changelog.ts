@@ -9,8 +9,8 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
-        type: "IMPR",
-        text: "Upcoming Web v7.4.0 release.",
+        type: "NEW",
+        text: "Added an opt-in Christmas (\"Winter Night\") theme with frosted-ice chrome, falling snow, a gliding Santa sleigh, a task-celebrating snowman, check-off sparkles, and a Festive animations toggle (respecting OS Reduce Motion).",
       },
     ],
   },

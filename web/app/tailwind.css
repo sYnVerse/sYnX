@@ -87,6 +87,26 @@
   --scrollbar-thumb-hover: rgba(79, 70, 229, 0.4);
 }
 
+[data-theme="christmas"] {
+  --bg-main: #09141C; /* deep midnight pine */
+  --bg-sidebar: rgba(14, 31, 44, 0.84); /* frosted midnight pine */
+  --bg-card: #122533; /* frosted slate card */
+  --bg-card-hover: rgba(24, 49, 68, 0.9);
+  --border-color: rgba(186, 230, 253, 0.16); /* icy frost border */
+  --border-color-strong: rgba(186, 230, 253, 0.28);
+  --theme-accent-rgb: 225, 29, 72; /* cranberry / holly red */
+  --color-accent-from: #E11D48; /* cranberry red */
+  --color-accent-to: #DC2626; /* holly red */
+  --color-accent-bg: rgba(225, 29, 72, 0.16);
+  --color-accent-text: #FDA4AF; /* rose-300: WCAG AA on #09141C & #122533 */
+  --color-accent-ring: rgba(225, 29, 72, 0.5);
+  --color-christmas-success: #16A34A; /* evergreen checkmark */
+  --color-christmas-gold: #F59E0B; /* warm gold highlight */
+  --scrollbar-track: rgba(9, 20, 28, 0.65);
+  --scrollbar-thumb: rgba(186, 230, 253, 0.22);
+  --scrollbar-thumb-hover: rgba(225, 29, 72, 0.55);
+}
+
 
 html,
 body {
@@ -325,4 +345,152 @@ html[data-theme="pastel"],
 [data-theme="pastel"] .bg-slate-900\/95 .text-indigo-200,
 [data-theme="pastel"] .bg-slate-900\/95.text-indigo-200 {
   color: #c7d2fe;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Christmas ("Winter Night") theme: frosted slate cards, icy frost borders,  */
+/* evergreen completion checks, warm gold accents, and festive keyframes      */
+/* -------------------------------------------------------------------------- */
+
+html[data-theme="christmas"],
+[data-theme="christmas"] body {
+  color: #f1f5f9;
+}
+
+/* Frosted-slate cards & panels (#122533) with icy borders */
+[data-theme="christmas"] .bg-slate-900 {
+  background-color: #122533;
+}
+[data-theme="christmas"] .bg-slate-900\/95 {
+  background-color: rgba(18, 37, 51, 0.95);
+}
+[data-theme="christmas"] .bg-white\/\[0\.02\] {
+  background-color: rgba(18, 37, 51, 0.72);
+}
+[data-theme="christmas"] .hover\:bg-white\/\[0\.05\]:hover,
+[data-theme="christmas"] .hover\:bg-white\/\[0\.04\]:hover {
+  background-color: rgba(24, 49, 68, 0.88);
+}
+[data-theme="christmas"] .border-white\/\[0\.04\],
+[data-theme="christmas"] .border-white\/\[0\.06\],
+[data-theme="christmas"] .border-white\/\[0\.08\],
+[data-theme="christmas"] .border-white\/10 {
+  border-color: rgba(186, 230, 253, 0.16);
+}
+
+/* Ensure muted text meets WCAG AA on #09141C and #122533 */
+[data-theme="christmas"] .text-slate-500,
+[data-theme="christmas"] .text-slate-600 {
+  color: #94a3b8;
+}
+
+/* Evergreen completion checkmarks & progress ring */
+[data-theme="christmas"] [data-checked="true"],
+[data-theme="christmas"] .christmas-check-done {
+  background-color: #16a34a;
+  border-color: #16a34a;
+}
+[data-theme="christmas"] .progress-ring-track {
+  stroke: rgba(186, 230, 253, 0.18);
+}
+[data-theme="christmas"] .progress-ring-fill {
+  stroke: #16a34a;
+}
+[data-theme="christmas"] .progress-ring-label {
+  color: #fbbf24;
+}
+
+@keyframes christmas-snow-fall {
+  0% {
+    transform: translate3d(0, -12px, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-sway, 10px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 106vh, 0);
+  }
+}
+
+.animate-christmas-snow-fall {
+  animation-name: christmas-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes christmas-sleigh-glide {
+  0% {
+    transform: translate3d(-74px, 0, 0);
+    opacity: 0;
+  }
+  2% {
+    opacity: 0.95;
+  }
+  16% {
+    opacity: 0.95;
+  }
+  19% {
+    transform: translate3d(320px, -2px, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(320px, -2px, 0);
+    opacity: 0;
+  }
+}
+
+.animate-christmas-sleigh-glide {
+  animation: christmas-sleigh-glide 36s linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes christmas-snowman-bounce {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  28% {
+    transform: translateY(-7px) rotate(-5deg);
+  }
+  55% {
+    transform: translateY(0) rotate(3deg);
+  }
+  78% {
+    transform: translateY(-3px) rotate(-2deg);
+  }
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+}
+
+.animate-christmas-snowman-bounce {
+  animation: christmas-snowman-bounce 0.65s ease-out 1 both;
+}
+
+@keyframes christmas-sparkle-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(calc(var(--sparkle-x, 10px) * 0.6), calc(var(--sparkle-y, -10px) * 0.6)) scale(1.1) rotate(35deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sparkle-x, 10px), var(--sparkle-y, -10px)) scale(0.2) rotate(90deg);
+  }
+}
+
+.animate-christmas-sparkle-burst {
+  animation: christmas-sparkle-burst 0.55s ease-out 1 forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-christmas-snow-fall,
+  .animate-christmas-sleigh-glide,
+  .animate-christmas-snowman-bounce,
+  .animate-christmas-sparkle-burst {
+    animation: none !important;
+  }
 }

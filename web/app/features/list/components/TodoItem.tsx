@@ -26,6 +26,7 @@ import { priorityConfig } from "../format";
 import { getTaskDeleteLabel, getTaskRowBadges } from "../task-row-badges";
 import { FloatingPopover } from "./FloatingPopover";
 import { CompletedSectionToggle } from "./CompletedSectionToggle";
+import { ChristmasSparkleBurst } from "./ChristmasDecorations";
 
 export function renderHighlightedText(text: string, query: string) {
   const trimmed = query.trim();
@@ -104,6 +105,8 @@ export interface TodoItemProps {
   isSelected?: boolean;
   selectedIds?: Set<string>;
   onToggleSelect?: (id: string, opts?: { shiftKey?: boolean }) => void;
+  festiveSparklesEnabled?: boolean;
+  onFestiveCelebrate?: () => void;
 }
 
 export function TodoItem({
@@ -139,6 +142,8 @@ export function TodoItem({
   isSelected = false,
   selectedIds,
   onToggleSelect,
+  festiveSparklesEnabled = false,
+  onFestiveCelebrate,
 }: TodoItemProps) {
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } = useContext(GuestContext);
   // A task's reminder text goes to the user who set the reminder, so guests or
@@ -175,6 +180,7 @@ export function TodoItem({
   const subtaskInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const [sparkleSeq, setSparkleSeq] = useState(0);
 
   const [isEditing, setIsEditing] = useState(false);
   const [prevIsSelectionMode, setPrevIsSelectionMode] = useState(isSelectionMode);
@@ -386,6 +392,12 @@ export function TodoItem({
     if (onBeforeSetCompleted?.(todo, nextCompleted)) {
       return;
     }
+    if (nextCompleted) {
+      if (festiveSparklesEnabled) {
+        setSparkleSeq((s) => s + 1);
+      }
+      onFestiveCelebrate?.();
+    }
     if (nextCompleted && !isRecurring) {
       setShowAddSubtask(false);
     }
@@ -562,41 +574,45 @@ export function TodoItem({
             )}
           </button>
         ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleToggleAction();
-          }}
-          className="flex-shrink-0"
-        >
-          <button
-            type="submit"
-            disabled={checkboxDisabled}
-            aria-busy={isToggling}
-            title={cannotReopenUnderCompletedParent ? "Reopen the parent task first" : undefined}
-            className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? "cursor-pointer" : "cursor-default opacity-80"}
-              ${isSubtask ? "w-4 h-4 border-slate-700" : "w-5 h-5 border-slate-700"}
-              ${!checkboxDisabled ? "hover:border-themeAccentFrom" : ""}
-              data-[checked=true]:bg-themeAccentFrom data-[checked=true]:border-themeAccentFrom`}
-            data-checked={optimisticCompleted || flashComplete}
+        <div className="relative flex-shrink-0">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleToggleAction();
+            }}
           >
-            {(optimisticCompleted || flashComplete) && (
-              <svg
-                className={`text-white animate-scale-up ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="3.5"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-            )}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={checkboxDisabled}
+              aria-busy={isToggling}
+              title={cannotReopenUnderCompletedParent ? "Reopen the parent task first" : undefined}
+              className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? "cursor-pointer" : "cursor-default opacity-80"}
+                ${isSubtask ? "w-4 h-4 border-slate-700" : "w-5 h-5 border-slate-700"}
+                ${!checkboxDisabled ? "hover:border-themeAccentFrom" : ""}
+                data-[checked=true]:bg-themeAccentFrom data-[checked=true]:border-themeAccentFrom`}
+              data-checked={optimisticCompleted || flashComplete}
+            >
+              {(optimisticCompleted || flashComplete) && (
+                <svg
+                  className={`text-white animate-scale-up ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="3.5"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M5 13l4 4L19 7"
+                  />
+                </svg>
+              )}
+            </button>
+          </form>
+          {festiveSparklesEnabled && sparkleSeq > 0 && (
+            <ChristmasSparkleBurst key={sparkleSeq} />
+          )}
+        </div>
         )}
 
         {isEditing && canEditText ? (
@@ -1027,6 +1043,8 @@ export function TodoItem({
                 isSelected={Boolean(selectedIds?.has(sub.id))}
                 selectedIds={selectedIds}
                 onToggleSelect={onToggleSelect}
+                festiveSparklesEnabled={festiveSparklesEnabled}
+                onFestiveCelebrate={onFestiveCelebrate}
               />
             );
           })}
@@ -1072,6 +1090,8 @@ export function TodoItem({
                 isSelected={Boolean(selectedIds?.has(sub.id))}
                 selectedIds={selectedIds}
                 onToggleSelect={onToggleSelect}
+                festiveSparklesEnabled={festiveSparklesEnabled}
+                onFestiveCelebrate={onFestiveCelebrate}
               />
             ))}
 
