@@ -27,7 +27,8 @@ export const links: Route.LinksFunction = () => [
   },
 ];
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("synx_theme");document.documentElement.setAttribute("data-theme",t||${JSON.stringify(DEFAULT_WEB_THEME)});}catch(e){document.documentElement.setAttribute("data-theme",${JSON.stringify(DEFAULT_WEB_THEME)});}})();`;
+const THEME_INIT_SCRIPT =
+  '(function(){var s=document.currentScript;var d=s&&s.getAttribute("data-default-theme");try{var t=localStorage.getItem("synx_theme")||d;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){if(d)document.documentElement.setAttribute("data-theme",d);}})();';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -40,7 +41,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           content="sYnX: Sync your tasks. Execute your day. A beautiful, collaborative to-do list dashboard to stay productive together."
         />
         <title>sYnX | Sync your tasks. Execute your day.</title>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script
+          data-default-theme={DEFAULT_WEB_THEME}
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
         <Meta />
         <Links />
       </head>
