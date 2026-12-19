@@ -71,6 +71,18 @@ export interface WidgetSyncOptions {
   onError?: (scope: string, error: unknown) => void;
 }
 
+export interface WidgetPreRefreshSnapshot {
+  snapshotReadable: boolean;
+  listId?: string | null;
+  listTitle?: string | null;
+  itemCount?: number;
+  doneCount?: number;
+  totalCount?: number;
+  pendingOpsCount: number;
+  lastUpdated: number | null;
+  error?: string;
+}
+
 export interface WidgetDiagnosticEntry {
   widgetName: 'CurrentListWidget' | 'PinnedListWidget' | 'AgendaWidget' | 'ListProgressWidget';
   snapshotReadable: boolean;
@@ -83,6 +95,7 @@ export interface WidgetDiagnosticEntry {
   pendingOpsCount: number;
   lastUpdated: number | null;
   error?: string;
+  before?: WidgetPreRefreshSnapshot;
 }
 
 export interface WidgetDiagnosticsReport {
@@ -845,7 +858,8 @@ function readSnapshotForDiagnostics(widget: { getSnapshot?: () => unknown }): {
 function buildWidgetDiagnosticEntry(
   widgetName: WidgetDiagnosticEntry['widgetName'],
   widget: { getSnapshot?: () => unknown },
-  syncErrors: string[]
+  syncErrors: string[],
+  before?: WidgetPreRefreshSnapshot
 ): WidgetDiagnosticEntry {
   const { snapshot, error: readError } = readSnapshotForDiagnostics(widget);
   const combinedErrors = [...syncErrors];
@@ -858,6 +872,7 @@ function buildWidgetDiagnosticEntry(
       pendingOpsCount: 0,
       lastUpdated: null,
       ...(combinedErrors.length > 0 ? { error: combinedErrors.join('; ') } : {}),
+      ...(before !== undefined ? { before } : {}),
     };
   }
 
@@ -886,7 +901,47 @@ function buildWidgetDiagnosticEntry(
     pendingOpsCount,
     lastUpdated,
     ...(combinedErrors.length > 0 ? { error: combinedErrors.join('; ') } : {}),
+    ...(before !== undefined ? { before } : {}),
   };
+}
+
+function toPreRefreshSnapshot(entry: WidgetDiagnosticEntry): WidgetPreRefreshSnapshot {
+  return {
+    snapshotReadable: entry.snapshotReadable,
+    ...(entry.listId !== undefined ? { listId: entry.listId } : {}),
+    ...(entry.listTitle !== undefined ? { listTitle: entry.listTitle } : {}),
+    ...(entry.itemCount !== undefined ? { itemCount: entry.itemCount } : {}),
+    ...(entry.doneCount !== undefined ? { doneCount: entry.doneCount } : {}),
+    ...(entry.totalCount !== undefined ? { totalCount: entry.totalCount } : {}),
+    pendingOpsCount: entry.pendingOpsCount,
+    lastUpdated: entry.lastUpdated,
+    ...(entry.error !== undefined ? { error: entry.error } : {}),
+  };
+}
+
+function formatBeforeRefreshLine(entry: WidgetDiagnosticEntry): string | null {
+  const before = entry.before;
+  if (!before) return null;
+  if (!before.snapshotReadable) {
+    return before.error
+      ? `  Before refresh: unreadable (${before.error})`
+      : '  Before refresh: unreadable';
+  }
+  const lastUpdated = before.lastUpdated ? new Date(before.lastUpdated).toISOString() : 'never';
+  if (entry.widgetName === 'AgendaWidget') {
+    const items = before.itemCount ?? 0;
+    const total = before.totalCount ?? items;
+    return `  Before refresh: items ${items} (total: ${total}) | pending ops: ${before.pendingOpsCount} | last updated: ${lastUpdated}`;
+  }
+  const progress =
+    before.doneCount !== undefined && before.totalCount !== undefined
+      ? `${before.doneCount}/${before.totalCount}`
+      : 'n/a';
+  const listSuffix =
+    before.listId && entry.listId && before.listId !== entry.listId
+      ? ` | list: ${before.listTitle ?? before.listId}`
+      : '';
+  return `  Before refresh: ${progress} | pending ops: ${before.pendingOpsCount} | last updated: ${lastUpdated}${listSuffix}`;
 }
 
 function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
@@ -917,6 +972,10 @@ function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
   }
   if (entry.error) {
     lines.push(`  Error: ${entry.error}`);
+  }
+  const beforeLine = formatBeforeRefreshLine(entry);
+  if (beforeLine) {
+    lines.push(beforeLine);
   }
   return lines;
 }
@@ -965,6 +1024,19 @@ export async function refreshWidgetsWithDiagnostics(
     perWidgetErrors.set(scope, existing);
   };
 
+  const captureBeforeSnapshot = (
+    widgetName: WidgetDiagnosticEntry['widgetName'],
+    widget: { getSnapshot?: () => unknown }
+  ): WidgetPreRefreshSnapshot =>
+    toPreRefreshSnapshot(buildWidgetDiagnosticEntry(widgetName, widget, []));
+
+  const beforeSnapshots = {
+    currentListWidget: captureBeforeSnapshot('CurrentListWidget', currentListWidget),
+    pinnedListWidget: captureBeforeSnapshot('PinnedListWidget', pinnedListWidget),
+    listProgressWidget: captureBeforeSnapshot('ListProgressWidget', listProgressWidget),
+    agendaWidget: captureBeforeSnapshot('AgendaWidget', agendaWidget),
+  };
+
   try {
     await drainAndReplayPendingWidgetOps(queryClient, {
       flushPendingUndo: true,
@@ -1005,22 +1077,26 @@ export async function refreshWidgetsWithDiagnostics(
       currentListWidget: buildWidgetDiagnosticEntry(
         'CurrentListWidget',
         currentListWidget,
-        perWidgetErrors.get('CurrentListWidget') ?? []
+        perWidgetErrors.get('CurrentListWidget') ?? [],
+        beforeSnapshots.currentListWidget
       ),
       pinnedListWidget: buildWidgetDiagnosticEntry(
         'PinnedListWidget',
         pinnedListWidget,
-        perWidgetErrors.get('PinnedListWidget') ?? []
+        perWidgetErrors.get('PinnedListWidget') ?? [],
+        beforeSnapshots.pinnedListWidget
       ),
       listProgressWidget: buildWidgetDiagnosticEntry(
         'ListProgressWidget',
         listProgressWidget,
-        perWidgetErrors.get('ListProgressWidget') ?? []
+        perWidgetErrors.get('ListProgressWidget') ?? [],
+        beforeSnapshots.listProgressWidget
       ),
       agendaWidget: buildWidgetDiagnosticEntry(
         'AgendaWidget',
         agendaWidget,
-        perWidgetErrors.get('AgendaWidget') ?? []
+        perWidgetErrors.get('AgendaWidget') ?? [],
+        beforeSnapshots.agendaWidget
       ),
     },
   };

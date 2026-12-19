@@ -163,7 +163,10 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
   subscribeTaskSortPreferences: vi.fn(() => () => undefined),
 }));
 
-import { refreshWidgetsWithDiagnostics } from "../mobile/src/services/widgetSync";
+import {
+  formatWidgetDiagnosticsSummary,
+  refreshWidgetsWithDiagnostics,
+} from "../mobile/src/services/widgetSync";
 import { AgendaWidget, initialAgendaSnapshot } from "../mobile/src/widgets/AgendaWidget";
 import {
   CurrentListWidget,
@@ -613,5 +616,324 @@ describe("refreshWidgetsWithDiagnostics", () => {
     expect(report.widgets.currentListWidget.error).toBeUndefined();
     expect(report.syncError).toContain("ListProgressWidget: Progress snapshot write failed");
     expect(report.summary).toContain("Error: Progress snapshot write failed");
+  });
+
+  it("captures stale pre-refresh state before drain and sync overwrite snapshots", async () => {
+    const staleTimestamp = fixedNow - 120_000;
+    const activeList = {
+      id: "list-active",
+      name: "Groceries",
+      category: "Shopping",
+      ownerId: "user-1",
+      createdAt: 1000,
+      shareMode: "private",
+      isOwner: true,
+      canEdit: true,
+    };
+    const pinnedList = {
+      id: "list-pinned",
+      name: "Work",
+      category: "Work",
+      ownerId: "user-1",
+      createdAt: 1000,
+      shareMode: "private",
+      isOwner: true,
+      canEdit: true,
+    };
+    const cache: Record<string, unknown> = {
+      [JSON.stringify(["lists", "all"])]: [activeList, pinnedList],
+      [JSON.stringify(["list_meta", "list-active"])]: activeList,
+      [JSON.stringify(["list_meta", "list-pinned"])]: pinnedList,
+      [JSON.stringify(["todos", "list-active"])]: [
+        {
+          id: "t-1",
+          listId: "list-active",
+          text: "Milk",
+          completed: true,
+          priority: "none",
+          recurrence: "none",
+          reminderSent: false,
+          createdAt: 1000,
+        },
+        {
+          id: "t-2",
+          listId: "list-active",
+          text: "Eggs",
+          completed: false,
+          priority: "high",
+          recurrence: "none",
+          reminderAt: fixedNow + 60_000,
+          reminderSent: false,
+          createdAt: 2000,
+        },
+      ],
+      [JSON.stringify(["todos", "list-pinned"])]: [
+        {
+          id: "p-1",
+          listId: "list-pinned",
+          text: "Ship fix",
+          completed: true,
+          priority: "high",
+          recurrence: "none",
+          reminderSent: false,
+          createdAt: 1500,
+        },
+      ],
+    };
+
+    mocks.widgetSnapshots.set("CurrentListWidget", {
+      listId: "list-active",
+      listTitle: "Groceries",
+      doneCount: 0,
+      totalCount: 2,
+      tasks: [{ id: "t-1", text: "Milk", completed: false }],
+      pendingOps: [
+        {
+          id: "op-1",
+          todoId: "t-1",
+          listId: "list-active",
+          action: "toggle",
+          completed: true,
+          createdAt: staleTimestamp,
+        },
+      ],
+      isLoggedIn: true,
+      lastUpdated: staleTimestamp,
+    });
+    mocks.widgetSnapshots.set("PinnedListWidget", {
+      listId: "list-pinned",
+      listTitle: "Work",
+      doneCount: 0,
+      totalCount: 1,
+      tasks: [{ id: "p-1", text: "Ship fix", completed: false }],
+      pendingOps: [],
+      isLoggedIn: true,
+      lastUpdated: staleTimestamp,
+    });
+    mocks.widgetSnapshots.set("ListProgressWidget", {
+      listId: "list-active",
+      listTitle: "Groceries",
+      doneCount: 0,
+      totalCount: 2,
+      pendingOps: [],
+      isLoggedIn: true,
+      lastUpdated: staleTimestamp,
+    });
+    mocks.widgetSnapshots.set("AgendaWidget", {
+      tasks: [{ id: "t-2", listId: "list-active", text: "Eggs", completed: false }],
+      totalCount: 3,
+      pendingOps: [
+        {
+          id: "op-2",
+          todoId: "t-2",
+          listId: "list-active",
+          action: "toggle",
+          completed: true,
+          createdAt: staleTimestamp,
+        },
+      ],
+      isLoggedIn: true,
+      lastUpdated: staleTimestamp,
+    });
+
+    const report = await refreshWidgetsWithDiagnostics(makeFakeQueryClient(cache), {
+      now: fixedNow,
+    });
+
+    const staleIso = new Date(staleTimestamp).toISOString();
+
+    expect(report.widgets.currentListWidget).toMatchObject({
+      doneCount: 1,
+      totalCount: 2,
+      pendingOpsCount: 0,
+      lastUpdated: fixedNow,
+      before: {
+        snapshotReadable: true,
+        listId: "list-active",
+        listTitle: "Groceries",
+        doneCount: 0,
+        totalCount: 2,
+        pendingOpsCount: 1,
+        lastUpdated: staleTimestamp,
+      },
+    });
+    expect(report.widgets.agendaWidget).toMatchObject({
+      itemCount: 1,
+      totalCount: 1,
+      pendingOpsCount: 0,
+      lastUpdated: fixedNow,
+      before: {
+        snapshotReadable: true,
+        itemCount: 1,
+        totalCount: 3,
+        pendingOpsCount: 1,
+        lastUpdated: staleTimestamp,
+      },
+    });
+
+    expect(report.summary).toContain("Progress: 1/2 | Pending ops: 0");
+    expect(report.summary).toContain(
+      `  Before refresh: 0/2 | pending ops: 1 | last updated: ${staleIso}`
+    );
+    expect(report.summary).toContain(
+      `  Before refresh: items 1 (total: 3) | pending ops: 1 | last updated: ${staleIso}`
+    );
+  });
+
+  it("records unreadable and throwing pre-refresh snapshots when post-refresh succeeds", async () => {
+    const activeList = {
+      id: "list-active",
+      name: "Groceries",
+      category: "Shopping",
+      ownerId: "user-1",
+      createdAt: 1000,
+      shareMode: "private",
+      isOwner: true,
+      canEdit: true,
+    };
+    const cache: Record<string, unknown> = {
+      [JSON.stringify(["lists", "all"])]: [activeList],
+      [JSON.stringify(["list_meta", "list-active"])]: activeList,
+      [JSON.stringify(["todos", "list-active"])]: [],
+    };
+
+    let currentReadCount = 0;
+    mocks.getSnapshotImpls.set("CurrentListWidget", () => {
+      currentReadCount += 1;
+      if (currentReadCount === 1) {
+        throw new Error("Bridge read failed");
+      }
+      return mocks.widgetSnapshots.get("CurrentListWidget") ?? null;
+    });
+
+    let progressReadCount = 0;
+    mocks.getSnapshotImpls.set("ListProgressWidget", () => {
+      progressReadCount += 1;
+      if (progressReadCount === 1) {
+        return null;
+      }
+      return mocks.widgetSnapshots.get("ListProgressWidget") ?? null;
+    });
+
+    const report = await refreshWidgetsWithDiagnostics(makeFakeQueryClient(cache), {
+      now: fixedNow,
+    });
+
+    expect(report.widgets.currentListWidget.snapshotReadable).toBe(true);
+    expect(report.widgets.currentListWidget.before).toEqual({
+      snapshotReadable: false,
+      pendingOpsCount: 0,
+      lastUpdated: null,
+      error: "Bridge read failed",
+    });
+
+    expect(report.widgets.listProgressWidget.snapshotReadable).toBe(true);
+    expect(report.widgets.listProgressWidget.before).toEqual({
+      snapshotReadable: false,
+      pendingOpsCount: 0,
+      lastUpdated: null,
+    });
+
+    expect(report.summary).toContain("  Before refresh: unreadable (Bridge read failed)");
+    expect(report.summary).toContain("\n  Before refresh: unreadable\n");
+  });
+
+  it("includes old list label in Before refresh when listId changed across refresh", async () => {
+    const staleTimestamp = fixedNow - 60_000;
+    const activeList = {
+      id: "list-active",
+      name: "Groceries",
+      category: "Shopping",
+      ownerId: "user-1",
+      createdAt: 1000,
+      shareMode: "private",
+      isOwner: true,
+      canEdit: true,
+    };
+    const cache: Record<string, unknown> = {
+      [JSON.stringify(["lists", "all"])]: [activeList],
+      [JSON.stringify(["list_meta", "list-active"])]: activeList,
+      [JSON.stringify(["todos", "list-active"])]: [],
+    };
+
+    mocks.widgetSnapshots.set("CurrentListWidget", {
+      listId: "list-old",
+      listTitle: "Old Tasks",
+      doneCount: 8,
+      totalCount: 10,
+      tasks: [],
+      pendingOps: [],
+      isLoggedIn: true,
+      lastUpdated: staleTimestamp,
+    });
+    mocks.widgetSnapshots.set("ListProgressWidget", {
+      listId: "list-legacy",
+      doneCount: 2,
+      totalCount: 5,
+      pendingOps: [],
+      isLoggedIn: true,
+      lastUpdated: staleTimestamp,
+    });
+
+    const report = await refreshWidgetsWithDiagnostics(makeFakeQueryClient(cache), {
+      now: fixedNow,
+    });
+
+    const staleIso = new Date(staleTimestamp).toISOString();
+    expect(report.summary).toContain(
+      `  Before refresh: 8/10 | pending ops: 0 | last updated: ${staleIso} | list: Old Tasks`
+    );
+    expect(report.summary).toContain(
+      `  Before refresh: 2/5 | pending ops: 0 | last updated: ${staleIso} | list: list-legacy`
+    );
+  });
+
+  it("omits Before refresh lines when formatWidgetDiagnosticsSummary receives entries without before", () => {
+    const summary = formatWidgetDiagnosticsSummary({
+      timestamp: new Date(fixedNow).toISOString(),
+      appVersion: MOBILE_VERSION,
+      widgets: {
+        currentListWidget: {
+          widgetName: "CurrentListWidget",
+          snapshotReadable: true,
+          listId: "list-active",
+          listTitle: "Groceries",
+          doneCount: 1,
+          totalCount: 2,
+          pendingOpsCount: 0,
+          lastUpdated: fixedNow,
+        },
+        pinnedListWidget: {
+          widgetName: "PinnedListWidget",
+          snapshotReadable: false,
+          pendingOpsCount: 0,
+          lastUpdated: null,
+        },
+        listProgressWidget: {
+          widgetName: "ListProgressWidget",
+          snapshotReadable: true,
+          listId: "list-active",
+          listTitle: "Groceries",
+          doneCount: 1,
+          totalCount: 2,
+          pendingOpsCount: 0,
+          lastUpdated: fixedNow,
+        },
+        agendaWidget: {
+          widgetName: "AgendaWidget",
+          snapshotReadable: true,
+          itemCount: 2,
+          totalCount: 2,
+          pendingOpsCount: 0,
+          lastUpdated: fixedNow,
+        },
+      },
+    });
+
+    expect(summary).not.toContain("Before refresh:");
+    expect(summary).toContain("CurrentListWidget: readable");
+    expect(summary).toContain("PinnedListWidget: unreadable");
+    expect(summary).toContain("ListProgressWidget: readable");
+    expect(summary).toContain("AgendaWidget: readable");
   });
 });
