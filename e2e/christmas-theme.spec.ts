@@ -2,14 +2,10 @@ import { test, expect } from "@playwright/test";
 import { addTask, gotoGuestList, suppressWhatsNew } from "./helpers";
 
 test.describe("Web Christmas ('Winter Night') theme", () => {
-  test("enables Christmas theme from What's New CTA, persists across reloads, and toggles festive animations", async ({ page }) => {
+  test("opens in Christmas theme by default, persists switching away, and toggles festive animations", async ({ page }) => {
     await gotoGuestList(page);
 
-    // What's New modal opens automatically on first visit for v7.4.0
-    const enableBtn = page.getByTestId("whats-new-enable-christmas");
-    await expect(enableBtn).toBeVisible();
-    await enableBtn.click();
-
+    // Seasonal default: Christmas ("Winter Night") is active on a fresh session
     await expect(page.locator("html")).toHaveAttribute("data-theme", "christmas");
     await expect(page.getByTestId("whats-new-christmas-active")).toBeVisible();
     await page.getByRole("button", { name: "Got it!" }).click();
@@ -42,6 +38,28 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
 
     await page.reload();
     await expect(page.getByTestId("christmas-snow-overlay")).toHaveCount(0);
+
+    // Switching away to Midnight Indigo persists across reload
+    await page.getByTitle("Guest Statistics & Themes").click();
+    await page.getByRole("button", { name: /Midnight Indigo/i }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
+  });
+
+  test("enables Christmas theme from What's New CTA when user previously chose another theme", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("synx_theme", "midnight");
+    });
+    await gotoGuestList(page);
+
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
+    const enableBtn = page.getByTestId("whats-new-enable-christmas");
+    await expect(enableBtn).toBeVisible();
+    await enableBtn.click();
+
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "christmas");
+    await expect(page.getByTestId("whats-new-christmas-active")).toBeVisible();
   });
 
   test("disables festive animations when prefers-reduced-motion is reduce", async ({ page }) => {
@@ -49,10 +67,8 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await gotoGuestList(page);
 
-    await page.getByTitle("Guest Statistics & Themes").click();
-    await page.getByTestId("theme-option-christmas").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "christmas");
-
+    await page.getByTitle("Guest Statistics & Themes").click();
     await expect(page.getByText(/OS Reduce Motion is enabled/i)).toBeVisible();
     await expect(page.getByTestId("christmas-snow-overlay")).toHaveCount(0);
     await expect(page.getByTestId("christmas-sleigh-glide")).toHaveCount(0);

@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from "react";
 
 export const CHRISTMAS_THEME_ID = "christmas";
+// Temporary seasonal default — revert to "midnight" after the holidays.
+export const DEFAULT_WEB_THEME = CHRISTMAS_THEME_ID;
 export const FESTIVE_ANIMATIONS_STORAGE_KEY = "synx_festive_animations";
+
+export function resolveWebTheme(storedTheme: string | null | undefined): string {
+  return storedTheme || DEFAULT_WEB_THEME;
+}
 
 export const WINTER_NIGHT_PALETTE = {
   background: "#09141C",

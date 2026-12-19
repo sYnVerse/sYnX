@@ -26,9 +26,11 @@ export const links: Route.LinksFunction = () => [
   },
 ];
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("synx_theme");document.documentElement.setAttribute("data-theme",t||"christmas");}catch(e){document.documentElement.setAttribute("data-theme","christmas");}})();`;
+
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -37,6 +39,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           content="sYnX: Sync your tasks. Execute your day. A beautiful, collaborative to-do list dashboard to stay productive together."
         />
         <title>sYnX | Sync your tasks. Execute your day.</title>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <Meta />
         <Links />
       </head>

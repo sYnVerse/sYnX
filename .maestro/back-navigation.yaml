@@ -1,0 +1,36 @@
+appId: io.christran.synx
+---
+# Verifies Android hardware Back steps through Time Insights, Lists search,
+# and visited tabs without prematurely exiting the app.
+- launchApp:
+    clearState: true
+- runFlow: common/sign-in.yaml
+
+# Navigate Tasks -> Settings -> Lists
+- tapOn: "Settings"
+- assertVisible: "Settings"
+- tapOn: "Lists"
+- assertVisible: "Search tasks and lists"
+
+# Enter a search query and verify Back clears it while staying on Lists
+- tapOn:
+    id: "lists-global-search-input"
+- inputText: "groceries"
+- hideKeyboard
+- back
+- assertVisible: "Search tasks and lists"
+- assertNotVisible:
+    id: "lists-global-search-clear"
+
+# Open Time Insights and verify Back closes it back to Lists
+- tapOn:
+    id: "lists-insights-row"
+- assertVisible: "Back to lists"
+- back
+- assertVisible: "Search tasks and lists"
+
+# Back pops tab history: Lists -> Settings -> Tasks
+- back
+- assertVisible: "Settings"
+- back
+- assertVisible: "Tasks"

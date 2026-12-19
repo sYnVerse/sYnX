@@ -354,6 +354,60 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(resolveThemeMode("christmas", "dark")).toBe("dark");
   });
 
+  it("defaults to christmas mode when storage is empty and preserves explicit saved modes", async () => {
+    mocks.storage.clear();
+    mocks.appStateListeners.length = 0;
+    mocks.reduceMotionListeners.length = 0;
+    mocks.setReduceMotionInitial(false);
+
+    const { DEFAULT_THEME_MODE, ThemeProvider } = await vi.importActual<
+      typeof import("../mobile/src/context/ThemeContext")
+    >("../mobile/src/context/ThemeContext");
+    expect(DEFAULT_THEME_MODE).toBe("christmas");
+
+    const renderProvider = () => {
+      mocks.beginRender();
+      const tree = ThemeProvider({ children: null }) as unknown as {
+        props: {
+          value: {
+            themeMode: string;
+            isChristmasTheme: boolean;
+            setThemeMode: (m: "dark" | "light" | "system" | "christmas") => Promise<void> | void;
+          };
+        };
+      };
+      return tree.props.value;
+    };
+
+    let ctx = renderProvider();
+    expect(ctx.themeMode).toBe("christmas");
+    expect(ctx.isChristmasTheme).toBe(true);
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+    ctx = renderProvider();
+    expect(ctx.themeMode).toBe("christmas");
+    expect(ctx.isChristmasTheme).toBe(true);
+
+    // Switching away persists cleanly
+    await ctx.setThemeMode("light");
+    expect(mocks.storage.get("SYNX_THEME_MODE")).toBe("light");
+    ctx = renderProvider();
+    expect(ctx.themeMode).toBe("light");
+    expect(ctx.isChristmasTheme).toBe(false);
+
+    // Explicitly saved "system" preference overrides the seasonal default
+    mocks.resetHooks();
+    mocks.storage.set("SYNX_THEME_MODE", "system");
+    renderProvider();
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+    ctx = renderProvider();
+    expect(ctx.themeMode).toBe("system");
+    expect(ctx.isChristmasTheme).toBe(false);
+  });
+
   it("persists christmas mode & festive animations and respects AccessibilityInfo reduceMotion + AppState", async () => {
     mocks.storage.clear();
     mocks.appStateListeners.length = 0;

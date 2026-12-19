@@ -38,18 +38,21 @@ interface ThemeContextType {
   notifyTaskCompleted: () => void;
 }
 
+// Temporary seasonal default — revert to "system" after the holidays.
+export const DEFAULT_THEME_MODE: ThemeMode = "christmas";
+
 const STORAGE_KEY_THEME = "SYNX_THEME_MODE";
 const STORAGE_KEY_HAPTICS = "SYNX_HAPTICS_ENABLED";
 const STORAGE_KEY_FESTIVE_ANIMATIONS = "SYNX_FESTIVE_ANIMATIONS";
 
 const ThemeContext = createContext<ThemeContextType>({
-  themeMode: "system",
+  themeMode: DEFAULT_THEME_MODE,
   resolvedMode: "dark",
-  theme: darkTheme,
+  theme: christmasTheme,
   setThemeMode: () => {},
   hapticsEnabled: true,
   setHapticsEnabled: () => {},
-  isChristmasTheme: false,
+  isChristmasTheme: true,
   festiveAnimationsEnabled: true,
   setFestiveAnimationsEnabled: () => {},
   reduceMotionEnabled: false,
@@ -64,7 +67,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const [appearanceScheme, setAppearanceScheme] = useState<ColorSchemeName | null | undefined>(
     () => Appearance.getColorScheme()
   );
-  const [themeMode, setThemeModeState] = useState<ThemeMode>("system");
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
   const [festiveAnimationsEnabled, setFestiveAnimationsEnabledState] = useState<boolean>(true);
   const [reduceMotionEnabled, setReduceMotionEnabled] = useState<boolean>(false);
