@@ -68,6 +68,7 @@ jobs:
               - 'tsconfig*.json'
               - 'vitest.config.ts'
               - 'eslint.config.js'
+              - '.github/scripts/mobile-fingerprint-*.mjs'
               - '.github/workflows/ci.yml'
             mobile:
               - 'mobile/**'
@@ -79,6 +80,7 @@ jobs:
               - 'test/tsconfig.mobile.json'
               - 'package.json'
               - 'package-lock.json'
+              - '.github/scripts/mobile-fingerprint-*.mjs'
               - '.github/workflows/ci.yml'
 
   backend:
@@ -174,6 +176,10 @@ jobs:
           else
             cat doctor.log
           fi
+      # Warning-only OTA guard: reports whether merging to main stays OTA-only
+      # or triggers a native Android APK build. Exits 0 on fingerprint drift.
+      - name: Android runtime fingerprint check
+        run: node .github/scripts/mobile-fingerprint-check.mjs
       - name: Typecheck tests that import mobile code
         run: npm run typecheck:mobile-tests
       - name: Mobile tests

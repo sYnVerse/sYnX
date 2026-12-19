@@ -24,7 +24,7 @@ export async function suppressWhatsNew(page: Page): Promise<void> {
 }
 
 export async function waitForHydration(page: Page): Promise<void> {
-  await page.locator("html[data-theme]").waitFor({ state: "attached", timeout: 15000 });
+  await page.locator('html[data-hydrated="true"]').waitFor({ state: "attached", timeout: 15000 });
 }
 
 export async function gotoGuestList(page: Page): Promise<void> {

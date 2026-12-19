@@ -84,4 +84,28 @@ describe("buildUrlWithView", () => {
       "/list-1?task=123"
     );
   });
+
+  it("preserves URL hash across set, switch, and clear operations", () => {
+    expect(buildUrlWithView("/list-1", "", "today", "#section-2")).toBe(
+      "/list-1?view=today#section-2"
+    );
+    expect(
+      buildUrlWithView("/list-1", "?view=today", "insights", "#section-2")
+    ).toBe("/list-1?view=insights#section-2");
+    expect(buildUrlWithView("/list-1", "?view=insights", null, "#section-2")).toBe(
+      "/list-1#section-2"
+    );
+    expect(
+      buildUrlWithView("/list-1", "?task=123&foo=bar", "upcoming", "#top")
+    ).toBe("/list-1?task=123&foo=bar&view=upcoming#top");
+    expect(
+      buildUrlWithView("/list-1", "?task=123&view=upcoming", null, "#top")
+    ).toBe("/list-1?task=123#top");
+    expect(buildUrlWithView("/list-1", "", "today", "no-leading-hash")).toBe(
+      "/list-1?view=today#no-leading-hash"
+    );
+    expect(buildUrlWithView("/list-1", "", "today", "#")).toBe(
+      "/list-1?view=today"
+    );
+  });
 });

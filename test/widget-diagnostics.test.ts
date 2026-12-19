@@ -165,6 +165,18 @@ vi.mock("../mobile/src/services/taskSortPreferences", () => ({
 
 import { refreshWidgetsWithDiagnostics } from "../mobile/src/services/widgetSync";
 import { AgendaWidget, initialAgendaSnapshot } from "../mobile/src/widgets/AgendaWidget";
+import {
+  CurrentListWidget,
+  initialSnapshot as initialCurrentListSnapshot,
+} from "../mobile/src/widgets/CurrentListWidget";
+import {
+  PinnedListWidget,
+  initialSnapshot as initialPinnedListSnapshot,
+} from "../mobile/src/widgets/PinnedListWidget";
+import {
+  ListProgressWidget,
+  initialProgressSnapshot as initialListProgressSnapshot,
+} from "../mobile/src/widgets/ListProgressWidget";
 
 function makeFakeQueryClient(cache: Record<string, unknown> = {}): QueryClient {
   return {
@@ -441,6 +453,112 @@ describe("refreshWidgetsWithDiagnostics", () => {
     expect(
       buttons.some((b) => typeof b.props.target === "string" && b.props.target.startsWith("open:"))
     ).toBe(false);
+  });
+
+  it("emits valid synx:// openURL deep links across CurrentList, PinnedList, and ListProgress widgets", () => {
+    const collectOpenUrls = (tree: unknown): string[] => {
+      const urls: string[] = [];
+      const visit = (node: unknown) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach(visit);
+          return;
+        }
+        const el = node as { type?: unknown; props?: Record<string, unknown> };
+        const resolved =
+          typeof el.type === "function"
+            ? ((el.type as (p: Record<string, unknown>) => { type?: unknown; props?: Record<string, unknown> })(
+                el.props ?? {}
+              ) as { type?: unknown; props?: Record<string, unknown> })
+            : el;
+        if (Array.isArray(resolved?.props?.modifiers)) {
+          for (const mod of resolved.props.modifiers as { $type?: string; url?: string }[]) {
+            if (mod.$type === "openURL" && typeof mod.url === "string") {
+              urls.push(mod.url);
+            }
+          }
+        }
+        if (resolved?.props?.children) visit(resolved.props.children);
+      };
+      visit(tree);
+      return urls;
+    };
+
+    const currentUrls = collectOpenUrls(
+      CurrentListWidget(
+        {
+          ...initialCurrentListSnapshot,
+          isLoggedIn: true,
+          canEdit: true,
+          listId: "list-cur",
+          listTitle: "Today",
+          doneCount: 0,
+          totalCount: 1,
+          tasks: [
+            {
+              id: "t-cur",
+              text: "Walk dog",
+              completed: false,
+              priority: "none",
+              recurrence: "none",
+              hasOpenSubtasks: true,
+            },
+          ],
+        },
+        { colorScheme: "dark", width: 320 }
+      )
+    );
+    expect(currentUrls).toContain("synx://list/list-cur");
+    expect(currentUrls).toContain("synx://list/list-cur?action=newTask");
+    expect(currentUrls).toContain("synx://list/list-cur?task=t-cur");
+    expect(currentUrls).toContain("synx://list/list-cur?task=t-cur&action=completeTask");
+
+    const pinnedUrls = collectOpenUrls(
+      PinnedListWidget(
+        {
+          ...initialPinnedListSnapshot,
+          isLoggedIn: true,
+          canEdit: true,
+          listId: "list-pin",
+          listTitle: "Work",
+          doneCount: 0,
+          totalCount: 1,
+          tasks: [
+            {
+              id: "t-pin",
+              text: "Review PR",
+              completed: false,
+              priority: "high",
+              recurrence: "none",
+              hasOpenSubtasks: true,
+            },
+          ],
+        },
+        { colorScheme: "dark", width: 320 }
+      )
+    );
+    expect(pinnedUrls).toContain("synx://list/list-pin");
+    expect(pinnedUrls).toContain("synx://pick-pinned-list");
+    expect(pinnedUrls).toContain("synx://list/list-pin?action=newTask");
+    expect(pinnedUrls).toContain("synx://list/list-pin?task=t-pin");
+    expect(pinnedUrls).toContain("synx://list/list-pin?task=t-pin&action=completeTask");
+
+    const progressUrls = collectOpenUrls(
+      ListProgressWidget(
+        {
+          ...initialListProgressSnapshot,
+          isLoggedIn: true,
+          canEdit: true,
+          listId: "list-prog",
+          listTitle: "Sprint",
+          doneCount: 1,
+          totalCount: 2,
+        },
+        { colorScheme: "dark", width: 180 }
+      )
+    );
+    expect(progressUrls).toContain("synx://list/list-prog");
+    expect(progressUrls).toContain("synx://list/list-prog?action=newTask");
   });
 
   it("surfaces list metadata API errors on CurrentListWidget and PinnedListWidget", async () => {

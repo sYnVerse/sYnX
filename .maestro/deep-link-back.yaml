@@ -1,0 +1,25 @@
+appId: io.christran.synx
+---
+# Verifies warm deep-link routing via openLink pushes the previous tab onto
+# tab history so pressing Android hardware Back returns to the prior tab.
+- launchApp:
+    clearState: true
+- runFlow: common/sign-in.yaml
+- assertVisible: "Switch lists"
+
+# Warm deep link to Calendar tab
+- openLink: "synx://calendar"
+- assertVisible:
+    id: "calendar-unscheduled-btn"
+
+# Back returns to Tasks tab instead of exiting
+- back
+- assertVisible: "Switch lists"
+
+# Warm deep link to Pinned List picker (Lists tab)
+- openLink: "synx://pick-pinned-list"
+- assertVisible: "Search tasks and lists"
+
+# Back returns to Tasks tab instead of exiting
+- back
+- assertVisible: "Switch lists"

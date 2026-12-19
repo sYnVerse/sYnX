@@ -3,6 +3,8 @@ import {
   DEFAULT_MAX_TAB_HISTORY,
   popTabHistory,
   pushTabHistory,
+  resolveHardwareBack,
+  resolveTabSwitch,
 } from "../mobile/src/utils/tabHistory";
 import type { TabType } from "../mobile/src/components/FloatingTabBar";
 
@@ -326,6 +328,7 @@ vi.mock("../mobile/src/components/WidgetPinModal", () => ({
 
 import { TimeInsightsPane } from "../mobile/src/components/TimeInsightsPane";
 import { ListsScreen } from "../mobile/src/screens/ListsScreen";
+import bottomTabNavigatorRaw from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 
 describe("tabHistory helpers", () => {
   it("pushes and pops multi-step tab history in LIFO order", () => {
@@ -510,5 +513,93 @@ describe("ListsScreen search hardware back button", () => {
     mocks.runEffects();
 
     expect(mocks.BackHandler.addEventListener).not.toHaveBeenCalled();
+  });
+});
+
+describe("BottomTabNavigator BackHandler & warm deep-link/notification history", () => {
+  it("routes warm deep links and notification taps through switchTabWithRefresh and keeps cold-start stack empty", () => {
+    const src = bottomTabNavigatorRaw.replace(/\r\n/g, "\n");
+    expect(src).toContain(
+      "Linking.getInitialURL().then((url) => {\n      handleDeepLink(url, { isColdStart: true });\n    });"
+    );
+    expect(src).toContain(
+      'Linking.addEventListener("url", (event) => {\n      handleDeepLink(event.url, { isColdStart: false });\n    });'
+    );
+    expect(src).toContain(
+      'switchTabWithRefreshRef.current("lists", { recordHistory });'
+    );
+    expect(src).toContain(
+      'switchTabWithRefreshRef.current("calendar", { recordHistory });'
+    );
+    expect(src).toContain(
+      'switchTabWithRefreshRef.current("tasks", { recordHistory: !options?.isColdStart });'
+    );
+    expect(src).toContain(
+      'switchTabWithRefreshRef.current("settings", { recordHistory: true });'
+    );
+    expect(src).toContain(
+      "subscribeToTaskCompleteRequests((url) => handleDeepLink(url, { isColdStart: false }))"
+    );
+    expect(src).toContain(
+      "applyDeepLinkedList(target.listId, { isColdStart: false });"
+    );
+    expect(src).toContain(
+      "useLayoutEffect(() => {\n    switchTabWithRefreshRef.current = switchTabWithRefresh;\n  });"
+    );
+    expect(src).toContain(
+      "if (!parsed.listId) {\n          switchTabWithRefreshRef.current(\"tasks\", { recordHistory });\n        }"
+    );
+  });
+
+  it("pops warm tab history on hardware Back and returns false when history is empty", () => {
+    let activeTab: TabType = "tasks";
+    let tabHistory: TabType[] = [];
+    let isAuthenticated = true;
+
+    const applySwitch = (targetTab: TabType, options?: { recordHistory?: boolean }) => {
+      const { nextTab, nextHistory } = resolveTabSwitch(
+        { activeTab, tabHistory },
+        targetTab,
+        options
+      );
+      activeTab = nextTab;
+      tabHistory = nextHistory;
+    };
+
+    const applyBack = (): boolean => {
+      const decision = resolveHardwareBack({ isAuthenticated, tabHistory });
+      if (!decision.handled) {
+        return false;
+      }
+      tabHistory = decision.nextHistory;
+      if (decision.targetTab) {
+        applySwitch(decision.targetTab, { recordHistory: false });
+      }
+      return true;
+    };
+
+    // Cold-start deep link lands on calendar with an empty stack -> Back returns false
+    applySwitch("calendar", { recordHistory: false });
+    expect(activeTab).toBe("calendar");
+    expect(tabHistory).toEqual([]);
+    expect(applyBack()).toBe(false);
+
+    // Warm deep link to lists and notification tap to settings push to history
+    applySwitch("lists", { recordHistory: true });
+    applySwitch("settings", { recordHistory: true });
+    expect(activeTab).toBe("settings");
+    expect(tabHistory).toEqual(["calendar", "lists"]);
+
+    // Back steps settings -> lists -> calendar -> exit (false)
+    expect(applyBack()).toBe(true);
+    expect(activeTab).toBe("lists");
+    expect(applyBack()).toBe(true);
+    expect(activeTab).toBe("calendar");
+    expect(applyBack()).toBe(false);
+
+    // Signed-out Back always returns false even if stale history existed
+    tabHistory = ["tasks"];
+    isAuthenticated = false;
+    expect(applyBack()).toBe(false);
   });
 });

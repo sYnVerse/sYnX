@@ -31,7 +31,8 @@ export function parseUrlView(search: string): ParsedUrlViewState {
 export function buildUrlWithView(
   pathname: string,
   search: string,
-  nextView: UrlViewParam | null
+  nextView: UrlViewParam | null,
+  hash = ""
 ): string {
   const params = new URLSearchParams(search);
   if (nextView === null) {
@@ -40,5 +41,6 @@ export function buildUrlWithView(
     params.set("view", nextView);
   }
   const nextSearch = params.toString();
-  return `${pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+  const normalizedHash = hash && hash !== "#" ? (hash.startsWith("#") ? hash : `#${hash}`) : "";
+  return `${pathname}${nextSearch ? `?${nextSearch}` : ""}${normalizedHash}`;
 }

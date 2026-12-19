@@ -104,6 +104,7 @@ import {
   CHRISTMAS_THEME_ID,
   FESTIVE_ANIMATIONS_STORAGE_KEY,
   resolveFestiveAnimationsEnabled,
+  resolveWebTheme,
   shouldRunFestiveAnimations,
   useDocumentHidden,
   usePrefersReducedMotion,
@@ -293,12 +294,13 @@ function TodoPageContent({
       const targetUrl = buildUrlWithView(
         location.pathname,
         location.search,
-        nextView
+        nextView,
+        location.hash
       );
-      if (targetUrl === `${location.pathname}${location.search}`) return;
+      if (targetUrl === `${location.pathname}${location.search}${location.hash}`) return;
       navigate(targetUrl);
     },
-    [location.pathname, location.search, navigate]
+    [location.hash, location.pathname, location.search, navigate]
   );
   const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
   const [forgottenTimerPrompt, setForgottenTimerPrompt] = useState<{
@@ -410,7 +412,7 @@ function TodoPageContent({
 
   // UX additions: theme, search, sort, share popup
   const [savedTheme, setSavedTheme] = useStoredValue("synx_theme");
-  const theme = savedTheme || "midnight";
+  const theme = resolveWebTheme(savedTheme);
   const isChristmasTheme = theme === CHRISTMAS_THEME_ID;
   const [savedFestiveAnimations, setSavedFestiveAnimations] = useStoredValue(
     FESTIVE_ANIMATIONS_STORAGE_KEY
@@ -458,6 +460,7 @@ function TodoPageContent({
   useEffect(() => {
     if (!hydrated || isIndexRedirecting) return;
     document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-hydrated", "true");
   }, [hydrated, isIndexRedirecting, theme]);
 
   const changeTheme = (newTheme: string) => {

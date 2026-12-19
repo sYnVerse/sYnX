@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import {
   AppState,
   BackHandler,
@@ -34,7 +34,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { showAppAlert } from "../utils/appAlert";
-import { popTabHistory, pushTabHistory } from "../utils/tabHistory";
+import { pushTabHistory, resolveHardwareBack, resolveTabSwitch } from "../utils/tabHistory";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { ChristmasSnowOverlay } from "../components/ChristmasSnowOverlay";
@@ -127,11 +127,18 @@ const MainAppContent: React.FC = () => {
   const otaToastShownRef = useRef(false);
   const appStateRef = useRef(AppState.currentState);
   const activeListIdRef = useRef<string | null>(null);
+  const activeTabRef = useRef<TabType>(activeTab);
   const tabHistoryRef = useRef<TabType[]>([]);
+  const switchTabWithRefreshRef = useRef<
+    (targetTab: TabType, options?: { recordHistory?: boolean }) => void
+  >(() => {});
   const accountSwitchEpochRef = useRef(0);
   useEffect(() => {
     activeListIdRef.current = activeListId;
   }, [activeListId]);
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
   /**
    * One-shot "open the new task form" request from a widget or quick-add link.
    * Cleared as soon as TasksScreen handles it, so later list opens (which remount
@@ -232,37 +239,40 @@ const MainAppContent: React.FC = () => {
     setPendingDeepLinkListIdState(listId);
   }, []);
 
-  const applyDeepLinkedList = useCallback((listId: string) => {
+  const applyDeepLinkedList = useCallback((listId: string, options?: { isColdStart?: boolean }) => {
     setPendingDeepLinkListId(listId);
     activeListIdRef.current = listId;
     setActiveListId(listId);
-    setActiveTab("tasks");
+    switchTabWithRefreshRef.current("tasks", { recordHistory: !options?.isColdStart });
     setListError(null);
     setListLoading(false);
   }, [setPendingDeepLinkListId]);
 
   const handleDeepLink = useCallback(
-    (url: string | null) => {
+    (url: string | null, options?: { isColdStart?: boolean }) => {
       if (!url) return;
+      const isColdStart = Boolean(options?.isColdStart);
+      const recordHistory = !isColdStart;
       const parsed = parseDeepLinkUrl(url);
       if (parsed.action === "pickPinnedList") {
-        setActiveTab("lists");
+        switchTabWithRefreshRef.current("lists", { recordHistory });
         setPickPinnedListRequest(Date.now());
         return;
       }
       if (parsed.action === "openCalendar") {
-        setActiveTab("calendar");
+        switchTabWithRefreshRef.current("calendar", { recordHistory });
         return;
       }
       if (parsed.listId) {
-        applyDeepLinkedList(parsed.listId);
+        applyDeepLinkedList(parsed.listId, { isColdStart });
       }
       if (parsed.action === "newTask") {
-        setActiveTab("tasks");
+        if (!parsed.listId) {
+          switchTabWithRefreshRef.current("tasks", { recordHistory });
+        }
         setOpenTaskRequest(null);
         setNewTaskRequest({ id: Date.now(), listId: parsed.listId ?? null });
       } else if (parsed.listId && parsed.taskId) {
-        setActiveTab("tasks");
         setNewTaskRequest(null);
         setOpenTaskRequest({
           id: Date.now(),
@@ -276,12 +286,15 @@ const MainAppContent: React.FC = () => {
   );
 
   // Reminder Complete on a task with open subtasks asks the app to show the question.
-  useEffect(() => subscribeToTaskCompleteRequests(handleDeepLink), [handleDeepLink]);
+  useEffect(
+    () => subscribeToTaskCompleteRequests((url) => handleDeepLink(url, { isColdStart: false })),
+    [handleDeepLink]
+  );
 
   useEffect(() => {
     setNotificationNavigationHandler((target) => {
       if (target.listId) {
-        applyDeepLinkedList(target.listId);
+        applyDeepLinkedList(target.listId, { isColdStart: false });
         if (target.todoId) {
           setNewTaskRequest(null);
           setOpenTaskRequest({
@@ -297,11 +310,11 @@ const MainAppContent: React.FC = () => {
 
   useEffect(() => {
     Linking.getInitialURL().then((url) => {
-      handleDeepLink(url);
+      handleDeepLink(url, { isColdStart: true });
     });
 
     const subscription = Linking.addEventListener("url", (event) => {
-      handleDeepLink(event.url);
+      handleDeepLink(event.url, { isColdStart: false });
     });
 
     return () => {
@@ -343,13 +356,13 @@ const MainAppContent: React.FC = () => {
           setAppOpenSeq((seq) => seq + 1);
           const result = await checkForUpdate({ manual: true });
           if (result.isNativeUpdateRequired) {
-            setActiveTab("settings");
+            switchTabWithRefreshRef.current("settings", { recordHistory: true });
             return;
           }
           if (!result.hasUpdate) {
             if (result.error) {
               showError(result.error);
-              setActiveTab("settings");
+              switchTabWithRefreshRef.current("settings", { recordHistory: true });
             }
           }
         })();
@@ -381,7 +394,7 @@ const MainAppContent: React.FC = () => {
             }
           }
         }
-        setActiveTab("settings");
+        switchTabWithRefreshRef.current("settings", { recordHistory: true });
       })();
     });
   }, [showError]);
@@ -518,21 +531,27 @@ const MainAppContent: React.FC = () => {
     targetTab: TabType,
     options?: { recordHistory?: boolean }
   ) => {
-    const shouldRecordHistory = options?.recordHistory !== false;
-    if (shouldRecordHistory && activeTab !== targetTab) {
-      tabHistoryRef.current = pushTabHistory(tabHistoryRef.current, activeTab, targetTab);
-    }
-    if (!isTwoPane && targetTab !== "lists") {
+    const { nextTab, nextHistory } = resolveTabSwitch(
+      { activeTab: activeTabRef.current, tabHistory: tabHistoryRef.current },
+      targetTab,
+      options
+    );
+    tabHistoryRef.current = nextHistory;
+    if (!isTwoPane && nextTab !== "lists") {
       setActiveSmartView(null);
     }
-    setActiveTab(targetTab);
-    if (targetTab === "lists") {
+    activeTabRef.current = nextTab;
+    setActiveTab(nextTab);
+    if (nextTab === "lists") {
       queryClient.invalidateQueries({ queryKey: ["lists"] });
-    } else if ((targetTab === "tasks" || targetTab === "calendar") && activeListId) {
-      queryClient.invalidateQueries({ queryKey: ["todos", activeListId] });
-      queryClient.invalidateQueries({ queryKey: ["list_meta", activeListId] });
+    } else if ((nextTab === "tasks" || nextTab === "calendar") && activeListIdRef.current) {
+      queryClient.invalidateQueries({ queryKey: ["todos", activeListIdRef.current] });
+      queryClient.invalidateQueries({ queryKey: ["list_meta", activeListIdRef.current] });
     }
   };
+  useLayoutEffect(() => {
+    switchTabWithRefreshRef.current = switchTabWithRefresh;
+  });
 
   const confirmUnsavedSettingsIfNeeded = (proceed: () => void) => {
     if (activeTab === "settings" && settingsDirty && settingsActions) {
@@ -585,14 +604,21 @@ const MainAppContent: React.FC = () => {
   const handleRootBackRef = useRef<() => boolean>(() => false);
   useEffect(() => {
     handleRootBackRef.current = () => {
-      if (!token || tabHistoryRef.current.length === 0) {
+      const preview = resolveHardwareBack({
+        isAuthenticated: Boolean(token),
+        tabHistory: tabHistoryRef.current,
+      });
+      if (!preview.handled) {
         return false;
       }
       confirmUnsavedSettingsIfNeeded(() => {
-        const { previousTab: target, nextHistory } = popTabHistory(tabHistoryRef.current);
-        tabHistoryRef.current = nextHistory;
-        if (target) {
-          switchTabWithRefresh(target, { recordHistory: false });
+        const decision = resolveHardwareBack({
+          isAuthenticated: Boolean(token),
+          tabHistory: tabHistoryRef.current,
+        });
+        tabHistoryRef.current = decision.nextHistory;
+        if (decision.targetTab) {
+          switchTabWithRefresh(decision.targetTab, { recordHistory: false });
         }
       });
       return true;
