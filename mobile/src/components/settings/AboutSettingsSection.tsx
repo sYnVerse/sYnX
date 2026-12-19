@@ -1,9 +1,14 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ActivityIndicator, Linking } from "react-native";
+import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Platform } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Copy, ExternalLink, RefreshCw, RotateCcw, Sparkles } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { checkForUpdate, formatShortId, type UpdateState } from "../../services/updates";
+import {
+  refreshWidgetsWithDiagnostics,
+  type WidgetDiagnosticsReport,
+} from "../../services/widgetSync";
 import { MOBILE_APP_VERSION, MOBILE_VERSION } from "../../constants/changelog";
 import { ChangelogModal } from "../ChangelogModal";
 import { WelcomeTutorialModal } from "../WelcomeTutorialModal";
@@ -25,12 +30,41 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   onApplyUpdate,
   triggerImpact,
 }) => {
+  const queryClient = useQueryClient();
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
   const [showChangelog, setShowChangelog] = useState(false);
   /** Reopens the welcome tour on demand; does not touch What's New or soft-ask state. */
   const [showWelcomeTour, setShowWelcomeTour] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [refreshingWidgets, setRefreshingWidgets] = useState(false);
+  const [widgetDiagnostics, setWidgetDiagnostics] = useState<WidgetDiagnosticsReport | null>(null);
+
+  const handleRefreshWidgets = async () => {
+    if (refreshingWidgets) return;
+    triggerImpact();
+    setRefreshingWidgets(true);
+    try {
+      const report = await refreshWidgetsWithDiagnostics(queryClient, {
+        device: getDeviceDiagnostics(),
+      });
+      setWidgetDiagnostics(report);
+      const hasErrors = Boolean(
+        report.drainError ||
+          report.syncError ||
+          Object.values(report.widgets).some((w) => w.error || !w.snapshotReadable)
+      );
+      if (hasErrors) {
+        showError("Widgets refreshed with warnings. Review diagnostics below.");
+      } else {
+        showSuccess("Home screen widgets refreshed.");
+      }
+    } catch (e: unknown) {
+      showError(getErrorMessage(e, "Failed to refresh widgets"));
+    } finally {
+      setRefreshingWidgets(false);
+    }
+  };
 
   const handleCheckForUpdates = async () => {
     if (checkingUpdate || updateState.isChecking || updateState.isDownloading) return;
@@ -354,6 +388,85 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                 : "Check for Updates"}
             </Text>
           </TouchableOpacity>
+        )}
+
+        {Platform.OS === "android" && (
+          <>
+            <View style={[styles.aboutDivider, { backgroundColor: theme.cardBorder }]} />
+
+            <TouchableOpacity
+              style={[
+                styles.updateActionBtn,
+                {
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  borderWidth: 1,
+                },
+              ]}
+              onPress={() => {
+                void handleRefreshWidgets();
+              }}
+              disabled={refreshingWidgets}
+              accessibilityRole="button"
+              accessibilityLabel="Refresh Home Screen Widgets"
+            >
+              {refreshingWidgets ? (
+                <ActivityIndicator size="small" color={theme.accent} />
+              ) : (
+                <RefreshCw size={15} color={theme.accent} />
+              )}
+              <Text style={[styles.updateActionBtnText, { color: theme.accent }]}>
+                {refreshingWidgets ? "Refreshing widgets..." : "Refresh Home Screen Widgets"}
+              </Text>
+            </TouchableOpacity>
+
+            {widgetDiagnostics && (
+              <View
+                style={[
+                  styles.diagContainer,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.inputBorder,
+                    marginTop: spacing.sm,
+                    marginBottom: 0,
+                  },
+                ]}
+              >
+                <Text
+                  selectable
+                  style={[styles.diagLabel, { color: theme.textSecondary, lineHeight: 17 }]}
+                >
+                  {widgetDiagnostics.summary}
+                </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.updateActionBtn,
+                    {
+                      backgroundColor: theme.cardBg,
+                      borderColor: theme.inputBorder,
+                      borderWidth: 1,
+                      marginTop: spacing.xs,
+                    },
+                  ]}
+                  onPress={() => {
+                    void copyToClipboard(widgetDiagnostics.summary, {
+                      label: "Widget diagnostics",
+                      hapticsEnabled,
+                      showSuccess,
+                      showError,
+                    });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy widget diagnostics"
+                >
+                  <Copy size={15} color={theme.textSecondary} />
+                  <Text style={[styles.updateActionBtnText, { color: theme.textPrimary }]}>
+                    Copy Diagnostics
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
         )}
       </View>
 

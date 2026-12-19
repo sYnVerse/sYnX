@@ -235,6 +235,12 @@ vi.mock("../mobile/src/constants/changelog", () => ({
 vi.mock("../mobile/src/utils/feedback", () => ({
   getErrorMessage: (_e: unknown, fallback: string) => fallback,
 }));
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({}),
+}));
+vi.mock("../mobile/src/services/widgetSync", () => ({
+  refreshWidgetsWithDiagnostics: vi.fn(),
+}));
 vi.mock("../mobile/src/utils/clipboard", () => ({
   copyToClipboard: vi.fn(),
   formatAppDiagnostics: vi.fn(() => ""),

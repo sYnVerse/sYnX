@@ -16,6 +16,7 @@ import {
   width,
   background,
   cornerRadius,
+  openURL,
 } from '@expo/ui/jetpack-compose/modifiers';
 import type { AgendaWidgetSnapshot, WidgetTaskItem } from '../shared/widget-snapshot';
 
@@ -72,9 +73,8 @@ export function AgendaWidget(
           {"Sign in to view today's agenda"}
         </Text>
         <Button
-          target="open:synx://"
           colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
-          modifiers={[padding(16, 8, 16, 8), cornerRadius(12)]}
+          modifiers={[padding(16, 8, 16, 8), cornerRadius(12), openURL('synx://')]}
         >
           <Text style={{ fontSize: 13, fontWeight: 'bold' }} color="#FFFFFF">
             Open sYnX
@@ -93,9 +93,8 @@ export function AgendaWidget(
       {/* Header bar (tapping opens Calendar / Today tab; no quick-add button) */}
       <Row modifiers={[fillMaxWidth(), padding(0, 0, 0, 8)]} verticalAlignment="center">
         <Button
-          target="open:synx://calendar"
           colors={{ containerColor: 'transparent', contentColor: textPrimary }}
-          modifiers={[width(titleWidth)]}
+          modifiers={[width(titleWidth), openURL('synx://calendar')]}
         >
           <Row verticalAlignment="center">
             <Text
@@ -323,13 +322,18 @@ export function AgendaWidget(
                   verticalAlignment="center"
                 >
                   <Button
-                    target={
-                      opensAppToComplete
-                        ? `open:synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}&action=completeTask`
-                        : `complete:${task.id}`
-                    }
+                    target={opensAppToComplete ? undefined : `complete:${task.id}`}
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
-                    modifiers={[size(40, 32)]}
+                    modifiers={
+                      opensAppToComplete
+                        ? [
+                            size(40, 32),
+                            openURL(
+                              `synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}&action=completeTask`
+                            ),
+                          ]
+                        : [size(40, 32)]
+                    }
                     onClick={opensAppToComplete ? undefined : () => {
                       'worklet';
                       const now = Date.now();
@@ -399,9 +403,11 @@ export function AgendaWidget(
                     </Box>
                   </Button>
                   <Button
-                    target={`open:synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`}
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
-                    modifiers={[fillMaxWidth()]}
+                    modifiers={[
+                      fillMaxWidth(),
+                      openURL(`synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`),
+                    ]}
                   >
                     <Row modifiers={[fillMaxWidth()]} verticalAlignment="center">
                       {priorityDotColor !== 'transparent' ? (
@@ -464,8 +470,10 @@ export function AgendaWidget(
             return (
               <Button
                 key={task.id}
-                target={`open:synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`}
                 colors={{ containerColor: 'transparent', contentColor: textPrimary }}
+                modifiers={[
+                  openURL(`synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`),
+                ]}
               >
                 <Row
                   modifiers={[

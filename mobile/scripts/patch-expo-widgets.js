@@ -1,9 +1,11 @@
 /**
- * Patches expo-widgets@58.0.23 for Android:
- * 1. Deep linking via Glance actionStartActivity when target starts with "open:"
- * 2. Exposes getSnapshot() on Android WidgetObject / WidgetsModule to read persisted widget props & pendingOps
- * 3. Injects exact width & height dimensions into widget environment on Android
- * 4. Augments TypeScript definitions and JS wrapper for getSnapshot()
+ * Patches expo-widgets@58.0.33 for Android:
+ * 1. Exposes getSnapshot() on Android WidgetObject / WidgetsModule to read persisted widget props & pendingOps
+ * 2. Injects exact width & height dimensions into widget environment on Android
+ * 3. Augments TypeScript definitions and JS wrapper for getSnapshot()
+ *
+ * Note: Widget deep links now use expo-widgets@58.0.33's native `openURL` modifier
+ * from `@expo/ui/jetpack-compose/modifiers` instead of patching WidgetInteractionAction.kt.
  */
 
 const fs = require('fs');
@@ -52,44 +54,7 @@ function patchFile(filePath, transforms) {
   }
 }
 
-// 1. Patch WidgetInteractionAction.kt for deep linking
-const interactionActionPath = path.join(
-  expoWidgetsDir,
-  'android',
-  'src',
-  'main',
-  'java',
-  'expo',
-  'modules',
-  'widgets',
-  'WidgetInteractionAction.kt'
-);
-
-patchFile(interactionActionPath, [
-  {
-    name: 'Glance actionStartActivity for open: deep links',
-    check: 'target.startsWith("open:")',
-    target: 'internal fun WidgetInteraction.toGlanceAction(context: Context): Action {\n  val intent = when (source) {',
-    replacement: `internal fun WidgetInteraction.toGlanceAction(context: Context): Action {
-  if (target.startsWith("open:")) {
-    val uriString = target.removePrefix("open:")
-    val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
-      setPackage(context.packageName)
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    }
-    return androidx.glance.appwidget.action.actionStartActivity(launchIntent)
-  }
-  val intent = when (source) {`,
-  },
-  {
-    name: 'Glance actionStartActivity for open: deep links (CRLF)',
-    check: 'target.startsWith("open:")',
-    target: 'internal fun WidgetInteraction.toGlanceAction(context: Context): Action {\r\n  val intent = when (source) {',
-    replacement: `internal fun WidgetInteraction.toGlanceAction(context: Context): Action {\r\n  if (target.startsWith("open:")) {\r\n    val uriString = target.removePrefix("open:")\r\n    val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {\r\n      setPackage(context.packageName)\r\n      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)\r\n    }\r\n    return androidx.glance.appwidget.action.actionStartActivity(launchIntent)\r\n  }\r\n  val intent = when (source) {`,
-  },
-]);
-
-// 2. Patch WidgetObject.kt to add getSnapshot()
+// 1. Patch WidgetObject.kt to add getSnapshot()
 const widgetObjectPath = path.join(
   expoWidgetsDir,
   'android',
@@ -124,7 +89,7 @@ patchFile(widgetObjectPath, [
   },
 ]);
 
-// 3. Patch WidgetsModule.kt to expose getSnapshot() to JS
+// 2. Patch WidgetsModule.kt to expose getSnapshot() to JS
 const widgetsModulePath = path.join(
   expoWidgetsDir,
   'android',
@@ -158,7 +123,7 @@ patchFile(widgetsModulePath, [
   },
 ]);
 
-// 4. Patch ExpoWidgetsPeekWidget.kt for width and height in environment
+// 3. Patch ExpoWidgetsPeekWidget.kt for width and height in environment
 const peekWidgetPath = path.join(
   expoWidgetsDir,
   'android',
@@ -190,7 +155,7 @@ patchFile(peekWidgetPath, [
   },
 ]);
 
-// 5. Patch JS Widgets.js and TypeScript Widgets.d.ts
+// 4. Patch JS Widgets.js and TypeScript Widgets.d.ts
 const widgetsJsPath = path.join(expoWidgetsDir, 'build', 'Widgets.js');
 patchFile(widgetsJsPath, [
   {

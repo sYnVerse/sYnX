@@ -10,6 +10,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "IMPR",
+        text: "Migrated Android home-screen widget deep links to expo-widgets' native openURL modifier and added a Refresh Home Screen Widgets option with copyable diagnostics in Settings → About.",
+      },
+      {
         type: "FIX",
         text: "Fixed Android back navigation so pressing back returns from Insights, clears Lists search, and steps back through previously visited tabs before exiting the app.",
       },

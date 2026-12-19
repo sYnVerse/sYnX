@@ -43,6 +43,8 @@ import {
 } from '../shared';
 import { callMobileApi } from '../api/callMobileApi';
 import { getActiveAccountId, secureSessionStore } from '../api/client';
+import { MOBILE_VERSION } from '../constants/version';
+import type { DeviceDiagnostics } from '../utils/clipboard';
 import { reconcileOutboxOutcomes, replayOutboxOp } from './offlineOutbox';
 import {
   getTaskSortPreferences,
@@ -65,6 +67,44 @@ export interface WidgetSyncOptions {
   now?: number;
   /** True when syncing immediately after an explicit account switch, bypassing cold-start snapshot fallback. */
   isAccountSwitch?: boolean;
+  /** Optional observer invoked when a drain/sync step catches an error (used by diagnostics). */
+  onError?: (scope: string, error: unknown) => void;
+}
+
+export interface WidgetDiagnosticEntry {
+  widgetName: 'CurrentListWidget' | 'PinnedListWidget' | 'AgendaWidget' | 'ListProgressWidget';
+  snapshotReadable: boolean;
+  isLoggedIn?: boolean;
+  listId?: string | null;
+  listTitle?: string | null;
+  itemCount?: number;
+  doneCount?: number;
+  totalCount?: number;
+  pendingOpsCount: number;
+  lastUpdated: number | null;
+  error?: string;
+}
+
+export interface WidgetDiagnosticsReport {
+  timestamp: string;
+  appVersion: string;
+  device?: DeviceDiagnostics;
+  drainError?: string;
+  syncError?: string;
+  widgets: {
+    currentListWidget: WidgetDiagnosticEntry;
+    pinnedListWidget: WidgetDiagnosticEntry;
+    agendaWidget: WidgetDiagnosticEntry;
+    listProgressWidget: WidgetDiagnosticEntry;
+  };
+  summary: string;
+}
+
+export interface RefreshWidgetsWithDiagnosticsOptions {
+  /** Optional device/OS info (e.g. from `getDeviceDiagnostics()` in `utils/clipboard`). */
+  device?: DeviceDiagnostics;
+  /** Wall-clock override (ms), mainly for deterministic tests. */
+  now?: number;
 }
 
 /**
@@ -338,6 +378,7 @@ export async function drainAndReplayPendingWidgetOps(
     } while (drainRequestedWhileBusy);
   } catch (e) {
     console.warn('[widgetSync] Error draining widget pending ops:', e);
+    options?.onError?.('drain', e);
   } finally {
     isDrainingOps = false;
   }
@@ -529,6 +570,7 @@ export async function syncActiveList(
     listProgressWidget.updateSnapshot(toNativeWidgetProps(progressSnap));
   } catch (e) {
     console.warn('[widgetSync] Error syncing active list widgets:', e);
+    options?.onError?.('CurrentListWidget', e);
   }
 }
 
@@ -595,6 +637,7 @@ export async function syncPinnedList(
     );
   } catch (e) {
     console.warn('[widgetSync] Error syncing pinned list widget:', e);
+    options?.onError?.('PinnedListWidget', e);
   }
 }
 
@@ -627,6 +670,7 @@ export async function syncAgendaWidget(
         lists = (res.data?.lists || []) as TodoList[];
       } catch (err: any) {
         console.warn('[widgetSync] Failed to fetch lists for agenda widget:', err?.message);
+        options?.onError?.('AgendaWidget', err);
         return;
       }
     }
@@ -650,6 +694,7 @@ export async function syncAgendaWidget(
     writeAgendaWidgetSnapshot(snapshot, options);
   } catch (e) {
     console.warn('[widgetSync] Error syncing agenda widget:', e);
+    options?.onError?.('AgendaWidget', e);
   }
 }
 
@@ -705,7 +750,257 @@ export async function syncAllWidgets(
     ]);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);
+    options?.onError?.('syncAll', e);
   }
+}
+
+function getDiagnosticErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
+  if (typeof err === 'string' && err.trim()) return err.trim();
+  try {
+    return String(err);
+  } catch {
+    return 'Unknown error';
+  }
+}
+
+function cleanDiagnosticPart(value?: string | null): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
+  return trimmed;
+}
+
+function formatDiagnosticDeviceLine(device?: DeviceDiagnostics): string | null {
+  if (!device) return null;
+  const manufacturer = cleanDiagnosticPart(device.manufacturer);
+  const modelName = cleanDiagnosticPart(device.modelName);
+  const osName = cleanDiagnosticPart(device.osName);
+  const osVersion = cleanDiagnosticPart(device.osVersion);
+
+  let hardware = '';
+  if (manufacturer && modelName) {
+    hardware = modelName.toLowerCase().startsWith(manufacturer.toLowerCase())
+      ? modelName
+      : `${manufacturer} ${modelName}`;
+  } else {
+    hardware = manufacturer ?? modelName ?? '';
+  }
+  const os = [osName, osVersion].filter(Boolean).join(' ');
+  if (hardware && os) return `Device: ${hardware} (${os})`;
+  if (hardware) return `Device: ${hardware}`;
+  if (os) return `Device: ${os}`;
+  return null;
+}
+
+function readSnapshotForDiagnostics(widget: { getSnapshot?: () => unknown }): {
+  snapshot: Record<string, unknown> | null;
+  error?: string;
+} {
+  if (Platform.OS !== 'android') {
+    return { snapshot: null, error: 'Widgets are only supported on Android' };
+  }
+  if (typeof widget.getSnapshot !== 'function') {
+    return { snapshot: null, error: 'getSnapshot() unavailable' };
+  }
+  try {
+    const snap = widget.getSnapshot();
+    if (snap == null || typeof snap !== 'object') {
+      return { snapshot: null };
+    }
+    return { snapshot: snap as Record<string, unknown> };
+  } catch (err) {
+    return { snapshot: null, error: getDiagnosticErrorMessage(err) };
+  }
+}
+
+function buildWidgetDiagnosticEntry(
+  widgetName: WidgetDiagnosticEntry['widgetName'],
+  widget: { getSnapshot?: () => unknown },
+  syncErrors: string[]
+): WidgetDiagnosticEntry {
+  const { snapshot, error: readError } = readSnapshotForDiagnostics(widget);
+  const combinedErrors = [...syncErrors];
+  if (readError) combinedErrors.push(readError);
+
+  if (!snapshot) {
+    return {
+      widgetName,
+      snapshotReadable: false,
+      pendingOpsCount: 0,
+      lastUpdated: null,
+      ...(combinedErrors.length > 0 ? { error: combinedErrors.join('; ') } : {}),
+    };
+  }
+
+  const isAgenda = widgetName === 'AgendaWidget';
+  const listId = !isAgenda && typeof snapshot.listId === 'string' ? snapshot.listId || null : undefined;
+  const listTitle =
+    !isAgenda && typeof snapshot.listTitle === 'string' ? snapshot.listTitle || null : undefined;
+  const itemCount = Array.isArray(snapshot.tasks) ? snapshot.tasks.length : undefined;
+  const doneCount = typeof snapshot.doneCount === 'number' ? snapshot.doneCount : undefined;
+  const totalCount = typeof snapshot.totalCount === 'number' ? snapshot.totalCount : undefined;
+  const pendingOpsCount = Array.isArray(snapshot.pendingOps) ? snapshot.pendingOps.length : 0;
+  const lastUpdated =
+    typeof snapshot.lastUpdated === 'number' && snapshot.lastUpdated > 0
+      ? snapshot.lastUpdated
+      : null;
+
+  return {
+    widgetName,
+    snapshotReadable: true,
+    ...(typeof snapshot.isLoggedIn === 'boolean' ? { isLoggedIn: snapshot.isLoggedIn } : {}),
+    ...(listId !== undefined ? { listId } : {}),
+    ...(listTitle !== undefined ? { listTitle } : {}),
+    ...(isAgenda && itemCount !== undefined ? { itemCount } : {}),
+    ...(doneCount !== undefined ? { doneCount } : {}),
+    ...(totalCount !== undefined ? { totalCount } : {}),
+    pendingOpsCount,
+    lastUpdated,
+    ...(combinedErrors.length > 0 ? { error: combinedErrors.join('; ') } : {}),
+  };
+}
+
+function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
+  const lines: string[] = [
+    `${entry.widgetName}: ${entry.snapshotReadable ? 'readable' : 'unreadable'}`,
+  ];
+  if (entry.snapshotReadable) {
+    if (entry.widgetName === 'AgendaWidget') {
+      const items = entry.itemCount ?? 0;
+      const total = entry.totalCount ?? items;
+      lines.push(`  Items: ${items} (total: ${total}) | Pending ops: ${entry.pendingOpsCount}`);
+    } else {
+      const listLabel = entry.listTitle
+        ? entry.listId
+          ? `${entry.listTitle} (${entry.listId})`
+          : entry.listTitle
+        : entry.listId || 'none';
+      const progress =
+        entry.doneCount !== undefined && entry.totalCount !== undefined
+          ? `${entry.doneCount}/${entry.totalCount}`
+          : 'n/a';
+      lines.push(`  List: ${listLabel}`);
+      lines.push(`  Progress: ${progress} | Pending ops: ${entry.pendingOpsCount}`);
+    }
+    lines.push(
+      `  Last updated: ${entry.lastUpdated ? new Date(entry.lastUpdated).toISOString() : 'never'}`
+    );
+  }
+  if (entry.error) {
+    lines.push(`  Error: ${entry.error}`);
+  }
+  return lines;
+}
+
+export function formatWidgetDiagnosticsSummary(
+  report: Omit<WidgetDiagnosticsReport, 'summary'>
+): string {
+  const lines: string[] = [
+    `sYnX Widget Diagnostics (${report.appVersion})`,
+    `Timestamp: ${report.timestamp}`,
+  ];
+  const deviceLine = formatDiagnosticDeviceLine(report.device);
+  if (deviceLine) lines.push(deviceLine);
+  if (report.drainError) lines.push(`Drain Error: ${report.drainError}`);
+  if (report.syncError) lines.push(`Sync Error: ${report.syncError}`);
+
+  const entries: WidgetDiagnosticEntry[] = [
+    report.widgets.currentListWidget,
+    report.widgets.pinnedListWidget,
+    report.widgets.listProgressWidget,
+    report.widgets.agendaWidget,
+  ];
+  for (const entry of entries) {
+    lines.push('', ...formatWidgetEntryLines(entry));
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Forces a pending-op drain and full widget snapshot refresh, reads back every
+ * widget's persisted snapshot, and returns a structured diagnostic report with
+ * a concise, copyable summary string.
+ */
+export async function refreshWidgetsWithDiagnostics(
+  queryClient: QueryClient,
+  options?: RefreshWidgetsWithDiagnosticsOptions
+): Promise<WidgetDiagnosticsReport> {
+  const now = options?.now ?? Date.now();
+  const drainErrors: string[] = [];
+  const syncErrors: string[] = [];
+  const perWidgetErrors = new Map<string, string[]>();
+
+  const pushWidgetError = (scope: string, msg: string) => {
+    const existing = perWidgetErrors.get(scope) ?? [];
+    existing.push(msg);
+    perWidgetErrors.set(scope, existing);
+  };
+
+  try {
+    await drainAndReplayPendingWidgetOps(queryClient, {
+      flushPendingUndo: true,
+      now,
+      onError: (_scope, err) => {
+        drainErrors.push(getDiagnosticErrorMessage(err));
+      },
+    });
+  } catch (err) {
+    drainErrors.push(getDiagnosticErrorMessage(err));
+  }
+
+  try {
+    await syncAllWidgets(queryClient, {
+      flushPendingUndo: true,
+      now,
+      onError: (scope, err) => {
+        const msg = getDiagnosticErrorMessage(err);
+        if (scope === 'syncAll') {
+          syncErrors.push(msg);
+        } else {
+          pushWidgetError(scope, msg);
+          syncErrors.push(`${scope}: ${msg}`);
+        }
+      },
+    });
+  } catch (err) {
+    syncErrors.push(getDiagnosticErrorMessage(err));
+  }
+
+  const baseReport: Omit<WidgetDiagnosticsReport, 'summary'> = {
+    timestamp: new Date(now).toISOString(),
+    appVersion: MOBILE_VERSION,
+    ...(options?.device ? { device: options.device } : {}),
+    ...(drainErrors.length > 0 ? { drainError: drainErrors.join('; ') } : {}),
+    ...(syncErrors.length > 0 ? { syncError: syncErrors.join('; ') } : {}),
+    widgets: {
+      currentListWidget: buildWidgetDiagnosticEntry(
+        'CurrentListWidget',
+        currentListWidget,
+        perWidgetErrors.get('CurrentListWidget') ?? []
+      ),
+      pinnedListWidget: buildWidgetDiagnosticEntry(
+        'PinnedListWidget',
+        pinnedListWidget,
+        perWidgetErrors.get('PinnedListWidget') ?? []
+      ),
+      listProgressWidget: buildWidgetDiagnosticEntry(
+        'ListProgressWidget',
+        listProgressWidget,
+        perWidgetErrors.get('ListProgressWidget') ?? []
+      ),
+      agendaWidget: buildWidgetDiagnosticEntry(
+        'AgendaWidget',
+        agendaWidget,
+        perWidgetErrors.get('AgendaWidget') ?? []
+      ),
+    },
+  };
+
+  return {
+    ...baseReport,
+    summary: formatWidgetDiagnosticsSummary(baseReport),
+  };
 }
 
 /**

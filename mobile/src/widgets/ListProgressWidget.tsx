@@ -16,6 +16,7 @@ import {
   size,
   background,
   cornerRadius,
+  openURL,
 } from '@expo/ui/jetpack-compose/modifiers';
 import type { ProgressWidgetSnapshot } from '../shared/widget-snapshot';
 
@@ -46,9 +47,8 @@ export function ListProgressWidget(
           sYnX
         </Text>
         <Button
-          target="open:synx://"
           colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
-          modifiers={[padding(12, 6, 12, 6), cornerRadius(8)]}
+          modifiers={[padding(12, 6, 12, 6), cornerRadius(8), openURL('synx://')]}
         >
           <Text style={{ fontSize: 12, fontWeight: 'bold' }} color="#FFFFFF">
             Open sYnX
@@ -91,9 +91,8 @@ export function ListProgressWidget(
 
         {props.canEdit ? (
           <Button
-            target={`open:synx://list/${props.listId}?action=newTask`}
             colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
-            modifiers={[padding(8, 4, 8, 4), cornerRadius(8)]}
+            modifiers={[padding(8, 4, 8, 4), cornerRadius(8), openURL(`synx://list/${props.listId}?action=newTask`)]}
           >
             <Text style={{ fontSize: 11, fontWeight: 'bold' }} color="#FFFFFF">
               + Add
@@ -118,8 +117,8 @@ export function ListProgressWidget(
     >
       {/* Title */}
       <Button
-        target={`open:synx://list/${props.listId}`}
         colors={{ containerColor: 'transparent', contentColor: textPrimary }}
+        modifiers={[openURL(`synx://list/${props.listId}`)]}
       >
         <Text style={{ fontSize: 14, fontWeight: 'bold' }} color={textPrimary} maxLines={1}>
           {props.listTitle || 'sYnX'}
@@ -165,9 +164,13 @@ export function ListProgressWidget(
       {/* Add Task Button */}
       {props.canEdit ? (
         <Button
-          target={`open:synx://list/${props.listId}?action=newTask`}
           colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
-          modifiers={[fillMaxWidth(), padding(6, 6, 6, 6), cornerRadius(10)]}
+          modifiers={[
+            fillMaxWidth(),
+            padding(6, 6, 6, 6),
+            cornerRadius(10),
+            openURL(`synx://list/${props.listId}?action=newTask`),
+          ]}
         >
           <Text style={{ fontSize: 12, fontWeight: 'bold' }} color="#FFFFFF">
             + New Task

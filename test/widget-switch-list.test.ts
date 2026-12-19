@@ -61,6 +61,7 @@ const uiMocks = vi.hoisted(() => {
     width: (width: number) => ({ $type: "width", width }),
     background: (color: string) => ({ $type: "background", color }),
     cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+    openURL: (url: string) => ({ $type: "openURL", url }),
   };
 
   const expoWidgets = {
@@ -104,6 +105,13 @@ const baseSnapshot: ListWidgetSnapshot = {
   lastUpdated: 1_700_000_000_000,
 };
 
+function getOpenUrl(button: { props: Record<string, unknown> }): string | undefined {
+  const mods = button.props.modifiers;
+  if (!Array.isArray(mods)) return undefined;
+  const mod = (mods as { $type?: string; url?: string }[]).find((m) => m.$type === "openURL");
+  return mod?.url;
+}
+
 describe("switching the Pinned List widget's list (#108)", () => {
   it("parses the widget's switch link as a pick request, not as a list ID", () => {
     expect(parseDeepLinkUrl(PICK_PINNED_LIST_URL)).toEqual({ listId: null, action: "pickPinnedList" });
@@ -125,10 +133,11 @@ describe("switching the Pinned List widget's list (#108)", () => {
   it("gives the Pinned List widget a switch button that opens the pick link and keeps list title link", () => {
     const tree = PinnedListWidget(baseSnapshot, { colorScheme: "dark" });
     const buttons = findAll(tree, (el) => el.type === "Button");
-    const targets = buttons.map((b) => b.props.target);
+    const openUrls = buttons.map((b) => getOpenUrl(b));
 
-    expect(targets).toContain(`open:${PICK_PINNED_LIST_URL}`);
-    expect(targets).toContain(`open:synx://list/${baseSnapshot.listId}`);
+    expect(buttons.every((b) => !String(b.props.target ?? "").startsWith("open:"))).toBe(true);
+    expect(openUrls).toContain(PICK_PINNED_LIST_URL);
+    expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
   });
 
   it("routes the signed-in unpinned state CTA to the pick link instead of the generic root link", () => {
@@ -138,7 +147,8 @@ describe("switching the Pinned List widget's list (#108)", () => {
     );
     const unpinnedButtons = findAll(unpinnedTree, (el) => el.type === "Button");
     expect(unpinnedButtons).toHaveLength(1);
-    expect(unpinnedButtons[0].props.target).toBe(`open:${PICK_PINNED_LIST_URL}`);
+    expect(unpinnedButtons[0].props.target).toBeUndefined();
+    expect(getOpenUrl(unpinnedButtons[0])).toBe(PICK_PINNED_LIST_URL);
     expect(collectText(unpinnedButtons[0])).toContain("Choose a list");
 
     const signedOutTree = PinnedListWidget(
@@ -147,15 +157,18 @@ describe("switching the Pinned List widget's list (#108)", () => {
     );
     const signedOutButtons = findAll(signedOutTree, (el) => el.type === "Button");
     expect(signedOutButtons).toHaveLength(1);
-    expect(signedOutButtons[0].props.target).toBe("open:synx://");
+    expect(signedOutButtons[0].props.target).toBeUndefined();
+    expect(getOpenUrl(signedOutButtons[0])).toBe("synx://");
     expect(collectText(signedOutButtons[0])).toContain("Open sYnX");
   });
 
   it("leaves the Active List widget without a switch button", () => {
     const tree = CurrentListWidget(baseSnapshot, { colorScheme: "dark" });
-    const targets = findAll(tree, (el) => el.type === "Button").map((b) => b.props.target);
+    const buttons = findAll(tree, (el) => el.type === "Button");
+    const openUrls = buttons.map((b) => getOpenUrl(b));
 
-    expect(targets).not.toContain(`open:${PICK_PINNED_LIST_URL}`);
-    expect(targets).toContain(`open:synx://list/${baseSnapshot.listId}`);
+    expect(buttons.every((b) => !String(b.props.target ?? "").startsWith("open:"))).toBe(true);
+    expect(openUrls).not.toContain(PICK_PINNED_LIST_URL);
+    expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
   });
 });

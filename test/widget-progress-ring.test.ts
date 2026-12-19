@@ -46,6 +46,7 @@ const uiMocks = vi.hoisted(() => {
     size: (width: number, height: number) => ({ $type: "size", width, height }),
     background: (color: string) => ({ $type: "background", color }),
     cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+    openURL: (url: string) => ({ $type: "openURL", url }),
   };
 
   const expoWidgets = {
@@ -190,7 +191,32 @@ describe("ListProgressWidget rendered tree", () => {
     );
     const buttons = findAll(loggedOutTree, (el) => el.type === "Button");
     expect(buttons).toHaveLength(1);
-    expect(buttons[0].props.target).toBe("open:synx://");
+    expect(buttons[0].props.target).toBeUndefined();
+    expect(buttons[0].props.modifiers).toEqual(
+      expect.arrayContaining([{ $type: "openURL", url: "synx://" }])
+    );
     expect(collectText(loggedOutTree)).toContain("Open sYnX");
+  });
+
+  it("wires native openURL modifiers for 2x2 and 2x1 deep links without legacy open: targets", () => {
+    const fullTree = ListProgressWidget(baseSnapshot, { colorScheme: "dark", height: 180 });
+    const fullButtons = findAll(fullTree, (el) => el.type === "Button");
+    expect(fullButtons.every((b) => b.props.target === undefined)).toBe(true);
+    const fullUrls = fullButtons.flatMap((b) =>
+      Array.isArray(b.props.modifiers)
+        ? (b.props.modifiers as { $type?: string; url?: string }[])
+            .filter((m) => m.$type === "openURL")
+            .map((m) => m.url)
+        : []
+    );
+    expect(fullUrls).toEqual(["synx://list/list-1", "synx://list/list-1?action=newTask"]);
+
+    const compactTree = ListProgressWidget(baseSnapshot, { colorScheme: "dark", height: 90 });
+    const compactButtons = findAll(compactTree, (el) => el.type === "Button");
+    expect(compactButtons).toHaveLength(1);
+    expect(compactButtons[0].props.target).toBeUndefined();
+    expect(compactButtons[0].props.modifiers).toEqual(
+      expect.arrayContaining([{ $type: "openURL", url: "synx://list/list-1?action=newTask" }])
+    );
   });
 });
