@@ -11,6 +11,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "IMPR",
+        text: "Capture pre-refresh widget snapshot state before Refresh Home Screen Widgets overwrites it, so copyable diagnostics show both before and after status.",
+      },
+    ],
+  },
+  {
+    version: "v5.5.1",
+    date: "2026-12-19",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
         text: "Migrated Android home-screen widget deep links to expo-widgets' native openURL modifier and added a Refresh Home Screen Widgets option with copyable diagnostics in Settings → About.",
       },
       {

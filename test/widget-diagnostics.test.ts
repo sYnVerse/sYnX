@@ -213,6 +213,10 @@ describe("refreshWidgetsWithDiagnostics", () => {
     });
     mocks.getAgendaIncludeSharedLists.mockResolvedValue(true);
     mocks.callMobileApi.mockResolvedValue({ data: {} });
+    mocks.replayOutboxOp.mockImplementation(async (op: unknown) => ({
+      op,
+      status: "applied",
+    }));
   });
 
   it("reports healthy snapshots and device info across all four widgets", async () => {
@@ -689,12 +693,11 @@ describe("refreshWidgetsWithDiagnostics", () => {
       tasks: [{ id: "t-1", text: "Milk", completed: false }],
       pendingOps: [
         {
-          id: "op-1",
+          opId: "op-1",
           todoId: "t-1",
           listId: "list-active",
-          action: "toggle",
           completed: true,
-          createdAt: staleTimestamp,
+          at: staleTimestamp,
         },
       ],
       isLoggedIn: true,
@@ -724,12 +727,11 @@ describe("refreshWidgetsWithDiagnostics", () => {
       totalCount: 3,
       pendingOps: [
         {
-          id: "op-2",
+          opId: "op-2",
           todoId: "t-2",
           listId: "list-active",
-          action: "toggle",
           completed: true,
-          createdAt: staleTimestamp,
+          at: staleTimestamp,
         },
       ],
       isLoggedIn: true,
@@ -743,7 +745,7 @@ describe("refreshWidgetsWithDiagnostics", () => {
     const staleIso = new Date(staleTimestamp).toISOString();
 
     expect(report.widgets.currentListWidget).toMatchObject({
-      doneCount: 1,
+      doneCount: 2,
       totalCount: 2,
       pendingOpsCount: 0,
       lastUpdated: fixedNow,
@@ -758,8 +760,8 @@ describe("refreshWidgetsWithDiagnostics", () => {
       },
     });
     expect(report.widgets.agendaWidget).toMatchObject({
-      itemCount: 1,
-      totalCount: 1,
+      itemCount: 0,
+      totalCount: 0,
       pendingOpsCount: 0,
       lastUpdated: fixedNow,
       before: {
@@ -771,7 +773,7 @@ describe("refreshWidgetsWithDiagnostics", () => {
       },
     });
 
-    expect(report.summary).toContain("Progress: 1/2 | Pending ops: 0");
+    expect(report.summary).toContain("Progress: 2/2 | Pending ops: 0");
     expect(report.summary).toContain(
       `  Before refresh: 0/2 | pending ops: 1 | last updated: ${staleIso}`
     );
