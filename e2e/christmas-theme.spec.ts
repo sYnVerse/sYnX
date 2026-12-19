@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { addTask, gotoGuestList, suppressWhatsNew } from "./helpers";
+import { addTask, gotoGuestList, suppressWhatsNew, waitForHydration } from "./helpers";
 
 test.describe("Web Christmas ('Winter Night') theme", () => {
   test("opens in Christmas theme by default, persists switching away, and toggles festive animations", async ({ page }) => {
@@ -23,6 +23,7 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
 
     // Persistence across reload
     await page.reload();
+    await waitForHydration(page);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "christmas");
     await expect(page.getByTestId("christmas-snow-overlay")).toBeVisible();
 
@@ -37,6 +38,7 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
     await expect(page.getByTestId("christmas-sleigh-glide")).toHaveCount(0);
 
     await page.reload();
+    await waitForHydration(page);
     await expect(page.getByTestId("christmas-snow-overlay")).toHaveCount(0);
 
     // Switching away to Midnight Indigo persists across reload
@@ -44,6 +46,7 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
     await page.getByRole("button", { name: /Midnight Indigo/i }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
     await page.reload();
+    await waitForHydration(page);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "midnight");
   });
 
