@@ -10,6 +10,7 @@
     "helpers/jsxTree.ts",
     "mobile-calendar-sync.test.ts",
     "mobile-app-alert.test.ts",
+    "mobile-back-navigation.test.ts",
     "mobile-batch-actions.test.ts",
     "mobile-api-client.test.ts",
     "mobile-app-lock.test.ts",

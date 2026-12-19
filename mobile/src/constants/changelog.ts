@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-19",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Fixed Android back navigation so pressing back returns from Insights, clears Lists search, and steps back through previously visited tabs before exiting the app.",
+      },
+    ],
+  },
+  {
+    version: "v5.5.0",
     date: "2026-12-18",
     title: "What's new?",
     changes: [

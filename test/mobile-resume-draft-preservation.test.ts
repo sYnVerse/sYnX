@@ -375,6 +375,9 @@ const mocks = vi.hoisted(() => {
         };
       }),
     },
+    BackHandler: {
+      addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+    },
     Appearance: {
       getColorScheme: vi.fn(() => "dark"),
       addChangeListener: vi.fn(() => ({ remove: vi.fn() })),

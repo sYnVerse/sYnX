@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   ScrollView,
   StyleSheet,
   Text,
@@ -50,6 +51,15 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({
     range,
     listId: selectedListId,
   });
+
+  useEffect(() => {
+    if (!onBack || typeof BackHandler?.addEventListener !== "function") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      onBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onBack]);
 
   const handleExportCsv = async () => {
     if (exporting) return;
