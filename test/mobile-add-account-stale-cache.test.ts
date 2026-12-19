@@ -320,6 +320,9 @@ const mocks = vi.hoisted(() => {
         currentState: "active",
         addEventListener: vi.fn(() => ({ remove: vi.fn() })),
       },
+      BackHandler: {
+        addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+      },
       View: "View",
       Text: "Text",
       TouchableOpacity: "TouchableOpacity",
