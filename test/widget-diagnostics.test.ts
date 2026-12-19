@@ -6,6 +6,7 @@ import { MOBILE_VERSION } from "../mobile/src/constants/version";
 const mocks = vi.hoisted(() => {
   const widgetSnapshots = new Map<string, Record<string, unknown> | null>();
   const getSnapshotImpls = new Map<string, () => Record<string, unknown> | null>();
+  const updateSnapshotImpls = new Map<string, (props: Record<string, unknown>) => void>();
 
   const makePrimitive =
     (type: string) =>
@@ -48,6 +49,11 @@ const mocks = vi.hoisted(() => {
         reload: vi.fn(),
         updateTimeline: vi.fn(),
         updateSnapshot: vi.fn((props: Record<string, unknown>) => {
+          const custom = updateSnapshotImpls.get(name);
+          if (custom) {
+            custom(props);
+            return;
+          }
           widgetSnapshots.set(name, props);
         }),
         getSnapshot: vi.fn(() => {
@@ -108,6 +114,7 @@ const mocks = vi.hoisted(() => {
   return {
     widgetSnapshots,
     getSnapshotImpls,
+    updateSnapshotImpls,
     reactNative,
     expoWidgets,
     jetpackCompose,
@@ -177,6 +184,7 @@ describe("refreshWidgetsWithDiagnostics", () => {
     mocks.reactNative.Platform.OS = "android";
     mocks.widgetSnapshots.clear();
     mocks.getSnapshotImpls.clear();
+    mocks.updateSnapshotImpls.clear();
     mocks.getActiveAccountId.mockResolvedValue("user-1");
     mocks.getAccessToken.mockResolvedValue("tok-1");
     mocks.getLastActiveListId.mockResolvedValue("list-active");
@@ -433,5 +441,59 @@ describe("refreshWidgetsWithDiagnostics", () => {
     expect(
       buttons.some((b) => typeof b.props.target === "string" && b.props.target.startsWith("open:"))
     ).toBe(false);
+  });
+
+  it("surfaces list metadata API errors on CurrentListWidget and PinnedListWidget", async () => {
+    mocks.callMobileApi.mockImplementation(async (endpoint?: { path?: string } | string) => {
+      const path = typeof endpoint === "string" ? endpoint : endpoint?.path ?? "";
+      if (path.includes("list-active")) {
+        throw new Error("Active list fetch failed");
+      }
+      if (path.includes("list-pinned")) {
+        throw new Error("Pinned list fetch failed");
+      }
+      return { data: { lists: [] } };
+    });
+
+    const report = await refreshWidgetsWithDiagnostics(makeFakeQueryClient(), {
+      now: fixedNow,
+    });
+
+    expect(report.widgets.currentListWidget.error).toContain("Active list fetch failed");
+    expect(report.widgets.pinnedListWidget.error).toContain("Pinned list fetch failed");
+    expect(report.syncError).toContain("CurrentListWidget: Active list fetch failed");
+    expect(report.syncError).toContain("PinnedListWidget: Pinned list fetch failed");
+    expect(report.summary).toContain("Error: Active list fetch failed");
+    expect(report.summary).toContain("Error: Pinned list fetch failed");
+  });
+
+  it("attributes listProgressWidget.updateSnapshot throws to listProgressWidget instead of currentListWidget", async () => {
+    const activeList = {
+      id: "list-active",
+      name: "Groceries",
+      category: "Shopping",
+      ownerId: "user-1",
+      createdAt: 1000,
+      shareMode: "private",
+      isOwner: true,
+      canEdit: true,
+    };
+    const cache: Record<string, unknown> = {
+      [JSON.stringify(["lists", "all"])]: [activeList],
+      [JSON.stringify(["list_meta", "list-active"])]: activeList,
+      [JSON.stringify(["todos", "list-active"])]: [],
+    };
+    mocks.updateSnapshotImpls.set("ListProgressWidget", () => {
+      throw new Error("Progress snapshot write failed");
+    });
+
+    const report = await refreshWidgetsWithDiagnostics(makeFakeQueryClient(cache), {
+      now: fixedNow,
+    });
+
+    expect(report.widgets.listProgressWidget.error).toContain("Progress snapshot write failed");
+    expect(report.widgets.currentListWidget.error).toBeUndefined();
+    expect(report.syncError).toContain("ListProgressWidget: Progress snapshot write failed");
+    expect(report.summary).toContain("Error: Progress snapshot write failed");
   });
 });

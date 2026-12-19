@@ -171,6 +171,9 @@ const mocks = vi.hoisted(() => {
     badgeSuccessBorder: "#047857",
   };
 
+  const copyToClipboard = vi.fn().mockResolvedValue(true);
+  const refreshWidgetsWithDiagnostics = vi.fn();
+
   return {
     resetHookState,
     beginRender,
@@ -192,6 +195,8 @@ const mocks = vi.hoisted(() => {
     Modal,
     Text,
     TouchableOpacity,
+    copyToClipboard,
+    refreshWidgetsWithDiagnostics,
   };
 });
 
@@ -239,10 +244,10 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
 }));
 vi.mock("../mobile/src/services/widgetSync", () => ({
-  refreshWidgetsWithDiagnostics: vi.fn(),
+  refreshWidgetsWithDiagnostics: mocks.refreshWidgetsWithDiagnostics,
 }));
 vi.mock("../mobile/src/utils/clipboard", () => ({
-  copyToClipboard: vi.fn(),
+  copyToClipboard: mocks.copyToClipboard,
   formatAppDiagnostics: vi.fn(() => ""),
   getDeviceDiagnostics: vi.fn(() => ({})),
 }));
@@ -498,6 +503,85 @@ describe("native update prompt UI integration (Issue #256)", () => {
 
       expect(mocks.showError).toHaveBeenCalledWith("Please install v5.3.0 to continue.");
       expect(mocks.showSuccess).not.toHaveBeenCalled();
+    });
+
+    it("refreshes home screen widgets on Android, renders summary, and copies diagnostics with label", async () => {
+      const sampleSummary = "sYnX Widget Diagnostics (v5.5.1)\nCurrentListWidget: readable";
+      mocks.reactNative.Platform.OS = "android";
+      mocks.refreshWidgetsWithDiagnostics.mockResolvedValueOnce({
+        timestamp: "2026-12-19T04:30:00.000Z",
+        appVersion: "v5.5.1",
+        widgets: {
+          currentListWidget: {
+            widgetName: "CurrentListWidget",
+            snapshotReadable: true,
+            pendingOpsCount: 0,
+            lastUpdated: 1_700_000_000_000,
+          },
+          pinnedListWidget: {
+            widgetName: "PinnedListWidget",
+            snapshotReadable: true,
+            pendingOpsCount: 0,
+            lastUpdated: 1_700_000_000_000,
+          },
+          listProgressWidget: {
+            widgetName: "ListProgressWidget",
+            snapshotReadable: true,
+            pendingOpsCount: 0,
+            lastUpdated: 1_700_000_000_000,
+          },
+          agendaWidget: {
+            widgetName: "AgendaWidget",
+            snapshotReadable: true,
+            pendingOpsCount: 0,
+            lastUpdated: 1_700_000_000_000,
+          },
+        },
+        summary: sampleSummary,
+      });
+
+      mocks.resetHookState();
+      mocks.beginRender();
+      const initialTree = AboutSettingsSection({
+        updateState: makeUpdateState(),
+        reloadingUpdate: false,
+        onApplyUpdate: vi.fn(),
+        triggerImpact: vi.fn(),
+      }) as unknown as El;
+
+      const refreshBtn = findFirst(
+        initialTree,
+        (el) => el.props.accessibilityLabel === "Refresh Home Screen Widgets"
+      );
+      expect(refreshBtn).not.toBeNull();
+
+      await (refreshBtn!.props.onPress as () => Promise<void>)();
+      expect(mocks.refreshWidgetsWithDiagnostics).toHaveBeenCalledTimes(1);
+      expect(mocks.showSuccess).toHaveBeenCalledWith("Home screen widgets refreshed.");
+
+      mocks.beginRender();
+      const updatedTree = AboutSettingsSection({
+        updateState: makeUpdateState(),
+        reloadingUpdate: false,
+        onApplyUpdate: vi.fn(),
+        triggerImpact: vi.fn(),
+      }) as unknown as El;
+
+      expect(collectText(updatedTree)).toContain(sampleSummary);
+
+      const copyBtn = findFirst(
+        updatedTree,
+        (el) => el.props.accessibilityLabel === "Copy widget diagnostics"
+      );
+      expect(copyBtn).not.toBeNull();
+      (copyBtn!.props.onPress as () => void)();
+
+      expect(mocks.copyToClipboard).toHaveBeenCalledWith(
+        sampleSummary,
+        expect.objectContaining({
+          label: "Widget diagnostics",
+        })
+      );
     });
   });
 });

@@ -387,7 +387,7 @@ export async function drainAndReplayPendingWidgetOps(
 type ResolveListMetaResult =
   | { status: 'found'; list: TodoList }
   | { status: 'removed' }
-  | { status: 'error' };
+  | { status: 'error'; error?: unknown };
 
 async function resolveListMetaWithStatus(
   listId: string,
@@ -415,7 +415,7 @@ async function resolveListMetaWithStatus(
 
   // If no auth token, avoid making unauthenticated API calls
   const token = await secureSessionStore.getAccessToken();
-  if (!token) return { status: 'error' };
+  if (!token) return { status: 'error', error: 'Not signed in' };
 
   try {
     const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId));
@@ -430,9 +430,10 @@ async function resolveListMetaWithStatus(
       return { status: 'removed' };
     }
     console.warn(`[widgetSync] Failed to resolve list meta for ${listId}:`, err?.message);
+    return { status: 'error', error: err };
   }
 
-  return { status: 'error' };
+  return { status: 'error', error: 'Failed to resolve list metadata' };
 }
 
 /**
@@ -506,7 +507,13 @@ export async function syncActiveList(
     const metaResult = providedMeta
       ? ({ status: 'found', list: providedMeta } as const)
       : await resolveListMetaWithStatus(targetId, queryClient);
-    if (metaResult.status === 'error') return;
+    if (metaResult.status === 'error') {
+      options?.onError?.(
+        'CurrentListWidget',
+        metaResult.error ?? 'Failed to resolve active list metadata'
+      );
+      return;
+    }
     if (metaResult.status === 'removed' || metaResult.list.isArchived) {
       const excludedId = targetId;
       let fallbackList: TodoList | undefined = queryClient
@@ -531,7 +538,12 @@ export async function syncActiveList(
 
       if (!fallbackList) {
         currentListWidget.updateSnapshot(toNativeWidgetProps(initialCurrentSnapshot));
-        listProgressWidget.updateSnapshot(toNativeWidgetProps(initialProgressSnapshot));
+        try {
+          listProgressWidget.updateSnapshot(toNativeWidgetProps(initialProgressSnapshot));
+        } catch (err) {
+          console.warn('[widgetSync] Error resetting progress widget snapshot:', err);
+          options?.onError?.('ListProgressWidget', err);
+        }
         return;
       }
 
@@ -549,7 +561,12 @@ export async function syncActiveList(
         sortMode: fallbackSortMode,
         now: options?.now,
       });
-      listProgressWidget.updateSnapshot(toNativeWidgetProps(fallbackProgressSnap));
+      try {
+        listProgressWidget.updateSnapshot(toNativeWidgetProps(fallbackProgressSnap));
+      } catch (err) {
+        console.warn('[widgetSync] Error syncing progress widget snapshot:', err);
+        options?.onError?.('ListProgressWidget', err);
+      }
       return;
     }
 
@@ -567,7 +584,12 @@ export async function syncActiveList(
     );
 
     const progressSnap = buildProgressWidgetSnapshot(meta, todos, { sortMode, now: options?.now });
-    listProgressWidget.updateSnapshot(toNativeWidgetProps(progressSnap));
+    try {
+      listProgressWidget.updateSnapshot(toNativeWidgetProps(progressSnap));
+    } catch (err) {
+      console.warn('[widgetSync] Error syncing progress widget snapshot:', err);
+      options?.onError?.('ListProgressWidget', err);
+    }
   } catch (e) {
     console.warn('[widgetSync] Error syncing active list widgets:', e);
     options?.onError?.('CurrentListWidget', e);
@@ -611,7 +633,13 @@ export async function syncPinnedList(
     const metaResult = providedMeta
       ? ({ status: 'found', list: providedMeta } as const)
       : await resolveListMetaWithStatus(targetId, queryClient);
-    if (metaResult.status === 'error') return;
+    if (metaResult.status === 'error') {
+      options?.onError?.(
+        'PinnedListWidget',
+        metaResult.error ?? 'Failed to resolve pinned list metadata'
+      );
+      return;
+    }
 
     if (metaResult.status === 'removed' || metaResult.list.isArchived) {
       await setPinnedWidgetConfig(null, accountId ?? undefined);
