@@ -4,11 +4,12 @@ import {
   buildFingerprintSummary,
   formatFingerprintDiff,
   hasNativeInstallChanges,
-} from "../.github/scripts/mobile-fingerprint-check.mjs";
+} from "../.github/scripts/mobile-fingerprint-helpers.mjs";
 
 describe("mobile-fingerprint-check helpers", () => {
   it("detects native install input changes that require a fresh npm ci worktree", () => {
     expect(NATIVE_INSTALL_INPUTS).toEqual([
+      "package.json",
       "package-lock.json",
       "mobile/package.json",
       "mobile/scripts/patch-expo-widgets.js",
@@ -22,6 +23,7 @@ describe("mobile-fingerprint-check helpers", () => {
       ])
     ).toBe(false);
 
+    expect(hasNativeInstallChanges(["package.json"])).toBe(true);
     expect(hasNativeInstallChanges(["package-lock.json"])).toBe(true);
     expect(hasNativeInstallChanges(["mobile/package.json"])).toBe(true);
     expect(hasNativeInstallChanges(["mobile\\scripts\\patch-expo-widgets.js"])).toBe(true);
@@ -49,10 +51,18 @@ describe("mobile-fingerprint-check helpers", () => {
             id: "expoAutolinkingAndroid",
           },
         },
+        {
+          op: "added",
+          addedSource: {
+            type: "dir",
+            reasons: ["bareNativeDir"],
+          },
+        },
       ])
     ).toEqual([
       "- changed: file:app.json [expoConfigExternalFile]",
       "- removed: contents:expoAutolinkingAndroid",
+      "- added: dir:bareNativeDir",
     ]);
   });
 

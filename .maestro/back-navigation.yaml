@@ -8,7 +8,8 @@ appId: io.christran.synx
 
 # Navigate Tasks -> Settings -> Lists
 - tapOn: "Settings"
-- assertVisible: "Settings"
+- assertVisible:
+    id: "settings-menu-account"
 - tapOn: "Lists"
 - assertVisible: "Search tasks and lists"
 
@@ -31,6 +32,7 @@ appId: io.christran.synx
 
 # Back pops tab history: Lists -> Settings -> Tasks
 - back
-- assertVisible: "Settings"
+- assertVisible:
+    id: "settings-menu-account"
 - back
-- assertVisible: "Tasks"
+- assertVisible: "Switch lists"

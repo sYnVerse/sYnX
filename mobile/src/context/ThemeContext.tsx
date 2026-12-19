@@ -48,11 +48,11 @@ const STORAGE_KEY_FESTIVE_ANIMATIONS = "SYNX_FESTIVE_ANIMATIONS";
 const ThemeContext = createContext<ThemeContextType>({
   themeMode: DEFAULT_THEME_MODE,
   resolvedMode: "dark",
-  theme: christmasTheme,
+  theme: DEFAULT_THEME_MODE === "christmas" ? christmasTheme : darkTheme,
   setThemeMode: () => {},
   hapticsEnabled: true,
   setHapticsEnabled: () => {},
-  isChristmasTheme: true,
+  isChristmasTheme: DEFAULT_THEME_MODE === "christmas",
   festiveAnimationsEnabled: true,
   setFestiveAnimationsEnabled: () => {},
   reduceMotionEnabled: false,

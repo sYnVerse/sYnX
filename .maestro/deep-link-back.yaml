@@ -5,15 +5,16 @@ appId: io.christran.synx
 - launchApp:
     clearState: true
 - runFlow: common/sign-in.yaml
-- assertVisible: "Tasks"
+- assertVisible: "Switch lists"
 
 # Warm deep link to Calendar tab
 - openLink: "synx://calendar"
-- assertVisible: "Calendar"
+- assertVisible:
+    id: "calendar-unscheduled-btn"
 
 # Back returns to Tasks tab instead of exiting
 - back
-- assertVisible: "Tasks"
+- assertVisible: "Switch lists"
 
 # Warm deep link to Pinned List picker (Lists tab)
 - openLink: "synx://pick-pinned-list"
@@ -21,4 +22,4 @@ appId: io.christran.synx
 
 # Back returns to Tasks tab instead of exiting
 - back
-- assertVisible: "Tasks"
+- assertVisible: "Switch lists"

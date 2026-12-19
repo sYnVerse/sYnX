@@ -41,6 +41,6 @@ export function buildUrlWithView(
     params.set("view", nextView);
   }
   const nextSearch = params.toString();
-  const normalizedHash = hash ? (hash.startsWith("#") ? hash : `#${hash}`) : "";
+  const normalizedHash = hash && hash !== "#" ? (hash.startsWith("#") ? hash : `#${hash}`) : "";
   return `${pathname}${nextSearch ? `?${nextSearch}` : ""}${normalizedHash}`;
 }

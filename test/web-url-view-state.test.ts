@@ -104,5 +104,8 @@ describe("buildUrlWithView", () => {
     expect(buildUrlWithView("/list-1", "", "today", "no-leading-hash")).toBe(
       "/list-1?view=today#no-leading-hash"
     );
+    expect(buildUrlWithView("/list-1", "", "today", "#")).toBe(
+      "/list-1?view=today"
+    );
   });
 });

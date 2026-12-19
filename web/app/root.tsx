@@ -8,6 +8,7 @@ import {
 import type { Route } from "./+types/root";
 import { authMiddleware } from "@synx/backend/services/auth-context.server";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import { DEFAULT_WEB_THEME } from "./features/list/christmas-theme";
 
 import "./tailwind.css";
 
@@ -26,7 +27,7 @@ export const links: Route.LinksFunction = () => [
   },
 ];
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("synx_theme");document.documentElement.setAttribute("data-theme",t||"christmas");}catch(e){document.documentElement.setAttribute("data-theme","christmas");}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("synx_theme");document.documentElement.setAttribute("data-theme",t||${JSON.stringify(DEFAULT_WEB_THEME)});}catch(e){document.documentElement.setAttribute("data-theme",${JSON.stringify(DEFAULT_WEB_THEME)});}})();`;
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (

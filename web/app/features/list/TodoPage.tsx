@@ -102,7 +102,6 @@ import {
 } from "./components/ChristmasDecorations";
 import {
   CHRISTMAS_THEME_ID,
-  DEFAULT_WEB_THEME,
   FESTIVE_ANIMATIONS_STORAGE_KEY,
   resolveFestiveAnimationsEnabled,
   resolveWebTheme,
@@ -413,7 +412,7 @@ function TodoPageContent({
 
   // UX additions: theme, search, sort, share popup
   const [savedTheme, setSavedTheme] = useStoredValue("synx_theme");
-  const theme = resolveWebTheme(savedTheme || DEFAULT_WEB_THEME);
+  const theme = resolveWebTheme(savedTheme);
   const isChristmasTheme = theme === CHRISTMAS_THEME_ID;
   const [savedFestiveAnimations, setSavedFestiveAnimations] = useStoredValue(
     FESTIVE_ANIMATIONS_STORAGE_KEY
