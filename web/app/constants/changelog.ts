@@ -1,10 +1,21 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.4.0";
+export const WEB_VERSION = "v7.4.1";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-19",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Synced Smart Views (Today, Overdue, Upcoming, Unscheduled) and Time Insights with the ?view= URL parameter so browser Back/Forward navigates cleanly across views and page reloads preserve the active view.",
+      },
+    ],
+  },
+  {
+    version: "v7.4.0",
     date: "2026-12-18",
     title: "What's new?",
     changes: [
