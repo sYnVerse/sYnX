@@ -41,7 +41,6 @@ import {
   type OverdueRescheduleTarget,
   type PendingDeleteRequest,
   type QuickScheduleTarget,
-  type SmartViewKind,
   type SmartViewTask,
   type SubtaskCompletionAction,
   type TimeStatsResponse,
@@ -141,6 +140,11 @@ import {
   shouldSuppressGuestImportPromptForSearch,
   withDismissedImportSignature,
 } from "./guest-import-dismissal";
+import {
+  buildUrlWithView,
+  parseUrlView,
+  type UrlViewParam,
+} from "./url-view-state";
 
 function TodoPageNavigationGuard() {
   const hasUnsavedChanges = useHasUnsavedChanges();
@@ -277,10 +281,25 @@ function TodoPageContent({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const location = useLocation();
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
-  const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
-  const [activeTimeInsights, setActiveTimeInsights] = useState(false);
+  const { activeSmartView, activeTimeInsights } = useMemo(
+    () => parseUrlView(location.search),
+    [location.search]
+  );
+  const setUrlView = useCallback(
+    (nextView: UrlViewParam | null) => {
+      const targetUrl = buildUrlWithView(
+        location.pathname,
+        location.search,
+        nextView
+      );
+      if (targetUrl === `${location.pathname}${location.search}`) return;
+      navigate(targetUrl);
+    },
+    [location.pathname, location.search, navigate]
+  );
   const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
   const [forgottenTimerPrompt, setForgottenTimerPrompt] = useState<{
     completionId: string;
@@ -300,16 +319,6 @@ function TodoPageContent({
     openSubtaskCount: number;
     pendingDeleteCount?: number;
   } | null>(null);
-  const [prevSmartListId, setPrevSmartListId] = useState(effectiveActiveListId);
-  if (effectiveActiveListId !== prevSmartListId) {
-    setPrevSmartListId(effectiveActiveListId);
-    if (activeSmartView !== null) {
-      setActiveSmartView(null);
-    }
-    if (activeTimeInsights) {
-      setActiveTimeInsights(false);
-    }
-  }
   const listNameInputRef = useRef<HTMLInputElement>(null);
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -339,7 +348,6 @@ function TodoPageContent({
   const isChangelogOpen =
     isChangelogOpenedManually || (hydrated && !isIndexRedirecting && lastSeenChangelog !== WEB_VERSION);
 
-  const location = useLocation();
   const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
     GUEST_IMPORT_DISMISSED_KEY
   );
@@ -2323,14 +2331,12 @@ function TodoPageContent({
             if (kind && isLoggedIn && serverSmartViewTodos.length === 0) {
               setSmartViewLoading(true);
             }
-            setActiveTimeInsights(false);
-            setActiveSmartView(kind);
+            setUrlView(kind);
           }}
           smartViewCounts={smartViewCounts}
           activeTimeInsights={activeTimeInsights}
           onSelectTimeInsights={(active) => {
-            setActiveSmartView(null);
-            setActiveTimeInsights(active);
+            setUrlView(active ? "insights" : null);
           }}
           isChristmasTheme={isChristmasTheme}
           festiveAnimationsActive={festiveAnimationsActive}
@@ -2617,10 +2623,9 @@ function TodoPageContent({
             <TimeInsightsPanel
               isLoggedIn={isLoggedIn}
               lists={lists.map((l) => ({ id: l.id, name: l.name }))}
-              onBack={() => setActiveTimeInsights(false)}
+              onBack={() => setUrlView(null)}
               onExportCsv={handleExportCompletionsCsv}
               onJumpToList={(targetId) => {
-                setActiveTimeInsights(false);
                 navigate(href("/:id", { id: targetId }));
               }}
               refreshSignal={smartViewRefreshSeq}
@@ -2636,9 +2641,8 @@ function TodoPageContent({
               timeZone={smartViewTimeZone}
               canSetReminders={canSetReminders}
               loggedTodaySeconds={loggedTodaySeconds}
-              onBack={() => setActiveSmartView(null)}
+              onBack={() => setUrlView(null)}
               onJumpToList={(targetId) => {
-                setActiveSmartView(null);
                 navigate(href("/:id", { id: targetId }));
               }}
               onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
@@ -2793,8 +2797,7 @@ function TodoPageContent({
                   if (isLoggedIn && serverSmartViewTodos.length === 0) {
                     setSmartViewLoading(true);
                   }
-                  setActiveTimeInsights(false);
-                  setActiveSmartView("unscheduled");
+                  setUrlView("unscheduled");
                 }}
               />
             ) : visibleParents.length === 0 && totalCount === 0 ? (
@@ -3018,8 +3021,7 @@ function TodoPageContent({
             setShowKeyboardShortcuts(true);
           }}
           onOpenTimeInsights={() => {
-            setActiveSmartView(null);
-            setActiveTimeInsights(true);
+            setUrlView("insights");
           }}
         />
 
@@ -3125,14 +3127,13 @@ function TodoPageContent({
           activeListName={activeListName}
           canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
           onSelectList={(targetId) => {
-            setActiveSmartView(null);
-            setActiveTimeInsights(false);
             navigate(href("/:id", { id: targetId }));
           }}
           onSelectTask={(todo) => {
-            setActiveSmartView(null);
-            setActiveTimeInsights(false);
             if (todo.listId === effectiveActiveListId) {
+              if (activeSmartView || activeTimeInsights) {
+                setUrlView(null);
+              }
               setDetailsTodoId(todo.id);
             } else {
               navigate(`${href("/:id", { id: todo.listId })}?task=${encodeURIComponent(todo.id)}`);

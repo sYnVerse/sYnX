@@ -32,7 +32,7 @@ export function WhatsNewModal({
           <div className="flex items-center gap-2">
             <h3 className="text-lg font-extrabold text-slate-100 font-display">What&apos;s new?</h3>
             <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-              {WEB_VERSION === "v7.4.0" && (
+              {(WEB_VERSION as string) === "v7.4.0" && (
                 <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-sky-300" />
               )}
               {WEB_VERSION}
