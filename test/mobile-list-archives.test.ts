@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => {
     width: vi.fn(() => ({})),
     background: vi.fn(() => ({})),
     cornerRadius: vi.fn(() => ({})),
+    openURL: vi.fn((url: string) => ({ $type: "openURL", url })),
   };
 
   const apiClient = {

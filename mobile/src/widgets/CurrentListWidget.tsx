@@ -16,6 +16,7 @@ import {
   width,
   background,
   cornerRadius,
+  openURL,
 } from '@expo/ui/jetpack-compose/modifiers';
 import type { ListWidgetSnapshot, WidgetTaskItem } from '../shared/widget-snapshot';
 
@@ -75,9 +76,8 @@ export function CurrentListWidget(
           Sign in to view your tasks
         </Text>
         <Button
-          target="open:synx://"
           colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
-          modifiers={[padding(16, 8, 16, 8), cornerRadius(12)]}
+          modifiers={[padding(16, 8, 16, 8), cornerRadius(12), openURL('synx://')]}
         >
           <Text style={{ fontSize: 13, fontWeight: 'bold' }} color="#FFFFFF">
             Open sYnX
@@ -98,9 +98,8 @@ export function CurrentListWidget(
       {/* Header bar */}
       <Row modifiers={[fillMaxWidth(), padding(0, 0, 0, 8)]} verticalAlignment="center">
         <Button
-          target={`open:synx://list/${props.listId}`}
           colors={{ containerColor: 'transparent', contentColor: textPrimary }}
-          modifiers={[width(titleWidth)]}
+          modifiers={[width(titleWidth), openURL(`synx://list/${props.listId}`)]}
         >
           <Row verticalAlignment="center">
             <Text
@@ -144,12 +143,12 @@ export function CurrentListWidget(
           {props.canEdit ? <Box modifiers={[width(6)]} /> : null}
           {props.canEdit ? (
             <Button
-              target={`open:synx://list/${props.listId}?action=newTask`}
               colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
               modifiers={[
                 padding(isNarrowHeader ? 0 : 8, 4, isNarrowHeader ? 0 : 8, 4),
                 width(addButtonWidth),
                 cornerRadius(8),
+                openURL(`synx://list/${props.listId}?action=newTask`),
               ]}
             >
               <Text style={{ fontSize: 12, fontWeight: 'bold' }} color="#FFFFFF" maxLines={1}>
@@ -172,9 +171,8 @@ export function CurrentListWidget(
           </Text>
           {props.canEdit ? (
             <Button
-              target={`open:synx://list/${props.listId}?action=newTask`}
               colors={{ containerColor: cardBg, contentColor: accent }}
-              modifiers={[padding(12, 6, 12, 6), cornerRadius(8)]}
+              modifiers={[padding(12, 6, 12, 6), cornerRadius(8), openURL(`synx://list/${props.listId}?action=newTask`)]}
             >
               <Text style={{ fontSize: 12, fontWeight: '600' }} color={accent}>
                 + Add task
@@ -348,13 +346,16 @@ export function CurrentListWidget(
                   {/* Only tapping the checkbox marks a task done; the rest of the row opens the task.
                       Drawn as a Box instead of a native CheckBox so our onClick worklet runs reliably. */}
                   <Button
-                    target={
-                      opensAppToComplete
-                        ? `open:synx://list/${props.listId}?task=${task.id}&action=completeTask`
-                        : `complete:${task.id}`
-                    }
+                    target={opensAppToComplete ? undefined : `complete:${task.id}`}
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
-                    modifiers={[size(40, 32)]}
+                    modifiers={
+                      opensAppToComplete
+                        ? [
+                            size(40, 32),
+                            openURL(`synx://list/${props.listId}?task=${task.id}&action=completeTask`),
+                          ]
+                        : [size(40, 32)]
+                    }
                     onClick={opensAppToComplete ? undefined : () => {
                       'worklet';
                       const now = Date.now();
@@ -419,9 +420,8 @@ export function CurrentListWidget(
                     </Box>
                   </Button>
                   <Button
-                    target={`open:synx://list/${props.listId}?task=${task.id}`}
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
-                    modifiers={[fillMaxWidth()]}
+                    modifiers={[fillMaxWidth(), openURL(`synx://list/${props.listId}?task=${task.id}`)]}
                   >
                     <Row modifiers={[fillMaxWidth()]} verticalAlignment="center">
                       {priorityDotColor !== 'transparent' ? (
@@ -477,8 +477,8 @@ export function CurrentListWidget(
             return (
               <Button
                 key={task.id}
-                target={`open:synx://list/${props.listId}?task=${task.id}`}
                 colors={{ containerColor: 'transparent', contentColor: textPrimary }}
+                modifiers={[openURL(`synx://list/${props.listId}?task=${task.id}`)]}
               >
                 <Row
                   modifiers={[

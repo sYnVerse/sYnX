@@ -113,6 +113,7 @@ const mocks = vi.hoisted(() => {
     width: (width: number) => ({ $type: "width", width }),
     background: (color: string) => ({ $type: "background", color }),
     cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+    openURL: (url: string) => ({ $type: "openURL", url }),
   };
 
   const apiClient = {
@@ -273,6 +274,13 @@ function makeTodo(overrides: Partial<TodoItem> & { id: string; text: string }): 
   };
 }
 
+function getOpenUrl(node: TreeNode): string | undefined {
+  const mods = node.props?.modifiers;
+  if (!Array.isArray(mods)) return undefined;
+  const mod = (mods as { $type?: string; url?: string }[]).find((m) => m.$type === "openURL");
+  return mod?.url;
+}
+
 describe("AgendaWidget (#346)", () => {
   beforeEach(() => {
     mocks.storage.clear();
@@ -377,8 +385,10 @@ describe("AgendaWidget (#346)", () => {
 
     const buttons = collectNodes(emptyTree, (n) => n.type === "Button");
     const targets = buttons.map((b) => String(b.props?.target ?? ""));
-    expect(targets).toContain(`open:${OPEN_CALENDAR_URL}`);
-    expect(targets.some((t) => t.includes("newTask") || t.includes("quick-add"))).toBe(false);
+    const openUrls = buttons.map((b) => getOpenUrl(b)).filter((u): u is string => Boolean(u));
+    expect(targets.some((t) => t.startsWith("open:"))).toBe(false);
+    expect(openUrls).toContain(OPEN_CALENDAR_URL);
+    expect(openUrls.some((u) => u.includes("newTask") || u.includes("quick-add"))).toBe(false);
 
     expect(parseDeepLinkUrl("synx://calendar")).toEqual({ listId: null, action: "openCalendar" });
     expect(parseDeepLinkUrl("synx://today")).toEqual({ listId: null, action: "openCalendar" });
@@ -429,10 +439,22 @@ describe("AgendaWidget (#346)", () => {
     )[0];
     expect(completeBtn).toBeDefined();
 
-    // Read-only task has no complete button
+    // Read-only task has no complete button and uses native openURL modifier
     expect(
       collectNodes(tree, (n) => n.type === "Button" && n.props?.target === "complete:t-2")
     ).toHaveLength(0);
+    expect(
+      collectNodes(
+        tree,
+        (n) => n.type === "Button" && getOpenUrl(n) === "synx://list/list-b?task=t-2"
+      )
+    ).toHaveLength(1);
+    expect(
+      collectNodes(
+        tree,
+        (n) => n.type === "Button" && getOpenUrl(n) === "synx://list/list-a?task=t-1"
+      )
+    ).toHaveLength(1);
 
     const afterComplete = (completeBtn.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
     expect(afterComplete.overdueCount).toBe(0);

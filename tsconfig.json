@@ -77,6 +77,7 @@
     "test/mobile-widget-unpinning.test.ts",
     "test/offline-outbox-stage1b.test.ts",
     "test/widget-agenda.test.ts",
+    "test/widget-diagnostics.test.ts",
     "test/widget-pinned-toggle.test.ts",
     "test/widget-progress-ring.test.ts",
     "test/widget-switch-list.test.ts"

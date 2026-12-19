@@ -63,6 +63,7 @@ const uiMocks = vi.hoisted(() => {
     width: (width: number) => ({ $type: "width", width }),
     background: (color: string) => ({ $type: "background", color }),
     cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+    openURL: (url: string) => ({ $type: "openURL", url }),
   };
   const expoWidgets = {
     createWidget: vi.fn((_name: string, _layout: unknown, initialProps?: unknown) => ({
@@ -199,6 +200,16 @@ function pressWidgetTarget(
   }
 }
 
+function getOpenUrl(el: WidgetElementNode): string | undefined {
+  const mods = el.props.modifiers;
+  if (!Array.isArray(mods)) return undefined;
+  const mod = mods.find(
+    (m): m is { $type?: string; url?: string } =>
+      Boolean(m) && typeof m === "object" && (m as { $type?: string }).$type === "openURL"
+  );
+  return mod?.url;
+}
+
 const baseNow = 1_700_000_000_000;
 
 const activeList: TodoList = {
@@ -261,7 +272,7 @@ describe.each([
 
     const completeButtons = buttons.filter((b) => b.props.target?.startsWith("complete:"));
     const taskOpenButtons = buttons.filter((b) =>
-      b.props.target?.startsWith(`open:synx://list/${snap.listId}?task=`)
+      getOpenUrl(b)?.startsWith(`synx://list/${snap.listId}?task=`)
     );
 
     expect(completeButtons.map((b) => b.props.target)).toEqual([
@@ -275,12 +286,13 @@ describe.each([
       expect(extractTextContent(cb.props.children).trim()).toBe("");
     }
 
-    expect(taskOpenButtons.map((b) => b.props.target)).toEqual([
-      `open:synx://list/${snap.listId}?task=p-2`,
-      `open:synx://list/${snap.listId}?task=p-1`,
-      `open:synx://list/${snap.listId}?task=p-3`,
+    expect(taskOpenButtons.map((b) => getOpenUrl(b))).toEqual([
+      `synx://list/${snap.listId}?task=p-2`,
+      `synx://list/${snap.listId}?task=p-1`,
+      `synx://list/${snap.listId}?task=p-3`,
     ]);
     for (const openBtn of taskOpenButtons) {
+      expect(openBtn.props.target).toBeUndefined();
       expect(openBtn.props.onButtonPressed).toBeUndefined();
       expect(extractTextContent(openBtn.props.children)).toContain("Task p-");
     }
@@ -294,7 +306,7 @@ describe.each([
     expect(viewButtons.filter((b) => b.props.target?.startsWith("complete:"))).toEqual([]);
     expect(
       viewButtons.filter((b) =>
-        b.props.target?.startsWith(`open:synx://list/${viewOnly.listId}?task=`)
+        getOpenUrl(b)?.startsWith(`synx://list/${viewOnly.listId}?task=`)
       )
     ).toHaveLength(3);
   });
@@ -641,13 +653,14 @@ describe("list widget rows structural checks", () => {
       const checkboxes = collectNodes(tree, (el) => el.type === "Checkbox");
       expect(checkboxes).toEqual([]);
 
-      const targets = collectNodes(tree, (el) => el.type === "Button").map(
-        (b) => b.props.target
-      );
+      const buttons = collectNodes(tree, (el) => el.type === "Button");
+      const targets = buttons.map((b) => b.props.target);
+      const openUrls = buttons.map((b) => getOpenUrl(b)).filter(Boolean);
+      expect(targets.some((t) => typeof t === "string" && t.startsWith("open:"))).toBe(false);
       expect(targets).toContain("complete:t-open");
-      expect(targets).toContain(`open:synx://list/${activeList.id}?task=t-open`);
-      expect(targets).toContain(
-        `open:synx://list/${activeList.id}?task=t-sub&action=completeTask`
+      expect(openUrls).toContain(`synx://list/${activeList.id}?task=t-open`);
+      expect(openUrls).toContain(
+        `synx://list/${activeList.id}?task=t-sub&action=completeTask`
       );
       expect(targets).toContain("undo:t-done");
     }
@@ -712,21 +725,22 @@ describe("widget check-off on a task with open subtasks opens the app to ask (#2
     it("the checkbox on a one-time parent with open subtasks opens the app instead of queuing a check-off", () => {
       const snap = buildListWidgetSnapshot(pinnedList, parentTodos, { now: baseNow });
       const tree = renderRealWidget(WidgetFn, snap);
-      const checkboxTargets = collectNodes(
+      const checkboxButtons = collectNodes(
         tree,
         (el) =>
           el.type === "Button" &&
-          typeof el.props.target === "string" &&
-          (el.props.target.startsWith("complete:") || el.props.target.includes("action=completeTask"))
+          ((typeof el.props.target === "string" && el.props.target.startsWith("complete:")) ||
+            Boolean(getOpenUrl(el)?.includes("action=completeTask")))
       );
-      const parentCheckbox = checkboxTargets.find((b) => b.props.target?.includes("p-parent"));
-      expect(parentCheckbox?.props.target).toBe(
-        `open:${buildCompleteTaskDeepLink(pinnedList.id, "p-parent")}`
+      const parentCheckbox = checkboxButtons.find((b) => getOpenUrl(b)?.includes("p-parent"));
+      expect(parentCheckbox?.props.target).toBeUndefined();
+      expect(getOpenUrl(parentCheckbox!)).toBe(
+        buildCompleteTaskDeepLink(pinnedList.id, "p-parent")
       );
       expect(parentCheckbox?.props.onButtonPressed).toBeUndefined();
       // Still drawn as an empty checkbox, never task text.
       expect(extractTextContent(parentCheckbox?.props.children).trim()).toBe("");
-      expect(checkboxTargets.map((b) => b.props.target)).toEqual(
+      expect(checkboxButtons.map((b) => b.props.target)).toEqual(
         expect.arrayContaining(["complete:p-plain", "complete:p-finished-parent", "complete:p-daily"])
       );
       expect(tree && collectNodes(tree, (el) => el.props.target === "complete:p-parent")).toEqual([]);
