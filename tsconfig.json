@@ -21,6 +21,7 @@
     // with the mobile types by test/tsconfig.mobile.json instead.
     "test/mobile-calendar-sync.test.ts",
     "test/mobile-app-alert.test.ts",
+    "test/mobile-back-navigation.test.ts",
     "test/mobile-batch-actions.test.ts",
     "test/mobile-api-client.test.ts",
     "test/mobile-app-lock.test.ts",
@@ -76,6 +77,7 @@
     "test/mobile-widget-unpinning.test.ts",
     "test/offline-outbox-stage1b.test.ts",
     "test/widget-agenda.test.ts",
+    "test/widget-diagnostics.test.ts",
     "test/widget-pinned-toggle.test.ts",
     "test/widget-progress-ring.test.ts",
     "test/widget-switch-list.test.ts"

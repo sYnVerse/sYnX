@@ -135,6 +135,11 @@ vi.mock("lucide-react-native", () => ({
 vi.mock("@tanstack/react-query", () => ({
   skipToken: Symbol("skipToken"),
   useQuery: () => ({ data: undefined }),
+  useQueryClient: () => ({}),
+}));
+
+vi.mock("../mobile/src/services/widgetSync", () => ({
+  refreshWidgetsWithDiagnostics: vi.fn(),
 }));
 
 vi.mock("react-native-safe-area-context", () => ({

@@ -122,9 +122,11 @@ vi.mock("../web/app/components/WebModal", () => ({
 import {
   CHRISTMAS_SNOWFLAKES,
   CHRISTMAS_THEME_ID,
+  DEFAULT_WEB_THEME,
   FESTIVE_ANIMATIONS_STORAGE_KEY,
   WINTER_NIGHT_PALETTE,
   resolveFestiveAnimationsEnabled,
+  resolveWebTheme,
   shouldRunFestiveAnimations,
 } from "../web/app/features/list/christmas-theme";
 import {
@@ -547,7 +549,15 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       gold: "#F59E0B",
     });
 
+    expect(DEFAULT_WEB_THEME).toBe(CHRISTMAS_THEME_ID);
+    expect(resolveWebTheme(null)).toBe(CHRISTMAS_THEME_ID);
+    expect(resolveWebTheme(undefined)).toBe(CHRISTMAS_THEME_ID);
+    expect(resolveWebTheme("")).toBe(CHRISTMAS_THEME_ID);
+    expect(resolveWebTheme("midnight")).toBe("midnight");
+    expect(resolveWebTheme("emerald")).toBe("emerald");
+
     expect(todoPageRaw).toContain('useStoredValue("synx_theme")');
+    expect(todoPageRaw).toContain("resolveWebTheme(");
     expect(FESTIVE_ANIMATIONS_STORAGE_KEY).toBe("synx_festive_animations");
     expect(todoPageRaw).toContain("FESTIVE_ANIMATIONS_STORAGE_KEY");
     expect(todoPageRaw).toContain("ChristmasSnowOverlay");

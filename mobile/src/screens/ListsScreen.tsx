@@ -10,6 +10,7 @@ import {
   Platform,
   RefreshControl,
   ActivityIndicator,
+  BackHandler,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -255,6 +256,22 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       setLocalSmartView(kind);
     }
   };
+
+  useEffect(() => {
+    if (
+      searchQuery.length === 0 ||
+      activeSmartView !== null ||
+      activeTimeInsights ||
+      typeof BackHandler?.addEventListener !== "function"
+    ) {
+      return;
+    }
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setSearchQuery("");
+      return true;
+    });
+    return () => sub.remove();
+  }, [searchQuery.length, activeSmartView, activeTimeInsights]);
 
   const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],

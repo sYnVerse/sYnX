@@ -375,6 +375,9 @@ const mocks = vi.hoisted(() => {
         };
       }),
     },
+    BackHandler: {
+      addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+    },
     Appearance: {
       getColorScheme: vi.fn(() => "dark"),
       addChangeListener: vi.fn(() => ({ remove: vi.fn() })),
@@ -403,13 +406,26 @@ const mocks = vi.hoisted(() => {
     RefreshControl: makeComp("RefreshControl"),
     ActivityIndicator: makeComp("ActivityIndicator"),
     Pressable: makeComp("Pressable"),
+    Easing: {
+      linear: (t: number) => t,
+      quad: (t: number) => t * t,
+      out: (fn: (t: number) => number) => fn,
+    },
     Animated: {
       Value: class {
         setValue() {}
+        stopAnimation() {}
+        interpolate() {
+          return 0;
+        }
       },
       View: makeComp("AnimatedView"),
-      timing: () => ({ start: (cb?: () => void) => cb?.() }),
-      spring: () => ({ start: (cb?: () => void) => cb?.() }),
+      timing: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
+      spring: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
+      loop: () => ({ start: () => {}, stop: () => {} }),
+      sequence: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
+      parallel: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
+      delay: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
     },
     PanResponder: {
       create: (cfg: any) => ({ panHandlers: cfg ?? {} }),

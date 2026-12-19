@@ -142,6 +142,7 @@ const mocks = vi.hoisted(() => {
     width: (width: number) => ({ $type: "width", width }),
     background: (color: string) => ({ $type: "background", color }),
     cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
+    openURL: (url: string) => ({ $type: "openURL", url }),
   };
 
   const theme = {
@@ -455,9 +456,13 @@ describe("mobile timer & widget check-off ops (#102)", () => {
         tree,
         (el) =>
           el.type === mocks.jetpackCompose.Button &&
-          el.props.target === "open:synx://list/l-1?task=t-1"
+          el.props.target === undefined &&
+          Array.isArray(el.props.modifiers) &&
+          (el.props.modifiers as { $type?: string; url?: string }[]).some(
+            (m) => m.$type === "openURL" && m.url === "synx://list/l-1?task=t-1"
+          )
       );
-      expect(openBtn, `${name} wires open task Button target`).not.toBeNull();
+      expect(openBtn, `${name} wires openURL modifier for task deep link`).not.toBeNull();
     }
 
     const agendaTree = AgendaWidget(
@@ -510,7 +515,11 @@ describe("mobile timer & widget check-off ops (#102)", () => {
         agendaTree,
         (el) =>
           el.type === mocks.jetpackCompose.Button &&
-          el.props.target === "open:synx://list/l-9?task=t-9"
+          el.props.target === undefined &&
+          Array.isArray(el.props.modifiers) &&
+          (el.props.modifiers as { $type?: string; url?: string }[]).some(
+            (m) => m.$type === "openURL" && m.url === "synx://list/l-9?task=t-9"
+          )
       )
     ).not.toBeNull();
   });

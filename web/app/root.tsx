@@ -8,6 +8,7 @@ import {
 import type { Route } from "./+types/root";
 import { authMiddleware } from "@synx/backend/services/auth-context.server";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import { DEFAULT_WEB_THEME } from "./features/list/christmas-theme";
 
 import "./tailwind.css";
 
@@ -26,9 +27,12 @@ export const links: Route.LinksFunction = () => [
   },
 ];
 
+const THEME_INIT_SCRIPT =
+  '(function(){var s=document.currentScript;var d=s&&s.getAttribute("data-default-theme");try{var t=localStorage.getItem("synx_theme")||d;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){if(d)document.documentElement.setAttribute("data-theme",d);}})();';
+
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -37,6 +41,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           content="sYnX: Sync your tasks. Execute your day. A beautiful, collaborative to-do list dashboard to stay productive together."
         />
         <title>sYnX | Sync your tasks. Execute your day.</title>
+        <script
+          data-default-theme={DEFAULT_WEB_THEME}
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
         <Meta />
         <Links />
       </head>

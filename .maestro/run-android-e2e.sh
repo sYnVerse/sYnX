@@ -278,6 +278,8 @@ case "$SHARD" in
     run_conflict
     run_subtask_prompt
     maestro test .maestro/account-switcher.yaml --debug-output "$DEBUG_DIR/account-switcher"
+    maestro test .maestro/back-navigation.yaml --debug-output "$DEBUG_DIR/back-navigation"
+    maestro test .maestro/deep-link-back.yaml --debug-output "$DEBUG_DIR/deep-link-back"
     ;;
   smoke-tasks)
     maestro test .maestro/smoke-tasks.yaml --debug-output "$DEBUG_DIR/smoke-tasks"
@@ -294,5 +296,7 @@ case "$SHARD" in
     ;;
   account-switcher)
     maestro test .maestro/account-switcher.yaml --debug-output "$DEBUG_DIR/account-switcher"
+    maestro test .maestro/back-navigation.yaml --debug-output "$DEBUG_DIR/back-navigation"
+    maestro test .maestro/deep-link-back.yaml --debug-output "$DEBUG_DIR/deep-link-back"
     ;;
 esac
