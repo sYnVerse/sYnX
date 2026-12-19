@@ -162,7 +162,7 @@ test.describe("Shared Lists Suite", () => {
     // 3. Owner handles delete request (Decline first)
     await ownerPage.goto(`/${listId}`);
     await waitForHydration(ownerPage);
-    const deleteRequestsSection = ownerPage.locator("section[aria-label='Pending delete requests']");
+    const deleteRequestsSection = ownerPage.locator("main section[aria-label='Pending delete requests']");
     await expect(deleteRequestsSection).toBeVisible();
     await deleteRequestsSection.getByRole("button", { name: "Decline" }).click();
     await expect(deleteRequestsSection).not.toBeVisible();

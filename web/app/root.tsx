@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import {
   Links,
   Meta,
@@ -55,9 +54,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  useEffect(() => {
-    document.documentElement.setAttribute("data-hydrated", "true");
-  }, []);
   return <Outlet />;
 }
 

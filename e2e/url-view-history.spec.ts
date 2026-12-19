@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { suppressWhatsNew, waitForHydration } from "./helpers";
+import { gotoGuestList, suppressWhatsNew, waitForHydration } from "./helpers";
 
 test.describe("URL-synced Smart View & Time Insights history (#474)", () => {
   test.beforeEach(async ({ page }) => {
@@ -66,8 +66,7 @@ test.describe("URL-synced Smart View & Time Insights history (#474)", () => {
   test("preserves unrelated query parameters and #hash fragments across ?view= navigation and Back/Forward", async ({
     page,
   }) => {
-    await page.goto("/");
-    await waitForHydration(page);
+    await gotoGuestList(page);
 
     const baseListUrl = new URL(page.url());
     const seededUrl = `${baseListUrl.pathname}?task=keep-me&foo=bar#section-notes`;

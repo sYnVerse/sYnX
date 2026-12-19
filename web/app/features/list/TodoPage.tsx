@@ -460,6 +460,7 @@ function TodoPageContent({
   useEffect(() => {
     if (!hydrated || isIndexRedirecting) return;
     document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-hydrated", "true");
   }, [hydrated, isIndexRedirecting, theme]);
 
   const changeTheme = (newTheme: string) => {
