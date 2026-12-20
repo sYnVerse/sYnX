@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-20",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Capture pre-refresh widget snapshot state before Refresh Home Screen Widgets overwrites it, so copyable diagnostics show both before and after status.",
+      },
+    ],
+  },
+  {
+    version: "v5.5.1",
     date: "2026-12-19",
     title: "What's new?",
     changes: [
