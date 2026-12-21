@@ -40,6 +40,35 @@ export async function removeSharedListAccess(
 }
 
 /**
+ * Update per-user reminder notification mute preference for a non-owned shared list.
+ * Returns true if the caller has a shared_list_access row on an accessible shared list.
+ */
+export async function setSharedListNotificationsMuted(
+  db: D1Database,
+  userId: string,
+  listId: string,
+  muted: boolean
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE shared_list_access
+       SET notifications_muted = ?
+       WHERE user_id = ?
+         AND list_id = ?
+         AND EXISTS (
+           SELECT 1
+           FROM lists l
+           WHERE l.id = shared_list_access.list_id
+             AND l.owner_id != ?
+             AND l.share_mode IN ('public_read', 'public_edit')
+         )`
+    )
+    .bind(muted ? 1 : 0, userId, listId, userId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+/**
  * Lists the user previously opened that they don't own and that are still shareable.
  * Private lists are excluded so they drop out for non-owners.
  */
@@ -49,7 +78,7 @@ export async function listSharedWithMe(
 ): Promise<ListRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT l.*
+      `SELECT l.*, s.notifications_muted
        FROM shared_list_access s
        INNER JOIN lists l ON l.id = s.list_id
        WHERE s.user_id = ?

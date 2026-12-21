@@ -1,7 +1,13 @@
 import { Suspense, useState, type Dispatch, type SetStateAction } from "react";
-import { Await, href, Link, type FetcherWithComponents } from "react-router";
+import { Await, href, Link, useRevalidator, type FetcherWithComponents } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
-import { isListCompleted, type PendingDeleteRequest, type SmartViewKind } from "@synx/shared";
+import {
+  API_ENDPOINTS,
+  isListCompleted,
+  type PendingDeleteRequest,
+  type SmartViewKind,
+} from "@synx/shared";
+import { callWebApi } from "~/lib/api-client";
 import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import type { GuestList } from "../guest-lists";
 import {
@@ -88,7 +94,34 @@ export function Sidebar({
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
+  const revalidator = useRevalidator();
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
+  const [mutedOverrides, setMutedOverrides] = useState<Record<string, boolean>>({});
+  const [mutingListIds, setMutingListIds] = useState<Record<string, boolean>>({});
+
+  const handleToggleSharedNotifications = async (listId: string, currentMuted: boolean) => {
+    if (mutingListIds[listId]) return;
+    const nextMuted = !currentMuted;
+    setMutedOverrides((prev) => ({ ...prev, [listId]: nextMuted }));
+    setMutingListIds((prev) => ({ ...prev, [listId]: true }));
+    try {
+      const res = await callWebApi(API_ENDPOINTS.lists.updateSharedPreferences(listId), {
+        body: { notificationsMuted: nextMuted },
+      });
+      if (!res.ok) {
+        throw new Error("Failed to update notification preference");
+      }
+      revalidator.revalidate();
+    } catch {
+      setMutedOverrides((prev) => ({ ...prev, [listId]: currentMuted }));
+    } finally {
+      setMutingListIds((prev) => {
+        const next = { ...prev };
+        delete next[listId];
+        return next;
+      });
+    }
+  };
   const allOwnedLists = lists.filter((l) => l.owner_id === userId);
   const myLists = isLoggedIn
     ? allOwnedLists.filter((l) => !l.archived_at)
@@ -258,6 +291,40 @@ export function Sidebar({
             )}
             {isRowShared ? (
               <>
+                {list.share_mode === "public_edit" && (() => {
+                  const isMuted =
+                    list.id in mutedOverrides
+                      ? mutedOverrides[list.id]
+                      : Boolean(list.notifications_muted);
+                  const isUpdatingMute = Boolean(mutingListIds[list.id]);
+                  const label = isMuted ? "Unmute notifications" : "Mute notifications";
+                  return (
+                    <button
+                      type="button"
+                      data-testid={`toggle-shared-mute-${list.id}`}
+                      aria-label={label}
+                      aria-pressed={isMuted}
+                      title={label}
+                      disabled={isUpdatingMute}
+                      onClick={() => void handleToggleSharedNotifications(list.id, isMuted)}
+                      className={`p-0.5 rounded transition-colors cursor-pointer disabled:opacity-50 ${
+                        isMuted
+                          ? "text-amber-300 hover:text-amber-200"
+                          : "text-slate-500 hover:text-themeAccentText"
+                      }`}
+                    >
+                      {isMuted ? (
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M13.73 21a2 2 0 01-3.46 0M18.63 13A17.89 17.89 0 0118 8M6.26 6.26A5.86 5.86 0 006 8c0 7-3 9-3 9h14M18 8a6 6 0 00-9.33-5M2 2l20 20" />
+                        </svg>
+                      ) : (
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                      )}
+                    </button>
+                  );
+                })()}
                 {list.share_mode === "public_edit" && !listPendingDelete && (
                   <button
                     onClick={() => setListToDelete({ id: list.id, name: list.name })}
