@@ -43,8 +43,12 @@ export async function suppressDueRemindersForArchivedRecipients(
            LEFT JOIN list_archives la
              ON la.list_id = l.id
             AND la.user_id = COALESCE(todos.reminder_user_id, l.owner_id)
+           LEFT JOIN shared_list_access sla_mute
+             ON sla_mute.list_id = l.id
+            AND sla_mute.user_id = COALESCE(todos.reminder_user_id, l.owner_id)
            WHERE l.id = todos.list_id
              AND la.list_id IS NULL
+             AND (COALESCE(todos.reminder_user_id, l.owner_id) = l.owner_id OR COALESCE(sla_mute.notifications_muted, 0) = 0)
          )
          AND NOT EXISTS (
            SELECT 1
@@ -119,7 +123,9 @@ export async function getDueReminderRecipients(db: D1Database, now: number): Pro
     JOIN recipients r ON r.todo_id = dt.id
     LEFT JOIN user_settings s ON r.user_id = s.user_id
     LEFT JOIN list_archives la ON la.list_id = dt.list_id AND la.user_id = r.user_id
+    LEFT JOIN shared_list_access sla_mute ON sla_mute.list_id = dt.list_id AND sla_mute.user_id = r.user_id
     WHERE la.list_id IS NULL
+      AND (r.user_id = dt.owner_id OR COALESCE(sla_mute.notifications_muted, 0) = 0)
   `).bind(now).all<DueReminderRow>();
   return results || [];
 }

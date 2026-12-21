@@ -1,4 +1,4 @@
-import { Suspense, useState, type Dispatch, type SetStateAction } from "react";
+import { Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Await, href, Link, useRevalidator, type FetcherWithComponents } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import {
@@ -98,6 +98,32 @@ export function Sidebar({
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
   const [mutedOverrides, setMutedOverrides] = useState<Record<string, boolean>>({});
   const [mutingListIds, setMutingListIds] = useState<Record<string, boolean>>({});
+  const prevListsRef = useRef(lists);
+
+  useEffect(() => {
+    const listsChanged = prevListsRef.current !== lists;
+    prevListsRef.current = lists;
+    setMutedOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, boolean> = {};
+      const byId = new Map(lists.map((l) => [l.id, l]));
+      for (const listId of keys) {
+        if (mutingListIds[listId]) {
+          next[listId] = prev[listId];
+          continue;
+        }
+        const serverList = byId.get(listId);
+        if (!serverList || Boolean(serverList.notifications_muted) === prev[listId] || listsChanged) {
+          changed = true;
+          continue;
+        }
+        next[listId] = prev[listId];
+      }
+      return changed ? next : prev;
+    });
+  }, [lists, mutingListIds]);
 
   const handleToggleSharedNotifications = async (listId: string, currentMuted: boolean) => {
     if (mutingListIds[listId]) return;

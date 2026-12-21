@@ -307,4 +307,50 @@ describe("shared-list reminder fan-out & notification preferences (#484)", () =>
     expect(unmuteRes.status).toBe(200);
     expect(await unmuteRes.json()).toEqual({ success: true, notificationsMuted: false });
   });
+
+  it("excludes a muted collaborator even when they are reminder_user_id", async () => {
+    await seedUser(ownerId, "owner@example.com");
+    await seedUser(collabA, "a@example.com");
+    await seedUser(collabMuted, "muted@example.com");
+
+    await seedList("list-muted-creator", ownerId, "public_edit");
+    await recordSharedListAccess(db, collabA, "list-muted-creator", false);
+    await recordSharedListAccess(db, collabMuted, "list-muted-creator", false);
+    await setSharedListNotificationsMuted(db, collabMuted, "list-muted-creator", true);
+
+    await seedDueTodo("todo-muted-creator", "list-muted-creator", collabMuted);
+
+    const rows = await getDueReminderRecipients(db, now);
+    const recipientIds = rows
+      .filter((r) => r.id === "todo-muted-creator")
+      .map((r) => r.userId)
+      .sort();
+    expect(recipientIds).toEqual([collabA, ownerId]);
+  });
+
+  it("suppresses a reminder when owner archived and the reminder_user_id collaborator is muted", async () => {
+    await seedUser(ownerId, "owner@example.com");
+    await seedUser(collabMuted, "muted@example.com");
+
+    await seedList("list-arch-muted-creator", ownerId, "public_edit");
+    await recordSharedListAccess(db, collabMuted, "list-arch-muted-creator", false);
+    await setSharedListNotificationsMuted(db, collabMuted, "list-arch-muted-creator", true);
+
+    await seedDueTodo("todo-arch-muted-creator", "list-arch-muted-creator", collabMuted);
+
+    await db
+      .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
+      .bind(ownerId, "list-arch-muted-creator", now - 2000)
+      .run();
+
+    const suppressed = await suppressDueRemindersForArchivedRecipients(db, now);
+    expect(suppressed).toBe(1);
+
+    const todoRow = await db
+      .prepare("SELECT reminder_sent FROM todos WHERE id = ?")
+      .bind("todo-arch-muted-creator")
+      .first<{ reminder_sent: number }>();
+    expect(todoRow?.reminder_sent).toBe(1);
+    expect(await getDueReminderRecipients(db, now)).toEqual([]);
+  });
 });
