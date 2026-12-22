@@ -80,6 +80,21 @@ export const API_ENDPOINTS = {
       method: "POST",
       path: `/api/v1/todos/${encodeURIComponent(id)}/toggle`,
     }),
+    claim: (id: string): ApiEndpoint => ({
+      method: "POST",
+      path: `/api/v1/todos/${encodeURIComponent(id)}/claim`,
+    }),
+    unclaim: (id: string): ApiEndpoint => ({
+      method: "DELETE",
+      path: `/api/v1/todos/${encodeURIComponent(id)}/claim`,
+    }),
+  },
+
+  wishlist: {
+    unfurl: (): ApiEndpoint => ({
+      method: "POST",
+      path: "/api/v1/wishlist/unfurl",
+    }),
   },
 
   completions: {
