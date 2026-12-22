@@ -199,7 +199,16 @@ export const AppAlertOverlay: React.FC = () => {
   );
 };
 
-registerMobileModalAlertOverlay(AppAlertOverlay);
+function handleAlertOverlayRequestClose(): boolean {
+  const alert = getCurrentAppAlert();
+  if (!alert) return false;
+  if (alert.cancelable) {
+    dismissCurrentAppAlert(true);
+  }
+  return true;
+}
+
+registerMobileModalAlertOverlay(AppAlertOverlay, handleAlertOverlayRequestClose);
 
 export const AppAlertModal: React.FC = () => {
   const insets = useSafeAreaInsets();

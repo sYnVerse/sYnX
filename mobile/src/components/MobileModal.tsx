@@ -51,6 +51,7 @@ const activeModalStack: string[] = [];
 const activeModalListeners = new Set<() => void>();
 let activeModalSnapshot: string | null = null;
 let alertOverlayComponent: React.ComponentType | null = null;
+let alertBackInterceptor: (() => boolean) | null = null;
 
 function notifyActiveModals(): void {
   const nextTop =
@@ -101,14 +102,66 @@ export function useHasActiveMobileModal(): boolean {
 }
 
 /**
- * Registers the in-app alert overlay renderer so AppAlertModal can avoid a
- * circular import with MobileModal while letting the topmost visible modal
- * host active alerts (preventing iOS native <Modal> stacking).
+ * Registers the in-app alert overlay renderer (and optional Android back
+ * interceptor) so AppAlertModal can avoid a circular import with MobileModal
+ * while letting the topmost visible modal host active alerts (preventing iOS
+ * native <Modal> stacking).
  */
 export function registerMobileModalAlertOverlay(
-  component: React.ComponentType | null
+  component: React.ComponentType | null,
+  onRequestCloseInterceptor?: (() => boolean) | null
 ): void {
   alertOverlayComponent = component;
+  if (onRequestCloseInterceptor !== undefined) {
+    alertBackInterceptor = onRequestCloseInterceptor;
+  }
+}
+
+/**
+ * Registers a visible modal in the active-modal stack, intercepts Android back
+ * (`onRequestClose`) while an alert overlay is active on top, and returns the
+ * overlay component to render inside the modal tree when this modal is topmost.
+ */
+export function useActiveMobileModalHost(
+  visible: boolean,
+  onRequestClose: () => void,
+  isAlertHost = false
+): {
+  AlertOverlay: React.ComponentType | null;
+  handleRequestClose: () => void;
+} {
+  const modalId = useId();
+  const topActiveModalId = useSyncExternalStore(
+    subscribeActiveModals,
+    getTopActiveMobileModalId,
+    getTopActiveMobileModalId
+  );
+
+  useEffect(() => {
+    if (isAlertHost || !visible) {
+      unregisterActiveModal(modalId);
+      return;
+    }
+    registerActiveModal(modalId);
+    return () => {
+      unregisterActiveModal(modalId);
+    };
+  }, [isAlertHost, visible, modalId]);
+
+  const isTopActiveModal = !isAlertHost && visible && topActiveModalId === modalId;
+  const AlertOverlay = isTopActiveModal ? alertOverlayComponent : null;
+
+  const handleRequestClose =
+    isTopActiveModal && alertBackInterceptor
+      ? () => {
+          if (alertBackInterceptor?.()) {
+            return;
+          }
+          onRequestClose();
+        }
+      : onRequestClose;
+
+  return { AlertOverlay, handleRequestClose };
 }
 
 export function resetActiveMobileModalsForTest(): void {
@@ -136,28 +189,14 @@ export function MobileModal({
   isAlertHost = false,
   children,
 }: MobileModalProps) {
-  const modalId = useId();
-  const topActiveModalId = useSyncExternalStore(
-    subscribeActiveModals,
-    getTopActiveMobileModalId,
-    getTopActiveMobileModalId
+  const { AlertOverlay, handleRequestClose } = useActiveMobileModalHost(
+    visible,
+    onRequestClose,
+    isAlertHost
   );
-
-  useEffect(() => {
-    if (isAlertHost || !visible) {
-      unregisterActiveModal(modalId);
-      return;
-    }
-    registerActiveModal(modalId);
-    return () => {
-      unregisterActiveModal(modalId);
-    };
-  }, [isAlertHost, visible, modalId]);
 
   const overlayBg = overlayColor ?? DEFAULT_OVERLAY[presentation];
   const isSheet = presentation === "sheet";
-  const isTopActiveModal = !isAlertHost && visible && topActiveModalId === modalId;
-  const AlertOverlay = isTopActiveModal ? alertOverlayComponent : null;
 
   const dismissControl = dismissible ? (
     <TouchableOpacity
@@ -189,7 +228,7 @@ export function MobileModal({
       animationType={isSheet ? "slide" : "fade"}
       transparent
       statusBarTranslucent={statusBarTranslucent}
-      onRequestClose={onRequestClose}
+      onRequestClose={handleRequestClose}
       onDismiss={onDismiss}
     >
       {keyboardAvoiding ? (

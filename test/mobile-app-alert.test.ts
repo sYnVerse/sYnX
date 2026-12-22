@@ -630,6 +630,69 @@ describe("AppAlertModal component", () => {
     mocks.resetHookState();
     expect(getTopActiveMobileModalId()).toBeNull();
   });
+
+  it("intercepts Android back (onRequestClose) on the topmost MobileModal while an alert overlay is active", () => {
+    mocks.resetHookState();
+    const onSheetClose = vi.fn();
+    const onAlertDismiss = vi.fn();
+
+    // Register open sheet modal.
+    mocks.beginRender();
+    MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    });
+    expect(getTopActiveMobileModalId()).not.toBeNull();
+
+    // When no alert is active, onRequestClose delegates to the parent modal.
+    mocks.beginRender();
+    let sheetTree = MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    }) as unknown as El;
+    (sheetTree.props.onRequestClose as () => void)();
+    expect(onSheetClose).toHaveBeenCalledTimes(1);
+
+    // Cancelable alert active: onRequestClose dismisses alert and does NOT close parent modal.
+    onSheetClose.mockClear();
+    showAppAlert("Unsaved changes", "Discard edits?", undefined, {
+      cancelable: true,
+      onDismiss: onAlertDismiss,
+    });
+    mocks.beginRender();
+    sheetTree = MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    }) as unknown as El;
+    (sheetTree.props.onRequestClose as () => void)();
+    expect(onAlertDismiss).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).toBeNull();
+    expect(onSheetClose).not.toHaveBeenCalled();
+
+    // Non-cancelable alert active: onRequestClose keeps both alert and parent modal open.
+    onAlertDismiss.mockClear();
+    showAppAlert("Required choice", "Pick an option.", undefined, {
+      cancelable: false,
+      onDismiss: onAlertDismiss,
+    });
+    mocks.beginRender();
+    sheetTree = MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    }) as unknown as El;
+    (sheetTree.props.onRequestClose as () => void)();
+    expect(getCurrentAppAlert()).not.toBeNull();
+    expect(onAlertDismiss).not.toHaveBeenCalled();
+    expect(onSheetClose).not.toHaveBeenCalled();
+
+    // Clean up effect registrations.
+    mocks.resetHookState();
+    expect(getTopActiveMobileModalId()).toBeNull();
+  });
 });
 
 describe("mobile/src Alert.alert guardrail", () => {
