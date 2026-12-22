@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /features
+Disallow: /login
+Disallow: /logout
+Disallow: /callback
+Disallow: /mobile/callback
+Disallow: /accounts/
+Disallow: /list/
+Disallow: /guest_
+Disallow: /api/
+
+Sitemap: https://synx.christran.io/sitemap.xml

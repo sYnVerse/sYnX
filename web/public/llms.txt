@@ -1,0 +1,22 @@
+# sYnX
+
+> Real-time collaborative to-do lists, smart scheduling, and spoiler-free wishlists across Web and Android.
+
+sYnX is a fast, free productivity app built on React Router, Cloudflare Workers, D1, and Durable Objects. Start immediately as a guest in the browser with no sign-up required, or sign in with sYnID to sync lists across devices in real time.
+
+## Core Features
+
+- **Real-time Collaborative Lists:** Share lists with view or edit links synced instantaneously via Cloudflare Durable Objects.
+- **Wishlist Mode:** Turn any list into a gift wishlist with Surprise Mode (hides claims from the owner) and one-tap guest claiming without requiring an account.
+- **Smart Views & Natural-Language Quick Add:** Organize automatically across Today, Upcoming, Overdue, and Unscheduled views, with natural-language dates, durations, and priorities.
+- **Full Task Controls:** Recurring tasks, subtasks, time tracking with completion stats, bulk actions, drag-and-drop ordering, and list archiving.
+- **Cross-Platform:** Works instantaneously on the web (including offline-friendly guest lists) and as a native Android app with home screen widgets and reminder notifications.
+
+## Links
+
+- App: https://synx.christran.io/
+- Features: https://synx.christran.io/features
+- Source Code: https://github.com/sYnVerse/sYnX
+- Privacy Policy: https://christran.io/privacy
+- Terms of Service: https://christran.io/terms
+- Support: https://christran.io/support

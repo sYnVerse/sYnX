@@ -386,7 +386,7 @@ export function TaskToolbar({
               setShowActivityModal(true);
               setMobileMenuOpen(false);
             }}
-            className="full:order-9 flex items-center gap-1.5 text-xs text-slate-400 full:text-slate-500 hover:text-themeAccentText font-semibold py-1.5 full:py-0 px-1 full:px-0 transition-colors duration-200 cursor-pointer bg-transparent shrink-0"
+            className="full:order-9 flex items-center gap-1.5 text-xs text-slate-400 hover:text-themeAccentText font-semibold py-1.5 full:py-0 px-1 full:px-0 transition-colors duration-200 cursor-pointer bg-transparent shrink-0"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -465,7 +465,7 @@ export function TaskToolbar({
               setShowSharePopover((prev) => !prev);
             }}
             aria-label={`Share List (${activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})`}
-            className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 full:text-slate-500 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
           >
             <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 10.742l5.053-2.526m0 3.568l-5.053-2.526A3 3 0 1111 8a3 3 0 011.684 2.742l5.053 2.526A3 3 0 1112 21a3 3 0 01-3.316-2.258l-5.053-2.526A3 3 0 118.684 10.742z" />

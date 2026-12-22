@@ -11,6 +11,10 @@ import { action as listAction } from "~/features/list/action.server";
 import { canAccessList, getActiveListAccess } from "~/features/list/actions/access.server";
 import TodoPage from "~/features/list/TodoPage";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
+
+export const meta: Route.MetaFunction = () =>
+  buildDefaultMeta({ canonicalUrl: `${SITE_URL}/` });
 
 function extractListIdFromRedirectTo(redirectTo: string | undefined): string | undefined {
   if (!redirectTo) return undefined;
@@ -187,9 +191,10 @@ export default function Index() {
   const location = useLocation();
   const loaderData = useLoaderData<typeof listLoader>();
   const activeListId = loaderData?.activeListId;
+  const shouldRedirectToList = Boolean(loaderData?.isLoggedIn && activeListId);
 
   useEffect(() => {
-    if (activeListId) {
+    if (shouldRedirectToList && activeListId) {
       // Softly sync client-side route without triggering a document navigation
       const params = new URLSearchParams(location.search);
       const forward = new URLSearchParams();
@@ -203,9 +208,9 @@ export default function Index() {
       const target = href("/:id", { id: activeListId });
       navigate(qs ? `${target}?${qs}` : target, { replace: true });
     }
-  }, [navigate, activeListId, location.search]);
+  }, [navigate, shouldRedirectToList, activeListId, location.search]);
 
-  return <TodoPage isIndexRedirecting={Boolean(activeListId)} />;
+  return <TodoPage isIndexRedirecting={shouldRedirectToList} />;
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

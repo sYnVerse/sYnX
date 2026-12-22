@@ -30,7 +30,7 @@ export function WhatsNewModal({
       <div className="flex items-center justify-between mb-4 border-b border-white/[0.08] pb-3">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="text-lg font-extrabold text-slate-100 font-display">What&apos;s new?</h3>
+            <h2 className="text-lg font-extrabold text-slate-100 font-display">What&apos;s new?</h2>
             <span className="inline-flex items-center gap-1 leading-none text-xs font-bold text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md border border-emerald-500/20 shrink-0">
               {isChristmasTheme && (
                 <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-sky-300 shrink-0 block" />
@@ -41,7 +41,9 @@ export function WhatsNewModal({
           <p className="text-[11px] text-slate-400">Latest updates, features & fixes</p>
         </div>
         <button
+          type="button"
           onClick={handleCloseChangelog}
+          aria-label="Close what's new"
           className="text-slate-400 hover:text-slate-200 transition-colors bg-transparent cursor-pointer"
         >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -123,7 +125,7 @@ export function WhatsNewModal({
       <button
         type="button"
         onClick={handleCloseChangelog}
-        className="w-full text-center text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl py-3 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+        className="w-full text-center text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 rounded-xl py-3 transition-all cursor-pointer shadow-md active:scale-[0.98]"
       >
         Got it!
       </button>
