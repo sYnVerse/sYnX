@@ -103,7 +103,7 @@ const mocks = vi.hoisted(() => {
     },
   };
 
-  const setTimeFormat = vi.fn(async (_pref: TimeFormatPreference) => {});
+  const setTimeFormat = vi.fn<(pref: TimeFormatPreference) => Promise<void>>(async () => {});
   const prefState = {
     timeFormat: "auto" as TimeFormatPreference,
     use24Hour: false,
