@@ -15,6 +15,7 @@ import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import { broadcastListUpdate } from "@synx/backend/services/list-sync-broadcast.server";
 import { getListAccess } from "@synx/backend/services/api-helpers.server";
 import { isListArchivedForUser } from "@synx/backend/services/list-archives.server";
+import { validateWishlistItemFields } from "@synx/backend/services/wishlist.server";
 
 const VALID_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 
@@ -498,6 +499,16 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     }
   }
 
+  const wishlistValidation = validateWishlistItemFields({
+    itemUrl: formData.has("itemUrl") ? String(formData.get("itemUrl") ?? "") : undefined,
+    itemPrice: formData.has("itemPrice") ? String(formData.get("itemPrice") ?? "") : undefined,
+    itemImageUrl: formData.has("itemImageUrl") ? String(formData.get("itemImageUrl") ?? "") : undefined,
+    itemNotes: formData.has("itemNotes") ? String(formData.get("itemNotes") ?? "") : undefined,
+  });
+  if (!wishlistValidation.ok) {
+    return Response.json({ error: wishlistValidation.error }, { status: 400 });
+  }
+
   let todo;
   try {
     todo = await todoManager.updateFields(
@@ -508,6 +519,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
         reminderAt: reminderChanged ? reminderAt : undefined,
         recurrence,
         durationMinutes,
+        ...wishlistValidation.values,
       },
       {
         reminderUserId: isLoggedIn ? userId : null,
