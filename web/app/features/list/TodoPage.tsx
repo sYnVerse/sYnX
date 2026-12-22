@@ -2376,7 +2376,7 @@ function TodoPageContent({
 
   return (
     <GuestContext.Provider value={guestContextValue}>
-      <div className="min-h-screen md:h-screen bg-themeBg text-slate-100 flex flex-col md:grid md:grid-cols-[minmax(0,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto md:overflow-hidden font-sans w-full max-w-[100vw]">
+      <div className="min-h-screen docked:h-screen bg-themeBg text-slate-100 flex flex-col docked:grid docked:grid-cols-[minmax(0,240px)_minmax(0,1fr)] docked-lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto docked:overflow-hidden font-sans w-full max-w-[100vw]">
         {/* Confetti Celebration */}
         {showConfetti && <Confetti />}
 
@@ -2394,7 +2394,8 @@ function TodoPageContent({
 
         {/* ── Mobile Header Bar ─────────────────────────────── */}
         <header
-          className={`md:hidden flex items-center justify-between px-4 py-3 bg-themeSidebar border-b border-themeBorder relative z-20 ${
+          data-testid="mobile-topbar"
+          className={`docked:hidden shrink-0 flex items-center justify-between px-4 py-2 full:py-3 bg-themeSidebar border-b border-themeBorder relative z-20 ${
             isChristmasTheme
               ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
               : ""
@@ -2480,7 +2481,7 @@ function TodoPageContent({
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
-        <main className="relative z-10 flex flex-col py-6 px-4 sm:px-5 md:px-6 lg:px-8 max-w-2xl mx-auto w-full min-w-0 md:max-w-none md:h-screen md:overflow-x-hidden md:overflow-y-auto">
+        <main className="relative z-10 flex flex-col py-3 px-4 full:py-6 full:px-5 docked:px-6 docked-lg:px-8 max-w-2xl compact:max-w-none mx-auto w-full min-w-0 docked:max-w-none docked:h-screen docked:overflow-x-hidden docked:overflow-y-auto">
           {isLoggedIn && (
             <Suspense fallback={null}>
               <Await resolve={ownedPendingDeleteRequests}>
@@ -2555,17 +2556,18 @@ function TodoPageContent({
           )}
 
           {!isOwner && pendingListDelete && (
-            <div className="mb-4 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2">
+            <div className="shrink-0 mb-4 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2">
               A request to delete this list is waiting for the owner&apos;s approval.
             </div>
           )}
 
           {/* Header (Active list title + Progress) */}
           <header
-            className={`mb-3 sm:mb-6 flex flex-row items-center justify-between gap-3 sm:gap-4 min-w-0 relative ${
+            data-testid="list-header"
+            className={`shrink-0 mb-3 full:mb-6 flex flex-row items-center justify-between gap-3 full:gap-4 min-w-0 relative ${
               isChristmasTheme
-                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-4 py-3 sm:px-5 sm:py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
-                : "border-b border-white/[0.04] pb-3 sm:pb-6"
+                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-4 py-3 full:px-5 full:py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
+                : "border-b border-white/[0.04] pb-3 full:pb-6"
             }`}
           >
             {isChristmasTheme && (
@@ -2702,7 +2704,7 @@ function TodoPageContent({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0 self-center sm:self-auto">
+            <div className="flex items-center gap-2 full:gap-3 flex-shrink-0 self-center full:self-auto">
               {canArchive && effectiveActiveListId && (
                 isActiveListArchived ? (
                   <button
@@ -2725,7 +2727,7 @@ function TodoPageContent({
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
                     </svg>
-                    <span className="hidden sm:inline">Archive</span>
+                    <span className="hidden full:inline">Archive</span>
                   </button>
                 )
               )}
@@ -2736,7 +2738,7 @@ function TodoPageContent({
           {canArchive && effectiveActiveListId && isActiveListArchived && (
             <div
               data-testid="archived-list-banner"
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+              className="shrink-0 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
             >
               <span>This list is archived — adding a task unarchives it for you.</span>
               <button
@@ -2753,7 +2755,7 @@ function TodoPageContent({
           {showArchivePrompt && effectiveActiveListId && (
             <div
               data-testid="archive-suggestion-prompt"
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+              className="shrink-0 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
             >
               <span>All tasks done! Archive this list?</span>
               <div className="flex items-center gap-2">
@@ -2828,7 +2830,7 @@ function TodoPageContent({
             <>
           {/* Create Task Form / View Only Banner */}
           {activeIsWishlist && canEdit && !isActiveListArchived && (
-            <div className="mb-3 flex items-center justify-end">
+            <div className="shrink-0 mb-3 flex items-center justify-end">
               <button
                 type="button"
                 data-testid="wishlist-add-gift-btn"
@@ -2919,7 +2921,7 @@ function TodoPageContent({
           {activeOverdueCount > 0 && (
             <div
               data-testid="list-overdue-triage-banner"
-              className="mb-2.5 sm:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs"
+              className="shrink-0 mb-2.5 full:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 full:px-3.5 full:py-2 text-xs"
             >
               <span className="font-semibold text-rose-200">
                 {activeOverdueCount} overdue

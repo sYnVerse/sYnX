@@ -66,3 +66,46 @@ test.describe("Mobile web list view declutter (#493)", () => {
     await expect(page.getByTestId("list-selection-controls")).not.toBeVisible();
   });
 });
+
+test.describe("Mobile landscape list view declutter (#493)", () => {
+  test.use({ viewport: { width: 915, height: 412 } });
+
+  test.beforeEach(async ({ page }) => {
+    await suppressWhatsNew(page);
+  });
+
+  test("collapses sidebar, preserves unclipped header, and keeps compact toolbar and first task accessible", async ({
+    page,
+  }) => {
+    await gotoGuestList(page);
+
+    await addTask(page, "Landscape task 1");
+    await addTask(page, "Landscape task 2");
+    await page.getByPlaceholder("What needs to be done?").blur();
+
+    // 1. Permanent sidebar collapses into drawer; compact top bar is visible.
+    await expect(page.getByTestId("mobile-topbar")).toBeVisible();
+
+    // 2. List header is never clipped or squashed vertically.
+    const header = page.getByTestId("list-header");
+    await expect(header).toBeVisible();
+    const headerBox = await header.boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(headerBox!.height).toBeGreaterThanOrEqual(52);
+    await expect(header.getByRole("heading", { name: "My Tasks" })).toBeVisible();
+    await expect(header.locator(".progress-ring-label")).toBeVisible();
+
+    // 3. Compact toolbar and single-row composer are active on short landscape viewport.
+    await expect(page.getByTestId("mobile-composer-options-toggle")).toBeVisible();
+    await expect(page.getByTestId("mobile-toolbar-search-toggle")).toBeVisible();
+    await expect(page.getByTestId("mobile-toolbar-more-toggle")).toBeVisible();
+    await expect(page.getByPlaceholder("Search tasks...")).not.toBeVisible();
+
+    // 4. First task is visible within the 412px landscape viewport.
+    const firstTask = page.locator("li").first();
+    await expect(firstTask).toBeVisible();
+    const firstTaskBox = await firstTask.boundingBox();
+    expect(firstTaskBox).not.toBeNull();
+    expect(firstTaskBox!.y).toBeLessThan(412);
+  });
+});

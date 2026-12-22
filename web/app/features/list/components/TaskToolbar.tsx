@@ -163,11 +163,11 @@ export function TaskToolbar({
   };
 
   return (
-    <div className="relative flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2.5 sm:gap-y-3.5 mb-3 sm:mb-5 border-b border-white/[0.04] pb-3 sm:pb-5 min-w-0">
+    <div className="shrink-0 relative flex flex-wrap items-center gap-x-2 full:gap-x-3 gap-y-2.5 full:gap-y-3.5 mb-3 full:mb-5 border-b border-white/[0.04] pb-3 full:pb-5 min-w-0">
       {/* Search Box: inline row on mobile when expanded, left side of Row 1 on desktop */}
       <div
-        className={`relative min-w-0 order-3 basis-full sm:order-1 sm:basis-auto sm:flex-1 sm:max-w-sm ${
-          isMobileSearchExpanded ? "block" : "hidden sm:block"
+        className={`relative min-w-0 order-3 basis-full full:order-1 full:basis-auto full:flex-1 full:max-w-sm ${
+          isMobileSearchExpanded ? "block" : "hidden full:block"
         }`}
       >
         <input
@@ -176,9 +176,9 @@ export function TaskToolbar({
           placeholder="Search tasks..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full min-w-0 text-xs rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-200 placeholder-slate-500 pl-8 pr-7 py-2 sm:py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+          className="w-full min-w-0 text-xs rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-200 placeholder-slate-500 pl-8 pr-7 py-2 full:py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
         />
-        <svg className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 sm:top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+        <svg className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 full:top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
           <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
         {searchQuery && (
@@ -186,7 +186,7 @@ export function TaskToolbar({
             type="button"
             title="Clear search"
             onClick={() => setSearchQuery("")}
-            className="text-slate-500 hover:text-slate-300 absolute right-2.5 top-2 sm:top-2.5 text-xs font-bold cursor-pointer"
+            className="text-slate-500 hover:text-slate-300 absolute right-2.5 top-2 full:top-2.5 text-xs font-bold cursor-pointer"
           >
             ✕
           </button>
@@ -194,23 +194,23 @@ export function TaskToolbar({
       </div>
 
       {/* Desktop Row 1/Row 2 break */}
-      <div className="hidden sm:block sm:basis-full sm:h-0 sm:order-3" aria-hidden="true" />
+      <div className="hidden full:block full:basis-full full:h-0 full:order-3" aria-hidden="true" />
 
       {/* Filter buttons: left of mobile Row 1, left of desktop Row 2 */}
-      <div className="order-1 sm:order-4 flex gap-0.5 sm:gap-1 bg-white/[0.02] border border-white/[0.04] rounded-xl p-1 self-center sm:self-start shrink-0">
+      <div className="order-1 full:order-4 flex gap-0.5 full:gap-1 bg-white/[0.02] border border-white/[0.04] rounded-xl p-1 self-center full:self-start shrink-0">
         {filterButtons.map((f) => (
           <button
             key={f.key}
             type="button"
             onClick={() => setFilter(f.key)}
-            className={`text-[11px] sm:text-xs font-semibold px-2 sm:px-3.5 py-1.5 rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap
+            className={`text-[11px] full:text-xs font-semibold px-2 full:px-3.5 py-1.5 rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap
               ${filter === f.key
                 ? "bg-themeAccentBg text-themeAccentText shadow-sm"
                 : "text-slate-500 hover:text-slate-350"
               }`}
           >
             {f.label}
-            <span className="ml-1 sm:ml-1.5 opacity-50 font-bold tabular-nums">
+            <span className="ml-1 full:ml-1.5 opacity-50 font-bold tabular-nums">
               {f.key === "all" ? totalCount : f.key === "active" ? activeCount : completedCount}
             </span>
           </button>
@@ -218,7 +218,7 @@ export function TaskToolbar({
       </div>
 
       {/* Desktop view switcher */}
-      <div className="hidden sm:flex sm:order-5 gap-1 bg-white/[0.02] border border-white/[0.04] rounded-xl p-1 self-start shrink-0">
+      <div className="hidden full:flex full:order-5 gap-1 bg-white/[0.02] border border-white/[0.04] rounded-xl p-1 self-start shrink-0">
         <button
           type="button"
           onClick={() => changeViewMode("list")}
@@ -244,12 +244,12 @@ export function TaskToolbar({
       </div>
 
       {/* Desktop spacer pushing actions right on Row 2 */}
-      <div className="hidden sm:block sm:flex-1 sm:order-6" aria-hidden="true" />
+      <div className="hidden full:block full:flex-1 full:order-6" aria-hidden="true" />
 
       {/* Selection controls bar: compact full-width row below toolbar on mobile, inline on desktop */}
       {viewMode === "list" && canEdit && (hasSelectableTasks || isSelectionMode) && isSelectionMode && (
         <div
-          className="order-4 basis-full sm:order-7 sm:basis-auto flex items-center justify-between sm:justify-start gap-1.5"
+          className="order-4 basis-full full:order-7 full:basis-auto flex items-center justify-between full:justify-start gap-1.5"
           data-testid="list-selection-controls"
         >
           <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
@@ -276,18 +276,18 @@ export function TaskToolbar({
         </div>
       )}
 
-      {/* Sort & Actions: popover menu on mobile, unwrapped into Desktop Row 1 & Row 2 via sm:contents */}
+      {/* Sort & Actions: popover menu on mobile, unwrapped into Desktop Row 1 & Row 2 via full:contents */}
       <div
         ref={mobileMenuRef}
         className={
           mobileMenuOpen
-            ? "absolute right-0 top-11 z-50 w-64 rounded-xl bg-slate-900 border border-white/10 p-3 shadow-2xl flex flex-col items-stretch gap-2.5 sm:contents"
-            : "hidden sm:contents"
+            ? "absolute right-0 top-11 z-50 w-64 rounded-xl bg-slate-900 border border-white/10 p-3 shadow-2xl flex flex-col items-stretch gap-2.5 full:contents"
+            : "hidden full:contents"
         }
       >
         {/* Sort Dropdown (Desktop Row 1 right) */}
-        <div className="sm:order-2 sm:ml-auto flex flex-col items-stretch sm:items-end gap-1 shrink-0">
-          <div className="flex items-center justify-between sm:justify-start gap-2">
+        <div className="full:order-2 full:ml-auto flex flex-col items-stretch full:items-end gap-1 shrink-0">
+          <div className="flex items-center justify-between full:justify-start gap-2">
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Sort by</span>
             <select
               aria-label="Sort by"
@@ -314,8 +314,8 @@ export function TaskToolbar({
             </select>
           </div>
           {canEdit && viewMode === "list" && sortBy !== "manual" && (
-            <p className="text-[11px] text-slate-500 text-left sm:text-right">
-              <span className="hidden sm:inline">Reordering moves tied tasks here &mdash; </span>
+            <p className="text-[11px] text-slate-500 text-left full:text-right">
+              <span className="hidden full:inline">Reordering moves tied tasks here &mdash; </span>
               <button
                 type="button"
                 data-testid="switch-to-manual-sort"
@@ -327,7 +327,7 @@ export function TaskToolbar({
               >
                 Switch to Manual
               </button>
-              <span className="hidden sm:inline"> to order freely.</span>
+              <span className="hidden full:inline"> to order freely.</span>
             </p>
           )}
         </div>
@@ -341,7 +341,7 @@ export function TaskToolbar({
               setMobileMenuOpen(false);
             }}
             data-testid="list-select-mode-toggle"
-            className="sm:order-7 text-left sm:text-center text-xs font-semibold px-3 py-2 sm:py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 border border-white/[0.06] transition-colors cursor-pointer shrink-0"
+            className="full:order-7 text-left full:text-center text-xs font-semibold px-3 py-2 full:py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 border border-white/[0.06] transition-colors cursor-pointer shrink-0"
           >
             Select
           </button>
@@ -351,7 +351,7 @@ export function TaskToolbar({
         {completedCount > 0 && !pendingClearCompleted && (
           <clearFetcher.Form
             method="post"
-            className="sm:order-8 shrink-0"
+            className="full:order-8 shrink-0"
             onSubmit={() => {
               if (!isLoggedIn && !isSharedServerList) {
                 handleGuestAction("clearCompleted", {});
@@ -362,14 +362,14 @@ export function TaskToolbar({
             <input type="hidden" name="intent" value="clearCompleted" />
             <button
               type="submit"
-              className="w-full sm:w-auto text-left sm:text-center text-xs text-slate-400 sm:text-slate-500 hover:text-rose-400 font-semibold py-1.5 sm:py-0 px-1 sm:px-0 transition-colors duration-200 cursor-pointer bg-transparent"
+              className="w-full full:w-auto text-left full:text-center text-xs text-slate-400 full:text-slate-500 hover:text-rose-400 font-semibold py-1.5 full:py-0 px-1 full:px-0 transition-colors duration-200 cursor-pointer bg-transparent"
             >
               {isOwner || !isSharedServerList || !clearCompletedNeedsApproval ? "Clear completed" : "Request clear completed"}
             </button>
           </clearFetcher.Form>
         )}
         {pendingClearCompleted && (
-          <span className="sm:order-8 text-xs text-amber-300/90 font-semibold px-1 sm:px-0 shrink-0" title="Waiting for the list owner">
+          <span className="full:order-8 text-xs text-amber-300/90 font-semibold px-1 full:px-0 shrink-0" title="Waiting for the list owner">
             Clear requested
           </span>
         )}
@@ -386,7 +386,7 @@ export function TaskToolbar({
               setShowActivityModal(true);
               setMobileMenuOpen(false);
             }}
-            className="sm:order-9 flex items-center gap-1.5 text-xs text-slate-400 sm:text-slate-500 hover:text-themeAccentText font-semibold py-1.5 sm:py-0 px-1 sm:px-0 transition-colors duration-200 cursor-pointer bg-transparent shrink-0"
+            className="full:order-9 flex items-center gap-1.5 text-xs text-slate-400 full:text-slate-500 hover:text-themeAccentText font-semibold py-1.5 full:py-0 px-1 full:px-0 transition-colors duration-200 cursor-pointer bg-transparent shrink-0"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -396,8 +396,8 @@ export function TaskToolbar({
         )}
       </div>
 
-      {/* Right mobile icon controls group (unwrapped on desktop via sm:contents) */}
-      <div className="order-2 ml-auto flex items-center gap-1 sm:contents shrink-0">
+      {/* Right mobile icon controls group (unwrapped on desktop via full:contents) */}
+      <div className="order-2 ml-auto flex items-center gap-1 full:contents shrink-0">
         {/* 1. Mobile Search toggle */}
         <button
           type="button"
@@ -405,7 +405,7 @@ export function TaskToolbar({
           aria-label="Search tasks"
           aria-expanded={isMobileSearchExpanded}
           onClick={handleToggleMobileSearch}
-          className={`sm:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
+          className={`full:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
             isMobileSearchExpanded
               ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
               : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
@@ -422,7 +422,7 @@ export function TaskToolbar({
           data-testid="mobile-toolbar-view-toggle"
           aria-label={viewMode === "list" ? "Switch to calendar view" : "Switch to list view"}
           onClick={() => changeViewMode(viewMode === "list" ? "calendar" : "list")}
-          className="sm:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/[0.06] bg-white/[0.03] text-slate-300 hover:text-white transition-colors cursor-pointer text-sm leading-none"
+          className="full:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/[0.06] bg-white/[0.03] text-slate-300 hover:text-white transition-colors cursor-pointer text-sm leading-none"
         >
           <span aria-hidden="true">{viewMode === "list" ? "📅" : "📝"}</span>
         </button>
@@ -438,7 +438,7 @@ export function TaskToolbar({
             setShowSharePopover(false);
             setMobileMenuOpen((prev) => !prev);
           }}
-          className={`sm:hidden relative inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
+          className={`full:hidden relative inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
             mobileMenuOpen
               ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
               : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
@@ -457,7 +457,7 @@ export function TaskToolbar({
         </button>
 
         {/* 4. Enhanced Share Menu (single ref + popover for mobile & desktop) */}
-        <div ref={sharePopoverRef} className="relative sm:order-10 flex items-center shrink-0">
+        <div ref={sharePopoverRef} className="relative full:order-10 flex items-center shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -465,12 +465,12 @@ export function TaskToolbar({
               setShowSharePopover((prev) => !prev);
             }}
             aria-label={`Share List (${activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})`}
-            className="flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto rounded-xl sm:rounded-none border border-white/[0.06] sm:border-0 bg-white/[0.03] sm:bg-transparent text-xs text-slate-400 sm:text-slate-500 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 full:text-slate-500 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
           >
-            <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 10.742l5.053-2.526m0 3.568l-5.053-2.526A3 3 0 1111 8a3 3 0 011.684 2.742l5.053 2.526A3 3 0 1112 21a3 3 0 01-3.316-2.258l-5.053-2.526A3 3 0 118.684 10.742z" />
             </svg>
-            <span className="hidden sm:inline">
+            <span className="hidden full:inline">
               Share List ({activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})
             </span>
           </button>
