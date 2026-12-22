@@ -70,6 +70,7 @@ interface TaskToolbarProps {
   onDeselectAll?: () => void;
   isWishlist?: boolean;
   hideClaimsFromOwner?: boolean;
+  onAddWishlistItem?: () => void;
 }
 
 export function TaskToolbar({
@@ -115,6 +116,7 @@ export function TaskToolbar({
   onDeselectAll,
   isWishlist = false,
   hideClaimsFromOwner = true,
+  onAddWishlistItem,
 }: TaskToolbarProps) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -161,6 +163,217 @@ export function TaskToolbar({
       searchInputRef?.current?.focus();
     });
   };
+
+  const shareMenu = (
+    <div ref={sharePopoverRef} className="relative full:order-10 flex items-center shrink-0">
+      <button
+        type="button"
+        onClick={() => {
+          setMobileMenuOpen(false);
+          setShowSharePopover((prev) => !prev);
+        }}
+        aria-label={`Share List (${activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})`}
+        className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
+      >
+        <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 10.742l5.053-2.526m0 3.568l-5.053-2.526A3 3 0 1111 8a3 3 0 011.684 2.742l5.053 2.526A3 3 0 1112 21a3 3 0 01-3.316-2.258l-5.053-2.526A3 3 0 118.684 10.742z" />
+        </svg>
+        <span className="hidden full:inline">
+          Share List ({activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})
+        </span>
+      </button>
+
+      {showSharePopover && (
+        <div className="absolute right-0 top-full mt-2.5 z-[60] bg-slate-900 border border-white/10 rounded-xl p-4 shadow-2xl min-w-[260px] flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Share Settings</span>
+            <p className="text-[10px] text-slate-400">Configure access permissions for this list.</p>
+          </div>
+
+          {isOwner ? (
+            <div className="flex flex-col gap-2">
+              {(["private", "public_read", "public_edit"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`w-full text-left text-xs font-semibold p-2.5 rounded-lg border transition-all duration-200 flex items-center justify-between
+                    ${activeListShareMode === mode
+                      ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
+                      : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                    }`}
+                  onClick={() => {
+                    listFetcher.submit({
+                      intent: "updateShareMode",
+                      listId: activeListId || "",
+                      shareMode: mode,
+                    }, { method: "post" });
+                    showToast(
+                      isMakingListPublic(activeListShareMode, mode)
+                        ? `✓ Shared as ${getShareModeLabel(mode)}. ${getSharedNameNotice(mode, ownDisplayName)}`
+                        : `✓ Share permission updated to ${getShareModeLabel(mode)}!`
+                    );
+                  }}
+                >
+                  <span>
+                    {mode === "private" ? "🔒 Private" : mode === "public_read" ? "👁 View-Only" : "🤝 Collaborative"}
+                  </span>
+                  {activeListShareMode === mode && <span className="text-xs">✓</span>}
+                </button>
+              ))}
+              <p className="text-[10px] text-slate-400 leading-snug">
+                {getSharedNameNotice(activeListShareMode, ownDisplayName)}
+                {activeListShareMode === "public_edit" && " Anyone with the link can view; editors must sign in."}
+                {isWishlist && " Guests can claim gifts without signing in on View-Only or Collaborative lists."}
+              </p>
+              {isWishlist && (
+                <label className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2.5 py-2 cursor-pointer">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Hide claimed gifts from me
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={hideClaimsFromOwner}
+                    onChange={(e) => {
+                      listFetcher.submit(
+                        {
+                          intent: "updateWishlistSettings",
+                          listId: activeListId || "",
+                          isWishlist: "true",
+                          hideClaimsFromOwner: e.target.checked ? "true" : "false",
+                        },
+                        { method: "post" }
+                      );
+                      showToast(
+                        e.target.checked
+                          ? "Surprise Mode ON — claims hidden"
+                          : "Surprise Mode OFF — claims visible"
+                      );
+                    }}
+                    className="w-3.5 h-3.5 accent-themeAccentFrom rounded cursor-pointer"
+                  />
+                </label>
+              )}
+            </div>
+          ) : (
+            <div className="bg-white/[0.02] border border-white/[0.04] rounded-lg p-2.5 text-[11px] text-slate-500">
+              You do not own this list. Permissions are managed by the owner.
+            </div>
+          )}
+
+          <hr className="border-white/[0.06]" />
+
+          <button
+            type="button"
+            disabled={activeListShareMode === "private" && !isOwner}
+            onClick={() => {
+              const url = activeListId
+                ? `${window.location.origin}${href("/list/:id", { id: activeListId })}`
+                : window.location.href;
+              navigator.clipboard.writeText(url).then(() => {
+                showToast("✓ Link copied to clipboard!");
+              });
+              setShowSharePopover(false);
+            }}
+            className="w-full text-center text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl py-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Copy Sharing Link
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  if (isWishlist) {
+    return (
+      <div className="shrink-0 relative flex flex-wrap items-center gap-x-2 full:gap-x-3 gap-y-2.5 mb-3 full:mb-5 border-b border-white/[0.04] pb-3 full:pb-4 min-w-0">
+        {/* Search Box: expandable row on mobile, inline flex-1 on desktop */}
+        <div
+          className={`relative min-w-0 order-3 basis-full full:order-1 full:basis-auto full:flex-1 full:max-w-sm ${
+            isMobileSearchExpanded ? "block" : "hidden full:block"
+          }`}
+        >
+          <input
+            ref={searchInputRef}
+            type="text"
+            placeholder="Search gifts..."
+            aria-label="Search gifts"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full min-w-0 text-xs rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-200 placeholder-slate-500 pl-8 pr-7 py-2 full:py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+          />
+          <svg className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 full:top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          {searchQuery && (
+            <button
+              type="button"
+              title="Clear search"
+              onClick={() => setSearchQuery("")}
+              className="text-slate-500 hover:text-slate-300 absolute right-2.5 top-2 full:top-2.5 text-xs font-bold cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        {/* Right actions group */}
+        <div className="order-2 ml-auto flex items-center gap-1.5 full:gap-3 shrink-0">
+          {canEdit && onAddWishlistItem && (
+            <button
+              type="button"
+              data-testid="wishlist-add-gift-btn"
+              onClick={onAddWishlistItem}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-themeAccentFrom hover:bg-themeAccentTo text-white shadow-md transition-colors cursor-pointer shrink-0"
+            >
+              <span aria-hidden="true">🎁</span>
+              <span>Add Gift</span>
+            </button>
+          )}
+
+          {/* Mobile Search toggle */}
+          <button
+            type="button"
+            data-testid="mobile-toolbar-search-toggle"
+            aria-label="Search gifts"
+            aria-expanded={isMobileSearchExpanded}
+            onClick={handleToggleMobileSearch}
+            className={`full:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
+              isMobileSearchExpanded
+                ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
+                : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </button>
+
+          {/* Activity button (owners only) */}
+          {isOwner && isLoggedIn && (
+            <button
+              type="button"
+              aria-label="Activity"
+              onClick={() => {
+                if (setActivityEntries && Array.isArray(loaderListActivity)) {
+                  setActivityEntries(loaderListActivity as ListActivityEntry[]);
+                  setActivityHasMore?.(loaderListActivity.length >= 50);
+                }
+                setShowActivityModal(true);
+              }}
+              className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer shrink-0"
+            >
+              <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span className="hidden full:inline">Activity</span>
+            </button>
+          )}
+
+          {shareMenu}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="shrink-0 relative flex flex-wrap items-center gap-x-2 full:gap-x-3 gap-y-2.5 full:gap-y-3.5 mb-3 full:mb-5 border-b border-white/[0.04] pb-3 full:pb-5 min-w-0">
@@ -457,122 +670,7 @@ export function TaskToolbar({
         </button>
 
         {/* 4. Enhanced Share Menu (single ref + popover for mobile & desktop) */}
-        <div ref={sharePopoverRef} className="relative full:order-10 flex items-center shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setShowSharePopover((prev) => !prev);
-            }}
-            aria-label={`Share List (${activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})`}
-            className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
-          >
-            <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 10.742l5.053-2.526m0 3.568l-5.053-2.526A3 3 0 1111 8a3 3 0 011.684 2.742l5.053 2.526A3 3 0 1112 21a3 3 0 01-3.316-2.258l-5.053-2.526A3 3 0 118.684 10.742z" />
-            </svg>
-            <span className="hidden full:inline">
-              Share List ({activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})
-            </span>
-          </button>
-
-          {showSharePopover && (
-            <div className="absolute right-0 top-full mt-2.5 z-[60] bg-slate-900 border border-white/10 rounded-xl p-4 shadow-2xl min-w-[260px] flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Share Settings</span>
-                <p className="text-[10px] text-slate-400">Configure access permissions for this list.</p>
-              </div>
-
-              {isOwner ? (
-                <div className="flex flex-col gap-2">
-                  {(["private", "public_read", "public_edit"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={`w-full text-left text-xs font-semibold p-2.5 rounded-lg border transition-all duration-200 flex items-center justify-between
-                        ${activeListShareMode === mode
-                          ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                          : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
-                        }`}
-                      onClick={() => {
-                        listFetcher.submit({
-                          intent: "updateShareMode",
-                          listId: activeListId || "",
-                          shareMode: mode,
-                        }, { method: "post" });
-                        showToast(
-                          isMakingListPublic(activeListShareMode, mode)
-                            ? `✓ Shared as ${getShareModeLabel(mode)}. ${getSharedNameNotice(mode, ownDisplayName)}`
-                            : `✓ Share permission updated to ${getShareModeLabel(mode)}!`
-                        );
-                      }}
-                    >
-                      <span>
-                        {mode === "private" ? "🔒 Private" : mode === "public_read" ? "👁 View-Only" : "🤝 Collaborative"}
-                      </span>
-                      {activeListShareMode === mode && <span className="text-xs">✓</span>}
-                    </button>
-                  ))}
-                  <p className="text-[10px] text-slate-400 leading-snug">
-                    {getSharedNameNotice(activeListShareMode, ownDisplayName)}
-                    {activeListShareMode === "public_edit" && " Anyone with the link can view; editors must sign in."}
-                    {isWishlist && " Guests can claim gifts without signing in on View-Only or Collaborative lists."}
-                  </p>
-                  {isWishlist && (
-                    <label className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2.5 py-2 cursor-pointer">
-                      <span className="text-[11px] font-semibold text-slate-200">
-                        Hide claimed gifts from me
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={hideClaimsFromOwner}
-                        onChange={(e) => {
-                          listFetcher.submit(
-                            {
-                              intent: "updateWishlistSettings",
-                              listId: activeListId || "",
-                              isWishlist: "true",
-                              hideClaimsFromOwner: e.target.checked ? "true" : "false",
-                            },
-                            { method: "post" }
-                          );
-                          showToast(
-                            e.target.checked
-                              ? "Surprise Mode ON — claims hidden"
-                              : "Surprise Mode OFF — claims visible"
-                          );
-                        }}
-                        className="w-3.5 h-3.5 accent-themeAccentFrom rounded cursor-pointer"
-                      />
-                    </label>
-                  )}
-                </div>
-              ) : (
-                <div className="bg-white/[0.02] border border-white/[0.04] rounded-lg p-2.5 text-[11px] text-slate-500">
-                  You do not own this list. Permissions are managed by the owner.
-                </div>
-              )}
-
-              <hr className="border-white/[0.06]" />
-
-              <button
-                type="button"
-                disabled={activeListShareMode === "private" && !isOwner}
-                onClick={() => {
-                  const url = activeListId
-                    ? `${window.location.origin}${href("/list/:id", { id: activeListId })}`
-                    : window.location.href;
-                  navigator.clipboard.writeText(url).then(() => {
-                    showToast("✓ Link copied to clipboard!");
-                  });
-                  setShowSharePopover(false);
-                }}
-                className="w-full text-center text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl py-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Copy Sharing Link
-              </button>
-            </div>
-          )}
-        </div>
+        {shareMenu}
       </div>
     </div>
   );
