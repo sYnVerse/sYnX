@@ -10,6 +10,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Added Wishlist Mode with automatic product link autofill, store badges, guest claiming with undo, and a spoiler-free Surprise Mode for list owners.",
+      },
+      {
+        type: "NEW",
         text: "Added a per-list Mute/Unmute notifications toggle on shared editable lists in the sidebar so collaborators can opt out of reminders without losing list access.",
       },
     ],
