@@ -16,6 +16,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "NEW",
         text: "Added a per-list Mute/Unmute notifications toggle on shared editable lists in the sidebar so collaborators can opt out of reminders without losing list access.",
       },
+      {
+        type: "IMPR",
+        text: "Streamlined the mobile web list view with a compact header, expandable quick-add controls, and a single-row toolbar so tasks appear immediately above the fold.",
+      },
     ],
   },
   {

@@ -422,22 +422,22 @@ export function Sidebar({
         <div
           role="presentation"
           onClick={() => setIsSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden cursor-pointer"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm docked:hidden cursor-pointer"
         />
       )}
 
       {/* ── Sidebar Component (Desktop and Mobile drawer) ──── */}
       <aside
-        className={`fixed md:sticky top-0 left-0 bottom-0 z-40 md:z-10 h-full max-h-dvh md:h-screen md:max-h-screen w-[min(280px,85vw)] md:w-full md:max-w-none md:min-w-0 bg-themeSidebar border-r border-themeBorder p-5 flex flex-col justify-between overflow-hidden transition-transform duration-300 md:transform-none shadow-2xl md:shadow-none
+        className={`fixed docked:sticky top-0 left-0 bottom-0 z-40 docked:z-10 h-full max-h-dvh docked:h-screen docked:max-h-screen w-[min(280px,85vw)] docked:w-full docked:max-w-none docked:min-w-0 bg-themeSidebar border-r border-themeBorder p-5 flex flex-col justify-between overflow-hidden transition-transform duration-300 docked:transform-none shadow-2xl docked:shadow-none
           ${isChristmasTheme ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]" : ""}
-          ${isSidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
+          ${isSidebarOpen ? "translate-x-0" : "-translate-x-full docked:translate-x-0"}`}
       >
         {isChristmasTheme && (
           <FrostSnowdriftTrim className="absolute top-0 left-0 right-0 z-20" />
         )}
         <div className="flex-1 flex flex-col min-h-0">
           {/* Logo */}
-          <div className="hidden md:flex items-center gap-3 mb-6">
+          <div className="hidden docked:flex items-center gap-3 mb-6">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center shadow-lg shadow-themeAccentFrom/25">
               <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
