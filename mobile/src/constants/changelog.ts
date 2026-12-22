@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-21",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Fixed due reminder notifications on shared editable lists so both the list owner and collaborators receive alerts, and archiving a list only suppresses reminders for that user.",
+      },
+    ],
+  },
+  {
+    version: "v5.5.2",
     date: "2026-12-20",
     title: "What's new?",
     changes: [

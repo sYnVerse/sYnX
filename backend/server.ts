@@ -128,6 +128,8 @@ export default {
       console.warn("[Cron] WARNING: RESEND_API_KEY is not defined in the environment. Email and Email-to-Text notifications will be skipped.");
     }
 
+    const sentTodoIds = new Set<string>();
+
     for (const reminder of dueReminders) {
       const promises: Promise<unknown>[] = [];
       const listTitle = (reminder.listName && String(reminder.listName).trim()) || "Reminder";
@@ -282,10 +284,14 @@ export default {
         ctx.waitUntil(Promise.all(promises));
       }
 
-      // Mark reminder as sent in the database
+      sentTodoIds.add(reminder.id);
+    }
+
+    // Mark each unique due reminder as sent once after fanning out to all recipients
+    for (const todoId of sentTodoIds) {
       try {
-        await db.prepare("UPDATE todos SET reminder_sent = 1 WHERE id = ?").bind(reminder.id).run();
-        console.log(`[Cron] Marked reminder ID ${reminder.id} as sent in database.`);
+        await db.prepare("UPDATE todos SET reminder_sent = 1 WHERE id = ?").bind(todoId).run();
+        console.log(`[Cron] Marked reminder ID ${todoId} as sent in database.`);
       } catch (e) {
         console.error("[Cron] Failed to mark reminder sent:", e);
       }

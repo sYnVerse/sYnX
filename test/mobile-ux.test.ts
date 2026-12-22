@@ -15,6 +15,7 @@ import ThemeContextSource from "../mobile/src/context/ThemeContext.tsx?raw";
 import CalendarPickerModalSource from "../mobile/src/components/CalendarPickerModal.tsx?raw";
 import ChangelogModalSource from "../mobile/src/components/ChangelogModal.tsx?raw";
 import PhoneCarrierPickerModalSource from "../mobile/src/components/PhoneCarrierPickerModal.tsx?raw";
+import mobilePackageJsonRaw from "../mobile/package.json?raw";
 import {
   SOFT_ASK_REASK_MS,
   evaluateSoftAskPolicy,
@@ -228,10 +229,10 @@ describe("date / priority / list name formatting", () => {
 
 describe("mobile version single source of truth", () => {
   it("exports a valid SemVer and matching display form", () => {
+    const mobilePkg = JSON.parse(mobilePackageJsonRaw) as { version: string };
     expect(MOBILE_APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(MOBILE_VERSION).toBe(`v${MOBILE_APP_VERSION}`);
-    // Current release for this PR
-    expect(MOBILE_APP_VERSION).toBe("5.5.2");
+    expect(MOBILE_APP_VERSION).toBe(mobilePkg.version);
   });
 });
 

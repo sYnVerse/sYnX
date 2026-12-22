@@ -1,10 +1,21 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.4.1";
+export const WEB_VERSION = "v7.4.2";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-21",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Fixed due reminder notifications on shared editable lists so both the list owner and collaborators receive alerts, and archiving a list only suppresses reminders for that user.",
+      },
+    ],
+  },
+  {
+    version: "v7.4.1",
     date: "2026-12-19",
     title: "What's new?",
     changes: [

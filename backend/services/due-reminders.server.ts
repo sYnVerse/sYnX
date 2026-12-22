@@ -21,8 +21,9 @@ export interface DueReminderRow {
 }
 
 /**
- * Marks due reminders as handled when their recipient has archived the list so
- * reminders that came due while archived are not delivered late after unarchive.
+ * Marks due reminders as handled only when zero eligible non-archived
+ * recipients remain so reminders that came due while archived are not
+ * delivered late after unarchive without suppressing other collaborators.
  */
 export async function suppressDueRemindersForArchivedRecipients(
   db: D1Database,
@@ -36,13 +37,36 @@ export async function suppressDueRemindersForArchivedRecipients(
          AND reminder_at IS NOT NULL
          AND (reminder_sent IS NULL OR reminder_sent = 0)
          AND reminder_at <= ?
-         AND EXISTS (
+         AND NOT EXISTS (
            SELECT 1
            FROM lists l
-           JOIN list_archives la
+           LEFT JOIN list_archives la
              ON la.list_id = l.id
             AND la.user_id = COALESCE(todos.reminder_user_id, l.owner_id)
            WHERE l.id = todos.list_id
+             AND la.list_id IS NULL
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM lists l
+           LEFT JOIN list_archives la
+             ON la.list_id = l.id
+            AND la.user_id = l.owner_id
+           WHERE l.id = todos.list_id
+             AND l.share_mode = 'public_edit'
+             AND la.list_id IS NULL
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM lists l
+           JOIN shared_list_access sla
+             ON sla.list_id = l.id
+           LEFT JOIN list_archives la
+             ON la.list_id = l.id
+            AND la.user_id = sla.user_id
+           WHERE l.id = todos.list_id
+             AND l.share_mode = 'public_edit'
+             AND la.list_id IS NULL
          )`,
     )
     .bind(now)
@@ -51,27 +75,49 @@ export async function suppressDueRemindersForArchivedRecipients(
 }
 
 /**
- * Unsent reminders on open tasks that are due at `now`, with the recipient's
- * notification settings. A reminder goes to the user who set it
- * (reminder_user_id); reminders saved before that column existed go to the
- * list owner. Reminders whose recipient archived that list are excluded.
+ * Unsent reminders on open tasks that are due at `now`, with each eligible
+ * recipient's notification settings. Always includes reminder_user_id (falling
+ * back to the list owner). On public_edit lists, also fans out to the list
+ * owner and all collaborators in shared_list_access (deduped).
+ * Reminders are excluded only for recipients who archived that list.
  */
 export async function getDueReminderRecipients(db: D1Database, now: number): Promise<DueReminderRow[]> {
   const { results } = await db.prepare(`
-    SELECT 
-      t.id, t.list_id as listId, t.text, t.reminder_at as reminderAt, t.recurrence as recurrence,
-      COALESCE(t.reminder_user_id, l.owner_id) as userId, l.name as listName,
-      s.email, s.email_enabled as emailEnabled, s.sms_enabled as smsEnabled, 
+    WITH due_todos AS (
+      SELECT
+        t.id, t.list_id, t.text, t.reminder_at, t.recurrence, t.reminder_user_id,
+        l.owner_id, l.name as list_name, l.share_mode
+      FROM todos t
+      JOIN lists l ON t.list_id = l.id
+      WHERE t.completed = 0
+        AND t.reminder_at IS NOT NULL
+        AND (t.reminder_sent IS NULL OR t.reminder_sent = 0)
+        AND t.reminder_at <= ?
+    ),
+    recipients AS (
+      SELECT id AS todo_id, COALESCE(reminder_user_id, owner_id) AS user_id
+      FROM due_todos
+      UNION
+      SELECT id AS todo_id, owner_id AS user_id
+      FROM due_todos
+      WHERE share_mode = 'public_edit'
+      UNION
+      SELECT dt.id AS todo_id, sla.user_id AS user_id
+      FROM due_todos dt
+      JOIN shared_list_access sla
+        ON sla.list_id = dt.list_id
+      WHERE dt.share_mode = 'public_edit'
+    )
+    SELECT
+      dt.id, dt.list_id as listId, dt.text, dt.reminder_at as reminderAt, dt.recurrence as recurrence,
+      r.user_id as userId, dt.list_name as listName,
+      s.email, s.email_enabled as emailEnabled, s.sms_enabled as smsEnabled,
       s.phone_number as phoneNumber, s.phone_carrier as phoneCarrier, s.discord_webhook_url as discordWebhookUrl
-    FROM todos t
-    JOIN lists l ON t.list_id = l.id
-    LEFT JOIN user_settings s ON COALESCE(t.reminder_user_id, l.owner_id) = s.user_id
-    LEFT JOIN list_archives la ON la.list_id = t.list_id AND la.user_id = COALESCE(t.reminder_user_id, l.owner_id)
-    WHERE t.completed = 0 
-      AND t.reminder_at IS NOT NULL 
-      AND (t.reminder_sent IS NULL OR t.reminder_sent = 0)
-      AND t.reminder_at <= ?
-      AND la.list_id IS NULL
+    FROM due_todos dt
+    JOIN recipients r ON r.todo_id = dt.id
+    LEFT JOIN user_settings s ON r.user_id = s.user_id
+    LEFT JOIN list_archives la ON la.list_id = dt.list_id AND la.user_id = r.user_id
+    WHERE la.list_id IS NULL
   `).bind(now).all<DueReminderRow>();
   return results || [];
 }
