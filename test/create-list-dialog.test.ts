@@ -255,6 +255,94 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
     expect(signedInProps.setIsCreateListOpen).toHaveBeenCalledWith(false);
   });
 
+  it("auto-selects Wishlist category when enabling Wishlist Mode only if no category is chosen", () => {
+    // 1. Create List: empty category -> auto-selects "Wishlist"
+    const emptyCreateProps = makeListDialogsProps({
+      newListCategory: "",
+      customCategoryInput: "",
+    });
+    const emptyCreateTree = ListDialogs(emptyCreateProps);
+    const [createCheckbox] = findNodes(
+      emptyCreateTree,
+      (n) => n.type === "input" && n.props.id === "create-list-wishlist"
+    );
+    createCheckbox.props.onChange({ target: { checked: true } });
+    expect(emptyCreateProps.setNewListCategory).toHaveBeenCalledWith("Wishlist");
+    expect(emptyCreateProps.setCustomCategoryInput).toHaveBeenCalledWith("");
+
+    // 2. Create List: Custom mode with blank input -> exits custom mode and selects "Wishlist"
+    const blankCustomProps = makeListDialogsProps({
+      newListCategory: "Custom",
+      customCategoryInput: "   ",
+    });
+    const blankCustomTree = ListDialogs(blankCustomProps);
+    const [blankCustomCheckbox] = findNodes(
+      blankCustomTree,
+      (n) => n.type === "input" && n.props.id === "create-list-wishlist"
+    );
+    blankCustomCheckbox.props.onChange({ target: { checked: true } });
+    expect(blankCustomProps.setNewListCategory).toHaveBeenCalledWith("Wishlist");
+    expect(blankCustomProps.setCustomCategoryInput).toHaveBeenCalledWith("");
+
+    // 3. Create List: existing custom tag "Birthday" -> preserved
+    const customTagProps = makeListDialogsProps({
+      newListCategory: "Custom",
+      customCategoryInput: "Birthday",
+    });
+    const customTagTree = ListDialogs(customTagProps);
+    const [customTagCheckbox] = findNodes(
+      customTagTree,
+      (n) => n.type === "input" && n.props.id === "create-list-wishlist"
+    );
+    customTagCheckbox.props.onChange({ target: { checked: true } });
+    expect(customTagProps.setNewListCategory).not.toHaveBeenCalled();
+
+    // 4. Create List: existing preset "Shopping" -> preserved; toggling OFF does not clear
+    const presetProps = makeListDialogsProps({
+      newListCategory: "Shopping",
+    });
+    const presetTree = ListDialogs(presetProps);
+    const [presetCheckbox] = findNodes(
+      presetTree,
+      (n) => n.type === "input" && n.props.id === "create-list-wishlist"
+    );
+    presetCheckbox.props.onChange({ target: { checked: true } });
+    expect(presetProps.setNewListCategory).not.toHaveBeenCalled();
+    presetCheckbox.props.onChange({ target: { checked: false } });
+    expect(presetProps.setNewListCategory).not.toHaveBeenCalled();
+
+    // 5. Edit List: empty category -> auto-selects "Wishlist"
+    const emptyEditProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      listToEditCategory: { id: "list-1", name: "My List", category: null },
+      editCategorySelection: "",
+      editCustomCategoryInput: "",
+    });
+    const emptyEditTree = ListDialogs(emptyEditProps);
+    const [editCheckbox] = findNodes(
+      emptyEditTree,
+      (n) => n.type === "input" && n.props.id === "edit-list-wishlist"
+    );
+    editCheckbox.props.onChange({ target: { checked: true } });
+    expect(emptyEditProps.setEditCategorySelection).toHaveBeenCalledWith("Wishlist");
+    expect(emptyEditProps.setEditCustomCategoryInput).toHaveBeenCalledWith("");
+
+    // 6. Edit List: existing custom tag "Birthday" -> preserved
+    const editCustomProps = makeListDialogsProps({
+      isCreateListOpen: false,
+      listToEditCategory: { id: "list-1", name: "My List", category: "Birthday" },
+      editCategorySelection: "Custom",
+      editCustomCategoryInput: "Birthday",
+    });
+    const editCustomTree = ListDialogs(editCustomProps);
+    const [editCustomCheckbox] = findNodes(
+      editCustomTree,
+      (n) => n.type === "input" && n.props.id === "edit-list-wishlist"
+    );
+    editCustomCheckbox.props.onChange({ target: { checked: true } });
+    expect(editCustomProps.setEditCategorySelection).not.toHaveBeenCalled();
+  });
+
   it("Rename List dialog uses <form onSubmit>, disables Save Changes when blank, and submits trimmed name", () => {
     const blankProps = makeListDialogsProps({
       isCreateListOpen: false,

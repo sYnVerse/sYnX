@@ -288,7 +288,19 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
               value={editIsWishlist}
               onValueChange={(val) => {
                 setEditIsWishlist(val);
-                if (val) setEditHideClaims(true);
+                if (val) {
+                  setEditHideClaims(true);
+                  const hasCategory =
+                    (editCategory !== null && editCategory.name !== "Custom") ||
+                    editCustomCategoryText.trim().length > 0;
+                  if (!hasCategory) {
+                    const wishlistCat = PRESET_CATEGORIES.find((c) => c.name === "Wishlist");
+                    if (wishlistCat) {
+                      setEditCategory(wishlistCat);
+                      setEditCustomCategoryText("");
+                    }
+                  }
+                }
               }}
               trackColor={{ true: theme.accent }}
             />

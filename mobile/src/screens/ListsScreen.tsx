@@ -1760,7 +1760,19 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                   value={newIsWishlist}
                   onValueChange={(val) => {
                     setNewIsWishlist(val);
-                    if (val) setNewHideClaims(true);
+                    if (val) {
+                      setNewHideClaims(true);
+                      const hasCategory =
+                        (selectedCategory !== null && selectedCategory.name !== "Custom") ||
+                        customCategoryText.trim().length > 0;
+                      if (!hasCategory) {
+                        const wishlistCat = PRESET_CATEGORIES.find((c) => c.name === "Wishlist");
+                        if (wishlistCat) {
+                          setSelectedCategory(wishlistCat);
+                          setCustomCategoryText("");
+                        }
+                      }
+                    }
                   }}
                   trackColor={{ true: theme.accent }}
                 />

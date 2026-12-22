@@ -538,8 +538,18 @@ export function ListDialogs({
                 type="checkbox"
                 checked={newIsWishlist}
                 onChange={(e) => {
-                  setNewIsWishlist(e.target.checked);
-                  if (e.target.checked) setNewHideClaims(true);
+                  const checked = e.target.checked;
+                  setNewIsWishlist(checked);
+                  if (checked) {
+                    setNewHideClaims(true);
+                    const hasCategory =
+                      (newListCategory && newListCategory !== "Custom") ||
+                      customCategoryInput.trim().length > 0;
+                    if (!hasCategory) {
+                      setNewListCategory("Wishlist");
+                      setCustomCategoryInput("");
+                    }
+                  }
                 }}
                 className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
               />
@@ -675,8 +685,18 @@ export function ListDialogs({
                 type="checkbox"
                 checked={editIsWishlist}
                 onChange={(e) => {
-                  setEditIsWishlist(e.target.checked);
-                  if (e.target.checked) setEditHideClaims(true);
+                  const checked = e.target.checked;
+                  setEditIsWishlist(checked);
+                  if (checked) {
+                    setEditHideClaims(true);
+                    const hasCategory =
+                      (editCategorySelection && editCategorySelection !== "Custom") ||
+                      editCustomCategoryInput.trim().length > 0;
+                    if (!hasCategory) {
+                      setEditCategorySelection("Wishlist");
+                      setEditCustomCategoryInput("");
+                    }
+                  }
                 }}
                 className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
               />
