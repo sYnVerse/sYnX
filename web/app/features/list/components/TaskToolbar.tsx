@@ -68,6 +68,8 @@ interface TaskToolbarProps {
   onExitSelectionMode?: () => void;
   onSelectAll?: () => void;
   onDeselectAll?: () => void;
+  isWishlist?: boolean;
+  hideClaimsFromOwner?: boolean;
 }
 
 export function TaskToolbar({
@@ -111,6 +113,8 @@ export function TaskToolbar({
   onExitSelectionMode,
   onSelectAll,
   onDeselectAll,
+  isWishlist = false,
+  hideClaimsFromOwner = true,
 }: TaskToolbarProps) {
   return (
     <div className="flex flex-col gap-3.5 mb-5 border-b border-white/[0.04] pb-5 min-w-0">
@@ -366,7 +370,36 @@ export function TaskToolbar({
                     <p className="text-[10px] text-slate-400 leading-snug">
                       {getSharedNameNotice(activeListShareMode, ownDisplayName)}
                       {activeListShareMode === "public_edit" && " Anyone with the link can view; editors must sign in."}
+                      {isWishlist && " Guests can claim gifts without signing in on View-Only or Collaborative lists."}
                     </p>
+                    {isWishlist && (
+                      <label className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2.5 py-2 cursor-pointer">
+                        <span className="text-[11px] font-semibold text-slate-200">
+                          Hide claimed gifts from me
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={hideClaimsFromOwner}
+                          onChange={(e) => {
+                            listFetcher.submit(
+                              {
+                                intent: "updateWishlistSettings",
+                                listId: activeListId || "",
+                                isWishlist: "true",
+                                hideClaimsFromOwner: e.target.checked ? "true" : "false",
+                              },
+                              { method: "post" }
+                            );
+                            showToast(
+                              e.target.checked
+                                ? "Surprise Mode ON — claims hidden"
+                                : "Surprise Mode OFF — claims visible"
+                            );
+                          }}
+                          className="w-3.5 h-3.5 accent-themeAccentFrom rounded cursor-pointer"
+                        />
+                      </label>
+                    )}
                   </div>
                 ) : (
                   <div className="bg-white/[0.02] border border-white/[0.04] rounded-lg p-2.5 text-[11px] text-slate-500">
