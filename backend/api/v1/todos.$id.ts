@@ -14,6 +14,11 @@ import { internalServerError, parseJsonBody } from "../../services/request-body.
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
 import {
+  getWishlistClaimerTokenHash,
+  projectTodoClaimState,
+  validateWishlistItemFields,
+} from "../../services/wishlist.server";
+import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
@@ -40,12 +45,16 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     reminder_at: number | null;
     reminder_user_id: string | null;
     version: number | null;
+    claimed_at?: number | null;
+    claimed_by_user_id?: string | null;
+    claimed_by_name?: string | null;
+    claimer_token_hash?: string | null;
   } | null;
   let access: Awaited<ReturnType<typeof getListAccess>>;
   try {
     todoRow = await db
       .prepare(
-        "SELECT list_id, parent_id, text, reminder_at, reminder_user_id, version FROM todos WHERE id = ?"
+        "SELECT list_id, parent_id, text, reminder_at, reminder_user_id, version, claimed_at, claimed_by_user_id, claimed_by_name, claimer_token_hash FROM todos WHERE id = ?"
       )
       .bind(todoId)
       .first<{
@@ -55,6 +64,10 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         reminder_at: number | null;
         reminder_user_id: string | null;
         version: number | null;
+        claimed_at: number | null;
+        claimed_by_user_id: string | null;
+        claimed_by_name: string | null;
+        claimer_token_hash: string | null;
       }>();
     if (!todoRow) {
       return Response.json({ error: "Todo not found" }, { status: 404 });
@@ -70,7 +83,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
 
   const manager = new TodoManager(db, todoRow.list_id);
 
-  if (request.method === "PUT") {
+  if (request.method === "PUT" || request.method === "PATCH") {
     const bodyResult = await parseJsonBody(request, UpdateTodoSchema);
     if (!bodyResult.ok) {
       return bodyResult.response;
@@ -84,6 +97,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     const textError = trimmedText !== undefined ? taskTextError(trimmedText) : null;
     if (textError) {
       return Response.json({ error: textError }, { status: 400 });
+    }
+    const wishlistValidation = validateWishlistItemFields({
+      itemUrl: parsed.itemUrl,
+      itemPrice: parsed.itemPrice,
+      itemImageUrl: parsed.itemImageUrl,
+      itemNotes: parsed.itemNotes,
+    });
+    if (!wishlistValidation.ok) {
+      return Response.json({ error: wishlistValidation.error }, { status: 400 });
     }
     // Check reminder ownership against the pre-read row before attempting an atomic update.
     const textChanged =
@@ -147,6 +169,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           reminderAt: reminderChanged ? parsed.reminderAt : undefined,
           recurrence: parsed.recurrence,
           durationMinutes: parsed.durationMinutes,
+          ...wishlistValidation.values,
         },
         {
           reminderUserId: user.userId,
@@ -240,7 +263,18 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         });
       }
 
-      return Response.json({ success: true, todo: updatedTodo });
+      const claimerTokenHash = await getWishlistClaimerTokenHash(request);
+      const effectiveList = targetListId && destAccess?.list ? destAccess.list : access.list;
+      const projectedTodo = {
+        ...updatedTodo,
+        ...projectTodoClaimState(todoRow, effectiveList, {
+          userId: user.userId,
+          isLoggedIn: true,
+          claimerTokenHash,
+        }),
+      };
+
+      return Response.json({ success: true, todo: projectedTodo });
     } catch (err: unknown) {
       const mapped = mapTodoConcurrencyError(err);
       if (mapped) return mapped;

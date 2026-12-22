@@ -316,6 +316,7 @@ const mocks = vi.hoisted(() => {
       View: "View",
       Text: "Text",
       TextInput: "TextInput",
+      Switch: "Switch",
       TouchableOpacity: "TouchableOpacity",
       ScrollView: "ScrollView",
       Modal: "Modal",

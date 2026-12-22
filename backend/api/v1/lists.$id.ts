@@ -114,16 +114,39 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       return Response.json({ error: limitError }, { status: 400 });
     }
 
+    const currentIsWishlist = Boolean(access.list.is_wishlist);
+    const currentHideClaims =
+      access.list.hide_claims_from_owner === undefined ||
+      access.list.hide_claims_from_owner === null
+        ? true
+        : Boolean(access.list.hide_claims_from_owner);
+    const nextIsWishlist =
+      parsed.isWishlist !== undefined ? Boolean(parsed.isWishlist) : currentIsWishlist;
+    const nextHideClaims =
+      parsed.hideClaimsFromOwner !== undefined
+        ? Boolean(parsed.hideClaimsFromOwner)
+        : currentHideClaims;
+
     const nameChanged = parsed.name !== undefined && parsed.name !== access.list.name;
     const categoryChanged =
       categoryExplicitlyProvided &&
       (access.list.category ?? null) !== normalizedCategory;
+    const wishlistChanged =
+      nextIsWishlist !== currentIsWishlist || nextHideClaims !== currentHideClaims;
 
     try {
-      if (nameChanged || categoryChanged) {
+      if (nameChanged || categoryChanged || wishlistChanged) {
         await db
-          .prepare("UPDATE lists SET name = ?, category = ?, revision = revision + 1 WHERE id = ?")
-          .bind(newName, normalizedCategory, listId)
+          .prepare(
+            "UPDATE lists SET name = ?, category = ?, is_wishlist = ?, hide_claims_from_owner = ?, revision = revision + 1 WHERE id = ?"
+          )
+          .bind(
+            newName,
+            normalizedCategory,
+            nextIsWishlist ? 1 : 0,
+            nextHideClaims ? 1 : 0,
+            listId
+          )
           .run();
       }
 
@@ -165,12 +188,32 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           })
         );
       }
+      if (wishlistChanged) {
+        const parts: string[] = [];
+        if (nextIsWishlist !== currentIsWishlist) {
+          parts.push(`Wishlist Mode: ${nextIsWishlist ? "ON" : "OFF"}`);
+        }
+        if (nextHideClaims !== currentHideClaims) {
+          parts.push(`Surprise Mode: ${nextHideClaims ? "ON" : "OFF"}`);
+        }
+        logJobs.push(
+          logListActivity(db, {
+            listId,
+            action: "list_settings_changed",
+            actorId: user.userId,
+            isOwner: access.isOwner,
+            shareMode,
+            request,
+            summary: parts.join(", "),
+          })
+        );
+      }
       if (logJobs.length > 0) {
         const logPromise = Promise.all(logJobs).then(() => undefined);
         if (waitUntil) waitUntil(logPromise); else await logPromise;
       }
 
-      if (nameChanged || categoryChanged) {
+      if (nameChanged || categoryChanged || wishlistChanged) {
         broadcastListUpdate(cfCtx, env, {
           listId,
           revision: Number(updated.revision ?? 0),
@@ -178,7 +221,11 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           shareMode: updated.share_mode,
           actorClientId: getRequestClientId(request),
           actorDeviceId: getRequestDeviceId(request),
-          reason: nameChanged ? "list_renamed" : "list_category_changed",
+          reason: nameChanged
+            ? "list_renamed"
+            : wishlistChanged
+              ? "list_wishlist_changed"
+              : "list_category_changed",
         });
       }
 

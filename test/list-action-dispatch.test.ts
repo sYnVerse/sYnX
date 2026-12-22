@@ -44,6 +44,7 @@ describe("list action dispatch maps", () => {
     "createList",
     "renameList",
     "updateListCategory",
+    "updateWishlistSettings",
     "deleteList",
   ];
 

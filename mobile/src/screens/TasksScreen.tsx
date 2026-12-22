@@ -66,6 +66,8 @@ import { ListAccessErrorState, type ListAccessErrorKind } from "../components/Li
 import { ListOptionsModal } from "../components/ListOptionsModal";
 import { EditListModal } from "../components/EditListModal";
 import { ShareListModal } from "../components/ShareListModal";
+import { WishlistItemCard } from "../components/WishlistItemCard";
+import { WishlistItemModal, type WishlistItemDraft } from "../components/WishlistItemModal";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
@@ -300,6 +302,86 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const canEdit = listMeta?.canEdit === true;
   const isOwner = listMeta?.isOwner === true;
   const shareMode = listMeta?.shareMode ?? "private";
+  const isWishlist = Boolean(listMeta?.isWishlist);
+  const hideClaimsFromOwner =
+    listMeta?.hideClaimsFromOwner === undefined ? true : Boolean(listMeta.hideClaimsFromOwner);
+  const [wishlistModalVisible, setWishlistModalVisible] = useState(false);
+  const [editingWishlistItem, setEditingWishlistItem] = useState<TodoItem | null>(null);
+
+  const handleSaveWishlistItem = async (draft: WishlistItemDraft) => {
+    try {
+      if (draft.id) {
+        await callMobileApi(API_ENDPOINTS.todos.update(draft.id), {
+          text: draft.text,
+          itemUrl: draft.itemUrl,
+          itemPrice: draft.itemPrice,
+          itemImageUrl: draft.itemImageUrl,
+          itemNotes: draft.itemNotes,
+        });
+        showToast("Gift updated");
+      } else {
+        await callMobileApi(API_ENDPOINTS.todos.create(), {
+          listId,
+          text: draft.text,
+          priority: "none",
+          recurrence: "none",
+          itemUrl: draft.itemUrl,
+          itemPrice: draft.itemPrice,
+          itemImageUrl: draft.itemImageUrl,
+          itemNotes: draft.itemNotes,
+        });
+        showToast("Gift added");
+      }
+      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      await queryClient.invalidateQueries({ queryKey: ["lists"] });
+    } catch {
+      showToast("Couldn't save gift");
+    }
+  };
+
+  const handleDeleteWishlistItem = async (item: TodoItem) => {
+    try {
+      await callMobileApi(API_ENDPOINTS.todos.delete(item.id));
+      showToast("Gift removed");
+      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      await queryClient.invalidateQueries({ queryKey: ["lists"] });
+    } catch {
+      showToast("Couldn't remove gift");
+    }
+  };
+
+  const handleClaimWishlistItem = async (
+    todoId: string,
+    name: string | null
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await callMobileApi(API_ENDPOINTS.todos.claim(todoId), { name });
+      showToast("Gift claimed!");
+      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      return { ok: true };
+    } catch (e: unknown) {
+      const status = (e as { response?: { status?: number } })?.response?.status;
+      if (status === 409) {
+        await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      }
+      const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      return { ok: false, error: msg || "Could not claim this gift." };
+    }
+  };
+
+  const handleUnclaimWishlistItem = async (
+    todoId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await callMobileApi(API_ENDPOINTS.todos.unclaim(todoId));
+      showToast("Gift unclaimed");
+      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      return { ok: true };
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      return { ok: false, error: msg || "Could not unclaim this gift." };
+    }
+  };
 
   // Open the new task form for a widget or quick-add request once the list has
   // loaded (or failed). Done during render (React's "adjust state when a prop
@@ -1570,6 +1652,36 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 {ownershipLabel}
               </Text>
             ) : null}
+            {isWishlist ? (
+              <View style={styles.wishlistHeaderRow}>
+                <View
+                  style={[
+                    styles.wishlistHeaderBadge,
+                    { backgroundColor: "rgba(16,185,129,0.14)", borderColor: "rgba(16,185,129,0.35)" },
+                  ]}
+                >
+                  <Text style={styles.wishlistHeaderBadgeText}>
+                    🎁 Wishlist{isOwner && hideClaimsFromOwner ? " · Surprise Mode ON" : ""}
+                  </Text>
+                </View>
+                {isOwner ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.wishlistShareBtn,
+                      { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                    ]}
+                    onPress={() => {
+                      triggerImpactHaptic();
+                      setShowShareListModal(true);
+                    }}
+                  >
+                    <Text style={[styles.wishlistShareBtnText, { color: theme.textPrimary }]}>
+                      Share
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
           </View>
           <View style={styles.listHeaderActions}>
             {canSelectInList && selectableVisibleIds.length > 0 ? (
@@ -2017,6 +2129,22 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   setCompletedOpenListId(completedOpen ? null : listId);
                 }}
               />
+            ) : isWishlist ? (
+              <WishlistItemCard
+                item={row.task}
+                isOwner={isOwner}
+                canEdit={canEdit && !isListArchived}
+                isWishlistSurpriseMode={hideClaimsFromOwner}
+                onEdit={(item) => {
+                  setEditingWishlistItem(item);
+                  setWishlistModalVisible(true);
+                }}
+                onDelete={(item) => {
+                  void handleDeleteWishlistItem(item);
+                }}
+                onClaim={handleClaimWishlistItem}
+                onUnclaim={handleUnclaimWishlistItem}
+              />
             ) : (
               <TaskRow
                 item={row.task}
@@ -2087,8 +2215,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           style={[styles.fab, { backgroundColor: theme.accent, bottom: fabBottom }]}
           onPress={() => {
             triggerImpactHaptic();
-            setEditingTask(null);
-            setModalVisible(true);
+            if (isWishlist) {
+              setEditingWishlistItem(null);
+              setWishlistModalVisible(true);
+            } else {
+              setEditingTask(null);
+              setModalVisible(true);
+            }
           }}
           accessibilityRole="button"
           accessibilityLabel="Add task"
@@ -2263,6 +2396,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         visible={showShareListModal}
         list={listMeta ?? null}
         onClose={() => setShowShareListModal(false)}
+      />
+
+      <WishlistItemModal
+        visible={wishlistModalVisible}
+        editingItem={editingWishlistItem}
+        onClose={() => {
+          setWishlistModalVisible(false);
+          setEditingWishlistItem(null);
+        }}
+        onSave={(draft) => {
+          void handleSaveWishlistItem(draft);
+        }}
       />
 
       <WelcomeTutorialModal
@@ -2787,6 +2932,34 @@ const styles = StyleSheet.create({
   },
   overdueTriageBtnText: {
     fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  wishlistHeaderRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  wishlistHeaderBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  wishlistHeaderBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#10b981",
+  },
+  wishlistShareBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  wishlistShareBtnText: {
+    fontSize: 11,
     fontWeight: "700",
   },
 });

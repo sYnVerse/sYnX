@@ -88,6 +88,7 @@ const mocks = vi.hoisted(() => {
     Text,
     TextInput,
     ScrollView,
+    Switch: "Switch",
     TouchableOpacity,
     KeyboardAvoidingView,
     ActivityIndicator,

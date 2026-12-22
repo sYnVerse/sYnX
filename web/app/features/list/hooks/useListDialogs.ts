@@ -25,7 +25,13 @@ export function useListDialogs(options: UseListDialogsOptions) {
   const [newListCategory, setNewListCategory] = useState("");
   const [customCategoryInput, setCustomCategoryInput] = useState("");
 
-  const [listToEditCategory, setListToEditCategory] = useState<{ id: string; name: string; category?: string | null } | null>(null);
+  const [listToEditCategory, setListToEditCategory] = useState<{
+    id: string;
+    name: string;
+    category?: string | null;
+    is_wishlist?: number | boolean | null;
+    hide_claims_from_owner?: number | boolean | null;
+  } | null>(null);
   const [editCategorySelection, setEditCategorySelection] = useState("");
   const [editCustomCategoryInput, setEditCustomCategoryInput] = useState("");
 

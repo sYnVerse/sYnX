@@ -21,8 +21,19 @@ export interface UseListMutationsOptions {
   onRemoveSharedErrorRollback?: (id: string) => void;
 }
 
-type UpdateListVars = { id: string; name: string; category?: string | null };
-type UpdateListBaseline = { name: string; category: string | null };
+type UpdateListVars = {
+  id: string;
+  name: string;
+  category?: string | null;
+  isWishlist?: boolean;
+  hideClaimsFromOwner?: boolean;
+};
+type UpdateListBaseline = {
+  name: string;
+  category: string | null;
+  isWishlist?: boolean;
+  hideClaimsFromOwner?: boolean;
+};
 type UpdateListContext = { id: string; seq: number; fallbackList?: TodoList };
 
 type ShareModeVars = { id: string; shareMode: ShareMode; notifySharedName?: boolean };
@@ -121,14 +132,14 @@ export function useListMutations(options?: UseListMutationsOptions) {
     UpdateListVars,
     UpdateListContext
   >({
-    mutationFn: async ({ id, name, category }: UpdateListVars) => {
-      const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.update(id), {
-        name,
-        category,
-      });
+    mutationFn: async ({ id, name, category, isWishlist, hideClaimsFromOwner }: UpdateListVars) => {
+      const payload: Record<string, unknown> = { name, category };
+      if (isWishlist !== undefined) payload.isWishlist = isWishlist;
+      if (hideClaimsFromOwner !== undefined) payload.hideClaimsFromOwner = hideClaimsFromOwner;
+      const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.update(id), payload);
       return res.data?.list as TodoList | undefined;
     },
-    onMutate: async ({ id, name, category }) => {
+    onMutate: async ({ id, name, category, isWishlist, hideClaimsFromOwner }) => {
       triggerImpactHaptic(hapticsEnabled);
       const seq = (updateSeqByIdRef.current.get(id) ?? 0) + 1;
       updateSeqByIdRef.current.set(id, seq);
@@ -139,20 +150,28 @@ export function useListMutations(options?: UseListMutationsOptions) {
         updateBaselineByIdRef.current.set(id, {
           name: target.name,
           category: target.category ?? null,
+          isWishlist: target.isWishlist,
+          hideClaimsFromOwner: target.hideClaimsFromOwner,
         });
       }
       updateInFlightByIdRef.current.set(id, prevCount + 1);
 
       const applyPatch = () => {
         const nextCategory = category ?? null;
+        const patch: Partial<TodoList> = {
+          name,
+          category: nextCategory,
+          ...(isWishlist !== undefined ? { isWishlist } : {}),
+          ...(hideClaimsFromOwner !== undefined ? { hideClaimsFromOwner } : {}),
+        };
         queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
-          old ? old.map((l) => patchListEntry(l, id, { name, category: nextCategory })) : old
+          old ? old.map((l) => patchListEntry(l, id, patch)) : old
         );
         queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
-          old ? old.map((l) => patchListEntry(l, id, { name, category: nextCategory })) : old
+          old ? old.map((l) => patchListEntry(l, id, patch)) : old
         );
         queryClient.setQueryData<TodoList>(["list_meta", id], (old) =>
-          old ? { ...old, name, category: nextCategory } : old
+          old ? { ...old, ...patch } : old
         );
       };
 
@@ -167,7 +186,13 @@ export function useListMutations(options?: UseListMutationsOptions) {
         id,
         seq,
         fallbackList: target
-          ? { ...target, name, category: category ?? null }
+          ? {
+              ...target,
+              name,
+              category: category ?? null,
+              ...(isWishlist !== undefined ? { isWishlist } : {}),
+              ...(hideClaimsFromOwner !== undefined ? { hideClaimsFromOwner } : {}),
+            }
           : undefined,
       };
     },
@@ -214,30 +239,26 @@ export function useListMutations(options?: UseListMutationsOptions) {
       if (context?.seq !== updateSeqByIdRef.current.get(variables.id)) return;
       const baseline = updateBaselineByIdRef.current.get(variables.id);
       if (baseline) {
+        const revertPatch: Partial<TodoList> = {
+          name: baseline.name,
+          category: baseline.category,
+          ...(baseline.isWishlist !== undefined ? { isWishlist: baseline.isWishlist } : {}),
+          ...(baseline.hideClaimsFromOwner !== undefined
+            ? { hideClaimsFromOwner: baseline.hideClaimsFromOwner }
+            : {}),
+        };
         queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
           old
-            ? old.map((l) =>
-                patchListEntry(l, variables.id, {
-                  name: baseline.name,
-                  category: baseline.category,
-                })
-              )
+            ? old.map((l) => patchListEntry(l, variables.id, revertPatch))
             : old
         );
         queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
           old
-            ? old.map((l) =>
-                patchListEntry(l, variables.id, {
-                  name: baseline.name,
-                  category: baseline.category,
-                })
-              )
+            ? old.map((l) => patchListEntry(l, variables.id, revertPatch))
             : old
         );
         queryClient.setQueryData<TodoList>(["list_meta", variables.id], (old) =>
-          old
-            ? { ...old, name: baseline.name, category: baseline.category }
-            : old
+          old ? { ...old, ...revertPatch } : old
         );
       }
       queryClient.invalidateQueries({ queryKey: ["lists"] });

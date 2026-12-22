@@ -116,6 +116,8 @@ import { StickyActiveTimerBar } from "./components/StickyActiveTimerBar";
 import { TimeInsightsPanel } from "./components/TimeInsightsPanel";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { ListDialogs } from "./components/ListDialogs";
+import { WishlistItemCard } from "./components/WishlistItemCard";
+import { WishlistItemModal, type WishlistItemDraft } from "./components/WishlistItemModal";
 import { GuestImportModal } from "./components/GuestImportModal";
 import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
 import { BulkActionBar } from "./components/BulkActionBar";
@@ -204,7 +206,12 @@ function TodoPageContent({
 
   const navigate = useNavigate();
   const revalidator = useRevalidator();
-  const createFetcher = useFetcher<{ error?: string }>();
+  const createFetcher = useFetcher<{
+    success?: boolean;
+    pendingApproval?: boolean;
+    message?: string;
+    error?: string;
+  }>();
   const clearFetcher = useFetcher<{
     success?: boolean;
     pendingApproval?: boolean;
@@ -667,6 +674,24 @@ function TodoPageContent({
       ? activeListMeta.share_mode
       : "private";
   const isOwner = activeListMeta ? activeListMeta.owner_id === userId : false;
+  const activeIsWishlist = Boolean(activeListMeta?.is_wishlist);
+  const activeHideClaimsFromOwner =
+    activeListMeta?.hide_claims_from_owner === undefined ||
+    activeListMeta?.hide_claims_from_owner === null
+      ? true
+      : Boolean(activeListMeta.hide_claims_from_owner);
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
+  const [editingWishlistTodo, setEditingWishlistTodo] = useState<Todo | null>(null);
+  const pendingWishlistToastRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (createFetcher.state !== "idle" || !pendingWishlistToastRef.current) return;
+    const msg = pendingWishlistToastRef.current;
+    pendingWishlistToastRef.current = null;
+    if (!createFetcher.data?.error && !createFetcher.data?.pendingApproval) {
+      showToast(msg);
+    }
+  }, [createFetcher.state, createFetcher.data, showToast]);
   // Name others see on this user's shared lists (saved value, not unsaved edits).
   const ownDisplayName = settings?.displayNameSet ? settings?.displayName : null;
   const canEdit =
@@ -675,6 +700,113 @@ function TodoPageContent({
     (!isLoggedIn && !isSharedServerList) ||
     !activeListMeta;
 
+
+  const handleSaveWishlistItem = useCallback(
+    (draft: WishlistItemDraft) => {
+      if (!isLoggedIn && !isSharedServerList) {
+        if (draft.id) {
+          showToast("Sign in to edit wishlist gift details across devices.");
+        } else {
+          handleGuestAction("create", {
+            text: draft.text,
+            itemUrl: draft.itemUrl || null,
+            itemPrice: draft.itemPrice || null,
+            itemImageUrl: draft.itemImageUrl || null,
+            itemNotes: draft.itemNotes || null,
+          });
+        }
+        return;
+      }
+      const payload: Record<string, string> = draft.id
+        ? {
+            intent: "updateTodo",
+            id: draft.id,
+            text: draft.text,
+            itemUrl: draft.itemUrl,
+            itemPrice: draft.itemPrice,
+            itemImageUrl: draft.itemImageUrl,
+            itemNotes: draft.itemNotes,
+          }
+        : {
+            intent: "create",
+            text: draft.text,
+            priority: "none",
+            recurrence: "none",
+            itemUrl: draft.itemUrl,
+            itemPrice: draft.itemPrice,
+            itemImageUrl: draft.itemImageUrl,
+            itemNotes: draft.itemNotes,
+          };
+      pendingWishlistToastRef.current = draft.id ? "✓ Gift updated" : "✓ Gift added";
+      createFetcher.submit(payload, { method: "post" });
+    },
+    [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast]
+  );
+
+  const handleClaimWishlistItem = useCallback(
+    async (todoId: string, name: string | null): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ name }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          if (res.status === 409) {
+            revalidator.revalidate();
+          }
+          return { ok: false, error: data.error || "Could not claim gift" };
+        }
+        showToast("✓ Gift claimed!");
+        revalidator.revalidate();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error — please try again." };
+      }
+    },
+    [revalidator, showToast]
+  );
+
+  const handleUnclaimWishlistItem = useCallback(
+    async (todoId: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          return { ok: false, error: data.error || "Could not unclaim gift" };
+        }
+        showToast("Gift unclaimed");
+        revalidator.revalidate();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error — please try again." };
+      }
+    },
+    [revalidator, showToast]
+  );
+
+  const handleDeleteWishlistItem = useCallback(
+    (todo: Todo) => {
+      if (!isLoggedIn && !isSharedServerList) {
+        handleGuestAction("delete", { id: todo.id });
+        return;
+      }
+      if (todo.pendingDelete) {
+        showToast("A delete request is already waiting for the owner.");
+        return;
+      }
+      const needsApproval =
+        isLoggedIn && !isOwner && isSharedServerList && todo.canDeleteDirectly === false;
+      pendingWishlistToastRef.current = needsApproval ? null : "Gift removed";
+      createFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
+    },
+    [createFetcher, handleGuestAction, isLoggedIn, isOwner, isSharedServerList, showToast]
+  );
 
   const activeListPendingDeletes = useMemo(
     () =>
@@ -1502,7 +1634,7 @@ function TodoPageContent({
   }, [isLoggedIn, activeSmartView, smartViewRefreshSeq]);
 
   // Surface server-side rejections (too long, list full, rate limited) and pending-approval notices.
-  useFetcherToast(createFetcher, showToast);
+  useFetcherToast(createFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(clearFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(listFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(completionActionFetcher, showToast);
@@ -2501,6 +2633,8 @@ function TodoPageContent({
                               id: activeListMeta.id,
                               name: activeListMeta.name,
                               category: cat,
+                              is_wishlist: activeListMeta.is_wishlist,
+                              hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
                             });
                             const isPreset = isPresetCategory(cat);
                             setEditCategorySelection(isPreset ? cat : "Custom");
@@ -2524,6 +2658,8 @@ function TodoPageContent({
                         setListToEditCategory({
                           id: activeListMeta.id,
                           name: activeListMeta.name,
+                          is_wishlist: activeListMeta.is_wishlist,
+                          hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
                         });
                         setEditCategorySelection("");
                         setEditCustomCategoryInput("");
@@ -2532,6 +2668,25 @@ function TodoPageContent({
                     >
                       + Add Tag
                     </button>
+                  )}
+                  {activeIsWishlist && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <span
+                        data-testid="wishlist-header-badge"
+                        className="text-[11px] px-2.5 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold"
+                      >
+                        🎁 Wishlist{isOwner && activeHideClaimsFromOwner ? " · Surprise Mode ON" : ""}
+                      </span>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => setShowSharePopover(true)}
+                          className="text-[11px] px-2.5 py-0.5 rounded-full border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 font-semibold transition-colors cursor-pointer"
+                        >
+                          Share
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -2672,6 +2827,22 @@ function TodoPageContent({
           ) : (
             <>
           {/* Create Task Form / View Only Banner */}
+          {activeIsWishlist && canEdit && !isActiveListArchived && (
+            <div className="mb-3 flex items-center justify-end">
+              <button
+                type="button"
+                data-testid="wishlist-add-gift-btn"
+                onClick={() => {
+                  setEditingWishlistTodo(null);
+                  setWishlistModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-themeAccentFrom hover:bg-themeAccentTo text-white shadow-md transition-colors cursor-pointer"
+              >
+                <span>🎁</span>
+                <span>Add Gift</span>
+              </button>
+            </div>
+          )}
           <CreateTaskForm
             canEdit={canEdit}
             isLoggedIn={isLoggedIn}
@@ -2740,6 +2911,8 @@ function TodoPageContent({
             onExitSelectionMode={exitSelectionMode}
             onSelectAll={selectAll}
             onDeselectAll={deselectAll}
+            isWishlist={activeIsWishlist}
+            hideClaimsFromOwner={activeHideClaimsFromOwner}
           />
 
           {/* Inline Overdue Triage Banner */}
@@ -2814,6 +2987,24 @@ function TodoPageContent({
             ) : (
               <ul className="space-y-2 flex-1 overflow-y-auto pr-1 scrollbar-thin">
                 {activeParents.map((todo) => {
+                  if (activeIsWishlist) {
+                    return (
+                      <WishlistItemCard
+                        key={todo.id}
+                        todo={todo}
+                        isOwner={isOwner}
+                        canEdit={canEdit && !isActiveListArchived}
+                        isWishlistSurpriseMode={activeHideClaimsFromOwner}
+                        onEdit={(t) => {
+                          setEditingWishlistTodo(t as Todo);
+                          setWishlistModalOpen(true);
+                        }}
+                        onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                        onClaim={handleClaimWishlistItem}
+                        onUnclaim={handleUnclaimWishlistItem}
+                      />
+                    );
+                  }
                   const upInfo = canMoveTaskInDirection(activeParents, todo.id, "up", sortBy);
                   const downInfo = canMoveTaskInDirection(activeParents, todo.id, "down", sortBy);
                   return (
@@ -3221,6 +3412,17 @@ function TodoPageContent({
           editCustomCategoryInput={editCustomCategoryInput}
           setEditCustomCategoryInput={setEditCustomCategoryInput}
           editCategoryInputRef={editCategoryInputRef}
+        />
+
+        <WishlistItemModal
+          open={wishlistModalOpen}
+          editingTodo={editingWishlistTodo}
+          isLoggedIn={isLoggedIn}
+          onClose={() => {
+            setWishlistModalOpen(false);
+            setEditingWishlistTodo(null);
+          }}
+          onSave={handleSaveWishlistItem}
         />
 
         <SubtaskCompletionModal

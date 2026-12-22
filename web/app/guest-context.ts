@@ -22,6 +22,12 @@ export interface GuestActionPayload {
   startedAt?: number | null;
   completed?: boolean;
   subtaskAction?: "complete" | "promote";
+  isWishlist?: boolean;
+  hideClaimsFromOwner?: boolean;
+  itemUrl?: string | null;
+  itemPrice?: string | null;
+  itemImageUrl?: string | null;
+  itemNotes?: string | null;
 }
 
 /**

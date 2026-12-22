@@ -52,3 +52,8 @@ export function phoneSettingsError(phoneNumber: string, phoneCarrier: string): s
 }
 
 export const TASK_LIMIT_ERROR = `This list is full (${MAX_TASKS_PER_LIST} tasks). Clear some tasks to add more.`;
+
+export const MAX_WISHLIST_URL_LENGTH = 2048;
+export const MAX_WISHLIST_PRICE_LENGTH = 40;
+export const MAX_WISHLIST_NOTES_LENGTH = 1000;
+export const MAX_WISHLIST_CLAIMER_NAME_LENGTH = 60;

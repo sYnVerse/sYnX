@@ -73,6 +73,13 @@ export async function handleCreateList(ctx: ListActionContext) {
   const listName = formData.get("listName");
   const rawCategory = formData.get("category");
   const category = normalizeOptionalCategory(rawCategory);
+  const rawIsWishlist = formData.get("isWishlist");
+  const isWishlist = rawIsWishlist === "true" || rawIsWishlist === "1";
+  const rawHideClaims = formData.get("hideClaimsFromOwner");
+  const hideClaimsFromOwner =
+    rawHideClaims === null || rawHideClaims === ""
+      ? true
+      : rawHideClaims === "true" || rawHideClaims === "1";
   if (typeof listName !== "string" || !listName.trim()) {
     return Response.json({ error: "Invalid list name" }, { status: 400 });
   }
@@ -81,8 +88,19 @@ export async function handleCreateList(ctx: ListActionContext) {
   const newListId = crypto.randomUUID();
   try {
     await db
-      .prepare("INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(newListId, listName.trim(), userId, Date.now(), null, category)
+      .prepare(
+        "INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .bind(
+        newListId,
+        listName.trim(),
+        userId,
+        Date.now(),
+        null,
+        category,
+        isWishlist ? 1 : 0,
+        hideClaimsFromOwner ? 1 : 0
+      )
       .run();
     broadcastUserEvent({ waitUntil }, env, userId, {
       type: "lists_changed",
@@ -149,17 +167,40 @@ export async function handleUpdateListCategory(ctx: ListActionContext) {
   const catError = categoryError(category);
   if (catError) return Response.json({ error: catError }, { status: 400 });
   const ownRow = await db
-    .prepare("SELECT category, share_mode FROM lists WHERE id = ? AND owner_id = ?")
+    .prepare("SELECT category, share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ? AND owner_id = ?")
     .bind(listId, userId)
-    .first<{ category: string | null; share_mode: string | null }>();
+    .first<{
+      category: string | null;
+      share_mode: string | null;
+      is_wishlist?: number | boolean | null;
+      hide_claims_from_owner?: number | boolean | null;
+    }>();
   if (!ownRow) {
     return Response.json({ error: "Unauthorized access to list" }, { status: 403 });
   }
+  const hasIsWishlist = formData.has("isWishlist");
+  const hasHideClaims = formData.has("hideClaimsFromOwner");
+  const currentIsWishlist = Boolean(ownRow.is_wishlist);
+  const currentHideClaims =
+    ownRow.hide_claims_from_owner === undefined || ownRow.hide_claims_from_owner === null
+      ? true
+      : Boolean(ownRow.hide_claims_from_owner);
+  const nextIsWishlist = hasIsWishlist
+    ? formData.get("isWishlist") === "true" || formData.get("isWishlist") === "1"
+    : currentIsWishlist;
+  const nextHideClaims = hasHideClaims
+    ? formData.get("hideClaimsFromOwner") === "true" || formData.get("hideClaimsFromOwner") === "1"
+    : currentHideClaims;
+  const categoryChanged = category !== (ownRow.category ?? null);
+  const wishlistChanged =
+    nextIsWishlist !== currentIsWishlist || nextHideClaims !== currentHideClaims;
   try {
-    if (category !== (ownRow.category ?? null)) {
+    if (categoryChanged || wishlistChanged) {
       await db
-        .prepare("UPDATE lists SET category = ?, revision = revision + 1 WHERE id = ?")
-        .bind(category, listId)
+        .prepare(
+          "UPDATE lists SET category = ?, is_wishlist = ?, hide_claims_from_owner = ?, revision = revision + 1 WHERE id = ?"
+        )
+        .bind(category, nextIsWishlist ? 1 : 0, nextHideClaims ? 1 : 0, listId)
         .run();
       broadcastListUpdate({ waitUntil }, env, {
         listId,
@@ -167,23 +208,101 @@ export async function handleUpdateListCategory(ctx: ListActionContext) {
         shareMode: ownRow.share_mode,
         actorClientId,
         actorDeviceId,
-        reason: "list_category_changed",
+        reason: wishlistChanged ? "list_wishlist_changed" : "list_category_changed",
       });
     }
-    const oldCatDisplay = ownRow.category || "None";
-    const newCatDisplay = category || "None";
+    if (categoryChanged) {
+      const oldCatDisplay = ownRow.category || "None";
+      const newCatDisplay = category || "None";
+      scheduleActivityLog({
+        listId,
+        action: "list_settings_changed",
+        actorId: userId,
+        isOwner: true,
+        shareMode: ownRow.share_mode,
+        summary: `Category: ${oldCatDisplay} → ${newCatDisplay}`,
+      });
+    }
+    if (wishlistChanged) {
+      const parts: string[] = [];
+      if (nextIsWishlist !== currentIsWishlist) {
+        parts.push(`Wishlist Mode: ${nextIsWishlist ? "ON" : "OFF"}`);
+      }
+      if (nextHideClaims !== currentHideClaims) {
+        parts.push(`Surprise Mode: ${nextHideClaims ? "ON" : "OFF"}`);
+      }
+      scheduleActivityLog({
+        listId,
+        action: "list_settings_changed",
+        actorId: userId,
+        isOwner: true,
+        shareMode: ownRow.share_mode,
+        summary: parts.join(", "),
+      });
+    }
+  } catch (e) {
+    console.error("Failed to update list category:", e);
+  }
+  return { success: true };
+}
+
+export async function handleUpdateWishlistSettings(ctx: ListActionContext) {
+  const { formData, db, userId, env, waitUntil, actorClientId, actorDeviceId, scheduleActivityLog } = ctx;
+  const listId = formData.get("listId") as string;
+  const ownRow = await db
+    .prepare("SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ? AND owner_id = ?")
+    .bind(listId, userId)
+    .first<{
+      share_mode: string | null;
+      is_wishlist?: number | boolean | null;
+      hide_claims_from_owner?: number | boolean | null;
+    }>();
+  if (!ownRow) {
+    return Response.json({ error: "Unauthorized access to list" }, { status: 403 });
+  }
+  const currentIsWishlist = Boolean(ownRow.is_wishlist);
+  const currentHideClaims =
+    ownRow.hide_claims_from_owner === undefined || ownRow.hide_claims_from_owner === null
+      ? true
+      : Boolean(ownRow.hide_claims_from_owner);
+  const nextIsWishlist = formData.has("isWishlist")
+    ? formData.get("isWishlist") === "true" || formData.get("isWishlist") === "1"
+    : currentIsWishlist;
+  const nextHideClaims = formData.has("hideClaimsFromOwner")
+    ? formData.get("hideClaimsFromOwner") === "true" || formData.get("hideClaimsFromOwner") === "1"
+    : currentHideClaims;
+  if (nextIsWishlist !== currentIsWishlist || nextHideClaims !== currentHideClaims) {
+    await db
+      .prepare(
+        "UPDATE lists SET is_wishlist = ?, hide_claims_from_owner = ?, revision = revision + 1 WHERE id = ?"
+      )
+      .bind(nextIsWishlist ? 1 : 0, nextHideClaims ? 1 : 0, listId)
+      .run();
+    const parts: string[] = [];
+    if (nextIsWishlist !== currentIsWishlist) {
+      parts.push(`Wishlist Mode: ${nextIsWishlist ? "ON" : "OFF"}`);
+    }
+    if (nextHideClaims !== currentHideClaims) {
+      parts.push(`Surprise Mode: ${nextHideClaims ? "ON" : "OFF"}`);
+    }
     scheduleActivityLog({
       listId,
       action: "list_settings_changed",
       actorId: userId,
       isOwner: true,
       shareMode: ownRow.share_mode,
-      summary: `Category: ${oldCatDisplay} → ${newCatDisplay}`,
+      summary: parts.join(", "),
     });
-  } catch (e) {
-    console.error("Failed to update list category:", e);
+    broadcastListUpdate({ waitUntil }, env, {
+      listId,
+      ownerId: userId,
+      shareMode: ownRow.share_mode,
+      actorClientId,
+      actorDeviceId,
+      reason: "list_wishlist_changed",
+    });
   }
-  return { success: true };
+  return { success: true, isWishlist: nextIsWishlist, hideClaimsFromOwner: nextHideClaims };
 }
 
 export async function handleDeleteList(ctx: ListActionContext) {
