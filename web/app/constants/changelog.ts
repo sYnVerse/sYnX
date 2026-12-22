@@ -20,6 +20,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Streamlined the mobile web list view with a compact header, expandable quick-add controls, and a single-row toolbar so tasks appear immediately above the fold.",
       },
+      {
+        type: "IMPR",
+        text: "Faster web page loads with lazy-loaded modals and self-hosted fonts, improved accessibility, and rich link previews when sharing public lists or wishlists.",
+      },
     ],
   },
   {
