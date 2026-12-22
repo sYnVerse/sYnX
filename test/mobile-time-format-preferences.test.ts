@@ -45,15 +45,32 @@ const mocks = vi.hoisted(() => {
   const Switch = makePrimitive("Switch");
   const TouchableOpacity = makePrimitive("TouchableOpacity");
 
+  const appStateListeners = new Set<(state: string) => void>();
+  const appState = {
+    addEventListener: vi.fn((_event: string, listener: (state: string) => void) => {
+      appStateListeners.add(listener);
+      return {
+        remove: () => {
+          appStateListeners.delete(listener);
+        },
+      };
+    }),
+  };
+
   const reactNative = {
     View,
     Text,
     Switch,
     TouchableOpacity,
+    AppState: appState,
     StyleSheet: {
       create: <T>(styles: T) => styles,
     },
   };
+
+  const getCalendars = vi.fn<() => Array<{ uses24hourClock: boolean | null }>>(() => [
+    { uses24hourClock: false },
+  ]);
 
   const theme = {
     bg: "#0F172A",
@@ -90,12 +107,16 @@ const mocks = vi.hoisted(() => {
   const prefState = {
     timeFormat: "auto" as TimeFormatPreference,
     use24Hour: false,
+    systemUses24Hour: null as boolean | null,
   };
 
   return {
     react,
     jsxRuntime,
     reactNative,
+    appState,
+    appStateListeners,
+    getCalendars,
     theme,
     View,
     Text,
@@ -146,8 +167,13 @@ vi.mock("../mobile/src/hooks/useTimeFormatPreference", () => ({
   useTimeFormatPreference: () => ({
     timeFormat: mocks.prefState.timeFormat,
     use24Hour: mocks.prefState.use24Hour,
+    systemUses24Hour: mocks.prefState.systemUses24Hour,
     setTimeFormat: mocks.setTimeFormat,
   }),
+}));
+
+vi.mock("expo-localization", () => ({
+  getCalendars: mocks.getCalendars,
 }));
 
 vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
@@ -155,10 +181,14 @@ vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks
 
 import {
   STORAGE_KEY_TIME_FORMAT,
+  getSystemUses24HourClock,
   getTimeFormatPreference,
   loadTimeFormatPreference,
+  readSystemUses24HourClock,
+  refreshSystemUses24HourClock,
   resetTimeFormatPreferenceForTest,
   setTimeFormatPreference,
+  startSystemTimeFormatListener,
   subscribeTimeFormatPreference,
 } from "../mobile/src/services/timeFormatPreferences";
 import { AppearanceSettingsSection } from "../mobile/src/components/settings/AppearanceSettingsSection";
@@ -167,9 +197,13 @@ import { computeQuickAddFormState } from "../mobile/src/utils/quickAddForm";
 describe("mobile timeFormatPreferences service & wiring", () => {
   beforeEach(() => {
     mocks.storage.clear();
+    mocks.appStateListeners.clear();
     resetTimeFormatPreferenceForTest();
     mocks.prefState.timeFormat = "auto";
     mocks.prefState.use24Hour = false;
+    mocks.prefState.systemUses24Hour = null;
+    mocks.getCalendars.mockReset();
+    mocks.getCalendars.mockReturnValue([{ uses24hourClock: false }]);
     vi.clearAllMocks();
   });
 
@@ -248,6 +282,57 @@ describe("mobile timeFormatPreferences service & wiring", () => {
     (opt12!.props.onPress as () => void)();
     expect(triggerImpact).toHaveBeenCalledTimes(1);
     expect(mocks.setTimeFormat).toHaveBeenCalledWith("12h");
+
+    mocks.prefState.timeFormat = "auto";
+    mocks.prefState.systemUses24Hour = true;
+    const autoTree = AppearanceSettingsSection({ triggerImpact });
+    const optAuto = findFirst(
+      autoTree,
+      (el) => el.type === mocks.TouchableOpacity && el.props.testID === "settings-time-format-auto"
+    );
+    expect(optAuto?.props.accessibilityLabel).toBe("Time format Auto, 24h");
+    const optAutoText = findFirst(optAuto, (el) => el.type === mocks.Text);
+    expect(optAutoText?.props.children).toBe("Auto (24h)");
+  });
+
+  it("reads OS 24-hour clock via expo-localization and refreshes on AppState active", () => {
+    mocks.getCalendars.mockReturnValueOnce([{ uses24hourClock: true }]);
+    expect(readSystemUses24HourClock()).toBe(true);
+
+    mocks.getCalendars.mockReturnValueOnce([{ uses24hourClock: null }]);
+    expect(readSystemUses24HourClock()).toBeNull();
+
+    mocks.getCalendars.mockImplementationOnce(() => {
+      throw new Error("native module unavailable");
+    });
+    expect(readSystemUses24HourClock()).toBeNull();
+
+    const listener = vi.fn();
+    const unsub = subscribeTimeFormatPreference(listener);
+
+    mocks.getCalendars.mockReturnValue([{ uses24hourClock: false }]);
+    const stop = startSystemTimeFormatListener();
+    expect(getSystemUses24HourClock()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(0);
+
+    // Non-active transitions do not re-read.
+    mocks.getCalendars.mockReturnValue([{ uses24hourClock: true }]);
+    mocks.appStateListeners.forEach((cb) => cb("background"));
+    expect(getSystemUses24HourClock()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(0);
+
+    // Returning to active refreshes and notifies subscribers when changed.
+    mocks.appStateListeners.forEach((cb) => cb("active"));
+    expect(getSystemUses24HourClock()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Same value does not emit redundant notifications.
+    expect(refreshSystemUses24HourClock()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    stop();
+    expect(mocks.appStateListeners.size).toBe(0);
+    unsub();
   });
 
   it("threads use24Hour through quickAddForm date chips", () => {
@@ -289,6 +374,7 @@ describe("mobile timeFormatPreferences service & wiring", () => {
 
   it("wires time format preference and quick time chips across mobile screens", () => {
     expect(appSource).toContain("loadTimeFormatPreference");
+    expect(appSource).toContain("startSystemTimeFormatListener");
 
     expect(taskModalSource).toContain("useTimeFormatPreference");
     expect(taskModalSource).toContain("is24Hour={use24Hour}");

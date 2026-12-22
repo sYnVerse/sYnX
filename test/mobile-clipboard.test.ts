@@ -105,6 +105,9 @@ vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
 vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("react-native", () => mocks.reactNative);
 
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: mocks.setStringAsync,
 }));

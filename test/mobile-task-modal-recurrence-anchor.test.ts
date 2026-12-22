@@ -110,6 +110,9 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: null }),
 }));
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn().mockResolvedValue(undefined),
   notificationAsync: vi.fn().mockResolvedValue(undefined),

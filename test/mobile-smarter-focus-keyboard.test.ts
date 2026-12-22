@@ -144,6 +144,9 @@ vi.mock("lucide-react-native", () => ({
   Trash2: mocks.IconStub,
   X: mocks.IconStub,
 }));
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn().mockResolvedValue(true),
 }));

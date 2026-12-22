@@ -139,13 +139,18 @@ export function prefers24HourClock(locale?: string): boolean {
   }
 }
 
-/** Resolves whether to display a 24-hour clock given the user's preference and locale. */
+/**
+ * Resolves whether to display a 24-hour clock given the user's preference, locale,
+ * and optional OS-reported 24-hour clock flag (e.g. from `expo-localization`).
+ */
 export function resolveUse24HourClock(
   preference: TimeFormatPreference,
-  locale?: string
+  locale?: string,
+  systemUses24Hour?: boolean | null
 ): boolean {
   if (preference === "24h") return true;
   if (preference === "12h") return false;
+  if (typeof systemUses24Hour === "boolean") return systemUses24Hour;
   return prefers24HourClock(locale);
 }
 

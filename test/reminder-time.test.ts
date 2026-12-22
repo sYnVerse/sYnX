@@ -119,7 +119,12 @@ describe("date & time picker helpers", () => {
 
   it("resolves use24Hour clock preference for explicit and auto modes", () => {
     expect(resolveUse24HourClock("24h", "en-US")).toBe(true);
+    expect(resolveUse24HourClock("24h", "en-US", false)).toBe(true);
     expect(resolveUse24HourClock("12h", "de-DE")).toBe(false);
+    expect(resolveUse24HourClock("12h", "de-DE", true)).toBe(false);
+    expect(resolveUse24HourClock("auto", "en-US", true)).toBe(true);
+    expect(resolveUse24HourClock("auto", "de-DE", false)).toBe(false);
+    expect(resolveUse24HourClock("auto", "en-US", null)).toBe(prefers24HourClock("en-US"));
     expect(resolveUse24HourClock("auto", "en-US")).toBe(prefers24HourClock("en-US"));
     expect(resolveUse24HourClock("auto", "de-DE")).toBe(prefers24HourClock("de-DE"));
   });
