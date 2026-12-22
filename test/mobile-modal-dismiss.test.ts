@@ -217,6 +217,9 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("react", () => mocks.react);
 vi.mock("../node_modules/react", () => mocks.react);
 vi.mock("../node_modules/react/index.js", () => mocks.react);
