@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { WEB_VERSION } from "../web/app/constants/changelog";
 import { gotoGuestList, waitForHydration } from "./helpers";
 
 test.describe("Lighthouse & SEO Phase 1", () => {
@@ -23,8 +24,12 @@ test.describe("Lighthouse & SEO Phase 1", () => {
       await waitForHydration(page);
       expect(errors, `${vp.name} console/page errors`).toEqual([]);
 
-      // First-time visitor should NOT see auto-opened What's New modal
+      // First-time visitor should NOT see auto-opened What's New modal,
+      // and last_seen_changelog_version should be seeded to WEB_VERSION.
       await expect(page.getByRole("button", { name: "Got it!" })).toHaveCount(0);
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem("last_seen_changelog_version")))
+        .toBe(WEB_VERSION);
 
       // Empty state heading should be h2 (no skipped h1 -> h3)
       await expect(page.locator("h2", { hasText: "No tasks in this list" })).toBeVisible();

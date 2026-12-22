@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
+import { Await, Link, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
 import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
@@ -397,6 +397,14 @@ function TodoPageContent({
       lastSeenVersion: lastSeenChangelog,
       currentVersion: WEB_VERSION,
     });
+
+  // Seed last_seen_changelog_version on first visit so future version bumps
+  // automatically show What's New without flashing the modal on initial load.
+  useEffect(() => {
+    if (hydrated && !isIndexRedirecting && !lastSeenChangelog) {
+      setLastSeenChangelog(WEB_VERSION);
+    }
+  }, [hydrated, isIndexRedirecting, lastSeenChangelog, setLastSeenChangelog]);
 
   const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
     GUEST_IMPORT_DISMISSED_KEY
@@ -3195,12 +3203,12 @@ function TodoPageContent({
               </a>
             </p>
             <div className="flex gap-2 text-[10px] text-slate-600">
-              <a
-                href="/features"
+              <Link
+                to="/features"
                 className="hover:text-themeAccentText transition-colors duration-200"
               >
                 Features
-              </a>
+              </Link>
               <span>•</span>
               <a
                 href="https://christran.io/privacy"
