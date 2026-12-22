@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  QUICK_REMINDER_HOURS,
   combineDateAndTime,
   defaultPickerValue,
   formatReminderPillLabel,
   formatReminderPreview,
   initialReminderSelection,
   nextFullHour,
+  nextOccurrenceForHour,
   prefers24HourClock,
   resolveReminderAt,
   resolveUse24HourClock,
@@ -120,5 +122,23 @@ describe("date & time picker helpers", () => {
     expect(resolveUse24HourClock("12h", "de-DE")).toBe(false);
     expect(resolveUse24HourClock("auto", "en-US")).toBe(prefers24HourClock("en-US"));
     expect(resolveUse24HourClock("auto", "de-DE")).toBe(prefers24HourClock("de-DE"));
+  });
+
+  it("computes nextOccurrenceForHour with today/tomorrow rollover and zeroed sub-hours", () => {
+    expect(QUICK_REMINDER_HOURS).toEqual([9, 12, 17, 20]);
+
+    // now is Mon, Oct 26, 2026 14:10 local time
+    expect(nextOccurrenceForHour(9, now)).toBe(new Date(2026, 9, 27, 9, 0, 0, 0).getTime());
+    expect(nextOccurrenceForHour(12, now)).toBe(new Date(2026, 9, 27, 12, 0, 0, 0).getTime());
+    expect(nextOccurrenceForHour(17, now)).toBe(new Date(2026, 9, 26, 17, 0, 0, 0).getTime());
+    expect(nextOccurrenceForHour(20, now)).toBe(new Date(2026, 9, 26, 20, 0, 0, 0).getTime());
+
+    // Exact boundary rolls over to tomorrow (strictly greater than now).
+    const exact17 = new Date(2026, 9, 26, 17, 0, 0, 0).getTime();
+    expect(nextOccurrenceForHour(17, exact17)).toBe(new Date(2026, 9, 27, 17, 0, 0, 0).getTime());
+
+    // Midnight rollover across month end uses local calendar day arithmetic.
+    const lateMonth = new Date(2026, 9, 31, 22, 30, 15, 500).getTime();
+    expect(nextOccurrenceForHour(9, lateMonth)).toBe(new Date(2026, 10, 1, 9, 0, 0, 0).getTime());
   });
 });
