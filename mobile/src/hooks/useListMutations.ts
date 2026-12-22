@@ -46,6 +46,8 @@ type DeleteListResult = { id: string; pendingApproval: boolean; message?: string
 type DeleteListContext = TargetedListRemovalSnapshot & { id: string; deletesDirectly: boolean };
 
 type RemoveSharedContext = TargetedListRemovalSnapshot & { id: string };
+type SetSharedNotificationsMutedVars = { id: string; notificationsMuted: boolean };
+type SetSharedNotificationsMutedContext = { id: string; previousMuted: boolean };
 
 function patchListEntry(
   list: TodoList,
@@ -647,6 +649,65 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
   });
 
+  const setSharedNotificationsMutedMutation = useMutation<
+    { id: string; notificationsMuted: boolean },
+    unknown,
+    SetSharedNotificationsMutedVars,
+    SetSharedNotificationsMutedContext
+  >({
+    mutationFn: async ({ id, notificationsMuted }) => {
+      await callMobileApi(API_ENDPOINTS.lists.updateSharedPreferences(id), {
+        body: { notificationsMuted },
+      });
+      return { id, notificationsMuted };
+    },
+    onMutate: async ({ id, notificationsMuted }) => {
+      triggerImpactHaptic(hapticsEnabled);
+      const all = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+      const archived = queryClient.getQueryData<TodoList[]>(["lists", "archived"]);
+      const existing =
+        all?.find((l) => l.id === id) ?? archived?.find((l) => l.id === id);
+      const previousMuted = Boolean(existing?.notificationsMuted);
+      const applyPatch = (muted: boolean) => {
+        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+          old ? old.map((l) => patchListEntry(l, id, { notificationsMuted: muted })) : old
+        );
+        queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+          old ? old.map((l) => patchListEntry(l, id, { notificationsMuted: muted })) : old
+        );
+      };
+      applyPatch(notificationsMuted);
+      await queryClient.cancelQueries({ queryKey: ["lists"] });
+      applyPatch(notificationsMuted);
+      return { id, previousMuted };
+    },
+    onSuccess: ({ notificationsMuted }) => {
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
+      showSuccess(
+        notificationsMuted
+          ? "Notifications muted for this list"
+          : "Notifications unmuted for this list"
+      );
+    },
+    onError: (e, { id }, context) => {
+      if (context) {
+        queryClient.setQueryData<TodoList[]>(["lists", "all"], (old) =>
+          old
+            ? old.map((l) => patchListEntry(l, id, { notificationsMuted: context.previousMuted }))
+            : old
+        );
+        queryClient.setQueryData<TodoList[]>(["lists", "archived"], (old) =>
+          old
+            ? old.map((l) => patchListEntry(l, id, { notificationsMuted: context.previousMuted }))
+            : old
+        );
+      }
+      queryClient.invalidateQueries({ queryKey: ["lists"] });
+      triggerErrorHaptic(hapticsEnabled);
+      showError(getErrorMessage(e, "Couldn't update notification preference"));
+    },
+  });
+
   return {
     updateListMutation,
     shareModeMutation,
@@ -654,5 +715,6 @@ export function useListMutations(options?: UseListMutationsOptions) {
     unarchiveListMutation,
     deleteListMutation,
     removeSharedMutation,
+    setSharedNotificationsMutedMutation,
   };
 }
