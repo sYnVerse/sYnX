@@ -29,7 +29,7 @@ export async function waitForHydration(page: Page): Promise<void> {
 
 export async function gotoGuestList(page: Page): Promise<void> {
   await page.goto("/");
-  await page.waitForURL((url) => /^\/[a-zA-Z0-9_-]+$/.test(url.pathname), { timeout: 15000 });
+  await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
   await waitForHydration(page);
 }
 

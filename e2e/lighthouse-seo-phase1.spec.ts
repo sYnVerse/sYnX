@@ -24,6 +24,10 @@ test.describe("Lighthouse & SEO Phase 1", () => {
       await waitForHydration(page);
       expect(errors, `${vp.name} console/page errors`).toEqual([]);
 
+      // Anonymous guest stays on / and remains crawlable (no noindex meta)
+      expect(new URL(page.url()).pathname).toBe("/");
+      await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);
+
       // First-time visitor should NOT see auto-opened What's New modal,
       // and last_seen_changelog_version should be seeded to WEB_VERSION.
       await expect(page.getByRole("button", { name: "Got it!" })).toHaveCount(0);
@@ -84,6 +88,16 @@ test.describe("Lighthouse & SEO Phase 1", () => {
     );
     const jsonLd = await page.locator('script[type="application/ld+json"]').textContent();
     expect(jsonLd).toContain('"@type":"SoftwareApplication"');
+  });
+
+  test("guest and shared list routes emit noindex, nofollow", async ({ page }) => {
+    for (const path of ["/guest_test123", "/list/nonexistent"]) {
+      await page.goto(path, { waitUntil: "networkidle" });
+      await expect(
+        page.locator('meta[name="robots"]'),
+        `${path} robots meta`
+      ).toHaveAttribute("content", "noindex, nofollow");
+    }
   });
 
   test("static discovery assets return 200 with expected content types", async ({ request }) => {

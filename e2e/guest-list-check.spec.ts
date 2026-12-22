@@ -285,14 +285,14 @@ test.describe("List page smoke tests", () => {
     // Unroute and recover back home
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await boundary.getByRole("link", { name: "Go to my list" }).click();
-    await page.waitForURL((url) => /^\/[a-zA-Z0-9_-]+$/.test(url.pathname), { timeout: 15000 });
+    await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
     await waitForHydration(page);
 
-    // Trigger a real server action failure on /$id (text/plain POST causes request.formData() to throw)
+    // Trigger a real server action failure on /?index (text/plain POST causes request.formData() to throw)
     await page.evaluate(() => {
       const form = document.createElement("form");
       form.method = "post";
-      form.action = window.location.pathname;
+      form.action = window.location.pathname === "/" ? "/?index" : window.location.pathname;
       form.enctype = "text/plain";
       const input = document.createElement("input");
       input.name = "intent";
@@ -303,6 +303,6 @@ test.describe("List page smoke tests", () => {
     });
 
     await expect(boundary).toBeVisible();
-    await expect(boundary).toHaveAttribute("data-route-id", "$id");
+    await expect(boundary).toHaveAttribute("data-route-id", "_index");
   });
 });
