@@ -30,6 +30,7 @@ import * as todosClearCompleted from "./v1/todos.clear-completed";
 import * as todosReorder from "./v1/todos.reorder";
 import * as todosRescheduleOverdue from "./v1/todos.reschedule-overdue";
 import * as todoById from "./v1/todos.$id";
+import * as todoClaim from "./v1/todos.$id.claim";
 import * as todoCompleted from "./v1/todos.$id.completed";
 import * as todoCompletions from "./v1/todos.$id.completions";
 import * as todoMarkReminderSent from "./v1/todos.$id.mark-reminder-sent";
@@ -125,6 +126,7 @@ const API_ROUTES: RegisteredApiRoute[] = [
   staticRoute("/api/v1/todos/reorder", todosReorder),
   staticRoute("/api/v1/todos/reschedule-overdue", todosRescheduleOverdue),
   staticRoute("/api/v1/todos", todos),
+  idRoute("/api/v1/todos/:id/claim", todoClaim),
   idRoute("/api/v1/todos/:id/completed", todoCompleted),
   idRoute("/api/v1/todos/:id/completions", todoCompletions),
   idRoute("/api/v1/todos/:id/mark-reminder-sent", todoMarkReminderSent),

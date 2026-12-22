@@ -96,6 +96,9 @@ export async function action({  request, context  }: ApiRouteArgs) {
   const id = crypto.randomUUID();
   const createdAt = Date.now();
   const category = normalizeOptionalCategory(parsed.category);
+  const isWishlist = Boolean(parsed.isWishlist);
+  const hideClaimsFromOwner =
+    parsed.hideClaimsFromOwner === undefined ? true : Boolean(parsed.hideClaimsFromOwner);
   const limitError = listNameError(parsed.name) || categoryError(category);
   if (limitError) {
     return Response.json({ error: limitError }, { status: 400 });
@@ -104,9 +107,18 @@ export async function action({  request, context  }: ApiRouteArgs) {
   try {
     await db
       .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, category) VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
       )
-      .bind(id, parsed.name, user.userId, createdAt, "private", category)
+      .bind(
+        id,
+        parsed.name,
+        user.userId,
+        createdAt,
+        "private",
+        category,
+        isWishlist ? 1 : 0,
+        hideClaimsFromOwner ? 1 : 0
+      )
       .run();
 
     const displayName = resolveDisplayName(
@@ -135,6 +147,8 @@ export async function action({  request, context  }: ApiRouteArgs) {
       archivedAt: null,
       isArchived: false,
       revision: 0,
+      isWishlist,
+      hideClaimsFromOwner,
     };
 
     broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {

@@ -261,6 +261,8 @@ export class ListSyncDO extends DurableObject<Env> {
     revision: number;
     actorClientId?: string | null;
     reason?: string;
+    /** Skip all sockets owned by this signed-in user (e.g. Surprise Mode owner exclusion). */
+    excludeUserId?: string | null;
   }): Promise<void> {
     const frame: ListChannelServerEvent = {
       type: "list_updated",
@@ -274,6 +276,13 @@ export class ListSyncDO extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
       if (event.actorClientId && attachment?.clientId === event.actorClientId) {
+        continue;
+      }
+      if (
+        event.excludeUserId &&
+        !attachment?.isGuest &&
+        attachment?.userId === event.excludeUserId
+      ) {
         continue;
       }
       safeSend(ws, payload);

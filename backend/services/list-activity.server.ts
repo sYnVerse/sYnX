@@ -71,14 +71,30 @@ export async function logListActivity(
 ): Promise<void> {
   try {
     let shareMode = input.shareMode;
-    if (shareMode == null) {
+    let isWishlist: number | boolean | null = null;
+    let hideClaimsFromOwner: number | boolean | null = null;
+    const isClaimEvent = input.action === "gift_claimed" || input.action === "gift_unclaimed";
+
+    if (shareMode == null || isClaimEvent) {
       const row = await db
-        .prepare("SELECT share_mode FROM lists WHERE id = ?")
+        .prepare("SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ?")
         .bind(input.listId)
-        .first<{ share_mode: string | null }>();
+        .first<{
+          share_mode: string | null;
+          is_wishlist?: number | boolean | null;
+          hide_claims_from_owner?: number | boolean | null;
+        }>();
       if (!row) return;
-      shareMode = row.share_mode || "private";
+      shareMode = shareMode ?? (row.share_mode || "private");
+      isWishlist = row.is_wishlist ?? 0;
+      hideClaimsFromOwner = row.hide_claims_from_owner ?? 1;
     }
+
+    // Surprise Mode (#489): never record claim/unclaim events in the owner-visible activity log.
+    if (isClaimEvent && Boolean(isWishlist) && Boolean(hideClaimsFromOwner)) {
+      return;
+    }
+
     const isPrivateList = !shareMode || shareMode === "private";
 
     const meta = isPrivateList

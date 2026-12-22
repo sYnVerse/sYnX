@@ -13,6 +13,7 @@ import { UpdateTodoSchema } from "@synx/shared";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { taskTextError } from "@synx/shared/write-limits";
 import { canEditReminderText } from "@synx/shared/reminder-ownership";
+import { validateWishlistItemFields } from "../../services/wishlist.server";
 import {
   broadcastListUpdate,
   getRequestClientId,
@@ -85,6 +86,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
     if (textError) {
       return Response.json({ error: textError }, { status: 400 });
     }
+    const wishlistValidation = validateWishlistItemFields({
+      itemUrl: parsed.itemUrl,
+      itemPrice: parsed.itemPrice,
+      itemImageUrl: parsed.itemImageUrl,
+      itemNotes: parsed.itemNotes,
+    });
+    if (!wishlistValidation.ok) {
+      return Response.json({ error: wishlistValidation.error }, { status: 400 });
+    }
     // Check reminder ownership against the pre-read row before attempting an atomic update.
     const textChanged =
       trimmedText !== undefined && trimmedText !== todoRow.text.trim();
@@ -147,6 +157,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           reminderAt: reminderChanged ? parsed.reminderAt : undefined,
           recurrence: parsed.recurrence,
           durationMinutes: parsed.durationMinutes,
+          ...wishlistValidation.values,
         },
         {
           reminderUserId: user.userId,

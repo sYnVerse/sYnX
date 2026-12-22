@@ -57,6 +57,8 @@ export interface ListRow {
   category: string | null;
   revision?: number | null;
   notifications_muted?: number | boolean | null;
+  is_wishlist?: number | boolean | null;
+  hide_claims_from_owner?: number | boolean | null;
 }
 
 export function parseListScope(raw: string | null): ListScope {
@@ -267,6 +269,11 @@ export async function serializeListRow(
     archivedAt,
     isArchived: archivedAt !== null,
     revision: Number(row.revision ?? 0),
+    isWishlist: Boolean(row.is_wishlist),
+    hideClaimsFromOwner:
+      row.hide_claims_from_owner === undefined || row.hide_claims_from_owner === null
+        ? true
+        : Boolean(row.hide_claims_from_owner),
     ...(!isOwner && row.notifications_muted != null
       ? { notificationsMuted: Boolean(row.notifications_muted) }
       : {}),
