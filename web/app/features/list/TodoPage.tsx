@@ -724,6 +724,8 @@ function TodoPageContent({
       : "private";
   const isOwner = activeListMeta ? activeListMeta.owner_id === userId : false;
   const activeIsWishlist = Boolean(activeListMeta?.is_wishlist);
+  const effectiveViewMode: "list" | "calendar" = activeIsWishlist ? "list" : viewMode;
+  const effectiveFilter: Filter = activeIsWishlist ? "all" : filter;
   const activeHideClaimsFromOwner =
     activeListMeta?.hide_claims_from_owner === undefined ||
     activeListMeta?.hide_claims_from_owner === null
@@ -1479,7 +1481,7 @@ function TodoPageContent({
     activeCount,
     progress,
     clearCompletedNeedsApproval,
-  } = useVisibleTodos({ todos: todosWithoutPendingBulkDelete, filter, searchQuery, sortBy });
+  } = useVisibleTodos({ todos: todosWithoutPendingBulkDelete, filter: effectiveFilter, searchQuery, sortBy });
 
   const completedSectionOpen = completedOpenListId === effectiveActiveListId;
   const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
@@ -1513,7 +1515,7 @@ function TodoPageContent({
         .filter((t) => t.canEdit !== false)
         .map((t) => t.id);
     }
-    if (activeTimeInsights || viewMode !== "list" || !canEdit || isActiveListArchived) {
+    if (activeIsWishlist || activeTimeInsights || effectiveViewMode !== "list" || !canEdit || isActiveListArchived) {
       return [];
     }
     const ids: string[] = [];
@@ -1537,7 +1539,8 @@ function TodoPageContent({
     activeSmartView,
     visibleSmartViewTasks,
     activeTimeInsights,
-    viewMode,
+    activeIsWishlist,
+    effectiveViewMode,
     canEdit,
     isActiveListArchived,
     activeParents,
@@ -2887,22 +2890,23 @@ function TodoPageContent({
           ) : (
             <>
           {/* Create Task Form / View Only Banner */}
-          {activeIsWishlist && canEdit && !isActiveListArchived && (
-            <div className="shrink-0 mb-3 flex items-center justify-end">
-              <button
-                type="button"
-                data-testid="wishlist-add-gift-btn"
-                onClick={() => {
-                  setEditingWishlistTodo(null);
-                  setWishlistModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-themeAccentFrom hover:bg-themeAccentTo text-white shadow-md transition-colors cursor-pointer"
-              >
-                <span>🎁</span>
-                <span>Add Gift</span>
-              </button>
-            </div>
-          )}
+          {activeIsWishlist ? (
+            !canEdit && !isLoggedIn && isSharedServerList && activeListShareMode === "public_edit" ? (
+              <p className="shrink-0 mb-2.5 text-xs text-slate-400">
+                Want to add or edit gifts on this wishlist?{" "}
+                <a
+                  href={
+                    activeListMeta?.id && !activeListMeta.id.startsWith("guest_")
+                      ? `${href("/login")}?redirectTo=${encodeURIComponent(href("/:id", { id: activeListMeta.id }))}`
+                      : href("/login")
+                  }
+                  className="font-semibold text-indigo-300 hover:text-white underline"
+                >
+                  Sign in
+                </a>
+              </p>
+            ) : null
+          ) : (
           <CreateTaskForm
             canEdit={canEdit}
             isLoggedIn={isLoggedIn}
@@ -2931,6 +2935,7 @@ function TodoPageContent({
             handleGuestAction={handleGuestAction}
             showToast={showToast}
           />
+          )}
 
           {/* Toolbar (Filters, Search, Sort & Actions) */}
           <TaskToolbar
@@ -2938,12 +2943,12 @@ function TodoPageContent({
             setSearchQuery={setSearchQuery}
             sortBy={sortBy}
             setSavedSortBy={setSavedSortBy}
-            filter={filter}
+            filter={effectiveFilter}
             setFilter={setFilter}
             totalCount={totalCount}
             activeCount={activeCount}
             completedCount={completedCount}
-            viewMode={viewMode}
+            viewMode={effectiveViewMode}
             changeViewMode={changeViewMode}
             pendingClearCompleted={pendingClearCompleted}
             clearFetcher={clearFetcher}
@@ -2963,8 +2968,8 @@ function TodoPageContent({
             ownDisplayName={ownDisplayName}
             showToast={showToast}
             searchInputRef={searchInputRef}
-            isSelectionMode={isSelectionMode}
-            hasSelectableTasks={selectableVisibleIds.length > 0}
+            isSelectionMode={activeIsWishlist ? false : isSelectionMode}
+            hasSelectableTasks={activeIsWishlist ? false : selectableVisibleIds.length > 0}
             selectedCount={selectedCount}
             isAllSelected={isAllSelected}
             onEnterSelectionMode={() => enterSelectionMode()}
@@ -2973,10 +2978,18 @@ function TodoPageContent({
             onDeselectAll={deselectAll}
             isWishlist={activeIsWishlist}
             hideClaimsFromOwner={activeHideClaimsFromOwner}
+            onAddWishlistItem={
+              activeIsWishlist && canEdit && !isActiveListArchived
+                ? () => {
+                    setEditingWishlistTodo(null);
+                    setWishlistModalOpen(true);
+                  }
+                : undefined
+            }
           />
 
           {/* Inline Overdue Triage Banner */}
-          {activeOverdueCount > 0 && (
+          {!activeIsWishlist && activeOverdueCount > 0 && (
             <div
               data-testid="list-overdue-triage-banner"
               className="shrink-0 mb-2.5 full:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 full:px-3.5 full:py-2 text-xs"
@@ -3009,7 +3022,7 @@ function TodoPageContent({
 
           {/* Todo List Area */}
           <div className="flex-1 min-h-0 mb-6 flex flex-col">
-            {viewMode === "calendar" ? (
+            {effectiveViewMode === "calendar" ? (
               <Suspense fallback={null}>
                 <CalendarView
                 todos={optimisticTodos}
@@ -3040,11 +3053,23 @@ function TodoPageContent({
               </Suspense>
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
-                <EmptyState />
+                {activeIsWishlist ? (
+                  <div className="flex flex-col items-center justify-center text-center py-14 px-6 gap-2">
+                    <span className="text-3xl select-none" aria-hidden="true">🎁</span>
+                    <p className="text-sm font-semibold text-slate-300">No gifts on this wishlist yet.</p>
+                    {canEdit && !isActiveListArchived && (
+                      <p className="text-xs text-slate-500">Tap Add Gift above to add your first idea.</p>
+                    )}
+                  </div>
+                ) : (
+                  <EmptyState />
+                )}
               </div>
             ) : visibleParents.length === 0 ? (
               <div className="text-center py-12 text-slate-500 text-xs">
-                No {filter === "active" ? "active" : "completed"} tasks in this list.
+                {activeIsWishlist
+                  ? "No matching gifts in this wishlist."
+                  : `No ${filter === "active" ? "active" : "completed"} tasks in this list.`}
               </div>
             ) : (
               <ul className="space-y-2 flex-1 overflow-y-auto pr-1 scrollbar-thin">
@@ -3110,6 +3135,25 @@ function TodoPageContent({
                     />
                   );
                 })}
+                {activeIsWishlist ? (
+                  completedParents.map((todo) => (
+                    <WishlistItemCard
+                      key={todo.id}
+                      todo={todo}
+                      isOwner={isOwner}
+                      canEdit={canEdit && !isActiveListArchived}
+                      isWishlistSurpriseMode={activeHideClaimsFromOwner}
+                      onEdit={(t) => {
+                        setEditingWishlistTodo(t as Todo);
+                        setWishlistModalOpen(true);
+                      }}
+                      onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                      onClaim={handleClaimWishlistItem}
+                      onUnclaim={handleUnclaimWishlistItem}
+                    />
+                  ))
+                ) : (
+                  <>
                 {completedParents.length > 0 && (
                   <li className="list-none flex">
                     <CompletedSectionToggle
@@ -3155,13 +3199,15 @@ function TodoPageContent({
                       onFestiveCelebrate={triggerSnowmanBounce}
                     />
                   ))}
+                  </>
+                )}
               </ul>
             )}
           </div>
             </>
           )}
 
-          {isSelectionMode && (
+          {isSelectionMode && !activeIsWishlist && (
             <BulkActionBar
               selectedCount={selectedCount}
               isAllSelected={isAllSelected}
