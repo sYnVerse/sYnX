@@ -21,6 +21,7 @@ import {
   type TodoItem,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
+import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
 import { ChristmasSparkleBurst } from "./ChristmasSparkleBurst";
 import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
 import { createDragHandleGesture } from "../utils/dragHandleGesture";
@@ -97,6 +98,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onEnterSelectionMode,
 }) => {
   const { theme, resolvedMode, isChristmasTheme, festiveAnimationsActive } = useTheme();
+  const { use24Hour } = useTimeFormatPreference();
   const [translateY] = useState(() => new Animated.Value(0));
   const [sparkleSeq, setSparkleSeq] = useState(0);
   const isOptimisticPending = isTempTodoId(item.id);
@@ -356,7 +358,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             <View style={[styles.pillBadge, { backgroundColor: reminderPillBg }]}>
               <Bell size={11} color={reminderPillColor} />
               <Text style={[styles.pillBadgeText, { color: reminderPillColor }]}>
-                {formatReminderPillLabel(item.reminderAt)}
+                {formatReminderPillLabel(item.reminderAt, undefined, use24Hour)}
               </Text>
             </View>
           ) : null}

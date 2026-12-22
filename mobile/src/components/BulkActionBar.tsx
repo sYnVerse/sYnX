@@ -21,10 +21,10 @@ import {
   combineDateAndTime,
   defaultPickerValue,
   nextFullHour,
-  prefers24HourClock,
 } from "../shared";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
+import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
 import {
   FLOATING_TAB_BAR_HEIGHT,
   MIN_TOUCH_TARGET,
@@ -49,14 +49,15 @@ export interface BulkActionBarProps {
   testID?: string;
 }
 
-function formatPresetSublabel(timestamp: number): string {
+function formatPresetSublabel(timestamp: number, use24Hour: boolean): string {
   const date = new Date(timestamp);
   return date.toLocaleString(undefined, {
     weekday: "short",
     month: "short",
     day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
+    ...(use24Hour
+      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+      : { hour: "numeric", minute: "2-digit", hour12: true }),
   });
 }
 
@@ -74,6 +75,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError } = useToast();
+  const { use24Hour } = useTimeFormatPreference();
   const insets = useSafeAreaInsets();
   const [rescheduleOpenedAt, setRescheduleOpenedAt] = useState<number | null>(null);
   const [moveVisible, setMoveVisible] = useState(false);
@@ -339,7 +341,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             >
               <Text style={[styles.optionLabel, { color: theme.textPrimary }]}>Today</Text>
               <Text style={[styles.optionMeta, { color: theme.textMuted }]}>
-                {formatPresetSublabel(presets.today)}
+                {formatPresetSublabel(presets.today, use24Hour)}
               </Text>
             </TouchableOpacity>
 
@@ -359,7 +361,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             >
               <Text style={[styles.optionLabel, { color: theme.textPrimary }]}>Tomorrow</Text>
               <Text style={[styles.optionMeta, { color: theme.textMuted }]}>
-                {formatPresetSublabel(presets.tomorrow)}
+                {formatPresetSublabel(presets.tomorrow, use24Hour)}
               </Text>
             </TouchableOpacity>
 
@@ -379,7 +381,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             >
               <Text style={[styles.optionLabel, { color: theme.textPrimary }]}>Next week</Text>
               <Text style={[styles.optionMeta, { color: theme.textMuted }]}>
-                {formatPresetSublabel(presets.nextWeek)}
+                {formatPresetSublabel(presets.nextWeek, use24Hour)}
               </Text>
             </TouchableOpacity>
 
@@ -432,7 +434,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             key={timePickerKey}
             value={pickerDraft}
             mode="time"
-            is24Hour={prefers24HourClock()}
+            is24Hour={use24Hour}
             accentColor={theme.accent}
             onValueChange={(_event, date) => handlePickedTime(date)}
             onDismiss={() => setPickerStep(null)}

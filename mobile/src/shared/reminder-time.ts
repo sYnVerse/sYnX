@@ -83,9 +83,49 @@ export function combineDateAndTime(datePart: Date | number, timePart: Date | num
   ).getTime();
 }
 
+/** Device-local clock display preference for the mobile time picker and reminder labels. */
+export type TimeFormatPreference = "auto" | "24h" | "12h";
+
+/** Preset wall-clock hours shown as one-tap quick time chips in the reminder picker. */
+export const QUICK_REMINDER_HOURS = [9, 12, 17, 20] as const;
+
+/**
+ * Local timestamp for `hour:00:00.000` today if still strictly in the future,
+ * otherwise tomorrow at `hour:00:00.000` (local calendar day rollover keeps the
+ * wall-clock hour accurate across DST transitions).
+ */
+export function nextOccurrenceForHour(hour: number, now: number = Date.now()): number {
+  const base = new Date(now);
+  const todayCandidate = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    hour,
+    0,
+    0,
+    0
+  ).getTime();
+  if (todayCandidate > now) {
+    return todayCandidate;
+  }
+  return new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + 1,
+    hour,
+    0,
+    0,
+    0
+  ).getTime();
+}
+
 /** Compact pill label for a specific reminder, e.g. "Sun, Nov 8 · 8:00 AM". */
-export function formatReminderPillLabel(timestamp: number, locale?: string): string {
-  return `${formatFriendlyDate(timestamp, locale)} · ${formatReminderTime(timestamp, locale)}`;
+export function formatReminderPillLabel(
+  timestamp: number,
+  locale?: string,
+  use24Hour?: boolean
+): string {
+  return `${formatFriendlyDate(timestamp, locale)} · ${formatReminderTime(timestamp, locale, use24Hour)}`;
 }
 
 /** Whether the locale formats times on a 24-hour clock, so the time picker matches the labels. */
@@ -97,6 +137,16 @@ export function prefers24HourClock(locale?: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Resolves whether to display a 24-hour clock given the user's preference and locale. */
+export function resolveUse24HourClock(
+  preference: TimeFormatPreference,
+  locale?: string
+): boolean {
+  if (preference === "24h") return true;
+  if (preference === "12h") return false;
+  return prefers24HourClock(locale);
 }
 
 export interface ReminderPreview {
@@ -124,13 +174,14 @@ function localDayIndex(timestamp: number): number {
 export function formatReminderPreview(
   reminderAt: number | null | undefined,
   now: number = Date.now(),
-  locale?: string
+  locale?: string,
+  use24Hour?: boolean
 ): ReminderPreview | null {
   if (reminderAt == null || !Number.isFinite(reminderAt)) return null;
   const dayDiff = localDayIndex(reminderAt) - localDayIndex(now);
   const day =
     dayDiff === 0 ? "today" : dayDiff === 1 ? "tomorrow" : formatFriendlyDate(reminderAt, locale);
-  const when = `${day} at ${formatReminderTime(reminderAt, locale)}`;
+  const when = `${day} at ${formatReminderTime(reminderAt, locale, use24Hour)}`;
 
   if (reminderAt <= now) {
     return { text: `⚠️ Reminder time has passed: ${when}`, isPast: true };

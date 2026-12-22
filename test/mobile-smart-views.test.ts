@@ -49,6 +49,8 @@ const mocks = vi.hoisted(() => {
       return refs[idx] as { current: T };
     },
     useEffect: () => {},
+    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
+      getSnapshot(),
   };
   react.default = react;
 

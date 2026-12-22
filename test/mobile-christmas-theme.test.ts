@@ -217,6 +217,8 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
+      getSnapshot(),
     createContext,
   };
   react.default = react;

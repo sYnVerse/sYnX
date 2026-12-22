@@ -150,17 +150,24 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
       vi.fn(),
     ];
     const useMemo = <T>(factory: () => T) => factory();
+    const useEffect = () => {};
+    const useSyncExternalStore = <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T
+    ) => getSnapshot();
     // Layout effects run right away in this render-once harness.
     const useLayoutEffect = (effect: () => void) => {
       effect();
     };
 
     const reactStub = {
-      default: { createElement, useRef, useState, useMemo, useLayoutEffect },
+      default: { createElement, useRef, useState, useMemo, useEffect, useSyncExternalStore, useLayoutEffect },
       createElement,
       useRef,
       useState,
       useMemo,
+      useEffect,
+      useSyncExternalStore,
       useLayoutEffect,
     };
     const jsxStub = { jsx: createElement, jsxs: createElement, jsxDEV: createElement, Fragment: "Fragment" };
