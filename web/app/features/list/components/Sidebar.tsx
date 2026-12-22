@@ -1,7 +1,13 @@
-import { Suspense, useState, type Dispatch, type SetStateAction } from "react";
-import { Await, href, Link, type FetcherWithComponents } from "react-router";
+import { Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Await, href, Link, useRevalidator, type FetcherWithComponents } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
-import { isListCompleted, type PendingDeleteRequest, type SmartViewKind } from "@synx/shared";
+import {
+  API_ENDPOINTS,
+  isListCompleted,
+  type PendingDeleteRequest,
+  type SmartViewKind,
+} from "@synx/shared";
+import { callWebApi } from "~/lib/api-client";
 import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import type { GuestList } from "../guest-lists";
 import {
@@ -88,7 +94,60 @@ export function Sidebar({
 }: SidebarProps) {
   const { pendingSignOut, handleSignOutSubmit, cancelSignOut, confirmSignOut } =
     useSignOutConfirm(userId);
+  const revalidator = useRevalidator();
   const [isArchivedExpanded, setIsArchivedExpanded] = useState(false);
+  const [mutedOverrides, setMutedOverrides] = useState<Record<string, boolean>>({});
+  const [mutingListIds, setMutingListIds] = useState<Record<string, boolean>>({});
+  const prevListsRef = useRef(lists);
+
+  useEffect(() => {
+    const listsChanged = prevListsRef.current !== lists;
+    prevListsRef.current = lists;
+    setMutedOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, boolean> = {};
+      const byId = new Map(lists.map((l) => [l.id, l]));
+      for (const listId of keys) {
+        if (mutingListIds[listId]) {
+          next[listId] = prev[listId];
+          continue;
+        }
+        const serverList = byId.get(listId);
+        if (!serverList || Boolean(serverList.notifications_muted) === prev[listId] || listsChanged) {
+          changed = true;
+          continue;
+        }
+        next[listId] = prev[listId];
+      }
+      return changed ? next : prev;
+    });
+  }, [lists, mutingListIds]);
+
+  const handleToggleSharedNotifications = async (listId: string, currentMuted: boolean) => {
+    if (mutingListIds[listId]) return;
+    const nextMuted = !currentMuted;
+    setMutedOverrides((prev) => ({ ...prev, [listId]: nextMuted }));
+    setMutingListIds((prev) => ({ ...prev, [listId]: true }));
+    try {
+      const res = await callWebApi(API_ENDPOINTS.lists.updateSharedPreferences(listId), {
+        body: { notificationsMuted: nextMuted },
+      });
+      if (!res.ok) {
+        throw new Error("Failed to update notification preference");
+      }
+      revalidator.revalidate();
+    } catch {
+      setMutedOverrides((prev) => ({ ...prev, [listId]: currentMuted }));
+    } finally {
+      setMutingListIds((prev) => {
+        const next = { ...prev };
+        delete next[listId];
+        return next;
+      });
+    }
+  };
   const allOwnedLists = lists.filter((l) => l.owner_id === userId);
   const myLists = isLoggedIn
     ? allOwnedLists.filter((l) => !l.archived_at)
@@ -258,6 +317,40 @@ export function Sidebar({
             )}
             {isRowShared ? (
               <>
+                {list.share_mode === "public_edit" && (() => {
+                  const isMuted =
+                    list.id in mutedOverrides
+                      ? mutedOverrides[list.id]
+                      : Boolean(list.notifications_muted);
+                  const isUpdatingMute = Boolean(mutingListIds[list.id]);
+                  const label = isMuted ? "Unmute notifications" : "Mute notifications";
+                  return (
+                    <button
+                      type="button"
+                      data-testid={`toggle-shared-mute-${list.id}`}
+                      aria-label={label}
+                      aria-pressed={isMuted}
+                      title={label}
+                      disabled={isUpdatingMute}
+                      onClick={() => void handleToggleSharedNotifications(list.id, isMuted)}
+                      className={`p-0.5 rounded transition-colors cursor-pointer disabled:opacity-50 ${
+                        isMuted
+                          ? "text-amber-300 hover:text-amber-200"
+                          : "text-slate-500 hover:text-themeAccentText"
+                      }`}
+                    >
+                      {isMuted ? (
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M13.73 21a2 2 0 01-3.46 0M18.63 13A17.89 17.89 0 0118 8M6.26 6.26A5.86 5.86 0 006 8c0 7-3 9-3 9h14M18 8a6 6 0 00-9.33-5M2 2l20 20" />
+                        </svg>
+                      ) : (
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                      )}
+                    </button>
+                  );
+                })()}
                 {list.share_mode === "public_edit" && !listPendingDelete && (
                   <button
                     onClick={() => setListToDelete({ id: list.id, name: list.name })}
@@ -329,22 +422,22 @@ export function Sidebar({
         <div
           role="presentation"
           onClick={() => setIsSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden cursor-pointer"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm docked:hidden cursor-pointer"
         />
       )}
 
       {/* ── Sidebar Component (Desktop and Mobile drawer) ──── */}
       <aside
-        className={`fixed md:sticky top-0 left-0 bottom-0 z-40 md:z-10 h-full max-h-dvh md:h-screen md:max-h-screen w-[min(280px,85vw)] md:w-full md:max-w-none md:min-w-0 bg-themeSidebar border-r border-themeBorder p-5 flex flex-col justify-between overflow-hidden transition-transform duration-300 md:transform-none shadow-2xl md:shadow-none
+        className={`fixed docked:sticky top-0 left-0 bottom-0 z-40 docked:z-10 h-full max-h-dvh docked:h-screen docked:max-h-screen w-[min(280px,85vw)] docked:w-full docked:max-w-none docked:min-w-0 bg-themeSidebar border-r border-themeBorder p-5 flex flex-col justify-between overflow-hidden transition-transform duration-300 docked:transform-none shadow-2xl docked:shadow-none
           ${isChristmasTheme ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]" : ""}
-          ${isSidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}
+          ${isSidebarOpen ? "translate-x-0" : "-translate-x-full docked:translate-x-0"}`}
       >
         {isChristmasTheme && (
           <FrostSnowdriftTrim className="absolute top-0 left-0 right-0 z-20" />
         )}
         <div className="flex-1 flex flex-col min-h-0">
           {/* Logo */}
-          <div className="hidden md:flex items-center gap-3 mb-6">
+          <div className="hidden docked:flex items-center gap-3 mb-6">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center shadow-lg shadow-themeAccentFrom/25">
               <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
@@ -580,9 +673,11 @@ export function Sidebar({
                   />
                 )}
                 <button
+                  type="button"
                   onClick={() => setIsProfileOpen(true)}
                   className="text-slate-400 hover:text-themeAccentText p-1.5 rounded-lg hover:bg-themeCardHover border border-transparent hover:border-white/5 transition-all duration-200 cursor-pointer"
                   title="Profile, Statistics & Themes"
+                  aria-label="Profile, Statistics & Themes"
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -599,6 +694,7 @@ export function Sidebar({
                     type="submit"
                     className="text-slate-400 hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition-all duration-200 cursor-pointer bg-transparent"
                     title="Sign Out"
+                    aria-label="Sign Out"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
@@ -622,9 +718,11 @@ export function Sidebar({
                     />
                   )}
                   <button
+                    type="button"
                     onClick={() => setIsProfileOpen(true)}
                     className="text-slate-400 hover:text-themeAccentText p-1 rounded-lg hover:bg-white/[0.04] transition-all duration-200 cursor-pointer bg-transparent"
                     title="Guest Statistics & Themes"
+                    aria-label="Guest Statistics & Themes"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z" />
@@ -647,6 +745,22 @@ export function Sidebar({
               </a>
             </div>
           )}
+          <div className="mt-2 pt-2 border-t border-white/[0.04] flex items-center justify-between text-[11px] text-slate-400">
+            <Link
+              to="/features"
+              className="hover:text-themeAccentText transition-colors"
+            >
+              Features
+            </Link>
+            <a
+              href="https://christran.io/privacy"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-themeAccentText transition-colors"
+            >
+              Privacy
+            </a>
+          </div>
         </div>
       </aside>
       <SignOutConfirmModal

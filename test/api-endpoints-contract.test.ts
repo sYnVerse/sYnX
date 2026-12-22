@@ -62,6 +62,12 @@ describe("API_ENDPOINTS backend router contract (#437)", () => {
     )
       .bind("sample-id", "Sample List", "contract-owner", "private", Date.now())
       .run();
+    await workerEnv.DB.prepare(
+      `INSERT OR IGNORE INTO todos (id, list_id, text, completed, created_at)
+       VALUES (?, ?, ?, 0, ?)`
+    )
+      .bind("sample-id", "sample-id", "Sample Item", Date.now())
+      .run();
   });
 
   const endpoints = collectAllEndpoints();

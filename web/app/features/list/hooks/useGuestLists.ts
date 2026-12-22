@@ -127,6 +127,10 @@ export function useGuestLists({
             isRecurring(recurrence) && reminderAt != null ? reminderAt : undefined,
           durationMinutes: payload.durationMinutes ?? undefined,
           sortOrder: nextSortOrder,
+          ...(payload.itemUrl !== undefined ? { itemUrl: payload.itemUrl } : {}),
+          ...(payload.itemPrice !== undefined ? { itemPrice: payload.itemPrice } : {}),
+          ...(payload.itemImageUrl !== undefined ? { itemImageUrl: payload.itemImageUrl } : {}),
+          ...(payload.itemNotes !== undefined ? { itemNotes: payload.itemNotes } : {}),
         };
         if (prevLists.length === 0) {
           const defaultList: GuestList = {
@@ -425,6 +429,12 @@ export function useGuestLists({
           created_at: Date.now(),
           share_mode: "private",
           ...(trimmedCategory ? { category: trimmedCategory } : {}),
+          ...(payload.isWishlist
+            ? {
+                is_wishlist: true,
+                hide_claims_from_owner: payload.hideClaimsFromOwner ?? true,
+              }
+            : {}),
           todos: [],
         };
         updatedLists = [...prevLists, newList];
@@ -442,7 +452,16 @@ export function useGuestLists({
       }
       case "updateListCategory": {
         updatedLists = prevLists.map((l) =>
-          l.id === payload.id ? { ...l, category: payload.category } : l
+          l.id === payload.id
+            ? {
+                ...l,
+                category: payload.category,
+                ...(payload.isWishlist !== undefined ? { is_wishlist: payload.isWishlist } : {}),
+                ...(payload.hideClaimsFromOwner !== undefined
+                  ? { hide_claims_from_owner: payload.hideClaimsFromOwner }
+                  : {}),
+              }
+            : l
         );
         break;
       }

@@ -41,6 +41,7 @@ import {
   handleUnarchiveList,
   handleUpdateListCategory,
   handleUpdateShareMode,
+  handleUpdateWishlistSettings,
 } from "./lists.server";
 
 export const ACCOUNT_INTENTS: Record<string, ListActionHandler> = {
@@ -81,5 +82,6 @@ export const LIST_INTENTS: Record<string, ListActionHandler> = {
   createList: handleCreateList,
   renameList: handleRenameList,
   updateListCategory: handleUpdateListCategory,
+  updateWishlistSettings: handleUpdateWishlistSettings,
   deleteList: handleDeleteList,
 };

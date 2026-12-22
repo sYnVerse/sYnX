@@ -6,6 +6,25 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-22",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added Wishlist Mode with product link autofill, store badges, Share-sheet support, guest claiming, and a spoiler-free Surprise Mode for list owners.",
+      },
+      {
+        type: "NEW",
+        text: "Added a per-list Mute/Unmute notifications option in the shared list action sheet so collaborators on shared editable lists can opt out of reminders without losing list access.",
+      },
+      {
+        type: "FIX",
+        text: "Improved in-app alerts so they reliably appear on top of open sheets and modals and handle back navigation cleanly.",
+      },
+    ],
+  },
+  {
+    version: "v5.5.3",
     date: "2026-12-21",
     title: "What's new?",
     changes: [

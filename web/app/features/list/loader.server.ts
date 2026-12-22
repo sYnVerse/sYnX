@@ -38,6 +38,10 @@ import {
 } from "@synx/shared";
 import type { ListRow } from "@synx/backend/services/api-helpers.server";
 import { getListCompletionStats, type Todo, type TodoRow } from "@synx/backend/services/to-do-manager";
+import {
+  getWishlistClaimerTokenHash,
+  projectTodoClaimState,
+} from "@synx/backend/services/wishlist.server";
 import type { GuestList } from "./guest-lists";
 
 type LoaderListRow = ListRow & { owner_display_name?: string };
@@ -274,6 +278,8 @@ export const loader = async ({ request, params, context }: { request: Request; p
     }
   }
 
+  const claimerTokenHash = await getWishlistClaimerTokenHash(request);
+
   const listsWithTodos: GuestList[] = lists.map((list) => {
     const listRows = allTodos.filter((t) => t.list_id === list.id);
     const listCreators = listRows.map((t) => ({
@@ -301,6 +307,15 @@ export const loader = async ({ request, params, context }: { request: Request; p
         pendingDelete: pendingTaskIds.has(t.id),
         createdBy: t.created_by || undefined,
         version: Number(t.version ?? 1),
+        itemUrl: t.item_url ?? null,
+        itemPrice: t.item_price ?? null,
+        itemImageUrl: t.item_image_url ?? null,
+        itemNotes: t.item_notes ?? null,
+        ...projectTodoClaimState(t, list, {
+          userId: isLoggedIn ? userId : null,
+          isLoggedIn,
+          claimerTokenHash,
+        }),
         canDeleteDirectly: canDeleteTaskDirectly({
           tasks: listCreators,
           taskId: t.id,
@@ -319,6 +334,11 @@ export const loader = async ({ request, params, context }: { request: Request; p
       });
     return {
       ...list,
+      is_wishlist: Boolean(list.is_wishlist),
+      hide_claims_from_owner:
+        list.hide_claims_from_owner === undefined || list.hide_claims_from_owner === null
+          ? true
+          : Boolean(list.hide_claims_from_owner),
       revision: Number(list.revision ?? 0),
       archived_at: archivedByListId.get(list.id) ?? null,
       todos: listTodos,

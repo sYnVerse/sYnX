@@ -21,6 +21,11 @@ import {
 } from "../../services/pending-deletes.server";
 import { TASK_LIMIT_ERROR, taskTextError } from "@synx/shared/write-limits";
 import {
+  getWishlistClaimerTokenHash,
+  projectTodoClaimState,
+  validateWishlistItemFields,
+} from "../../services/wishlist.server";
+import {
   broadcastListUpdate,
   broadcastUserEvent,
   getRequestClientId,
@@ -32,13 +37,16 @@ export async function loader({  request, context  }: ApiRouteArgs) {
   const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
 
-  if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   const url = new URL(request.url);
   const scope = url.searchParams.get("scope");
+  if (!user && scope === "all") {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const claimerTokenHash = await getWishlistClaimerTokenHash(request);
   if (scope === "all") {
+    if (!user) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const { results } = await db
       .prepare(
         `SELECT * FROM lists
@@ -64,10 +72,22 @@ export async function loader({  request, context  }: ApiRouteArgs) {
 
     const listById = new Map(activeLists.map((l) => [l.id, l]));
     const activeListIds = activeLists.map((l) => l.id);
-    const [allListTodos, pendingTaskIds] = await Promise.all([
-      TodoManager.listForLists(db, activeListIds),
+    const [allListTodoRows, pendingTaskIds] = await Promise.all([
+      TodoManager.listRowsForLists(db, activeListIds),
       pendingTaskDeleteIdsForLists(db, activeListIds),
     ]);
+    const mapper = new TodoManager(db, "");
+    const allListTodos = allListTodoRows.map((row) => {
+      const listRow = listById.get(row.list_id);
+      return {
+        ...mapper.mapRawRow(row),
+        ...projectTodoClaimState(row, listRow, {
+          userId: user.userId,
+          isLoggedIn: true,
+          claimerTokenHash,
+        }),
+      };
+    });
     const todosByListId = new Map<string, typeof allListTodos>();
     for (const todo of allListTodos) {
       let bucket = todosByListId.get(todo.listId);
@@ -110,27 +130,45 @@ export async function loader({  request, context  }: ApiRouteArgs) {
 
   const listId = url.searchParams.get("listId");
   if (!listId) {
-    return Response.json({ error: "listId query parameter is required" }, { status: 400 });
+    return Response.json(
+      user ? { error: "listId query parameter is required" } : { error: "Unauthorized" },
+      { status: user ? 400 : 401 }
+    );
   }
 
-  const access = await getListAccess(db, listId, user.userId);
-  if (!access.hasAccess) {
+  const access = await getListAccess(db, listId, user?.userId ?? "");
+  if (!user) {
+    const isPublicWishlist =
+      Boolean(access.list?.is_wishlist) &&
+      (access.list?.share_mode === "public_read" || access.list?.share_mode === "public_edit");
+    if (!isPublicWishlist) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+  } else if (!access.hasAccess) {
     return Response.json({ error: "Access denied to list" }, { status: 403 });
   }
 
   const manager = new TodoManager(db, listId);
-  const todos = await manager.list();
+  const rawRows = await manager.listRows();
+  const todos = rawRows.map((row) => ({
+    ...manager.mapRawRow(row),
+    ...projectTodoClaimState(row, access.list, {
+      userId: user?.userId ?? null,
+      isLoggedIn: Boolean(user),
+      claimerTokenHash,
+    }),
+  }));
   const pendingTaskIds = await pendingTaskDeleteIds(db, listId);
-  const pendingDeleteRequests = await listPendingDeletesForList(db, listId);
+  const pendingDeleteRequests = user ? await listPendingDeletesForList(db, listId) : [];
   const todosWithPending = todos.map((t) => ({
     ...t,
     pendingDelete: pendingTaskIds.has(t.id),
     canDeleteDirectly: canDeleteTaskDirectly({
       tasks: todos,
       taskId: t.id,
-      userId: user.userId,
-      isOwner: access.isOwner,
-      canEdit: access.canEdit,
+      userId: user?.userId ?? null,
+      isOwner: Boolean(user) && access.isOwner,
+      canEdit: Boolean(user) && access.canEdit,
     }),
   }));
   return Response.json({
@@ -170,6 +208,15 @@ export async function action({  request, context  }: ApiRouteArgs) {
     if (textError) {
       return Response.json({ error: textError }, { status: 400 });
     }
+    const wishlistValidation = validateWishlistItemFields({
+      itemUrl: parsed.itemUrl,
+      itemPrice: parsed.itemPrice,
+      itemImageUrl: parsed.itemImageUrl,
+      itemNotes: parsed.itemNotes,
+    });
+    if (!wishlistValidation.ok) {
+      return Response.json({ error: wishlistValidation.error }, { status: 400 });
+    }
     if (parsed.parentId) {
       await validateSubtaskParent(db, parsed.listId, parsed.parentId);
     }
@@ -186,7 +233,8 @@ export async function action({  request, context  }: ApiRouteArgs) {
       parsed.recurrence,
       parsed.durationMinutes,
       user.userId,
-      user.userId
+      user.userId,
+      wishlistValidation.values
     );
 
     const cfCtx = getCloudflareContext(context).ctx;

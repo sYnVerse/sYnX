@@ -8,9 +8,11 @@ export const AUTH_REFRESH_COOKIE = "synx_refresh_session";
 export const AUTH_SESSION_ID_COOKIE = "synx_session_id";
 export const ACCOUNT_VAULT_COOKIE = "synx_account_vault";
 export const GUEST_SESSION_COOKIE = "guest_session";
+export const WISHLIST_CLAIMER_COOKIE = "synx_wishlist_claimer";
 export const ACCESS_TOKEN_MAX_AGE_SECONDS = 15 * 60; // 15 minutes (900s)
 export const REFRESH_TOKEN_MAX_AGE_SECONDS = 14 * 24 * 60 * 60; // 14 days (1,209,600s)
 export const GUEST_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days (2,592,000s)
+export const WISHLIST_CLAIMER_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 1 year (31,536,000s)
 
 /** Short-lived host-only cookie holding OAuth `state` + PKCE `verifier` for the web BFF. */
 export const PKCE_COOKIE_NAME = "synx_oauth_pkce";
@@ -200,6 +202,14 @@ export function serializeGuestSessionCookie(
   return `${GUEST_SESSION_COOKIE}=${encodeURIComponent(guestId)}; ${getHostOnlyCookieAttributes(requestUrl, maxAge)}`;
 }
 
+export function serializeWishlistClaimerCookie(
+  requestUrl: string,
+  token: string,
+  maxAge: number = WISHLIST_CLAIMER_MAX_AGE_SECONDS,
+): string {
+  return `${WISHLIST_CLAIMER_COOKIE}=${encodeURIComponent(token)}; ${getHostOnlyCookieAttributes(requestUrl, maxAge)}`;
+}
+
 /** Clear session + refresh + host-only session id + any in-flight PKCE cookie (e.g. /logout?local=true). */
 export function buildAuthClearCookieHeaders(requestUrl: string): Headers {
   const headers = new Headers();
@@ -236,6 +246,10 @@ export function parseAccountVaultCookie(request: Request): string | null {
 
 export function parseGuestSessionCookie(request: Request): string | null {
   return parseCookieValue(request.headers.get("Cookie"), GUEST_SESSION_COOKIE);
+}
+
+export function parseWishlistClaimerCookie(request: Request): string | null {
+  return parseCookieValue(request.headers.get("Cookie"), WISHLIST_CLAIMER_COOKIE);
 }
 
 export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {

@@ -27,6 +27,7 @@ import {
   broadcastListUpdate,
   broadcastUserEvent,
 } from "@synx/backend/services/list-sync-broadcast.server";
+import { validateWishlistItemFields } from "@synx/backend/services/wishlist.server";
 
 export async function handleCreateTask(ctx: ListActionContext) {
   const {
@@ -88,6 +89,16 @@ export async function handleCreateTask(ctx: ListActionContext) {
     return Response.json({ error: TASK_LIMIT_ERROR }, { status: 400 });
   }
 
+  const wishlistValidation = validateWishlistItemFields({
+    itemUrl: formData.has("itemUrl") ? String(formData.get("itemUrl") ?? "") : undefined,
+    itemPrice: formData.has("itemPrice") ? String(formData.get("itemPrice") ?? "") : undefined,
+    itemImageUrl: formData.has("itemImageUrl") ? String(formData.get("itemImageUrl") ?? "") : undefined,
+    itemNotes: formData.has("itemNotes") ? String(formData.get("itemNotes") ?? "") : undefined,
+  });
+  if (!wishlistValidation.ok) {
+    return Response.json({ error: wishlistValidation.error }, { status: 400 });
+  }
+
   const created = await todoManager.create(
     text,
     priority,
@@ -96,7 +107,8 @@ export async function handleCreateTask(ctx: ListActionContext) {
     recurrence,
     durationMinutes,
     isLoggedIn ? userId : null,
-    isLoggedIn ? userId : null
+    isLoggedIn ? userId : null,
+    wishlistValidation.values
   );
   scheduleActivityLog({
     listId: activeListId,

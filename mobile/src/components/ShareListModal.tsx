@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TouchableOpacity,
+  Switch,
   StyleSheet,
   Share,
 } from "react-native";
@@ -24,6 +25,16 @@ import { copyToClipboard } from "../utils/clipboard";
 import { showAppAlert } from "../utils/appAlert";
 import { MobileModal } from "./MobileModal";
 
+export function buildShareListMessage(
+  target: Pick<TodoList, "name" | "isWishlist">,
+  url: string
+): string {
+  if (target.isWishlist) {
+    return `🎁 Check out my wishlist "${target.name}" on sYnX! You can claim gifts right from the link (no sign-in required): ${url}`;
+  }
+  return `Check out my list "${target.name}" on sYnX: ${url}`;
+}
+
 export interface ShareListModalProps {
   visible: boolean;
   list: TodoList | null;
@@ -40,7 +51,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
   const { theme, hapticsEnabled } = useTheme();
   const { showSuccess, showError } = useToast();
   const insets = useSafeAreaInsets();
-  const { shareModeMutation } = useListMutations({ onShareModeSuccess: onSuccess });
+  const { shareModeMutation, updateListMutation } = useListMutations({ onShareModeSuccess: onSuccess });
 
   const { data: liveMeta } = useQuery<TodoList>({
     queryKey: ["list_meta", list?.id],
@@ -120,9 +131,10 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 { id: target.id, shareMode: "public_read" },
                 {
                   onSuccess: (updated) => {
+                    const url = listLink(updated);
                     Share.share({
-                      message: `Check out my list "${updated.name}" on sYnX: ${listLink(updated)}`,
-                      url: listLink(updated),
+                      message: buildShareListMessage(updated, url),
+                      url,
                     }).catch(() => {});
                   },
                 }
@@ -136,9 +148,10 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 { id: target.id, shareMode: "public_edit" },
                 {
                   onSuccess: (updated) => {
+                    const url = listLink(updated);
                     Share.share({
-                      message: `Check out my list "${updated.name}" on sYnX: ${listLink(updated)}`,
-                      url: listLink(updated),
+                      message: buildShareListMessage(updated, url),
+                      url,
                     }).catch(() => {});
                   },
                 }
@@ -150,9 +163,10 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       return;
     }
     try {
+      const url = listLink(target);
       await Share.share({
-        message: `Check out my list "${target.name}" on sYnX: ${listLink(target)}`,
-        url: listLink(target),
+        message: buildShareListMessage(target, url),
+        url,
       });
     } catch (e) {
       console.error("Failed to share link", e);
@@ -282,7 +296,45 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
           {resolvedList.shareMode && resolvedList.shareMode !== "private" ? (
             <Text style={[styles.hintText, { color: theme.textMuted, marginTop: 0 }]}>
               {getSharedNameNotice(resolvedList.shareMode)}
+              {resolvedList.isWishlist
+                ? " Guests can claim gifts without signing in."
+                : ""}
             </Text>
+          ) : null}
+
+          {resolvedList.isWishlist && resolvedList.isOwner !== false ? (
+            <View
+              style={[
+                styles.surpriseRow,
+                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+              ]}
+            >
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontSize: typography.xs, fontWeight: "700", color: theme.textPrimary }}>
+                  🎁 Surprise Mode
+                </Text>
+                <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }}>
+                  Hide claimed gifts from me
+                </Text>
+              </View>
+              <Switch
+                value={
+                  resolvedList.hideClaimsFromOwner === undefined
+                    ? true
+                    : Boolean(resolvedList.hideClaimsFromOwner)
+                }
+                onValueChange={(val) => {
+                  updateListMutation.mutate({
+                    id: resolvedList.id,
+                    name: resolvedList.name,
+                    category: resolvedList.category ?? null,
+                    isWishlist: true,
+                    hideClaimsFromOwner: val,
+                  });
+                }}
+                trackColor={{ true: theme.accent }}
+              />
+            </View>
           ) : null}
 
           <TouchableOpacity
@@ -404,5 +456,14 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: {
     fontWeight: "600",
+  },
+  surpriseRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 8,
   },
 });

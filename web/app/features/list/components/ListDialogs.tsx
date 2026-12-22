@@ -43,8 +43,22 @@ interface ListDialogsProps {
   customCategoryInput: string;
   setCustomCategoryInput: (val: string) => void;
 
-  listToEditCategory: { id: string; name: string; category?: string | null } | null;
-  setListToEditCategory: (val: { id: string; name: string; category?: string | null } | null) => void;
+  listToEditCategory: {
+    id: string;
+    name: string;
+    category?: string | null;
+    is_wishlist?: number | boolean | null;
+    hide_claims_from_owner?: number | boolean | null;
+  } | null;
+  setListToEditCategory: (
+    val: {
+      id: string;
+      name: string;
+      category?: string | null;
+      is_wishlist?: number | boolean | null;
+      hide_claims_from_owner?: number | boolean | null;
+    } | null
+  ) => void;
   editCategorySelection: string;
   setEditCategorySelection: (val: string | ((curr: string) => string)) => void;
   editCustomCategoryInput: string;
@@ -104,17 +118,47 @@ export function ListDialogs({
   const [showCreateDiscard, setShowCreateDiscard] = useState(false);
   const [showEditCategoryDiscard, setShowEditCategoryDiscard] = useState(false);
 
+  const [newIsWishlist, setNewIsWishlist] = useState(false);
+  const [newHideClaims, setNewHideClaims] = useState(true);
+  const [editIsWishlist, setEditIsWishlist] = useState(false);
+  const [editHideClaims, setEditHideClaims] = useState(true);
+  const [syncedEditListId, setSyncedEditListId] = useState<string | null>(null);
+
+  const currentEditListId = listToEditCategory?.id ?? null;
+  if (currentEditListId !== syncedEditListId) {
+    setSyncedEditListId(currentEditListId);
+    if (listToEditCategory) {
+      setEditIsWishlist(Boolean(listToEditCategory.is_wishlist));
+      setEditHideClaims(
+        listToEditCategory.hide_claims_from_owner === undefined ||
+          listToEditCategory.hide_claims_from_owner === null
+          ? true
+          : Boolean(listToEditCategory.hide_claims_from_owner)
+      );
+    }
+  }
+
+  const initialEditIsWishlist = Boolean(listToEditCategory?.is_wishlist);
+  const initialEditHideClaims =
+    listToEditCategory?.hide_claims_from_owner === undefined ||
+    listToEditCategory?.hide_claims_from_owner === null
+      ? true
+      : Boolean(listToEditCategory?.hide_claims_from_owner);
+
   const renameDirty = !!listToRename && renameInput.trim() !== listToRename.name;
   const createDirty =
     isCreateListOpen &&
     (newListInput.trim().length > 0 ||
       newListCategory.length > 0 ||
-      customCategoryInput.trim().length > 0);
+      customCategoryInput.trim().length > 0 ||
+      newIsWishlist);
 
   const editDirty =
     !!listToEditCategory &&
-    resolveCategoryValue(editCategorySelection, editCustomCategoryInput) !==
-      (listToEditCategory.category || "");
+    (resolveCategoryValue(editCategorySelection, editCustomCategoryInput) !==
+      (listToEditCategory.category || "") ||
+      editIsWishlist !== initialEditIsWishlist ||
+      editHideClaims !== initialEditHideClaims);
 
   const clearListDialogsDirty = useRegisterUnsavedChanges(
     "list-dialogs",
@@ -150,6 +194,8 @@ export function ListDialogs({
   const closeCreateClean = () => {
     setNewListInput("");
     setCustomCategoryInput("");
+    setNewIsWishlist(false);
+    setNewHideClaims(true);
     setIsCreateListOpen(false);
   };
 
@@ -158,25 +204,31 @@ export function ListDialogs({
     if (!trimmedName) return;
 
     const finalCategory = resolveCategoryValue(newListCategory, customCategoryInput);
+    const effectiveIsWishlist = newIsWishlist;
     if (!isLoggedIn) {
       const newId = crypto.randomUUID();
       handleGuestAction("createList", {
         id: newId,
         name: trimmedName,
         category: finalCategory,
+        ...(effectiveIsWishlist
+          ? { isWishlist: true, hideClaimsFromOwner: newHideClaims }
+          : {}),
       });
       closeCreateClean();
       clearListDialogsDirty();
       navigate(href("/:id", { id: newId }));
     } else {
-      listFetcher.submit(
-        {
-          intent: "createList",
-          listName: trimmedName,
-          category: finalCategory,
-        },
-        { method: "post" }
-      );
+      const payload: Record<string, string> = {
+        intent: "createList",
+        listName: trimmedName,
+        category: finalCategory,
+      };
+      if (effectiveIsWishlist) {
+        payload.isWishlist = "true";
+        payload.hideClaimsFromOwner = newHideClaims ? "true" : "false";
+      }
+      listFetcher.submit(payload, { method: "post" });
       closeCreateClean();
     }
   };
@@ -200,20 +252,27 @@ export function ListDialogs({
     if (!listToEditCategory) return;
 
     const finalCategory = resolveCategoryValue(editCategorySelection, editCustomCategoryInput);
+    const wishlistSettingsChanged =
+      editIsWishlist !== initialEditIsWishlist || editHideClaims !== initialEditHideClaims;
     if (!isLoggedIn) {
       handleGuestAction("updateListCategory", {
         id: listToEditCategory.id,
         category: finalCategory,
+        ...(wishlistSettingsChanged
+          ? { isWishlist: editIsWishlist, hideClaimsFromOwner: editHideClaims }
+          : {}),
       });
     } else {
-      listFetcher.submit(
-        {
-          intent: "updateListCategory",
-          listId: listToEditCategory.id,
-          category: finalCategory,
-        },
-        { method: "post" }
-      );
+      const payload: Record<string, string> = {
+        intent: "updateListCategory",
+        listId: listToEditCategory.id,
+        category: finalCategory,
+      };
+      if (wishlistSettingsChanged) {
+        payload.isWishlist = editIsWishlist ? "true" : "false";
+        payload.hideClaimsFromOwner = editHideClaims ? "true" : "false";
+      }
+      listFetcher.submit(payload, { method: "post" });
     }
     setListToEditCategory(null);
   };
@@ -432,7 +491,14 @@ export function ListDialogs({
               <button
                 key={name}
                 type="button"
-                onClick={() => setNewListCategory((curr) => (curr === name ? "" : name))}
+                onClick={() => {
+                  const next = newListCategory === name ? "" : name;
+                  setNewListCategory(next);
+                  if (next === "Wishlist") {
+                    setNewIsWishlist(true);
+                    setNewHideClaims(true);
+                  }
+                }}
                 className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
                   newListCategory === name
                     ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
@@ -458,6 +524,54 @@ export function ListDialogs({
               />
             </div>
           )}
+
+          <div className="mb-4 rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <label htmlFor="create-list-wishlist" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                  🎁 Wishlist Mode
+                </label>
+                <span className="text-[11px] text-slate-400">Let family &amp; friends claim gifts without signing in.</span>
+              </div>
+              <input
+                id="create-list-wishlist"
+                type="checkbox"
+                checked={newIsWishlist}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setNewIsWishlist(checked);
+                  if (checked) {
+                    setNewHideClaims(true);
+                    const hasCategory =
+                      (newListCategory && newListCategory !== "Custom") ||
+                      customCategoryInput.trim().length > 0;
+                    if (!hasCategory) {
+                      setNewListCategory("Wishlist");
+                      setCustomCategoryInput("");
+                    }
+                  }
+                }}
+                className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
+              />
+            </div>
+            {newIsWishlist && (
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
+                <div>
+                  <label htmlFor="create-list-surprise" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                    Surprise Mode
+                  </label>
+                  <span className="text-[11px] text-slate-400">Hide claimed gifts from me.</span>
+                </div>
+                <input
+                  id="create-list-surprise"
+                  type="checkbox"
+                  checked={newHideClaims}
+                  onChange={(e) => setNewHideClaims(e.target.checked)}
+                  className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
+                />
+              </div>
+            )}
+          </div>
 
           <div className="flex gap-2.5 justify-end mt-2">
             <button
@@ -523,7 +637,14 @@ export function ListDialogs({
               <button
                 key={name}
                 type="button"
-                onClick={() => setEditCategorySelection((curr) => (curr === name ? "" : name))}
+                onClick={() => {
+                  const next = editCategorySelection === name ? "" : name;
+                  setEditCategorySelection(next);
+                  if (next === "Wishlist" && !editIsWishlist) {
+                    setEditIsWishlist(true);
+                    setEditHideClaims(true);
+                  }
+                }}
                 className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
                   editCategorySelection === name
                     ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
@@ -550,6 +671,54 @@ export function ListDialogs({
               />
             </div>
           )}
+
+          <div className="mb-4 rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <label htmlFor="edit-list-wishlist" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                  🎁 Wishlist Mode
+                </label>
+                <span className="text-[11px] text-slate-400">Independent of category tag.</span>
+              </div>
+              <input
+                id="edit-list-wishlist"
+                type="checkbox"
+                checked={editIsWishlist}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setEditIsWishlist(checked);
+                  if (checked) {
+                    setEditHideClaims(true);
+                    const hasCategory =
+                      (editCategorySelection && editCategorySelection !== "Custom") ||
+                      editCustomCategoryInput.trim().length > 0;
+                    if (!hasCategory) {
+                      setEditCategorySelection("Wishlist");
+                      setEditCustomCategoryInput("");
+                    }
+                  }
+                }}
+                className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
+              />
+            </div>
+            {editIsWishlist && (
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
+                <div>
+                  <label htmlFor="edit-list-surprise" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                    Surprise Mode
+                  </label>
+                  <span className="text-[11px] text-slate-400">Hide claimed gifts from me.</span>
+                </div>
+                <input
+                  id="edit-list-surprise"
+                  type="checkbox"
+                  checked={editHideClaims}
+                  onChange={(e) => setEditHideClaims(e.target.checked)}
+                  className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
+                />
+              </div>
+            )}
+          </div>
 
           <div className="flex gap-2.5 justify-end mt-2">
             <button

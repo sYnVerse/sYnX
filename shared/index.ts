@@ -56,6 +56,15 @@ export interface TodoItem {
   canDeleteDirectly?: boolean;
   /** Monotonic per-task version for ordering and catch-up (starts at 1). */
   version?: number;
+  /** Wishlist Mode (#489) optional gift metadata & viewer-scoped claim state. */
+  itemUrl?: string | null;
+  itemPrice?: string | null;
+  itemImageUrl?: string | null;
+  itemNotes?: string | null;
+  isClaimed?: boolean;
+  claimedByName?: string | null;
+  claimedAt?: number | null;
+  claimedByMe?: boolean;
 }
 
 export type DeleteTargetType = "task" | "list" | "clear_completed";
@@ -101,7 +110,9 @@ export type ListActivityAction =
   | "list_deleted"
   | "delete_requested"
   | "delete_approved"
-  | "delete_declined";
+  | "delete_declined"
+  | "gift_claimed"
+  | "gift_unclaimed";
 
 export type ListActivityActorType = "owner" | "collaborator" | "guest";
 
@@ -152,6 +163,10 @@ export function describeListActivityAction(action: ListActivityAction): string {
       return "Approved a delete request";
     case "delete_declined":
       return "Declined a delete request";
+    case "gift_claimed":
+      return "Claimed a gift";
+    case "gift_unclaimed":
+      return "Unclaimed a gift";
     default:
       return "Made a change";
   }
@@ -189,6 +204,12 @@ export interface TodoList {
   allTasksCompleted?: boolean;
   /** Monotonic per-list revision for ordering and catch-up (starts at 0). */
   revision?: number;
+  /** Additive: true when a collaborator has muted reminder notifications for this shared list */
+  notificationsMuted?: boolean;
+  /** Additive: Wishlist Mode flag (independent of category) */
+  isWishlist?: boolean;
+  /** Additive: Surprise Mode flag — hides claims from list owner when true */
+  hideClaimsFromOwner?: boolean;
 }
 
 export type SyncConflictCode = "version_conflict";
@@ -220,6 +241,10 @@ export const CreateTodoSchema = v.object({
   parentId: v.optional(v.string()),
   recurrence: v.optional(RecurrencePatternSchema, "none"),
   durationMinutes: v.optional(v.nullable(v.number())),
+  itemUrl: v.optional(v.nullable(v.string())),
+  itemPrice: v.optional(v.nullable(v.string())),
+  itemImageUrl: v.optional(v.nullable(v.string())),
+  itemNotes: v.optional(v.nullable(v.string())),
 });
 
 export type CreateTodoInput = v.InferOutput<typeof CreateTodoSchema>;
@@ -267,6 +292,10 @@ export const UpdateTodoSchema = v.object({
   durationMinutes: v.optional(v.nullable(v.number())),
   listId: v.optional(v.pipe(v.string(), v.minLength(1))),
   updateRecurrenceAnchor: v.optional(v.boolean()),
+  itemUrl: v.optional(v.nullable(v.string())),
+  itemPrice: v.optional(v.nullable(v.string())),
+  itemImageUrl: v.optional(v.nullable(v.string())),
+  itemNotes: v.optional(v.nullable(v.string())),
   baseFields: v.optional(TodoBaseFieldsSchema),
 });
 
@@ -336,6 +365,8 @@ export type SetTodoCompletedInput = v.InferOutput<typeof SetTodoCompletedSchema>
 export const CreateListSchema = v.object({
   name: v.pipe(v.string(), v.minLength(1, "List name cannot be empty")),
   category: v.optional(v.nullable(v.string())),
+  isWishlist: v.optional(v.boolean()),
+  hideClaimsFromOwner: v.optional(v.boolean()),
 });
 
 export type CreateListInput = v.InferOutput<typeof CreateListSchema>;
@@ -343,15 +374,49 @@ export type CreateListInput = v.InferOutput<typeof CreateListSchema>;
 export const UpdateListSchema = v.object({
   name: v.optional(v.pipe(v.string(), v.minLength(1))),
   category: v.optional(v.nullable(v.string())),
+  isWishlist: v.optional(v.boolean()),
+  hideClaimsFromOwner: v.optional(v.boolean()),
 });
 
 export type UpdateListInput = v.InferOutput<typeof UpdateListSchema>;
+
+export const ClaimWishlistItemSchema = v.object({
+  name: v.optional(v.nullable(v.string())),
+});
+
+export type ClaimWishlistItemInput = v.InferOutput<typeof ClaimWishlistItemSchema>;
+
+export const UnfurlWishlistUrlSchema = v.object({
+  url: v.pipe(v.string(), v.trim(), v.minLength(1, "URL is required"), v.maxLength(2048)),
+});
+
+export type UnfurlWishlistUrlInput = v.InferOutput<typeof UnfurlWishlistUrlSchema>;
+
+export interface UnfurlWishlistResult {
+  ok: boolean;
+  partial?: boolean;
+  blocked?: boolean;
+  url?: string;
+  domain?: string;
+  title?: string | null;
+  imageUrl?: string | null;
+  price?: string | null;
+  notes?: string | null;
+}
 
 export const UpdateShareModeSchema = v.object({
   shareMode: ShareModeSchema,
 });
 
 export type UpdateShareModeInput = v.InferOutput<typeof UpdateShareModeSchema>;
+
+export const UpdateSharedListPreferencesSchema = v.object({
+  notificationsMuted: v.boolean(),
+});
+
+export type UpdateSharedListPreferencesInput = v.InferOutput<
+  typeof UpdateSharedListPreferencesSchema
+>;
 
 export const RegisterDeviceTokenSchema = v.object({
   token: v.pipe(v.string(), v.minLength(1, "Push token is required")),
@@ -683,3 +748,7 @@ export * from "./widget-snapshot";
 export * from "./native-update";
 
 export * from "./api-endpoints";
+
+export * from "./wishlist-store";
+
+export * from "./wishlist-url";

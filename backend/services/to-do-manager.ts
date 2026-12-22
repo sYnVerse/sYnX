@@ -48,6 +48,22 @@ export interface Todo {
   rescheduled?: boolean;
   /** Monotonic per-task version for ordering and catch-up (starts at 1). */
   version?: number;
+  /** Wishlist Mode (#489) optional gift metadata & viewer-scoped claim state. */
+  itemUrl?: string | null;
+  itemPrice?: string | null;
+  itemImageUrl?: string | null;
+  itemNotes?: string | null;
+  isClaimed?: boolean;
+  claimedByName?: string | null;
+  claimedAt?: number | null;
+  claimedByMe?: boolean;
+}
+
+export interface WishlistItemMetadataInput {
+  itemUrl?: string | null;
+  itemPrice?: string | null;
+  itemImageUrl?: string | null;
+  itemNotes?: string | null;
 }
 
 export interface TodoRow {
@@ -69,6 +85,14 @@ export interface TodoRow {
   sort_order?: number | null;
   created_by?: string | null;
   version?: number | null;
+  item_url?: string | null;
+  item_price?: string | null;
+  item_image_url?: string | null;
+  item_notes?: string | null;
+  claimed_at?: number | null;
+  claimed_by_user_id?: string | null;
+  claimed_by_name?: string | null;
+  claimer_token_hash?: string | null;
 }
 
 export interface CompletionSummary {
@@ -830,6 +854,16 @@ export class TodoManager {
       sortOrder: t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
       createdBy: t.created_by || undefined,
       version: Number(t.version ?? 1),
+      itemUrl: t.item_url ?? null,
+      itemPrice: t.item_price ?? null,
+      itemImageUrl: t.item_image_url ?? null,
+      itemNotes: t.item_notes ?? null,
+      // Fail-closed: claim state is always stripped here; viewer-aware endpoints
+      // explicitly project claim state via `projectTodoClaimState`.
+      isClaimed: false,
+      claimedByName: null,
+      claimedAt: null,
+      claimedByMe: false,
     };
   }
 
@@ -1010,6 +1044,48 @@ export class TodoManager {
   }
 
   /**
+   * Retrieves raw D1 todo rows for this list (used internally when applying
+   * viewer-scoped projections such as Wishlist Mode claim state).
+   */
+  async listRows(): Promise<TodoRow[]> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+      )
+      .bind(this.listId)
+      .all<TodoRow>();
+    return results || [];
+  }
+
+  /**
+   * Retrieves raw D1 todo rows across multiple lists in batched `IN (...)` queries.
+   */
+  static async listRowsForLists(db: D1Database, listIds: readonly string[]): Promise<TodoRow[]> {
+    if (listIds.length === 0) return [];
+    const CHUNK_SIZE = 90;
+    const rows: TodoRow[] = [];
+    for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
+      const chunk = listIds.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const { results } = await db
+        .prepare(
+          `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+        )
+        .bind(...chunk)
+        .all<TodoRow>();
+      for (const row of results) {
+        rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  /** Map a raw D1 TodoRow into a fail-closed Todo object (claim state stripped). */
+  mapRawRow(t: TodoRow): Todo {
+    return this.mapRow(t);
+  }
+
+  /**
    * Retrieves todos across multiple lists in batched `IN (...)` queries (chunked at 90 IDs).
    */
   static async listForLists(db: D1Database, listIds: readonly string[]): Promise<Todo[]> {
@@ -1046,6 +1122,7 @@ export class TodoManager {
     durationMinutes: number | null = null,
     reminderUserId?: string | null,
     createdBy?: string | null,
+    wishlistFields?: WishlistItemMetadataInput,
   ): Promise<{ todo: Todo; listRevision: number }> {
     const normalizedRecurrence = normalizeRecurrence(recurrence);
     if (!normalizedRecurrence) {
@@ -1072,9 +1149,14 @@ export class TodoManager {
         ? Number(minOrderRow.min_order) - 1
         : 0;
 
+    const itemUrl = wishlistFields?.itemUrl ?? null;
+    const itemPrice = wishlistFields?.itemPrice ?? null;
+    const itemImageUrl = wishlistFields?.itemImageUrl ?? null;
+    const itemNotes = wishlistFields?.itemNotes ?? null;
+
     const insertStmt = this.db
       .prepare(
-        "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
+        "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, item_url, item_price, item_image_url, item_notes, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
       )
       .bind(
         id,
@@ -1091,7 +1173,11 @@ export class TodoManager {
         recurrenceAnchorAt,
         durationMinutes,
         createdBy ?? null,
-        sortOrder
+        sortOrder,
+        itemUrl,
+        itemPrice,
+        itemImageUrl,
+        itemNotes
       );
     const bumpStmt = prepareBumpListRevision(this.db, this.listId, {
       onlyIfPreviousChanged: true,
@@ -1128,6 +1214,14 @@ export class TodoManager {
         sortOrder,
         createdBy: createdBy || undefined,
         version: 1,
+        itemUrl,
+        itemPrice,
+        itemImageUrl,
+        itemNotes,
+        isClaimed: false,
+        claimedByName: null,
+        claimedAt: null,
+        claimedByMe: false,
       },
       listRevision,
     };
@@ -1154,6 +1248,7 @@ export class TodoManager {
     durationMinutes: number | null = null,
     reminderUserId?: string | null,
     createdBy?: string | null,
+    wishlistFields?: WishlistItemMetadataInput,
   ): Promise<Todo> {
     const { todo } = await this.createWithRevision(
       text,
@@ -1163,7 +1258,8 @@ export class TodoManager {
       recurrence,
       durationMinutes,
       reminderUserId,
-      createdBy
+      createdBy,
+      wishlistFields
     );
     return todo;
   }
@@ -2203,6 +2299,10 @@ export class TodoManager {
       reminderAt?: number | null;
       recurrence?: RecurrencePattern;
       durationMinutes?: number | null;
+      itemUrl?: string | null;
+      itemPrice?: string | null;
+      itemImageUrl?: string | null;
+      itemNotes?: string | null;
     },
     options: {
       reminderUserId?: string | null;
@@ -2352,6 +2452,38 @@ export class TodoManager {
             ? Number(row.duration_minutes)
             : null) === val,
       });
+    }
+
+    if (fields.itemUrl !== undefined) {
+      const nextVal = fields.itemUrl ?? null;
+      setClauses.push("item_url = ?");
+      setBindings.push(nextVal);
+      diffClauses.push("item_url IS NOT ?");
+      diffBindings.push(nextVal);
+    }
+
+    if (fields.itemPrice !== undefined) {
+      const nextVal = fields.itemPrice ?? null;
+      setClauses.push("item_price = ?");
+      setBindings.push(nextVal);
+      diffClauses.push("item_price IS NOT ?");
+      diffBindings.push(nextVal);
+    }
+
+    if (fields.itemImageUrl !== undefined) {
+      const nextVal = fields.itemImageUrl ?? null;
+      setClauses.push("item_image_url = ?");
+      setBindings.push(nextVal);
+      diffClauses.push("item_image_url IS NOT ?");
+      diffBindings.push(nextVal);
+    }
+
+    if (fields.itemNotes !== undefined) {
+      const nextVal = fields.itemNotes ?? null;
+      setClauses.push("item_notes = ?");
+      setBindings.push(nextVal);
+      diffClauses.push("item_notes IS NOT ?");
+      diffBindings.push(nextVal);
     }
 
     if (fields.reminderAt !== undefined || normalizedRecurrenceInput !== undefined) {

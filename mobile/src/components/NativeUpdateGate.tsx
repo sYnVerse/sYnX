@@ -19,6 +19,7 @@ import {
 } from "../services/updates";
 import { typography, spacing } from "../theme/theme";
 import { showAppAlert } from "../utils/appAlert";
+import { useActiveMobileModalHost } from "./MobileModal";
 
 interface NativeUpdateGateProps {
   /** Optional override for update state (primarily for unit testing) */
@@ -41,6 +42,9 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
   const updateState = testUpdateState || liveState;
   const native = updateState.nativeUpdate;
   const visible = Boolean(native.isUpdateRequired && native.isBlocking);
+  const { AlertOverlay, handleRequestClose } = useActiveMobileModalHost(visible, () => {
+    // Non-dismissable: ignore Android back
+  });
 
   const handleOpenDownload = async () => {
     if (hapticsEnabled && Platform.OS !== "web") {
@@ -89,9 +93,7 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
       animationType="fade"
       presentationStyle="fullScreen"
       statusBarTranslucent
-      onRequestClose={() => {
-        // Non-dismissable: ignore Android back
-      }}
+      onRequestClose={handleRequestClose}
     >
       <View
         style={[styles.gate, { backgroundColor: theme.bg }]}
@@ -120,6 +122,7 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
           <Text style={styles.buttonText}>Install update</Text>
         </TouchableOpacity>
       </View>
+      {AlertOverlay ? <AlertOverlay /> : null}
     </Modal>
   );
 };

@@ -164,6 +164,8 @@ export interface BroadcastListUpdateOptions {
   skipUserBroadcast?: boolean;
   /** Override whether `shared_list_access` visitors receive a user-channel ping (defaults to list-level changes only). */
   includeCollaborators?: boolean;
+  /** Exclude a specific signed-in user (e.g. list owner under Surprise Mode) from WS/user/push fan-out. */
+  excludeUserId?: string | null;
 }
 
 /**
@@ -210,6 +212,7 @@ export function broadcastListUpdate(
             revision: resolvedRevision,
             actorClientId: options.actorClientId ?? null,
             reason: options.reason,
+            ...(options.excludeUserId ? { excludeUserId: options.excludeUserId } : {}),
           })
         );
       }
@@ -232,6 +235,9 @@ export function broadcastListUpdate(
           ownerId,
           includeCollaborators ? collaborators : []
         );
+        if (options.excludeUserId) {
+          recipients.delete(options.excludeUserId);
+        }
 
         const eventType = options.userEventType ?? "lists_changed";
         for (const userId of recipients) {
@@ -260,15 +266,20 @@ export function broadcastListUpdate(
 
       if (pushUrgency !== "none" && ownerId && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
         const pushRecipients = buildCappedUserRecipients(ownerId, collaborators);
-        tasks.push(
-          dispatchSilentSyncPush(env, {
-            listId: options.listId,
-            revision: resolvedRevision,
-            recipientUserIds: [...pushRecipients],
-            actorDeviceId: options.actorDeviceId ?? null,
-            urgency: pushUrgency,
-          })
-        );
+        if (options.excludeUserId) {
+          pushRecipients.delete(options.excludeUserId);
+        }
+        if (pushRecipients.size > 0) {
+          tasks.push(
+            dispatchSilentSyncPush(env, {
+              listId: options.listId,
+              revision: resolvedRevision,
+              recipientUserIds: [...pushRecipients],
+              actorDeviceId: options.actorDeviceId ?? null,
+              urgency: pushUrgency,
+            })
+          );
+        }
       }
 
       await Promise.allSettled(tasks);

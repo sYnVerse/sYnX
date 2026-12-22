@@ -1,10 +1,33 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.4.2";
+export const WEB_VERSION = "v7.5.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-22",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added Wishlist Mode with automatic product link autofill, store badges, guest claiming with undo, and a spoiler-free Surprise Mode for list owners.",
+      },
+      {
+        type: "NEW",
+        text: "Added a per-list Mute/Unmute notifications toggle on shared editable lists in the sidebar so collaborators can opt out of reminders without losing list access.",
+      },
+      {
+        type: "IMPR",
+        text: "Streamlined the mobile web list view with a compact header, expandable quick-add controls, and a single-row toolbar so tasks appear immediately above the fold.",
+      },
+      {
+        type: "IMPR",
+        text: "Faster web page loads with lazy-loaded modals and self-hosted fonts, improved accessibility, and rich link previews when sharing public lists or wishlists.",
+      },
+    ],
+  },
+  {
+    version: "v7.4.2",
     date: "2026-12-21",
     title: "What's new?",
     changes: [

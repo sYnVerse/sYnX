@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   TextInput,
   ScrollView,
+  Switch,
   StyleSheet,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,23 +52,32 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
   const initialName = stripLeadingCategoryEmoji(list.name, matchingCat?.emoji || "");
   const initialCustomCategoryText = matchingCat || !list.category ? "" : list.category;
   const initialSortOverride: TaskSortOverride = taskSortPrefs.overrides[list.id] ?? "app_default";
+  const initialIsWishlist = Boolean(list.isWishlist);
+  const initialHideClaims =
+    list.hideClaimsFromOwner === undefined ? true : Boolean(list.hideClaimsFromOwner);
 
   const [editName, setEditName] = useState(initialName);
   const [editCategory, setEditCategory] = useState<CategoryOption | null>(initialCategory ?? null);
   const [editCustomCategoryText, setEditCustomCategoryText] = useState(initialCustomCategoryText);
   const [editSortOverride, setEditSortOverride] = useState<TaskSortOverride>(initialSortOverride);
+  const [editIsWishlist, setEditIsWishlist] = useState(initialIsWishlist);
+  const [editHideClaims, setEditHideClaims] = useState(initialHideClaims);
   const [initialSnapshot] = useState(() => ({
     name: initialName,
     categoryName: initialCategory?.name ?? null,
     customCategoryText: initialCustomCategoryText,
     sortOverride: initialSortOverride,
+    isWishlist: initialIsWishlist,
+    hideClaimsFromOwner: initialHideClaims,
   }));
 
   const isDirty =
     editName !== initialSnapshot.name ||
     (editCategory?.name ?? null) !== initialSnapshot.categoryName ||
     editCustomCategoryText !== initialSnapshot.customCategoryText ||
-    editSortOverride !== initialSnapshot.sortOverride;
+    editSortOverride !== initialSnapshot.sortOverride ||
+    editIsWishlist !== initialSnapshot.isWishlist ||
+    editHideClaims !== initialSnapshot.hideClaimsFromOwner;
 
   const appSortLabel =
     TASK_SORT_OPTIONS.find((o) => o.value === taskSortPrefs.appDefault)?.label ?? "Reminder Time";
@@ -88,10 +98,16 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
       : editName.trim();
 
     void setListTaskSortOverride(list.id, editSortOverride);
+    const wishlistChanged =
+      editIsWishlist !== initialSnapshot.isWishlist ||
+      editHideClaims !== initialSnapshot.hideClaimsFromOwner;
     updateListMutation.mutate({
       id: list.id,
       name: fullName,
       category: categoryName,
+      ...(wishlistChanged
+        ? { isWishlist: editIsWishlist, hideClaimsFromOwner: editHideClaims }
+        : {}),
     });
     onClose();
   };
@@ -160,6 +176,10 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
                 onPress={() => {
                   triggerImpactHaptic(hapticsEnabled);
                   setEditCategory(cat);
+                  if (cat.name === "Wishlist" && !editIsWishlist) {
+                    setEditIsWishlist(true);
+                    setEditHideClaims(true);
+                  }
                 }}
               >
                 {cat.emoji ? <Text style={styles.catEmoji}>{cat.emoji}</Text> : null}
@@ -248,6 +268,71 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
             );
           })}
         </ScrollView>
+
+        <View
+          style={[
+            styles.wishlistBox,
+            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+          ]}
+        >
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                🎁 Wishlist Mode
+              </Text>
+              <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                Independent of category tag.
+              </Text>
+            </View>
+            <Switch
+              value={editIsWishlist}
+              onValueChange={(val) => {
+                setEditIsWishlist(val);
+                if (val) {
+                  setEditHideClaims(true);
+                  const hasCategory =
+                    (editCategory !== null && editCategory.name !== "Custom") ||
+                    editCustomCategoryText.trim().length > 0;
+                  if (!hasCategory) {
+                    const wishlistCat = PRESET_CATEGORIES.find((c) => c.name === "Wishlist");
+                    if (wishlistCat) {
+                      setEditCategory(wishlistCat);
+                      setEditCustomCategoryText("");
+                    }
+                  }
+                }
+              }}
+              trackColor={{ true: theme.accent }}
+            />
+          </View>
+          {editIsWishlist ? (
+            <View
+              style={[
+                styles.switchRow,
+                {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: theme.cardBorder,
+                  paddingTop: 10,
+                  marginTop: 10,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                  Surprise Mode
+                </Text>
+                <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                  Hide claimed gifts from me.
+                </Text>
+              </View>
+              <Switch
+                value={editHideClaims}
+                onValueChange={setEditHideClaims}
+                trackColor={{ true: theme.accent }}
+              />
+            </View>
+          ) : null}
+        </View>
 
         <View style={styles.modalActions}>
           <TouchableOpacity style={styles.cancelBtn} onPress={requestClose}>
@@ -357,5 +442,24 @@ const styles = StyleSheet.create({
   createBtnText: {
     color: "#FFFFFF",
     fontWeight: "700",
+  },
+  wishlistBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  switchTitle: {
+    fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  switchSub: {
+    fontSize: 11,
+    marginTop: 2,
   },
 });

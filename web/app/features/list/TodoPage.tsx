@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Await, Link, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
 import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
 import { getProfileLabel } from "~/profile-label";
@@ -70,10 +70,58 @@ import { useWebMcpTools } from "./hooks/useWebMcpTools";
 import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
 import { useRealtimeSync } from "./hooks/useRealtimeSync";
 
-import { CalendarView } from "~/components/calendar-view";
-import { EditTaskModal } from "~/components/calendar/EditTaskModal";
+import { shouldAutoOpenChangelog } from "./changelog-visibility";
 import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
 import { WebModal } from "~/components/WebModal";
+
+const CalendarView = lazy(() =>
+  import("~/components/calendar-view").then((m) => ({ default: m.CalendarView }))
+);
+const EditTaskModal = lazy(() =>
+  import("~/components/calendar/EditTaskModal").then((m) => ({ default: m.EditTaskModal }))
+);
+const ProfileModal = lazy(() =>
+  import("./components/ProfileModal").then((m) => ({ default: m.ProfileModal }))
+);
+const ActivityLogModal = lazy(() =>
+  import("./components/ActivityLogModal").then((m) => ({ default: m.ActivityLogModal }))
+);
+const WhatsNewModal = lazy(() =>
+  import("./components/WhatsNewModal").then((m) => ({ default: m.WhatsNewModal }))
+);
+const KeyboardShortcutsModal = lazy(() =>
+  import("./components/KeyboardShortcutsModal").then((m) => ({
+    default: m.KeyboardShortcutsModal,
+  }))
+);
+const GlobalSearchModal = lazy(() =>
+  import("./components/GlobalSearchModal").then((m) => ({ default: m.GlobalSearchModal }))
+);
+const SmartViewPanel = lazy(() =>
+  import("./components/SmartViewPanel").then((m) => ({ default: m.SmartViewPanel }))
+);
+const TimeInsightsPanel = lazy(() =>
+  import("./components/TimeInsightsPanel").then((m) => ({ default: m.TimeInsightsPanel }))
+);
+const ListDialogs = lazy(() =>
+  import("./components/ListDialogs").then((m) => ({ default: m.ListDialogs }))
+);
+const WishlistItemModal = lazy(() =>
+  import("./components/WishlistItemModal").then((m) => ({ default: m.WishlistItemModal }))
+);
+const GuestImportModal = lazy(() =>
+  import("./components/GuestImportModal").then((m) => ({ default: m.GuestImportModal }))
+);
+const SubtaskCompletionModal = lazy(() =>
+  import("./components/SubtaskCompletionModal").then((m) => ({
+    default: m.SubtaskCompletionModal,
+  }))
+);
+const BulkDeleteConfirmModal = lazy(() =>
+  import("./components/BulkDeleteConfirmModal").then((m) => ({
+    default: m.BulkDeleteConfirmModal,
+  }))
+);
 import {
   UnsavedChangesProvider,
   useHasUnsavedChanges,
@@ -93,9 +141,6 @@ import { TodoItem } from "./components/TodoItem";
 import { Sidebar } from "./components/Sidebar";
 import { CreateTaskForm } from "./components/CreateTaskForm";
 import { TaskToolbar } from "./components/TaskToolbar";
-import { ProfileModal } from "./components/ProfileModal";
-import { ActivityLogModal } from "./components/ActivityLogModal";
-import { WhatsNewModal } from "./components/WhatsNewModal";
 import {
   ChristmasSnowOverlay,
   FrostSnowdriftTrim,
@@ -109,20 +154,12 @@ import {
   useDocumentHidden,
   usePrefersReducedMotion,
 } from "./christmas-theme";
-import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
-import { GlobalSearchModal } from "./components/GlobalSearchModal";
-import { SmartViewPanel } from "./components/SmartViewPanel";
 import { StickyActiveTimerBar } from "./components/StickyActiveTimerBar";
-import { TimeInsightsPanel } from "./components/TimeInsightsPanel";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { ListDialogs } from "./components/ListDialogs";
-import { GuestImportModal } from "./components/GuestImportModal";
-import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
+import { WishlistItemCard } from "./components/WishlistItemCard";
+import type { WishlistItemDraft } from "./components/WishlistItemModal";
 import { BulkActionBar } from "./components/BulkActionBar";
-import {
-  BulkDeleteConfirmModal,
-  type BulkDeleteSummary,
-} from "./components/BulkDeleteConfirmModal";
+import type { BulkDeleteSummary } from "./components/BulkDeleteConfirmModal";
 import { useTaskSelection } from "./hooks/useTaskSelection";
 import {
   createPendingBulkDeleteController,
@@ -204,7 +241,12 @@ function TodoPageContent({
 
   const navigate = useNavigate();
   const revalidator = useRevalidator();
-  const createFetcher = useFetcher<{ error?: string }>();
+  const createFetcher = useFetcher<{
+    success?: boolean;
+    pendingApproval?: boolean;
+    message?: string;
+    error?: string;
+  }>();
   const clearFetcher = useFetcher<{
     success?: boolean;
     pendingApproval?: boolean;
@@ -343,12 +385,26 @@ function TodoPageContent({
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
-  // The changelog opens by itself once per new version (after hydration),
-  // or when the user opens it from the menu.
+  // The changelog opens by itself once per new version for returning users
+  // (after hydration), or when the user opens it from the menu.
   const [lastSeenChangelog, setLastSeenChangelog] = useStoredValue("last_seen_changelog_version");
   const [isChangelogOpenedManually, setIsChangelogOpenedManually] = useState(false);
   const isChangelogOpen =
-    isChangelogOpenedManually || (hydrated && !isIndexRedirecting && lastSeenChangelog !== WEB_VERSION);
+    isChangelogOpenedManually ||
+    shouldAutoOpenChangelog({
+      hydrated,
+      isIndexRedirecting,
+      lastSeenVersion: lastSeenChangelog,
+      currentVersion: WEB_VERSION,
+    });
+
+  // Seed last_seen_changelog_version on first visit so future version bumps
+  // automatically show What's New without flashing the modal on initial load.
+  useEffect(() => {
+    if (hydrated && !isIndexRedirecting && !lastSeenChangelog) {
+      setLastSeenChangelog(WEB_VERSION);
+    }
+  }, [hydrated, isIndexRedirecting, lastSeenChangelog, setLastSeenChangelog]);
 
   const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
     GUEST_IMPORT_DISMISSED_KEY
@@ -667,6 +723,24 @@ function TodoPageContent({
       ? activeListMeta.share_mode
       : "private";
   const isOwner = activeListMeta ? activeListMeta.owner_id === userId : false;
+  const activeIsWishlist = Boolean(activeListMeta?.is_wishlist);
+  const activeHideClaimsFromOwner =
+    activeListMeta?.hide_claims_from_owner === undefined ||
+    activeListMeta?.hide_claims_from_owner === null
+      ? true
+      : Boolean(activeListMeta.hide_claims_from_owner);
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
+  const [editingWishlistTodo, setEditingWishlistTodo] = useState<Todo | null>(null);
+  const pendingWishlistToastRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (createFetcher.state !== "idle" || !pendingWishlistToastRef.current) return;
+    const msg = pendingWishlistToastRef.current;
+    pendingWishlistToastRef.current = null;
+    if (!createFetcher.data?.error && !createFetcher.data?.pendingApproval) {
+      showToast(msg);
+    }
+  }, [createFetcher.state, createFetcher.data, showToast]);
   // Name others see on this user's shared lists (saved value, not unsaved edits).
   const ownDisplayName = settings?.displayNameSet ? settings?.displayName : null;
   const canEdit =
@@ -675,6 +749,113 @@ function TodoPageContent({
     (!isLoggedIn && !isSharedServerList) ||
     !activeListMeta;
 
+
+  const handleSaveWishlistItem = useCallback(
+    (draft: WishlistItemDraft) => {
+      if (!isLoggedIn && !isSharedServerList) {
+        if (draft.id) {
+          showToast("Sign in to edit wishlist gift details across devices.");
+        } else {
+          handleGuestAction("create", {
+            text: draft.text,
+            itemUrl: draft.itemUrl || null,
+            itemPrice: draft.itemPrice || null,
+            itemImageUrl: draft.itemImageUrl || null,
+            itemNotes: draft.itemNotes || null,
+          });
+        }
+        return;
+      }
+      const payload: Record<string, string> = draft.id
+        ? {
+            intent: "updateTodo",
+            id: draft.id,
+            text: draft.text,
+            itemUrl: draft.itemUrl,
+            itemPrice: draft.itemPrice,
+            itemImageUrl: draft.itemImageUrl,
+            itemNotes: draft.itemNotes,
+          }
+        : {
+            intent: "create",
+            text: draft.text,
+            priority: "none",
+            recurrence: "none",
+            itemUrl: draft.itemUrl,
+            itemPrice: draft.itemPrice,
+            itemImageUrl: draft.itemImageUrl,
+            itemNotes: draft.itemNotes,
+          };
+      pendingWishlistToastRef.current = draft.id ? "✓ Gift updated" : "✓ Gift added";
+      createFetcher.submit(payload, { method: "post" });
+    },
+    [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast]
+  );
+
+  const handleClaimWishlistItem = useCallback(
+    async (todoId: string, name: string | null): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ name }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          if (res.status === 409) {
+            revalidator.revalidate();
+          }
+          return { ok: false, error: data.error || "Could not claim gift" };
+        }
+        showToast("✓ Gift claimed!");
+        revalidator.revalidate();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error — please try again." };
+      }
+    },
+    [revalidator, showToast]
+  );
+
+  const handleUnclaimWishlistItem = useCallback(
+    async (todoId: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          return { ok: false, error: data.error || "Could not unclaim gift" };
+        }
+        showToast("Gift unclaimed");
+        revalidator.revalidate();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Network error — please try again." };
+      }
+    },
+    [revalidator, showToast]
+  );
+
+  const handleDeleteWishlistItem = useCallback(
+    (todo: Todo) => {
+      if (!isLoggedIn && !isSharedServerList) {
+        handleGuestAction("delete", { id: todo.id });
+        return;
+      }
+      if (todo.pendingDelete) {
+        showToast("A delete request is already waiting for the owner.");
+        return;
+      }
+      const needsApproval =
+        isLoggedIn && !isOwner && isSharedServerList && todo.canDeleteDirectly === false;
+      pendingWishlistToastRef.current = needsApproval ? null : "Gift removed";
+      createFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
+    },
+    [createFetcher, handleGuestAction, isLoggedIn, isOwner, isSharedServerList, showToast]
+  );
 
   const activeListPendingDeletes = useMemo(
     () =>
@@ -1502,7 +1683,7 @@ function TodoPageContent({
   }, [isLoggedIn, activeSmartView, smartViewRefreshSeq]);
 
   // Surface server-side rejections (too long, list full, rate limited) and pending-approval notices.
-  useFetcherToast(createFetcher, showToast);
+  useFetcherToast(createFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(clearFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(listFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(completionActionFetcher, showToast);
@@ -2244,7 +2425,7 @@ function TodoPageContent({
 
   return (
     <GuestContext.Provider value={guestContextValue}>
-      <div className="min-h-screen md:h-screen bg-themeBg text-slate-100 flex flex-col md:grid md:grid-cols-[minmax(0,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto md:overflow-hidden font-sans w-full max-w-[100vw]">
+      <div className="min-h-screen docked:h-screen bg-themeBg text-slate-100 flex flex-col docked:grid docked:grid-cols-[minmax(0,240px)_minmax(0,1fr)] docked-lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)] relative overflow-x-hidden overflow-y-auto docked:overflow-hidden font-sans w-full max-w-[100vw]">
         {/* Confetti Celebration */}
         {showConfetti && <Confetti />}
 
@@ -2262,7 +2443,8 @@ function TodoPageContent({
 
         {/* ── Mobile Header Bar ─────────────────────────────── */}
         <header
-          className={`md:hidden flex items-center justify-between px-4 py-3 bg-themeSidebar border-b border-themeBorder relative z-20 ${
+          data-testid="mobile-topbar"
+          className={`docked:hidden shrink-0 flex items-center justify-between px-4 py-2 full:py-3 bg-themeSidebar border-b border-themeBorder relative z-20 ${
             isChristmasTheme
               ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
               : ""
@@ -2282,7 +2464,7 @@ function TodoPageContent({
           <div className="flex items-center gap-2">
             <a
               href={`synx://${activeListId || ""}`}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-themeAccentFrom/20 border border-themeAccentFrom/40 text-themeAccentFrom hover:bg-themeAccentFrom/30 text-xs font-semibold transition-all shadow-sm"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-themeAccentFrom/20 border border-themeAccentFrom/40 text-themeAccentText hover:bg-themeAccentFrom/30 text-xs font-semibold transition-all shadow-sm"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
@@ -2290,7 +2472,10 @@ function TodoPageContent({
               Open in App
             </a>
             <button
+              type="button"
               onClick={() => setIsSidebarOpen((o) => !o)}
+              aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+              aria-expanded={isSidebarOpen}
               className="text-slate-300 p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -2348,7 +2533,7 @@ function TodoPageContent({
         />
 
         {/* ── Main Area ─────────────────────────────────────── */}
-        <main className="relative z-10 flex flex-col py-6 px-4 sm:px-5 md:px-6 lg:px-8 max-w-2xl mx-auto w-full min-w-0 md:max-w-none md:h-screen md:overflow-x-hidden md:overflow-y-auto">
+        <main className="relative z-10 flex flex-col py-3 px-4 full:py-6 full:px-5 docked:px-6 docked-lg:px-8 max-w-2xl compact:max-w-none mx-auto w-full min-w-0 docked:max-w-none docked:h-screen docked:overflow-x-hidden docked:overflow-y-auto">
           {isLoggedIn && (
             <Suspense fallback={null}>
               <Await resolve={ownedPendingDeleteRequests}>
@@ -2423,17 +2608,18 @@ function TodoPageContent({
           )}
 
           {!isOwner && pendingListDelete && (
-            <div className="mb-4 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2">
+            <div className="shrink-0 mb-4 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2">
               A request to delete this list is waiting for the owner&apos;s approval.
             </div>
           )}
 
           {/* Header (Active list title + Progress) */}
           <header
-            className={`mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0 relative ${
+            data-testid="list-header"
+            className={`shrink-0 mb-3 full:mb-6 flex flex-row items-center justify-between gap-3 full:gap-4 min-w-0 relative ${
               isChristmasTheme
-                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-5 py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
-                : "border-b border-white/[0.04] pb-6"
+                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-4 py-3 full:px-5 full:py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
+                : "border-b border-white/[0.04] pb-3 full:pb-6"
             }`}
           >
             {isChristmasTheme && (
@@ -2459,6 +2645,8 @@ function TodoPageContent({
                     className="text-2xl sm:text-3xl font-extrabold bg-transparent border-b-2 border-themeAccentFrom text-slate-100 focus:outline-none py-0.5 w-full font-display"
                   />
                   <button
+                    type="button"
+                    aria-label="Save list name"
                     onClick={handleTitleSubmit}
                     className="bg-themeAccentFrom hover:bg-themeAccentTo text-white rounded-lg p-1.5"
                   >
@@ -2501,6 +2689,8 @@ function TodoPageContent({
                               id: activeListMeta.id,
                               name: activeListMeta.name,
                               category: cat,
+                              is_wishlist: activeListMeta.is_wishlist,
+                              hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
                             });
                             const isPreset = isPresetCategory(cat);
                             setEditCategorySelection(isPreset ? cat : "Custom");
@@ -2524,6 +2714,8 @@ function TodoPageContent({
                         setListToEditCategory({
                           id: activeListMeta.id,
                           name: activeListMeta.name,
+                          is_wishlist: activeListMeta.is_wishlist,
+                          hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
                         });
                         setEditCategorySelection("");
                         setEditCustomCategoryInput("");
@@ -2532,6 +2724,25 @@ function TodoPageContent({
                     >
                       + Add Tag
                     </button>
+                  )}
+                  {activeIsWishlist && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <span
+                        data-testid="wishlist-header-badge"
+                        className="text-[11px] px-2.5 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold"
+                      >
+                        🎁 Wishlist{isOwner && activeHideClaimsFromOwner ? " · Surprise Mode ON" : ""}
+                      </span>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => setShowSharePopover(true)}
+                          className="text-[11px] px-2.5 py-0.5 rounded-full border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 font-semibold transition-colors cursor-pointer"
+                        >
+                          Share
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -2547,7 +2758,7 @@ function TodoPageContent({
               </p>
             </div>
 
-            <div className="flex items-center gap-3 flex-shrink-0 self-start sm:self-auto">
+            <div className="flex items-center gap-2 full:gap-3 flex-shrink-0 self-center full:self-auto">
               {canArchive && effectiveActiveListId && (
                 isActiveListArchived ? (
                   <button
@@ -2570,7 +2781,7 @@ function TodoPageContent({
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
                     </svg>
-                    <span className="hidden sm:inline">Archive</span>
+                    <span className="hidden full:inline">Archive</span>
                   </button>
                 )
               )}
@@ -2581,7 +2792,7 @@ function TodoPageContent({
           {canArchive && effectiveActiveListId && isActiveListArchived && (
             <div
               data-testid="archived-list-banner"
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+              className="shrink-0 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
             >
               <span>This list is archived — adding a task unarchives it for you.</span>
               <button
@@ -2598,7 +2809,7 @@ function TodoPageContent({
           {showArchivePrompt && effectiveActiveListId && (
             <div
               data-testid="archive-suggestion-prompt"
-              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+              className="shrink-0 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
             >
               <span>All tasks done! Archive this list?</span>
               <div className="flex items-center gap-2">
@@ -2623,18 +2834,21 @@ function TodoPageContent({
           )}
 
           {activeTimeInsights ? (
-            <TimeInsightsPanel
-              isLoggedIn={isLoggedIn}
-              lists={lists.map((l) => ({ id: l.id, name: l.name }))}
-              onBack={() => setUrlView(null)}
-              onExportCsv={handleExportCompletionsCsv}
-              onJumpToList={(targetId) => {
-                navigate(href("/:id", { id: targetId }));
-              }}
-              refreshSignal={smartViewRefreshSeq}
-            />
+            <Suspense fallback={null}>
+              <TimeInsightsPanel
+                isLoggedIn={isLoggedIn}
+                lists={lists.map((l) => ({ id: l.id, name: l.name }))}
+                onBack={() => setUrlView(null)}
+                onExportCsv={handleExportCompletionsCsv}
+                onJumpToList={(targetId) => {
+                  navigate(href("/:id", { id: targetId }));
+                }}
+                refreshSignal={smartViewRefreshSeq}
+              />
+            </Suspense>
           ) : activeSmartView ? (
-            <SmartViewPanel
+            <Suspense fallback={null}>
+              <SmartViewPanel
               kind={activeSmartView}
               tasks={visibleSmartViewTasks}
               subtasksByParentId={subtasksByParentId}
@@ -2669,9 +2883,26 @@ function TodoPageContent({
               recoveredDrafts={recoveredDrafts}
               festiveSparklesEnabled={festiveAnimationsActive}
             />
+            </Suspense>
           ) : (
             <>
           {/* Create Task Form / View Only Banner */}
+          {activeIsWishlist && canEdit && !isActiveListArchived && (
+            <div className="shrink-0 mb-3 flex items-center justify-end">
+              <button
+                type="button"
+                data-testid="wishlist-add-gift-btn"
+                onClick={() => {
+                  setEditingWishlistTodo(null);
+                  setWishlistModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl bg-themeAccentFrom hover:bg-themeAccentTo text-white shadow-md transition-colors cursor-pointer"
+              >
+                <span>🎁</span>
+                <span>Add Gift</span>
+              </button>
+            </div>
+          )}
           <CreateTaskForm
             canEdit={canEdit}
             isLoggedIn={isLoggedIn}
@@ -2740,13 +2971,15 @@ function TodoPageContent({
             onExitSelectionMode={exitSelectionMode}
             onSelectAll={selectAll}
             onDeselectAll={deselectAll}
+            isWishlist={activeIsWishlist}
+            hideClaimsFromOwner={activeHideClaimsFromOwner}
           />
 
           {/* Inline Overdue Triage Banner */}
           {activeOverdueCount > 0 && (
             <div
               data-testid="list-overdue-triage-banner"
-              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs"
+              className="shrink-0 mb-2.5 full:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 full:px-3.5 full:py-2 text-xs"
             >
               <span className="font-semibold text-rose-200">
                 {activeOverdueCount} overdue
@@ -2777,7 +3010,8 @@ function TodoPageContent({
           {/* Todo List Area */}
           <div className="flex-1 min-h-0 mb-6 flex flex-col">
             {viewMode === "calendar" ? (
-              <CalendarView
+              <Suspense fallback={null}>
+                <CalendarView
                 todos={optimisticTodos}
                 activeListId={activeListId || ""}
                 canEdit={canEdit}
@@ -2803,6 +3037,7 @@ function TodoPageContent({
                   setUrlView("unscheduled");
                 }}
               />
+              </Suspense>
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
                 <EmptyState />
@@ -2814,6 +3049,24 @@ function TodoPageContent({
             ) : (
               <ul className="space-y-2 flex-1 overflow-y-auto pr-1 scrollbar-thin">
                 {activeParents.map((todo) => {
+                  if (activeIsWishlist) {
+                    return (
+                      <WishlistItemCard
+                        key={todo.id}
+                        todo={todo}
+                        isOwner={isOwner}
+                        canEdit={canEdit && !isActiveListArchived}
+                        isWishlistSurpriseMode={activeHideClaimsFromOwner}
+                        onEdit={(t) => {
+                          setEditingWishlistTodo(t as Todo);
+                          setWishlistModalOpen(true);
+                        }}
+                        onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                        onClaim={handleClaimWishlistItem}
+                        onUnclaim={handleUnclaimWishlistItem}
+                      />
+                    );
+                  }
                   const upInfo = canMoveTaskInDirection(activeParents, todo.id, "up", sortBy);
                   const downInfo = canMoveTaskInDirection(activeParents, todo.id, "down", sortBy);
                   return (
@@ -2950,6 +3203,13 @@ function TodoPageContent({
               </a>
             </p>
             <div className="flex gap-2 text-[10px] text-slate-600">
+              <Link
+                to="/features"
+                className="hover:text-themeAccentText transition-colors duration-200"
+              >
+                Features
+              </Link>
+              <span>•</span>
               <a
                 href="https://christran.io/privacy"
                 target="_blank"
@@ -2972,6 +3232,8 @@ function TodoPageContent({
         </main>
 
         {/* ── Profile and Statistics Modal ─────────────────── */}
+        {isProfileOpen && (
+        <Suspense fallback={null}>
         <ProfileModal
           isProfileOpen={isProfileOpen}
           requestCloseProfile={requestCloseProfile}
@@ -3027,11 +3289,17 @@ function TodoPageContent({
             setUrlView("insights");
           }}
         />
+        </Suspense>
+        )}
 
+        {showKeyboardShortcuts && (
+        <Suspense fallback={null}>
         <KeyboardShortcutsModal
           open={showKeyboardShortcuts}
           onClose={() => setShowKeyboardShortcuts(false)}
         />
+        </Suspense>
+        )}
 
         <WebModal
           open={Boolean(forgottenTimerPrompt)}
@@ -3104,6 +3372,8 @@ function TodoPageContent({
           )}
         </WebModal>
 
+        {showGlobalSearch && (
+        <Suspense fallback={null}>
         <GlobalSearchModal
           open={showGlobalSearch}
           onClose={() => setShowGlobalSearch(false)}
@@ -3165,8 +3435,12 @@ function TodoPageContent({
             );
           }}
         />
+        </Suspense>
+        )}
 
         {/* ── Owner Activity Log Modal ──────────────────────── */}
+        {showActivityModal && (
+        <Suspense fallback={null}>
         <ActivityLogModal
           showActivityModal={showActivityModal}
           setShowActivityModal={setShowActivityModal}
@@ -3174,16 +3448,24 @@ function TodoPageContent({
           activityFetcher={activityFetcher}
           activeListId={activeListId}
         />
+        </Suspense>
+        )}
 
         {/* ── What's New / Version Log Modal ─────────────────── */}
+        {isChangelogOpen && (
+        <Suspense fallback={null}>
         <WhatsNewModal
           isChangelogOpen={isChangelogOpen}
           handleCloseChangelog={handleCloseChangelog}
           isChristmasTheme={isChristmasTheme}
           onEnableChristmasTheme={() => changeTheme(CHRISTMAS_THEME_ID)}
         />
+        </Suspense>
+        )}
 
         {/* ── Modals / Dialogs ───────────────────────────────── */}
+        {(showUnsavedPrompt || Boolean(listToRename) || Boolean(listToDelete) || isCreateListOpen || Boolean(listToEditCategory)) && (
+        <Suspense fallback={null}>
         <ListDialogs
           showUnsavedPrompt={showUnsavedPrompt}
           setShowUnsavedPrompt={setShowUnsavedPrompt}
@@ -3222,14 +3504,36 @@ function TodoPageContent({
           setEditCustomCategoryInput={setEditCustomCategoryInput}
           editCategoryInputRef={editCategoryInputRef}
         />
+        </Suspense>
+        )}
 
+        {wishlistModalOpen && (
+        <Suspense fallback={null}>
+        <WishlistItemModal
+          open={wishlistModalOpen}
+          editingTodo={editingWishlistTodo}
+          isLoggedIn={isLoggedIn}
+          onClose={() => {
+            setWishlistModalOpen(false);
+            setEditingWishlistTodo(null);
+          }}
+          onSave={handleSaveWishlistItem}
+        />
+        </Suspense>
+        )}
+
+        {subtaskPromptState && (
+        <Suspense fallback={null}>
         <SubtaskCompletionModal
           prompt={subtaskPromptState}
           onConfirm={confirmSubtaskCompletion}
           onCancel={cancelSubtaskCompletion}
         />
+        </Suspense>
+        )}
 
         {pendingBulkSubtaskConflicts && (
+          <Suspense fallback={null}>
           <SubtaskCompletionModal
             prompt={{
               todo: {
@@ -3257,9 +3561,11 @@ function TodoPageContent({
             onConfirm={(action) => void handleBulkSubtaskConflictConfirm(action)}
             onCancel={handleBulkSubtaskConflictCancel}
           />
+          </Suspense>
         )}
 
         {smartViewSubtaskPrompt && (
+          <Suspense fallback={null}>
           <SubtaskCompletionModal
             prompt={{
               todo: {
@@ -3276,8 +3582,11 @@ function TodoPageContent({
             onConfirm={(action) => void handleConfirmSmartViewSubtaskCompletion(action)}
             onCancel={() => setSmartViewSubtaskPrompt(null)}
           />
+          </Suspense>
         )}
 
+        {bulkDeleteConfirmState && (
+        <Suspense fallback={null}>
         <BulkDeleteConfirmModal
           open={Boolean(bulkDeleteConfirmState)}
           summary={bulkDeleteConfirmState?.summary ?? null}
@@ -3285,7 +3594,11 @@ function TodoPageContent({
           onConfirm={() => void handleConfirmBulkDelete()}
           onCancel={() => setBulkDeleteConfirmState(null)}
         />
+        </Suspense>
+        )}
 
+        {isGuestImportOpen && (
+        <Suspense fallback={null}>
         <GuestImportModal
           open={isGuestImportOpen}
           lists={importableGuestLists}
@@ -3293,10 +3606,13 @@ function TodoPageContent({
           onImportSelected={handleImportSelectedGuestLists}
           onSkip={handleSkipGuestImport}
         />
+        </Suspense>
+        )}
 
         {detailsTodo && (() => {
           const detailsDraft = recoveredDrafts[detailsTodo.id] ?? null;
           return (
+            <Suspense fallback={null}>
             <EditTaskModal
               todo={resolveRecoveredTodoForModal(detailsTodo, detailsDraft)}
               canEdit={canEdit}
@@ -3319,10 +3635,12 @@ function TodoPageContent({
                 notifyReopenedEditorClosed(detailsTodo.id);
               }}
             />
+            </Suspense>
           );
         })()}
 
         {editingSmartViewTodo && (
+          <Suspense fallback={null}>
           <EditTaskModal
             todo={{
               id: editingSmartViewTodo.id,
@@ -3351,6 +3669,7 @@ function TodoPageContent({
             onBatchSave={(input) => void handleSmartViewBatchSave(input)}
             onClose={() => setEditingSmartViewTodo(null)}
           />
+          </Suspense>
         )}
 
         <BatchSaveRunners

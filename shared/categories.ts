@@ -13,6 +13,7 @@ export const PRESET_CATEGORIES: readonly CategoryOption[] = Object.freeze(
     { name: "Personal", emoji: "🏠" },
     { name: "Travel", emoji: "✈️" },
     { name: "Fitness", emoji: "💪" },
+    { name: "Wishlist", emoji: "🎁" },
     { name: "Custom", emoji: "✏️" },
   ].map((c) => Object.freeze(c))
 );

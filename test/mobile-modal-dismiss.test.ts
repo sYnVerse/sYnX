@@ -88,6 +88,7 @@ const mocks = vi.hoisted(() => {
     Text,
     TextInput,
     ScrollView,
+    Switch: "Switch",
     TouchableOpacity,
     KeyboardAvoidingView,
     ActivityIndicator,
@@ -136,6 +137,17 @@ const mocks = vi.hoisted(() => {
       }
       return hookStates[idx] as { current: T };
     },
+    useId: () => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = `modal-id-${idx}`;
+      }
+      return hookStates[idx] as string;
+    },
+    useSyncExternalStore: <T,>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T
+    ): T => getSnapshot(),
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
@@ -749,5 +761,67 @@ describe("mobile modal wiring", () => {
     expect(welcomeShell!.props.dismissible).not.toBe(false);
     (welcomeShell!.props.onRequestClose as () => void)();
     expect(onWelcomeComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto-selects Wishlist category in EditListModal when enabling Wishlist Mode with no category", () => {
+    // 1. No category -> toggling Wishlist Mode ON auto-selects "Wishlist"
+    mocks.resetHookState();
+    mocks.beginRender();
+    let tree = expandTree(
+      EditListModal({
+        visible: true,
+        list: sampleList,
+        onClose: vi.fn(),
+      }),
+      mobileModalStop
+    );
+    const wishlistSwitch = findAll(tree, (el) => el.type === "Switch")[0];
+    expect(wishlistSwitch).toBeDefined();
+    (wishlistSwitch.props.onValueChange as (val: boolean) => void)(true);
+
+    mocks.beginRender();
+    tree = expandTree(
+      EditListModal({
+        visible: true,
+        list: sampleList,
+        onClose: vi.fn(),
+      }),
+      mobileModalStop
+    );
+    const wishlistRadio = findFirst(
+      tree,
+      (el) => el.props.accessibilityRole === "radio" && JSON.stringify(el).includes("Wishlist")
+    );
+    expect(wishlistRadio?.props.accessibilityState).toEqual({ selected: true });
+
+    // 2. Existing category "Shopping" -> preserved when toggling Wishlist Mode ON
+    mocks.resetHookState();
+    mocks.beginRender();
+    const shoppingList: TodoList = { ...sampleList, category: "Shopping" };
+    let shoppingTree = expandTree(
+      EditListModal({
+        visible: true,
+        list: shoppingList,
+        onClose: vi.fn(),
+      }),
+      mobileModalStop
+    );
+    const shoppingSwitch = findAll(shoppingTree, (el) => el.type === "Switch")[0];
+    (shoppingSwitch.props.onValueChange as (val: boolean) => void)(true);
+
+    mocks.beginRender();
+    shoppingTree = expandTree(
+      EditListModal({
+        visible: true,
+        list: shoppingList,
+        onClose: vi.fn(),
+      }),
+      mobileModalStop
+    );
+    const shoppingRadio = findFirst(
+      shoppingTree,
+      (el) => el.props.accessibilityRole === "radio" && JSON.stringify(el).includes("Shopping")
+    );
+    expect(shoppingRadio?.props.accessibilityState).toEqual({ selected: true });
   });
 });

@@ -32,7 +32,7 @@ const allSources: Record<string, string> = {
 
 describe("getCategoryTagEmoji", () => {
   it("gives preset categories the same emoji mobile shows", () => {
-    for (const cat of ["Checklist", "Study", "Shopping", "Movies", "Work", "Personal", "Travel", "Fitness"]) {
+    for (const cat of ["Checklist", "Study", "Shopping", "Movies", "Work", "Personal", "Travel", "Fitness", "Wishlist"]) {
       expect(getCategoryTagEmoji(cat)).toBe(getCategoryEmoji(cat));
     }
     expect(getCategoryTagEmoji("Shopping")).toBe("🛒");
@@ -70,6 +70,7 @@ describe("shared PRESET_CATEGORIES and helpers", () => {
     { name: "Personal", emoji: "🏠" },
     { name: "Travel", emoji: "✈️" },
     { name: "Fitness", emoji: "💪" },
+    { name: "Wishlist", emoji: "🎁" },
     { name: "Custom", emoji: "✏️" },
   ];
 

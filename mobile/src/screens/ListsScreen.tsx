@@ -11,6 +11,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   BackHandler,
+  Switch,
 } from "react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +34,8 @@ import {
   ChevronUp,
   BarChart3,
   CalendarClock,
+  Bell,
+  BellOff,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import { showAppAlert } from "../utils/appAlert";
@@ -223,6 +226,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   const [newListName, setNewListName] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryOption | null>(null);
+  const [newIsWishlist, setNewIsWishlist] = useState(false);
+  const [newHideClaims, setNewHideClaims] = useState(true);
   const [customCategoryText, setCustomCategoryText] = useState("");
 
   const taskSortPrefs = useTaskSortPreferences();
@@ -519,11 +524,23 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const previousActiveOnRemoveSharedRef = useRef<string | null>(null);
 
   const createListMutation = useMutation({
-    mutationFn: async ({ name, category }: { name: string; category?: string | null }) => {
-      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.create(), {
-        name,
-        category,
-      });
+    mutationFn: async ({
+      name,
+      category,
+      isWishlist,
+      hideClaimsFromOwner,
+    }: {
+      name: string;
+      category?: string | null;
+      isWishlist?: boolean;
+      hideClaimsFromOwner?: boolean;
+    }) => {
+      const payload: Record<string, unknown> = { name, category };
+      if (isWishlist) {
+        payload.isWishlist = true;
+        payload.hideClaimsFromOwner = hideClaimsFromOwner ?? true;
+      }
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.create(), payload);
       return res.data.list as TodoList;
     },
     onMutate: () => {
@@ -535,6 +552,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       onSelectList(newList.id);
       setNewListName("");
       setCustomCategoryText("");
+      setNewIsWishlist(false);
+      setNewHideClaims(true);
       setModalVisible(false);
     },
     onError: (e) => onMutationError(e, "Couldn't create list"),
@@ -545,6 +564,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     unarchiveListMutation,
     deleteListMutation,
     removeSharedMutation,
+    setSharedNotificationsMutedMutation,
   } = useListMutations({
     onArchiveOptimistic: (archivedId, remainingActive) => {
       if (archivedId === activeListId) {
@@ -643,7 +663,11 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     const fullName = selectedCategory
       ? buildCategorizedListName(selectedCategory.emoji, selectedCategory.name, newListName)
       : newListName.trim();
-    createListMutation.mutate({ name: fullName, category: categoryName ?? undefined });
+    createListMutation.mutate({
+      name: fullName,
+      category: categoryName ?? undefined,
+      ...(newIsWishlist ? { isWishlist: true, hideClaimsFromOwner: newHideClaims } : {}),
+    });
   };
 
   const openEditModal = (list: TodoList) => {
@@ -709,12 +733,17 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   };
 
   const isCreateListDirty =
-    newListName.trim() !== "" || selectedCategory !== null || customCategoryText.trim() !== "";
+    newListName.trim() !== "" ||
+    selectedCategory !== null ||
+    customCategoryText.trim() !== "" ||
+    newIsWishlist;
 
   const closeCreateList = () => {
     setNewListName("");
     setCustomCategoryText("");
     setSelectedCategory(null);
+    setNewIsWishlist(false);
+    setNewHideClaims(true);
     setModalVisible(false);
   };
 
@@ -1520,6 +1549,40 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                     <TouchableOpacity
                       style={[
                         styles.sheetActionItem,
+                        { backgroundColor: theme.inputBg, borderColor: theme.cardBorder },
+                      ]}
+                      onPress={() => {
+                        const target = actionSheetList;
+                        setActionSheetList(null);
+                        setSharedNotificationsMutedMutation.mutate({
+                          id: target.id,
+                          notificationsMuted: !target.notificationsMuted,
+                        });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        actionSheetList.notificationsMuted
+                          ? `Unmute notifications for ${actionSheetList.name}`
+                          : `Mute notifications for ${actionSheetList.name}`
+                      }
+                    >
+                      {actionSheetList.notificationsMuted ? (
+                        <Bell size={18} color={theme.accent} />
+                      ) : (
+                        <BellOff size={18} color={theme.textPrimary} />
+                      )}
+                      <Text style={[styles.sheetActionItemText, { color: theme.textPrimary }]}>
+                        {actionSheetList.notificationsMuted
+                          ? "Unmute notifications"
+                          : "Mute notifications"}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {actionSheetList.shareMode === "public_edit" && (
+                    <TouchableOpacity
+                      style={[
+                        styles.sheetActionItem,
                         { backgroundColor: theme.inputBg, borderColor: theme.danger + "44" },
                       ]}
                       onPress={() => {
@@ -1626,9 +1689,14 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                       borderWidth: 2,
                     },
                   ]}
-                  onPress={() =>
-                    setSelectedCategory((prev) => (prev?.name === cat.name ? null : cat))
-                  }
+                  onPress={() => {
+                    const next = selectedCategory?.name === cat.name ? null : cat;
+                    setSelectedCategory(next);
+                    if (next?.name === "Wishlist") {
+                      setNewIsWishlist(true);
+                      setNewHideClaims(true);
+                    }
+                  }}
                 >
                   <Text style={styles.catEmoji}>{cat.emoji}</Text>
                   <Text
@@ -1672,6 +1740,71 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               onChangeText={setNewListName}
               autoFocus
             />
+
+            <View
+              style={[
+                styles.wishlistBox,
+                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+              ]}
+            >
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                    🎁 Wishlist Mode
+                  </Text>
+                  <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                    Let family &amp; friends claim gifts without signing in.
+                  </Text>
+                </View>
+                <Switch
+                  value={newIsWishlist}
+                  onValueChange={(val) => {
+                    setNewIsWishlist(val);
+                    if (val) {
+                      setNewHideClaims(true);
+                      const hasCategory =
+                        (selectedCategory !== null && selectedCategory.name !== "Custom") ||
+                        customCategoryText.trim().length > 0;
+                      if (!hasCategory) {
+                        const wishlistCat = PRESET_CATEGORIES.find((c) => c.name === "Wishlist");
+                        if (wishlistCat) {
+                          setSelectedCategory(wishlistCat);
+                          setCustomCategoryText("");
+                        }
+                      }
+                    }
+                  }}
+                  trackColor={{ true: theme.accent }}
+                />
+              </View>
+              {newIsWishlist ? (
+                <View
+                  style={[
+                    styles.switchRow,
+                    {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: theme.cardBorder,
+                      paddingTop: 10,
+                      marginTop: 10,
+                    },
+                  ]}
+                >
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                      Surprise Mode
+                    </Text>
+                    <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                      Hide claimed gifts from me.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={newHideClaims}
+                    onValueChange={setNewHideClaims}
+                    trackColor={{ true: theme.accent }}
+                  />
+                </View>
+              ) : null}
+            </View>
 
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.cancelBtn} onPress={requestCloseCreateList}>
@@ -2232,5 +2365,24 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     fontSize: typography.xs,
     fontWeight: "800",
+  },
+  wishlistBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+  },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  switchTitle: {
+    fontSize: typography.xs,
+    fontWeight: "700",
+  },
+  switchSub: {
+    fontSize: 11,
+    marginTop: 2,
   },
 });
