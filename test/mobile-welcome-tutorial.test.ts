@@ -72,6 +72,17 @@ const mocks = vi.hoisted(() => {
       }
       return hookStates[idx] as { current: T };
     },
+    useId: () => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = `modal-id-${idx}`;
+      }
+      return hookStates[idx] as string;
+    },
+    useSyncExternalStore: <T,>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T
+    ): T => getSnapshot(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: (effect: () => void | (() => void), deps?: unknown[]) => {
       const idx = hookIndex++;

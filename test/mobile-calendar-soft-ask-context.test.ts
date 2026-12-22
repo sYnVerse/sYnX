@@ -118,6 +118,15 @@ const harness = vi.hoisted(() => {
     }
   }
 
+  function useId(): string {
+    const idx = hookIdx++;
+    const inst = getInstance(currentPath);
+    if (!(idx in inst.hooks)) {
+      inst.hooks[idx] = `modal-${currentPath}-${idx}`;
+    }
+    return inst.hooks[idx];
+  }
+
   function useSyncExternalStore<T>(
     subscribe: (onStoreChange: () => void) => () => void,
     getSnapshot: () => T
@@ -159,6 +168,7 @@ const harness = vi.hoisted(() => {
     useState,
     useReducer,
     useRef,
+    useId,
     useMemo: hookUseMemo,
     useCallback,
     useEffect,

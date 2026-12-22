@@ -105,7 +105,16 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
-  const react = { default: {}, ...jsxRuntime };
+  const react = {
+    default: {},
+    ...jsxRuntime,
+    useId: () => "changelog-modal-id",
+    useEffect: () => {},
+    useSyncExternalStore: <T,>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T
+    ): T => getSnapshot(),
+  };
 
   return {
     viewport,
