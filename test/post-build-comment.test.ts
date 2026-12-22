@@ -552,6 +552,19 @@ describe("post-build-comment script", () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
+    it("falls back to GITHUB_TOKEN when App credentials and SYNX_GITHUB_COMMENT_TOKEN are absent", async () => {
+      const mockFetch = vi.fn() as unknown as typeof fetch;
+      const result = await getInstallationToken(
+        {
+          GITHUB_TOKEN: "ghs_actions_fallback",
+        },
+        mockFetch
+      );
+
+      expect(result).toEqual({ token: "ghs_actions_fallback", source: "github-token" });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     it("uses the exchanged installation token when posting PR comments in main()", async () => {
       const { privateKey } = await generateEphemeralRsaPemPair();
       const requestLog: { url: string; auth?: string }[] = [];

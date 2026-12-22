@@ -14,6 +14,7 @@
  *        `/repos/{owner}/{repo}/installation` when omitted)
  * 2. `SYNX_GITHUB_COMMENT_TOKEN` — fallback fine-grained PAT for local runs or
  *    environments without GitHub App keys.
+ * 3. `GITHUB_TOKEN` — final fallback provided automatically by GitHub Actions.
  *
  * Artifact download lookup:
  * - Derives per-build Cloudflare R2 APK URLs (`https://apk.christran.io/synx/...apk`)
@@ -188,6 +189,7 @@ async function getInstallationToken(env = process.env, fetchImpl = globalThis.fe
     fsImpl
   ).trim();
   const pat = (env.SYNX_GITHUB_COMMENT_TOKEN || "").trim();
+  const ghToken = (env.GITHUB_TOKEN || "").trim();
 
   if (appId && privateKey) {
     const repo = env.GITHUB_REPOSITORY || DEFAULT_REPO;
@@ -195,10 +197,16 @@ async function getInstallationToken(env = process.env, fetchImpl = globalThis.fe
     try {
       jwt = createAppJwt(appId, privateKey);
     } catch (err) {
-      // A malformed key shouldn't block commenting when a PAT fallback exists.
-      if (err && err.code === INVALID_PRIVATE_KEY_CODE && pat) {
-        console.warn(`${err.message} Falling back to SYNX_GITHUB_COMMENT_TOKEN.`);
-        return { token: pat, source: "pat" };
+      // A malformed key shouldn't block commenting when a token fallback exists.
+      if (err && err.code === INVALID_PRIVATE_KEY_CODE) {
+        if (pat) {
+          console.warn(`${err.message} Falling back to SYNX_GITHUB_COMMENT_TOKEN.`);
+          return { token: pat, source: "pat" };
+        }
+        if (ghToken) {
+          console.warn(`${err.message} Falling back to GITHUB_TOKEN.`);
+          return { token: ghToken, source: "github-token" };
+        }
       }
       throw err;
     }
@@ -222,6 +230,10 @@ async function getInstallationToken(env = process.env, fetchImpl = globalThis.fe
     return { token: pat, source: "pat" };
   }
 
+  if (ghToken) {
+    return { token: ghToken, source: "github-token" };
+  }
+
   return null;
 }
 
@@ -229,7 +241,8 @@ function hasAuthCredentials(env = process.env) {
   const appId = (env.SYNX_GITHUB_APP_ID || env.GITHUB_APP_ID || "").trim();
   const privateKey = (env.SYNX_GITHUB_APP_PRIVATE_KEY || env.GITHUB_APP_PRIVATE_KEY || "").trim();
   const pat = (env.SYNX_GITHUB_COMMENT_TOKEN || "").trim();
-  return Boolean((appId && privateKey) || pat);
+  const ghToken = (env.GITHUB_TOKEN || "").trim();
+  return Boolean((appId && privateKey) || pat || ghToken);
 }
 
 async function gh(
@@ -240,7 +253,7 @@ async function gh(
   fetchImpl = globalThis.fetch
 ) {
   const repo = env.GITHUB_REPOSITORY || DEFAULT_REPO;
-  const token = tokenOverride || env.SYNX_GITHUB_COMMENT_TOKEN;
+  const token = tokenOverride || env.SYNX_GITHUB_COMMENT_TOKEN || env.GITHUB_TOKEN;
   const res = await fetchImpl(`${GITHUB_API_BASE}/repos/${repo}${path}`, {
     ...init,
     headers: {
@@ -419,7 +432,7 @@ function body(env = process.env, overrides = {}) {
 async function main(env = process.env, deps = {}) {
   if (!hasAuthCredentials(env)) {
     console.warn(
-      "Neither GitHub App credentials (SYNX_GITHUB_APP_ID / SYNX_GITHUB_APP_PRIVATE_KEY) nor SYNX_GITHUB_COMMENT_TOKEN not set; skipping GitHub comment."
+      "Neither GitHub App credentials (SYNX_GITHUB_APP_ID / SYNX_GITHUB_APP_PRIVATE_KEY) nor GITHUB_TOKEN nor SYNX_GITHUB_COMMENT_TOKEN not set; skipping GitHub comment."
     );
     return;
   }

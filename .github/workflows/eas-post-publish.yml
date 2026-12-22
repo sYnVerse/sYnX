@@ -1,0 +1,163 @@
+name: EAS Post-Publish
+
+# Runs post-publish steps (R2 APK upload, device push notifications, and GitHub
+# PR comments) on GitHub Actions instead of EAS Workflows so EAS 60-minute free
+# plan credits are reserved strictly for fingerprinting, APK builds, and OTA
+# updates.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   - EXPO_TOKEN: resolves EAS Update / Build metadata & APK artifact URL
+# Optional repository secrets:
+#   - MOBILE_UPDATE_NOTIFY_SECRET: Bearer secret for /api/v1/mobile/update-notify
+#   - CLOUDFLARE_API_TOKEN & CLOUDFLARE_ACCOUNT_ID: R2 APK upload & Worker secret sync
+#   - SYNX_GITHUB_APP_ID & SYNX_GITHUB_APP_PRIVATE_KEY (and optional
+#     SYNX_GITHUB_APP_INSTALLATION_ID): posts comments as sYnVerse-Gemini[bot]
+#     (falls back to SYNX_GITHUB_COMMENT_TOKEN, then GITHUB_TOKEN)
+
+on:
+  status:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Commit SHA or ref to resolve (defaults to main)
+        required: false
+        default: main
+        type: string
+      mode:
+        description: Release type to resolve
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - ota
+          - apk
+      build_id:
+        description: Optional explicit EAS Build ID override
+        required: false
+        default: ""
+        type: string
+      update_id:
+        description: Optional explicit EAS Update group ID override
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: eas-post-publish-${{ github.event_name == 'status' && github.event.sha || inputs.commit_sha || github.sha }}-${{ github.event_name == 'status' && (contains(github.event.context, 'Publish OTA preview update') && 'ota' || 'apk') || inputs.mode || 'auto' }}
+  cancel-in-progress: false
+
+jobs:
+  post_publish:
+    name: Post-publish (R2, notify, PR comment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.state == 'success' &&
+        (
+          github.event.context == 'Android preview build / Publish OTA preview update (@chris-tran/synx)' ||
+          github.event.context == 'Android preview build / Build Android preview APK (@chris-tran/synx)'
+        ) &&
+        contains(github.event.branches.*.name, 'main')
+      )
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - id: target
+        name: Resolve target commit SHA
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          STATUS_SHA: ${{ github.event.sha }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "status" ] && [ -n "$STATUS_SHA" ]; then
+            TARGET_SHA="$STATUS_SHA"
+          elif [ -n "$INPUT_COMMIT_SHA" ]; then
+            TARGET_SHA="$(git rev-parse --verify "${INPUT_COMMIT_SHA}^{commit}" 2>/dev/null || printf '%s' "$INPUT_COMMIT_SHA")"
+          else
+            TARGET_SHA="$DEFAULT_SHA"
+          fi
+          echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+      - id: resolve
+        name: Resolve EAS release metadata
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          COMMIT_SHA: ${{ steps.target.outputs.commit_sha }}
+          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
+          STATUS_CONTEXT: ${{ github.event.context }}
+          UPDATE_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.update_id || '' }}
+          BUILD_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.build_id || '' }}
+          UPDATE_CHANNEL: preview
+          BUILD_PROFILE: preview
+          PLATFORM: android
+        run: node mobile/scripts/resolve-eas-release.js
+
+      - id: upload_apk
+        name: Upload preview APK to R2 and update Worker ANDROID_DOWNLOAD_URL secret
+        if: steps.resolve.outputs.build_id != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUILD_ID: ${{ steps.resolve.outputs.build_id }}
+          BUILD_STATUS: ${{ steps.resolve.outputs.build_status }}
+          APP_VERSION: ${{ steps.resolve.outputs.app_version }}
+          APP_BUILD_VERSION: ${{ steps.resolve.outputs.app_build_version }}
+          RUNTIME_VERSION: ${{ steps.resolve.outputs.runtime_version }}
+        run: node mobile/scripts/update-android-download-url.js
+
+      - name: Notify preview devices of new OTA or APK build
+        env:
+          MOBILE_UPDATE_NOTIFY_SECRET: ${{ secrets.MOBILE_UPDATE_NOTIFY_SECRET }}
+          BUILD_ID: ${{ steps.resolve.outputs.build_id }}
+          BUILD_STATUS: ${{ steps.resolve.outputs.build_status }}
+          BUILD_ARTIFACT_URL: ${{ steps.upload_apk.outputs.download_url }}
+          APP_VERSION: ${{ steps.resolve.outputs.app_version }}
+          APP_BUILD_VERSION: ${{ steps.resolve.outputs.app_build_version }}
+          RUNTIME_VERSION: ${{ steps.resolve.outputs.runtime_version }}
+          MATCHED_RUNTIME_VERSION: ${{ steps.resolve.outputs.matched_runtime_version }}
+          FINGERPRINT_HASH: ${{ steps.resolve.outputs.fingerprint_hash }}
+          UPDATE_ID: ${{ steps.resolve.outputs.update_id }}
+          UPDATES_JSON: ${{ steps.resolve.outputs.updates_json }}
+          UPDATE_CHANNEL: preview
+        run: node mobile/scripts/notify-mobile-update.js
+
+      - name: Post build or update link to GitHub
+        env:
+          SYNX_GITHUB_APP_ID: ${{ secrets.SYNX_GITHUB_APP_ID }}
+          SYNX_GITHUB_APP_PRIVATE_KEY: ${{ secrets.SYNX_GITHUB_APP_PRIVATE_KEY }}
+          SYNX_GITHUB_APP_INSTALLATION_ID: ${{ secrets.SYNX_GITHUB_APP_INSTALLATION_ID }}
+          SYNX_GITHUB_COMMENT_TOKEN: ${{ secrets.SYNX_GITHUB_COMMENT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_ID: ${{ steps.resolve.outputs.build_id }}
+          BUILD_STATUS: ${{ steps.resolve.outputs.build_status }}
+          BUILD_ARTIFACT_URL: ${{ steps.upload_apk.outputs.download_url }}
+          APP_VERSION: ${{ steps.resolve.outputs.app_version }}
+          APP_BUILD_VERSION: ${{ steps.resolve.outputs.app_build_version }}
+          RUNTIME_VERSION: ${{ steps.resolve.outputs.runtime_version }}
+          MATCHED_BUILD_ID: ${{ steps.resolve.outputs.matched_build_id }}
+          MATCHED_APP_VERSION: ${{ steps.resolve.outputs.matched_app_version }}
+          MATCHED_RUNTIME_VERSION: ${{ steps.resolve.outputs.matched_runtime_version }}
+          FINGERPRINT_HASH: ${{ steps.resolve.outputs.fingerprint_hash }}
+          UPDATE_ID: ${{ steps.resolve.outputs.update_id }}
+          UPDATES_JSON: ${{ steps.resolve.outputs.updates_json }}
+          UPDATE_STATUS: ${{ steps.resolve.outputs.update_status }}
+          UPDATE_CHANNEL: preview
+          COMMIT_SHA: ${{ steps.resolve.outputs.commit_sha }}
+          WORKFLOW_URL: ${{ github.event.target_url }}
+        run: node mobile/scripts/post-build-comment.js
