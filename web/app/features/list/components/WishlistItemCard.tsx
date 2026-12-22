@@ -54,7 +54,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const imgFailed = failedImageUrl !== null && failedImageUrl === (todo.itemImageUrl ?? null);
-  const safeImageUrl = !imgFailed && parseSafeHttpsUrl(todo.itemImageUrl) ? todo.itemImageUrl! : null;
+  const safeImageUrl = !imgFailed ? (parseSafeHttpsUrl(todo.itemImageUrl)?.href ?? null) : null;
   const storePill = getWishlistStorePill(todo.itemUrl);
   const showClaimState = !isOwner || !isWishlistSurpriseMode;
   const isClaimed = showClaimState && Boolean(todo.isClaimed);

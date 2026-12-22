@@ -167,26 +167,37 @@ export function isChallengePageTitle(title: string | null | undefined): boolean 
   return CHALLENGE_TITLE_PATTERNS.some((re) => re.test(cleaned));
 }
 
+const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = Object.freeze({
+  amp: "&",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  nbsp: " ",
+});
+
 function decodeHtmlEntities(raw: string): string {
-  return raw
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number(dec);
-      return Number.isFinite(code) && code > 0 && code < 0x110000
-        ? String.fromCodePoint(code)
-        : _;
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code < 0x110000
-        ? String.fromCodePoint(code)
-        : _;
-    });
+  return raw.replace(
+    /&(amp|quot|apos|lt|gt|nbsp|#(\d+)|#x([0-9a-f]+));/gi,
+    (match, name: string, dec?: string, hex?: string) => {
+      if (dec !== undefined) {
+        const code = Number(dec);
+        return Number.isFinite(code) && code > 0 && code < 0x110000
+          ? String.fromCodePoint(code)
+          : match;
+      }
+      if (hex !== undefined) {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) && code > 0 && code < 0x110000
+          ? String.fromCodePoint(code)
+          : match;
+      }
+      const lower = name.toLowerCase();
+      return Object.hasOwn(NAMED_HTML_ENTITIES, lower)
+        ? NAMED_HTML_ENTITIES[lower]
+        : match;
+    }
+  );
 }
 
 function extractMetaContent(html: string, keys: readonly string[]): string | null {

@@ -158,7 +158,7 @@ function WishlistItemModalBody({
     onClose();
   };
 
-  const previewUrl = !previewFailed && parseSafeHttpsUrl(itemImageUrl) ? itemImageUrl.trim() : null;
+  const previewUrl = !previewFailed ? (parseSafeHttpsUrl(itemImageUrl)?.href ?? null) : null;
 
   return (
     <WebModal

@@ -671,6 +671,20 @@ describe("Wishlist Mode (#489)", () => {
       expect(amz.imageUrl).toBe("https://m.media-amazon.com/images/sony.jpg");
       expect(amz.price).toBe("$348.00");
     });
+
+    it("decodes HTML entities in a single pass without double-unescaping", () => {
+      const html = `
+        <html>
+          <head>
+            <meta property="og:title" content="Cable &amp;lt;USB-C&amp;gt; &amp;quot;Pro&amp;quot;" />
+            <meta property="og:description" content="5 &lt; 10 &amp; &#39;fast&#39; &#x2122;" />
+          </head>
+        </html>
+      `;
+      const parsed = parseWishlistHtmlMetadata(html, "https://example.com/product/cable");
+      expect(parsed.title).toBe("Cable &lt;USB-C&gt; &quot;Pro&quot;");
+      expect(parsed.notes).toBe("5 < 10 & 'fast' ™");
+    });
   });
 
   describe("Shared URL helpers & store pill derivation", () => {

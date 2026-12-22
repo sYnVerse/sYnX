@@ -30,7 +30,20 @@ const TRACKING_EXACT_PARAMS = new Set([
 ]);
 
 const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"')\]]+/i;
-const TRAILING_PUNCT_RE = /[.,;:!?]+$/;
+const TRAILING_URL_PUNCT = new Set([".", ",", ";", ":", "!", "?"]);
+const SEPARATOR_CHARS = new Set(["-", "–", "—", ":", "|", ","]);
+
+function trimTrailingChars(value: string, isTrimChar: (ch: string) => boolean): string {
+  let end = value.length;
+  while (end > 0 && isTrimChar(value[end - 1])) {
+    end--;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function isSeparatorOrWhitespace(ch: string): boolean {
+  return SEPARATOR_CHARS.has(ch) || /\s/.test(ch);
+}
 
 export interface SplitShareTextResult {
   title: string | null;
@@ -57,7 +70,7 @@ export function splitWishlistShareText(raw: string | null | undefined): SplitSha
     return { title: trimmed, url: null };
   }
 
-  const rawUrl = match[0].replace(TRAILING_PUNCT_RE, "");
+  const rawUrl = trimTrailingChars(match[0], (ch) => TRAILING_URL_PUNCT.has(ch));
   const parsed = parseSafeHttpUrl(rawUrl);
   if (!parsed) {
     return { title: trimmed, url: null };
@@ -67,9 +80,10 @@ export function splitWishlistShareText(raw: string | null | undefined): SplitSha
   const after = trimmed.slice(match.index + match[0].length).trim();
   let titleCandidate = before || after;
   // Clean common Share-sheet separators around the URL (e.g. "Product Name - https://...")
-  titleCandidate = titleCandidate
-    .replace(/^[-–—:|,\s]+/, "")
-    .replace(/[-–—:|,\s]+$/, "")
+  titleCandidate = trimTrailingChars(
+    titleCandidate.replace(/^[-–—:|,\s]+/, ""),
+    isSeparatorOrWhitespace
+  )
     .replace(/\s+/g, " ")
     .trim();
 
