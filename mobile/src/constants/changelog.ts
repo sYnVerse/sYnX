@@ -10,6 +10,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added a per-list Mute/Unmute notifications option in the shared list action sheet so collaborators on shared editable lists can opt out of reminders without losing list access.",
+      },
+    ],
+  },
+  {
+    version: "v5.5.3",
+    date: "2026-12-21",
+    title: "What's new?",
+    changes: [
+      {
         type: "FIX",
         text: "Fixed due reminder notifications on shared editable lists so both the list owner and collaborators receive alerts, and archiving a list only suppresses reminders for that user.",
       },
