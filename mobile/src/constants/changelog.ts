@@ -10,6 +10,21 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added one-tap quick reminder time chips (09:00, 12:00, 17:00, 20:00) in the task sheet that roll over to tomorrow when the time has already passed today.",
+      },
+      {
+        type: "NEW",
+        text: "Added automatic OS 24-hour / 12-hour clock detection for Auto time format mode via expo-localization, updating live when returning to the app.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.1",
+    date: "2026-12-22",
+    title: "What's new?",
+    changes: [
+      {
         type: "FIX",
         text: "Added a Time Format setting (Auto / 24-hour / 12-hour) in Settings → Appearance & Haptics and applied the selected clock format consistently across the reminder time picker and mobile reminder labels.",
       },
