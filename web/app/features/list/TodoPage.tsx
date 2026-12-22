@@ -206,7 +206,12 @@ function TodoPageContent({
 
   const navigate = useNavigate();
   const revalidator = useRevalidator();
-  const createFetcher = useFetcher<{ error?: string }>();
+  const createFetcher = useFetcher<{
+    success?: boolean;
+    pendingApproval?: boolean;
+    message?: string;
+    error?: string;
+  }>();
   const clearFetcher = useFetcher<{
     success?: boolean;
     pendingApproval?: boolean;
@@ -677,6 +682,16 @@ function TodoPageContent({
       : Boolean(activeListMeta.hide_claims_from_owner);
   const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
   const [editingWishlistTodo, setEditingWishlistTodo] = useState<Todo | null>(null);
+  const pendingWishlistToastRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (createFetcher.state !== "idle" || !pendingWishlistToastRef.current) return;
+    const msg = pendingWishlistToastRef.current;
+    pendingWishlistToastRef.current = null;
+    if (!createFetcher.data?.error && !createFetcher.data?.pendingApproval) {
+      showToast(msg);
+    }
+  }, [createFetcher.state, createFetcher.data, showToast]);
   // Name others see on this user's shared lists (saved value, not unsaved edits).
   const ownDisplayName = settings?.displayNameSet ? settings?.displayName : null;
   const canEdit =
@@ -722,8 +737,8 @@ function TodoPageContent({
             itemImageUrl: draft.itemImageUrl,
             itemNotes: draft.itemNotes,
           };
+      pendingWishlistToastRef.current = draft.id ? "✓ Gift updated" : "✓ Gift added";
       createFetcher.submit(payload, { method: "post" });
-      showToast(draft.id ? "✓ Gift updated" : "✓ Gift added");
     },
     [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast]
   );
@@ -781,10 +796,16 @@ function TodoPageContent({
         handleGuestAction("delete", { id: todo.id });
         return;
       }
+      if (todo.pendingDelete) {
+        showToast("A delete request is already waiting for the owner.");
+        return;
+      }
+      const needsApproval =
+        isLoggedIn && !isOwner && isSharedServerList && todo.canDeleteDirectly === false;
+      pendingWishlistToastRef.current = needsApproval ? null : "Gift removed";
       createFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
-      showToast("Gift removed");
     },
-    [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast]
+    [createFetcher, handleGuestAction, isLoggedIn, isOwner, isSharedServerList, showToast]
   );
 
   const activeListPendingDeletes = useMemo(
@@ -1613,7 +1634,7 @@ function TodoPageContent({
   }, [isLoggedIn, activeSmartView, smartViewRefreshSeq]);
 
   // Surface server-side rejections (too long, list full, rate limited) and pending-approval notices.
-  useFetcherToast(createFetcher, showToast);
+  useFetcherToast(createFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(clearFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(listFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(completionActionFetcher, showToast);

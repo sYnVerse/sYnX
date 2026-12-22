@@ -159,7 +159,7 @@ export async function loader({  request, context  }: ApiRouteArgs) {
     }),
   }));
   const pendingTaskIds = await pendingTaskDeleteIds(db, listId);
-  const pendingDeleteRequests = await listPendingDeletesForList(db, listId);
+  const pendingDeleteRequests = user ? await listPendingDeletesForList(db, listId) : [];
   const todosWithPending = todos.map((t) => ({
     ...t,
     pendingDelete: pendingTaskIds.has(t.id),

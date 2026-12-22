@@ -16,6 +16,8 @@ export interface WishlistItemView {
   claimedByName?: string | null;
   claimedAt?: number | null;
   claimedByMe?: boolean;
+  canDeleteDirectly?: boolean;
+  pendingDelete?: boolean;
 }
 
 interface WishlistItemCardProps<T extends WishlistItemView = WishlistItemView> {
@@ -45,12 +47,13 @@ export function WishlistItemCard<T extends WishlistItemView>({
   onClaim,
   onUnclaim,
 }: WishlistItemCardProps<T>) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const [claimFormOpen, setClaimFormOpen] = useState(false);
   const [claimerName, setClaimerName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const imgFailed = failedImageUrl !== null && failedImageUrl === (todo.itemImageUrl ?? null);
   const safeImageUrl = !imgFailed && parseSafeHttpsUrl(todo.itemImageUrl) ? todo.itemImageUrl! : null;
   const storePill = getWishlistStorePill(todo.itemUrl);
   const showClaimState = !isOwner || !isWishlistSurpriseMode;
@@ -98,7 +101,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
             alt={todo.text}
             loading="lazy"
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedImageUrl(todo.itemImageUrl ?? null)}
             className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl object-cover shrink-0 bg-white/[0.04] border border-white/[0.06]"
           />
         ) : (
@@ -134,17 +137,29 @@ export function WishlistItemCard<T extends WishlistItemView>({
                     </svg>
                   </button>
                 )}
-                {onDelete && (
+                {onDelete && !todo.pendingDelete && (
                   <button
                     type="button"
                     onClick={() => onDelete(todo)}
-                    title="Remove gift"
+                    title={
+                      !isOwner && todo.canDeleteDirectly === false
+                        ? "Request delete"
+                        : "Remove gift"
+                    }
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                     </svg>
                   </button>
+                )}
+                {todo.pendingDelete && (
+                  <span
+                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/25 text-amber-200 whitespace-nowrap"
+                    title="Waiting for the list owner"
+                  >
+                    Delete requested
+                  </span>
                 )}
               </div>
             )}

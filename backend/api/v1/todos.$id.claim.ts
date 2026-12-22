@@ -103,7 +103,9 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     const contentLength = Number(request.headers.get("Content-Length") || "0");
     const contentType = request.headers.get("Content-Type") || "";
     if (contentLength > 0 || contentType.toLowerCase().includes("application/json")) {
-      const bodyResult = await parseJsonBody(request, ClaimWishlistItemSchema);
+      const bodyResult = await parseJsonBody(request, ClaimWishlistItemSchema, {
+        allowEmpty: true,
+      });
       if (!bodyResult.ok) {
         return bodyResult.response;
       }

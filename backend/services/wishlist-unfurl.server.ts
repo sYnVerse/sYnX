@@ -81,12 +81,16 @@ function isBlockedIpv6(rawHost: string): boolean {
     return true;
   }
 
-  // Expand first hextet
+  // Expand first hextet — fail closed on any leading "::" (e.g. ::127.0.0.1, ::2)
   const firstSegment = host.split(":")[0];
-  if (!firstSegment) return false;
+  if (!firstSegment) return true;
   const firstHextet = parseInt(firstSegment, 16);
   if (!Number.isFinite(firstHextet)) return true;
 
+  // NAT64 well-known prefix 64:ff9b::/96 (can embed private/loopback IPv4)
+  if (host.startsWith("64:ff9b:")) return true;
+  // Multicast ff00::/8
+  if ((firstHextet & 0xff00) === 0xff00) return true;
   // Unique local addresses fc00::/7 (fc00..fdff)
   if ((firstHextet & 0xfe00) === 0xfc00) return true;
   // Link-local fe80::/10 (fe80..febf)
@@ -487,6 +491,7 @@ export async function unfurlWishlistUrl(
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("Location");
+        await response.body?.cancel().catch(() => {});
         if (!location || hop === UNFURL_MAX_REDIRECTS) {
           const canonical = stripWishlistTrackingParams(currentUrl.toString());
           return buildFallbackResult(canonical, normalizeStoreHostname(canonical), false);

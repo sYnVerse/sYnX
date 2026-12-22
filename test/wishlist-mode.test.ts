@@ -13,6 +13,7 @@ vi.mock("../backend/services/auth-context.server", async (importOriginal) => {
 
 import { cloudflareContext } from "../backend/services/context.server";
 import { action as claimAction } from "../backend/api/v1/todos.$id.claim";
+import { action as todoByIdAction } from "../backend/api/v1/todos.$id";
 import { loader as todosLoader } from "../backend/api/v1/todos";
 import { action as unfurlAction } from "../backend/api/v1/wishlist.unfurl";
 import { logListActivity } from "../backend/services/list-activity.server";
@@ -63,6 +64,7 @@ describe("Wishlist Mode (#489)", () => {
 
   afterEach(async () => {
     currentApiUser = null;
+    await db.exec("DELETE FROM pending_delete_requests");
     await db.exec("DELETE FROM list_activity");
     await db.exec("DELETE FROM todos");
     await db.exec("DELETE FROM lists");
@@ -361,6 +363,138 @@ describe("Wishlist Mode (#489)", () => {
       expect(ownerRevealData.todos[0].isClaimed).toBe(true);
       expect(ownerRevealData.todos[0].claimedByName).toBe("Secret Santa");
     });
+
+    it("does not leak pendingDeleteRequests to anonymous guests on GET /api/v1/todos", async () => {
+      await seedWishlist({ shareMode: "public_read", isWishlist: 1, hideClaims: 1 });
+      await seedGift();
+      await db
+        .prepare(
+          `INSERT INTO pending_delete_requests (id, list_id, requester_id, target_type, target_id, created_at)
+           VALUES (?, ?, ?, 'task', ?, ?)`
+        )
+        .bind("pdr-1", listId, otherUserA, todoId, now)
+        .run();
+
+      const guestReadReq = new Request(`https://synx.christran.io/api/v1/todos?listId=${listId}`);
+      const guestReadRes = await todosLoader({
+        request: guestReadReq,
+        params: {},
+        context: makeContext(null),
+        url: new URL(guestReadReq.url),
+        pattern: "/api/v1/todos",
+      });
+      expect(guestReadRes.status).toBe(200);
+      const guestData = (await guestReadRes.json()) as { pendingDeleteRequests: unknown[] };
+      expect(guestData.pendingDeleteRequests).toEqual([]);
+    });
+
+    it("allows POST /api/v1/todos/:id/claim with Content-Type: application/json and empty body", async () => {
+      await seedWishlist({ shareMode: "public_read", isWishlist: 1, hideClaims: 1 });
+      await seedGift();
+
+      const req = new Request(`https://synx.christran.io/api/v1/todos/${todoId}/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "",
+      });
+      const res = await claimAction({
+        request: req,
+        params: { id: todoId },
+        context: makeContext(null),
+        url: new URL(req.url),
+        pattern: "/api/v1/todos/:id/claim",
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { isClaimed: boolean; claimedByName: string | null };
+      expect(body.isClaimed).toBe(true);
+      expect(body.claimedByName).toBeNull();
+    });
+
+    it("preserves viewer-scoped claim state on PATCH /api/v1/todos/:id", async () => {
+      await seedWishlist({ shareMode: "public_edit", isWishlist: 1, hideClaims: 1 });
+      await seedGift();
+
+      // Claim as otherUserA
+      const claimReq = new Request(`https://synx.christran.io/api/v1/todos/${todoId}/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Alice" }),
+      });
+      await claimAction({
+        request: claimReq,
+        params: { id: todoId },
+        context: makeContext({ userId: otherUserA, email: "a@example.com", token: "tok-a" }),
+        url: new URL(claimReq.url),
+        pattern: "/api/v1/todos/:id/claim",
+      });
+
+      // Collaborator PATCH keeps isClaimed: true, claimedByMe: true
+      const collabPatchReq = new Request(`https://synx.christran.io/api/v1/todos/${todoId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemNotes: "Blue color preferred" }),
+      });
+      const collabPatchRes = await todoByIdAction({
+        request: collabPatchReq,
+        params: { id: todoId },
+        context: makeContext({ userId: otherUserA, email: "a@example.com", token: "tok-a" }),
+        url: new URL(collabPatchReq.url),
+        pattern: "/api/v1/todos/:id",
+      });
+      expect(collabPatchRes.status).toBe(200);
+      const collabBody = (await collabPatchRes.json()) as {
+        todo: { isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean };
+      };
+      expect(collabBody.todo.isClaimed).toBe(true);
+      expect(collabBody.todo.claimedByName).toBe("Alice");
+      expect(collabBody.todo.claimedByMe).toBe(true);
+
+      // Owner PATCH while Surprise Mode ON still strips claim state
+      const ownerHiddenReq = new Request(`https://synx.christran.io/api/v1/todos/${todoId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemPrice: "$329.00" }),
+      });
+      const ownerHiddenRes = await todoByIdAction({
+        request: ownerHiddenReq,
+        params: { id: todoId },
+        context: makeContext({ userId: ownerId, email: "owner@example.com", token: "tok-o" }),
+        url: new URL(ownerHiddenReq.url),
+        pattern: "/api/v1/todos/:id",
+      });
+      expect(ownerHiddenRes.status).toBe(200);
+      const ownerHiddenBody = (await ownerHiddenRes.json()) as {
+        todo: { isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean };
+      };
+      expect(ownerHiddenBody.todo.isClaimed).toBe(false);
+      expect(ownerHiddenBody.todo.claimedByName).toBeNull();
+      expect(ownerHiddenBody.todo.claimedByMe).toBe(false);
+
+      // Owner PATCH after Surprise Mode OFF preserves claim state
+      await db
+        .prepare("UPDATE lists SET hide_claims_from_owner = 0 WHERE id = ?")
+        .bind(listId)
+        .run();
+      const ownerVisibleReq = new Request(`https://synx.christran.io/api/v1/todos/${todoId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemPrice: "$319.00" }),
+      });
+      const ownerVisibleRes = await todoByIdAction({
+        request: ownerVisibleReq,
+        params: { id: todoId },
+        context: makeContext({ userId: ownerId, email: "owner@example.com", token: "tok-o" }),
+        url: new URL(ownerVisibleReq.url),
+        pattern: "/api/v1/todos/:id",
+      });
+      expect(ownerVisibleRes.status).toBe(200);
+      const ownerVisibleBody = (await ownerVisibleRes.json()) as {
+        todo: { isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean };
+      };
+      expect(ownerVisibleBody.todo.isClaimed).toBe(true);
+      expect(ownerVisibleBody.todo.claimedByName).toBe("Alice");
+      expect(ownerVisibleBody.todo.claimedByMe).toBe(false);
+    });
   });
 
   describe("Wishlist metadata validation", () => {
@@ -400,6 +534,10 @@ describe("Wishlist Mode (#489)", () => {
       expect(validateUnfurlTargetUrl("http://192.168.1.1/router")).toBeNull();
       expect(validateUnfurlTargetUrl("http://169.254.169.254/latest/meta-data")).toBeNull();
       expect(validateUnfurlTargetUrl("http://[::1]/loopback")).toBeNull();
+      expect(validateUnfurlTargetUrl("http://[::127.0.0.1]/")).toBeNull();
+      expect(validateUnfurlTargetUrl("http://[::2]/")).toBeNull();
+      expect(validateUnfurlTargetUrl("http://[ff02::1]/")).toBeNull();
+      expect(validateUnfurlTargetUrl("http://[64:ff9b::127.0.0.1]/")).toBeNull();
       expect(validateUnfurlTargetUrl("http://[fc00::1]/ula")).toBeNull();
       expect(validateUnfurlTargetUrl("http://[fe80::1]/ll")).toBeNull();
       expect(validateUnfurlTargetUrl("http://metadata.google.internal/")).toBeNull();
@@ -423,17 +561,23 @@ describe("Wishlist Mode (#489)", () => {
       expect(res.status).toBe(401);
     });
 
-    it("blocks redirect targets pointing to internal IPs", async () => {
-      const mockFetch = vi.fn(async () =>
-        new Response(null, {
+    it("blocks redirect targets pointing to internal IPs and cancels redirect body", async () => {
+      const cancelSpy = vi.fn(async () => {});
+      const mockFetch = vi.fn(async () => {
+        const res = new Response("redirecting...", {
           status: 302,
           headers: { Location: "http://127.0.0.1/admin" },
-        })
-      ) as unknown as typeof fetch;
+        });
+        if (res.body) {
+          vi.spyOn(res.body, "cancel").mockImplementation(cancelSpy);
+        }
+        return res;
+      }) as unknown as typeof fetch;
 
       const result = await unfurlWishlistUrl("https://public.example.com/go", mockFetch);
       expect(result.ok).toBe(false);
       expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
     });
 
     it("detects common WAF/CAPTCHA challenge page titles and HTTP block codes", async () => {

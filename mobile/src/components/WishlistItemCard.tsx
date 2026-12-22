@@ -47,12 +47,13 @@ export const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
 }) => {
   const { theme, resolvedMode } = useTheme();
   const isDark = resolvedMode === "dark";
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const [claimFormOpen, setClaimFormOpen] = useState(false);
   const [claimerName, setClaimerName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const imgFailed = failedImageUrl !== null && failedImageUrl === (item.itemImageUrl ?? null);
   const safeImageUrl =
     !imgFailed && parseSafeHttpsUrl(item.itemImageUrl) ? item.itemImageUrl! : null;
   const storePill = getWishlistStorePill(item.itemUrl);
@@ -117,7 +118,7 @@ export const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
             source={{ uri: safeImageUrl }}
             style={[styles.thumb, { borderColor: theme.cardBorder }]}
             resizeMode="cover"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedImageUrl(item.itemImageUrl ?? null)}
           />
         ) : (
           <View
