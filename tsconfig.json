@@ -38,6 +38,7 @@
     "test/mobile-offline-queue-banner.test.ts",
     "test/mobile-optimistic-mutations.test.ts",
     "test/mobile-optimistic-perf-303.test.ts",
+    "test/mobile-share-list-message.test.ts",
     "test/mobile-sign-out-cleanup.test.ts",
     "test/mobile-updates.test.ts",
     "test/mobile-resume-draft-preservation.test.ts",

@@ -26,6 +26,7 @@
     "mobile-native-update-ui.test.ts",
     "mobile-optimistic-mutations.test.ts",
     "mobile-optimistic-perf-303.test.ts",
+    "mobile-share-list-message.test.ts",
     "mobile-sign-out-cleanup.test.ts",
     "mobile-updates.test.ts",
     "mobile-resume-draft-preservation.test.ts",

@@ -25,6 +25,16 @@ import { copyToClipboard } from "../utils/clipboard";
 import { showAppAlert } from "../utils/appAlert";
 import { MobileModal } from "./MobileModal";
 
+export function buildShareListMessage(
+  target: Pick<TodoList, "name" | "isWishlist">,
+  url: string
+): string {
+  if (target.isWishlist) {
+    return `🎁 Check out my wishlist "${target.name}" on sYnX! You can claim gifts right from the link (no sign-in required): ${url}`;
+  }
+  return `Check out my list "${target.name}" on sYnX: ${url}`;
+}
+
 export interface ShareListModalProps {
   visible: boolean;
   list: TodoList | null;
@@ -121,9 +131,10 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 { id: target.id, shareMode: "public_read" },
                 {
                   onSuccess: (updated) => {
+                    const url = listLink(updated);
                     Share.share({
-                      message: `Check out my list "${updated.name}" on sYnX: ${listLink(updated)}`,
-                      url: listLink(updated),
+                      message: buildShareListMessage(updated, url),
+                      url,
                     }).catch(() => {});
                   },
                 }
@@ -137,9 +148,10 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 { id: target.id, shareMode: "public_edit" },
                 {
                   onSuccess: (updated) => {
+                    const url = listLink(updated);
                     Share.share({
-                      message: `Check out my list "${updated.name}" on sYnX: ${listLink(updated)}`,
-                      url: listLink(updated),
+                      message: buildShareListMessage(updated, url),
+                      url,
                     }).catch(() => {});
                   },
                 }
@@ -151,9 +163,10 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       return;
     }
     try {
+      const url = listLink(target);
       await Share.share({
-        message: `Check out my list "${target.name}" on sYnX: ${listLink(target)}`,
-        url: listLink(target),
+        message: buildShareListMessage(target, url),
+        url,
       });
     } catch (e) {
       console.error("Failed to share link", e);
