@@ -11,6 +11,10 @@ import { action as listAction } from "~/features/list/action.server";
 import { canAccessList, getActiveListAccess } from "~/features/list/actions/access.server";
 import TodoPage from "~/features/list/TodoPage";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
+
+export const meta: Route.MetaFunction = () =>
+  buildDefaultMeta({ canonicalUrl: `${SITE_URL}/` });
 
 function extractListIdFromRedirectTo(redirectTo: string | undefined): string | undefined {
   if (!redirectTo) return undefined;

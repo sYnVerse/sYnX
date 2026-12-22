@@ -8,27 +8,28 @@ import {
 import type { Route } from "./+types/root";
 import { authMiddleware } from "@synx/backend/services/auth-context.server";
 import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import {
+  SOFTWARE_APPLICATION_JSON_LD,
+  buildDefaultMeta,
+} from "~/lib/seo";
 import { DEFAULT_WEB_THEME } from "./features/list/christmas-theme";
 
 import "./tailwind.css";
 
 export const middleware: Route.MiddlewareFunction[] = [authMiddleware];
 
+export const meta: Route.MetaFunction = () => buildDefaultMeta();
+
 export const links: Route.LinksFunction = () => [
-  { rel: "preconnect", href: "https://fonts.googleapis.com" },
-  {
-    rel: "preconnect",
-    href: "https://fonts.gstatic.com",
-    crossOrigin: "anonymous",
-  },
-  {
-    rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Outfit:wght@400;500;600;700;800&display=swap",
-  },
+  { rel: "manifest", href: "/manifest.webmanifest" },
+  { rel: "icon", type: "image/png", href: "/favicon.png" },
+  { rel: "apple-touch-icon", href: "/icon-192.png" },
 ];
 
 const THEME_INIT_SCRIPT =
   '(function(){var s=document.currentScript;var d=s&&s.getAttribute("data-default-theme");try{var t=localStorage.getItem("synx_theme")||d;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){if(d)document.documentElement.setAttribute("data-theme",d);}})();';
+
+const JSON_LD_STRING = JSON.stringify(SOFTWARE_APPLICATION_JSON_LD);
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
@@ -36,14 +37,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta
-          name="description"
-          content="sYnX: Sync your tasks. Execute your day. A beautiful, collaborative to-do list dashboard to stay productive together."
-        />
-        <title>sYnX | Sync your tasks. Execute your day.</title>
+        <meta name="theme-color" content="#0f172a" />
         <script
           data-default-theme={DEFAULT_WEB_THEME}
           dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON_LD_STRING }}
         />
         <Meta />
         <Links />

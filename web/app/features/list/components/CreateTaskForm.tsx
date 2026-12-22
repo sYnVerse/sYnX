@@ -305,6 +305,7 @@ export function CreateTaskForm({
 
           <div className="relative flex-1 full:flex-initial min-w-[8.5rem]">
             <select
+              aria-label="Task priority"
               value={effectivePriority}
               onChange={(e) => {
                 setManualPrioritySet(true);

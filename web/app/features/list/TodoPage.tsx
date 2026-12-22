@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Await, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
 import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
 import { GuestContext } from "~/guest-context";
@@ -70,10 +70,58 @@ import { useWebMcpTools } from "./hooks/useWebMcpTools";
 import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
 import { useRealtimeSync } from "./hooks/useRealtimeSync";
 
-import { CalendarView } from "~/components/calendar-view";
-import { EditTaskModal } from "~/components/calendar/EditTaskModal";
+import { shouldAutoOpenChangelog } from "./changelog-visibility";
 import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
 import { WebModal } from "~/components/WebModal";
+
+const CalendarView = lazy(() =>
+  import("~/components/calendar-view").then((m) => ({ default: m.CalendarView }))
+);
+const EditTaskModal = lazy(() =>
+  import("~/components/calendar/EditTaskModal").then((m) => ({ default: m.EditTaskModal }))
+);
+const ProfileModal = lazy(() =>
+  import("./components/ProfileModal").then((m) => ({ default: m.ProfileModal }))
+);
+const ActivityLogModal = lazy(() =>
+  import("./components/ActivityLogModal").then((m) => ({ default: m.ActivityLogModal }))
+);
+const WhatsNewModal = lazy(() =>
+  import("./components/WhatsNewModal").then((m) => ({ default: m.WhatsNewModal }))
+);
+const KeyboardShortcutsModal = lazy(() =>
+  import("./components/KeyboardShortcutsModal").then((m) => ({
+    default: m.KeyboardShortcutsModal,
+  }))
+);
+const GlobalSearchModal = lazy(() =>
+  import("./components/GlobalSearchModal").then((m) => ({ default: m.GlobalSearchModal }))
+);
+const SmartViewPanel = lazy(() =>
+  import("./components/SmartViewPanel").then((m) => ({ default: m.SmartViewPanel }))
+);
+const TimeInsightsPanel = lazy(() =>
+  import("./components/TimeInsightsPanel").then((m) => ({ default: m.TimeInsightsPanel }))
+);
+const ListDialogs = lazy(() =>
+  import("./components/ListDialogs").then((m) => ({ default: m.ListDialogs }))
+);
+const WishlistItemModal = lazy(() =>
+  import("./components/WishlistItemModal").then((m) => ({ default: m.WishlistItemModal }))
+);
+const GuestImportModal = lazy(() =>
+  import("./components/GuestImportModal").then((m) => ({ default: m.GuestImportModal }))
+);
+const SubtaskCompletionModal = lazy(() =>
+  import("./components/SubtaskCompletionModal").then((m) => ({
+    default: m.SubtaskCompletionModal,
+  }))
+);
+const BulkDeleteConfirmModal = lazy(() =>
+  import("./components/BulkDeleteConfirmModal").then((m) => ({
+    default: m.BulkDeleteConfirmModal,
+  }))
+);
 import {
   UnsavedChangesProvider,
   useHasUnsavedChanges,
@@ -93,9 +141,6 @@ import { TodoItem } from "./components/TodoItem";
 import { Sidebar } from "./components/Sidebar";
 import { CreateTaskForm } from "./components/CreateTaskForm";
 import { TaskToolbar } from "./components/TaskToolbar";
-import { ProfileModal } from "./components/ProfileModal";
-import { ActivityLogModal } from "./components/ActivityLogModal";
-import { WhatsNewModal } from "./components/WhatsNewModal";
 import {
   ChristmasSnowOverlay,
   FrostSnowdriftTrim,
@@ -109,22 +154,12 @@ import {
   useDocumentHidden,
   usePrefersReducedMotion,
 } from "./christmas-theme";
-import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
-import { GlobalSearchModal } from "./components/GlobalSearchModal";
-import { SmartViewPanel } from "./components/SmartViewPanel";
 import { StickyActiveTimerBar } from "./components/StickyActiveTimerBar";
-import { TimeInsightsPanel } from "./components/TimeInsightsPanel";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { ListDialogs } from "./components/ListDialogs";
 import { WishlistItemCard } from "./components/WishlistItemCard";
-import { WishlistItemModal, type WishlistItemDraft } from "./components/WishlistItemModal";
-import { GuestImportModal } from "./components/GuestImportModal";
-import { SubtaskCompletionModal } from "./components/SubtaskCompletionModal";
+import type { WishlistItemDraft } from "./components/WishlistItemModal";
 import { BulkActionBar } from "./components/BulkActionBar";
-import {
-  BulkDeleteConfirmModal,
-  type BulkDeleteSummary,
-} from "./components/BulkDeleteConfirmModal";
+import type { BulkDeleteSummary } from "./components/BulkDeleteConfirmModal";
 import { useTaskSelection } from "./hooks/useTaskSelection";
 import {
   createPendingBulkDeleteController,
@@ -350,12 +385,18 @@ function TodoPageContent({
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
-  // The changelog opens by itself once per new version (after hydration),
-  // or when the user opens it from the menu.
+  // The changelog opens by itself once per new version for returning users
+  // (after hydration), or when the user opens it from the menu.
   const [lastSeenChangelog, setLastSeenChangelog] = useStoredValue("last_seen_changelog_version");
   const [isChangelogOpenedManually, setIsChangelogOpenedManually] = useState(false);
   const isChangelogOpen =
-    isChangelogOpenedManually || (hydrated && !isIndexRedirecting && lastSeenChangelog !== WEB_VERSION);
+    isChangelogOpenedManually ||
+    shouldAutoOpenChangelog({
+      hydrated,
+      isIndexRedirecting,
+      lastSeenVersion: lastSeenChangelog,
+      currentVersion: WEB_VERSION,
+    });
 
   const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
     GUEST_IMPORT_DISMISSED_KEY
@@ -2415,7 +2456,7 @@ function TodoPageContent({
           <div className="flex items-center gap-2">
             <a
               href={`synx://${activeListId || ""}`}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-themeAccentFrom/20 border border-themeAccentFrom/40 text-themeAccentFrom hover:bg-themeAccentFrom/30 text-xs font-semibold transition-all shadow-sm"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-themeAccentFrom/20 border border-themeAccentFrom/40 text-themeAccentText hover:bg-themeAccentFrom/30 text-xs font-semibold transition-all shadow-sm"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
@@ -2423,7 +2464,10 @@ function TodoPageContent({
               Open in App
             </a>
             <button
+              type="button"
               onClick={() => setIsSidebarOpen((o) => !o)}
+              aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+              aria-expanded={isSidebarOpen}
               className="text-slate-300 p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -2593,6 +2637,8 @@ function TodoPageContent({
                     className="text-2xl sm:text-3xl font-extrabold bg-transparent border-b-2 border-themeAccentFrom text-slate-100 focus:outline-none py-0.5 w-full font-display"
                   />
                   <button
+                    type="button"
+                    aria-label="Save list name"
                     onClick={handleTitleSubmit}
                     className="bg-themeAccentFrom hover:bg-themeAccentTo text-white rounded-lg p-1.5"
                   >
@@ -2780,18 +2826,21 @@ function TodoPageContent({
           )}
 
           {activeTimeInsights ? (
-            <TimeInsightsPanel
-              isLoggedIn={isLoggedIn}
-              lists={lists.map((l) => ({ id: l.id, name: l.name }))}
-              onBack={() => setUrlView(null)}
-              onExportCsv={handleExportCompletionsCsv}
-              onJumpToList={(targetId) => {
-                navigate(href("/:id", { id: targetId }));
-              }}
-              refreshSignal={smartViewRefreshSeq}
-            />
+            <Suspense fallback={null}>
+              <TimeInsightsPanel
+                isLoggedIn={isLoggedIn}
+                lists={lists.map((l) => ({ id: l.id, name: l.name }))}
+                onBack={() => setUrlView(null)}
+                onExportCsv={handleExportCompletionsCsv}
+                onJumpToList={(targetId) => {
+                  navigate(href("/:id", { id: targetId }));
+                }}
+                refreshSignal={smartViewRefreshSeq}
+              />
+            </Suspense>
           ) : activeSmartView ? (
-            <SmartViewPanel
+            <Suspense fallback={null}>
+              <SmartViewPanel
               kind={activeSmartView}
               tasks={visibleSmartViewTasks}
               subtasksByParentId={subtasksByParentId}
@@ -2826,6 +2875,7 @@ function TodoPageContent({
               recoveredDrafts={recoveredDrafts}
               festiveSparklesEnabled={festiveAnimationsActive}
             />
+            </Suspense>
           ) : (
             <>
           {/* Create Task Form / View Only Banner */}
@@ -2952,7 +3002,8 @@ function TodoPageContent({
           {/* Todo List Area */}
           <div className="flex-1 min-h-0 mb-6 flex flex-col">
             {viewMode === "calendar" ? (
-              <CalendarView
+              <Suspense fallback={null}>
+                <CalendarView
                 todos={optimisticTodos}
                 activeListId={activeListId || ""}
                 canEdit={canEdit}
@@ -2978,6 +3029,7 @@ function TodoPageContent({
                   setUrlView("unscheduled");
                 }}
               />
+              </Suspense>
             ) : visibleParents.length === 0 && totalCount === 0 ? (
               <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
                 <EmptyState />
@@ -3144,6 +3196,13 @@ function TodoPageContent({
             </p>
             <div className="flex gap-2 text-[10px] text-slate-600">
               <a
+                href="/features"
+                className="hover:text-themeAccentText transition-colors duration-200"
+              >
+                Features
+              </a>
+              <span>•</span>
+              <a
                 href="https://christran.io/privacy"
                 target="_blank"
                 rel="noopener noreferrer"
@@ -3165,6 +3224,8 @@ function TodoPageContent({
         </main>
 
         {/* ── Profile and Statistics Modal ─────────────────── */}
+        {isProfileOpen && (
+        <Suspense fallback={null}>
         <ProfileModal
           isProfileOpen={isProfileOpen}
           requestCloseProfile={requestCloseProfile}
@@ -3220,11 +3281,17 @@ function TodoPageContent({
             setUrlView("insights");
           }}
         />
+        </Suspense>
+        )}
 
+        {showKeyboardShortcuts && (
+        <Suspense fallback={null}>
         <KeyboardShortcutsModal
           open={showKeyboardShortcuts}
           onClose={() => setShowKeyboardShortcuts(false)}
         />
+        </Suspense>
+        )}
 
         <WebModal
           open={Boolean(forgottenTimerPrompt)}
@@ -3297,6 +3364,8 @@ function TodoPageContent({
           )}
         </WebModal>
 
+        {showGlobalSearch && (
+        <Suspense fallback={null}>
         <GlobalSearchModal
           open={showGlobalSearch}
           onClose={() => setShowGlobalSearch(false)}
@@ -3358,8 +3427,12 @@ function TodoPageContent({
             );
           }}
         />
+        </Suspense>
+        )}
 
         {/* ── Owner Activity Log Modal ──────────────────────── */}
+        {showActivityModal && (
+        <Suspense fallback={null}>
         <ActivityLogModal
           showActivityModal={showActivityModal}
           setShowActivityModal={setShowActivityModal}
@@ -3367,16 +3440,24 @@ function TodoPageContent({
           activityFetcher={activityFetcher}
           activeListId={activeListId}
         />
+        </Suspense>
+        )}
 
         {/* ── What's New / Version Log Modal ─────────────────── */}
+        {isChangelogOpen && (
+        <Suspense fallback={null}>
         <WhatsNewModal
           isChangelogOpen={isChangelogOpen}
           handleCloseChangelog={handleCloseChangelog}
           isChristmasTheme={isChristmasTheme}
           onEnableChristmasTheme={() => changeTheme(CHRISTMAS_THEME_ID)}
         />
+        </Suspense>
+        )}
 
         {/* ── Modals / Dialogs ───────────────────────────────── */}
+        {(showUnsavedPrompt || Boolean(listToRename) || Boolean(listToDelete) || isCreateListOpen || Boolean(listToEditCategory)) && (
+        <Suspense fallback={null}>
         <ListDialogs
           showUnsavedPrompt={showUnsavedPrompt}
           setShowUnsavedPrompt={setShowUnsavedPrompt}
@@ -3415,7 +3496,11 @@ function TodoPageContent({
           setEditCustomCategoryInput={setEditCustomCategoryInput}
           editCategoryInputRef={editCategoryInputRef}
         />
+        </Suspense>
+        )}
 
+        {wishlistModalOpen && (
+        <Suspense fallback={null}>
         <WishlistItemModal
           open={wishlistModalOpen}
           editingTodo={editingWishlistTodo}
@@ -3426,14 +3511,21 @@ function TodoPageContent({
           }}
           onSave={handleSaveWishlistItem}
         />
+        </Suspense>
+        )}
 
+        {subtaskPromptState && (
+        <Suspense fallback={null}>
         <SubtaskCompletionModal
           prompt={subtaskPromptState}
           onConfirm={confirmSubtaskCompletion}
           onCancel={cancelSubtaskCompletion}
         />
+        </Suspense>
+        )}
 
         {pendingBulkSubtaskConflicts && (
+          <Suspense fallback={null}>
           <SubtaskCompletionModal
             prompt={{
               todo: {
@@ -3461,9 +3553,11 @@ function TodoPageContent({
             onConfirm={(action) => void handleBulkSubtaskConflictConfirm(action)}
             onCancel={handleBulkSubtaskConflictCancel}
           />
+          </Suspense>
         )}
 
         {smartViewSubtaskPrompt && (
+          <Suspense fallback={null}>
           <SubtaskCompletionModal
             prompt={{
               todo: {
@@ -3480,8 +3574,11 @@ function TodoPageContent({
             onConfirm={(action) => void handleConfirmSmartViewSubtaskCompletion(action)}
             onCancel={() => setSmartViewSubtaskPrompt(null)}
           />
+          </Suspense>
         )}
 
+        {bulkDeleteConfirmState && (
+        <Suspense fallback={null}>
         <BulkDeleteConfirmModal
           open={Boolean(bulkDeleteConfirmState)}
           summary={bulkDeleteConfirmState?.summary ?? null}
@@ -3489,7 +3586,11 @@ function TodoPageContent({
           onConfirm={() => void handleConfirmBulkDelete()}
           onCancel={() => setBulkDeleteConfirmState(null)}
         />
+        </Suspense>
+        )}
 
+        {isGuestImportOpen && (
+        <Suspense fallback={null}>
         <GuestImportModal
           open={isGuestImportOpen}
           lists={importableGuestLists}
@@ -3497,10 +3598,13 @@ function TodoPageContent({
           onImportSelected={handleImportSelectedGuestLists}
           onSkip={handleSkipGuestImport}
         />
+        </Suspense>
+        )}
 
         {detailsTodo && (() => {
           const detailsDraft = recoveredDrafts[detailsTodo.id] ?? null;
           return (
+            <Suspense fallback={null}>
             <EditTaskModal
               todo={resolveRecoveredTodoForModal(detailsTodo, detailsDraft)}
               canEdit={canEdit}
@@ -3523,10 +3627,12 @@ function TodoPageContent({
                 notifyReopenedEditorClosed(detailsTodo.id);
               }}
             />
+            </Suspense>
           );
         })()}
 
         {editingSmartViewTodo && (
+          <Suspense fallback={null}>
           <EditTaskModal
             todo={{
               id: editingSmartViewTodo.id,
@@ -3555,6 +3661,7 @@ function TodoPageContent({
             onBatchSave={(input) => void handleSmartViewBatchSave(input)}
             onClose={() => setEditingSmartViewTodo(null)}
           />
+          </Suspense>
         )}
 
         <BatchSaveRunners

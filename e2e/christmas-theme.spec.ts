@@ -3,6 +3,11 @@ import { addTask, gotoGuestList, suppressWhatsNew, waitForHydration } from "./he
 
 test.describe("Web Christmas ('Winter Night') theme", () => {
   test("opens in Christmas theme by default, persists switching away, and toggles festive animations", async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem("last_seen_changelog_version")) {
+        localStorage.setItem("last_seen_changelog_version", "v7.3.0");
+      }
+    });
     await gotoGuestList(page);
 
     // Seasonal default: Christmas ("Winter Night") is active on a fresh session
@@ -53,6 +58,9 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
   test("enables Christmas theme from What's New CTA when user previously chose another theme", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("synx_theme", "midnight");
+      if (!localStorage.getItem("last_seen_changelog_version")) {
+        localStorage.setItem("last_seen_changelog_version", "v7.3.0");
+      }
     });
     await gotoGuestList(page);
 
