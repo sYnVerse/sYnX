@@ -30,9 +30,10 @@ TaskManager.defineTask(WIDGET_BACKGROUND_SYNC_TASK, async () => {
 
 /**
  * Registers the periodic background task with expo-background-task.
+ * Android-only: iOS widgets are deferred for v1.
  */
 export async function registerWidgetBackgroundSync(): Promise<void> {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS !== 'android') return;
   try {
     const isRegistered = await TaskManager.isTaskRegisteredAsync(WIDGET_BACKGROUND_SYNC_TASK);
     if (!isRegistered) {

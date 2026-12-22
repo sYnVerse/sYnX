@@ -4,6 +4,8 @@ import { collectText, findAll, findFirst, flattenStyle, type El } from "./helper
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
   let hookIndex = 0;
+  let idCounter = 0;
+  let effectCleanups: (() => void)[] = [];
 
   const viewport = {
     windowHeight: 840,
@@ -12,8 +14,13 @@ const mocks = vi.hoisted(() => {
   };
 
   const resetHookState = () => {
+    for (const cleanup of effectCleanups) {
+      cleanup();
+    }
+    effectCleanups = [];
     hookStates = [];
     hookIndex = 0;
+    idCounter = 0;
   };
   const beginRender = () => {
     hookIndex = 0;
@@ -74,7 +81,19 @@ const mocks = vi.hoisted(() => {
       }
       return hookStates[idx] as { current: T };
     },
-    useEffect: () => {},
+    useId: (): string => {
+      const idx = hookIndex++;
+      if (!(idx in hookStates)) {
+        hookStates[idx] = `modal-id-${++idCounter}`;
+      }
+      return hookStates[idx] as string;
+    },
+    useEffect: (effect: () => void | (() => void)) => {
+      const cleanup = effect();
+      if (typeof cleanup === "function") {
+        effectCleanups.push(cleanup);
+      }
+    },
     useSyncExternalStore: <T,>(
       _subscribe: (onStoreChange: () => void) => () => void,
       getSnapshot: () => T
@@ -178,6 +197,11 @@ import {
   subscribeAppAlert,
 } from "../mobile/src/utils/appAlert";
 import { AppAlertModal } from "../mobile/src/components/AppAlertModal";
+import {
+  MobileModal,
+  getTopActiveMobileModalId,
+  resetActiveMobileModalsForTest,
+} from "../mobile/src/components/MobileModal";
 
 function renderModal(): El {
   mocks.resetHookState();
@@ -286,6 +310,7 @@ describe("AppAlertModal component", () => {
     mocks.viewport.windowHeight = 840;
     mocks.viewport.windowWidth = 390;
     mocks.viewport.insets = { top: 36, bottom: 24, left: 0, right: 0 };
+    resetActiveMobileModalsForTest();
     resetAppAlertsForTest();
   });
 
@@ -502,6 +527,108 @@ describe("AppAlertModal component", () => {
     // Usable height = 120 -> 80% = 96
     expect(tinyStyle.maxHeight).toBe(96);
     expect(tinyStyle.minHeight).toBe(96);
+  });
+
+  it("renders in the root Modal when no other MobileModal is open", () => {
+    expect(getTopActiveMobileModalId()).toBeNull();
+    showAppAlert("Root Notice", "Rendered at root");
+
+    const tree = renderModal();
+    const rootModal = findFirst(tree, (el) => el.type === mocks.Modal)!;
+    expect(rootModal.props.visible).toBe(true);
+    expect(findFirst(tree, (el) => el.props.testID === "app-alert-modal")).not.toBeNull();
+    expect(findFirst(tree, (el) => el.props.testID === "app-alert-overlay")).toBeNull();
+    // Root host must never register itself into the active modal stack.
+    expect(getTopActiveMobileModalId()).toBeNull();
+  });
+
+  it("renders inside the topmost open MobileModal overlay and keeps root Modal hidden when another modal is open", () => {
+    mocks.resetHookState();
+    const onSheetClose = vi.fn();
+    const onDismiss = vi.fn();
+    const onConfirm = vi.fn();
+
+    // First render registers the sheet modal into the active stack.
+    mocks.beginRender();
+    MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    });
+    expect(getTopActiveMobileModalId()).not.toBeNull();
+
+    // Trigger an alert while the sheet modal is open.
+    showAppAlert(
+      "Discard draft?",
+      "You have unsaved edits.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        { text: "Discard", style: "destructive", onPress: onConfirm },
+      ],
+      { cancelable: true, onDismiss }
+    );
+
+    // Re-render the sheet modal; it should host the alert overlay inline.
+    mocks.beginRender();
+    const sheetTree = MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    }) as unknown as El;
+    expect(sheetTree.props.visible).toBe(true);
+    const overlay = findFirst(sheetTree, (el) => el.props.testID === "app-alert-overlay");
+    expect(overlay).not.toBeNull();
+    expect(collectText(findFirst(overlay, (el) => el.props.testID === "app-alert-title"))).toBe(
+      "Discard draft?"
+    );
+
+    // Root AppAlertModal must NOT open a second competing native <Modal>.
+    const rootTree = AppAlertModal({}) as unknown as El;
+    const rootModal = findFirst(rootTree, (el) => el.type === mocks.Modal)!;
+    expect(rootModal.props.visible).toBe(false);
+    expect(findFirst(rootTree, (el) => el.props.testID === "app-alert-modal")).toBeNull();
+
+    // Overlay backdrop dismissal works when cancelable.
+    const overlayBackdrop = findFirst(
+      overlay,
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss"
+    )!;
+    expect(overlayBackdrop).not.toBeNull();
+    (overlayBackdrop.props.onPress as () => void)();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).toBeNull();
+
+    // Non-cancelable alert inside overlay omits backdrop dismiss; button press fires normally.
+    showAppAlert(
+      "Confirm Action",
+      "Required choice.",
+      [{ text: "Confirm", onPress: onConfirm }],
+      { cancelable: false }
+    );
+    mocks.beginRender();
+    const lockedSheetTree = MobileModal({
+      visible: true,
+      onRequestClose: onSheetClose,
+      children: null,
+    }) as unknown as El;
+    const lockedOverlay = findFirst(lockedSheetTree, (el) => el.props.testID === "app-alert-overlay")!;
+    expect(
+      findAll(
+        lockedOverlay,
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss"
+      )
+    ).toHaveLength(0);
+    const confirmBtn = findFirst(
+      lockedOverlay,
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === "button"
+    )!;
+    (confirmBtn.props.onPress as () => void)();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(getCurrentAppAlert()).toBeNull();
+
+    // Clean up effect registrations.
+    mocks.resetHookState();
+    expect(getTopActiveMobileModalId()).toBeNull();
   });
 });
 
