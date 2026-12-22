@@ -22,7 +22,6 @@ import {
   EDITABLE_TODO_FIELDS,
   KEEP_MINE_LABEL,
   PriorityLevel,
-  QUICK_REMINDER_HOURS,
   RECURRENCE_PRESETS,
   RecurrencePattern,
   ReminderSelection,
@@ -36,14 +35,12 @@ import {
   formatRecurrenceLabel,
   formatReminderPillLabel,
   formatReminderPreview,
-  formatReminderTime,
   formatTaskCompletionStatsLine,
   getEstimateCalibrationSuggestion,
   getFieldDisplayLabel,
   initialReminderSelection,
   isCustomRecurrence,
   nextFullHour,
-  nextOccurrenceForHour,
   normalizeCustomRecurrence,
   resolveModalSaveBaseValues,
   resolveReminderAt,
@@ -1318,55 +1315,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     : "Pick date & time"}
                 </Text>
               </TouchableOpacity>
-            </View>
-            <View style={[styles.row, { marginTop: 8 }]}>
-              {QUICK_REMINDER_HOURS.map((hour) => {
-                const targetTs = nextOccurrenceForHour(hour, now);
-                const nowDate = new Date(now);
-                const targetDate = new Date(targetTs);
-                const isToday =
-                  targetDate.getFullYear() === nowDate.getFullYear() &&
-                  targetDate.getMonth() === nowDate.getMonth() &&
-                  targetDate.getDate() === nowDate.getDate();
-                const dayLabel = isToday ? "today" : "tomorrow";
-                const label = formatReminderTime(targetTs, undefined, use24Hour);
-                const selected = reminder.kind === "at" && reminder.timestamp === targetTs;
-                return (
-                  <TouchableOpacity
-                    key={hour}
-                    testID={`quick-reminder-hour-${hour}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Remind me ${dayLabel} at ${label}`}
-                    style={[
-                      styles.pill,
-                      { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                      selected && { backgroundColor: theme.accent, borderColor: theme.accent },
-                    ]}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      triggerHaptic();
-                      chooseReminder(
-                        selected
-                          ? initialReminderSelection(initialReminderAt)
-                          : { kind: "at", timestamp: targetTs }
-                      );
-                    }}
-                    disabled={saving}
-                  >
-                    <Text
-                      style={[
-                        styles.pillText,
-                        { color: theme.textSecondary },
-                        selected && { color: "#FFFFFF", fontWeight: "700" },
-                      ]}
-                      maxFontSizeMultiplier={1.3}
-                    >
-                      {label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
             </View>
             {reminderPreview && (
               <Text

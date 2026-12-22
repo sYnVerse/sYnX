@@ -287,14 +287,12 @@ describe("mobile timeFormatPreferences service & wiring", () => {
     expect(dateChip12?.label).toMatch(/5:00\s*PM/i);
   });
 
-  it("wires time format preference and quick time chips across mobile screens", () => {
+  it("wires time format preference across mobile screens", () => {
     expect(appSource).toContain("loadTimeFormatPreference");
 
     expect(taskModalSource).toContain("useTimeFormatPreference");
     expect(taskModalSource).toContain("is24Hour={use24Hour}");
     expect(taskModalSource).not.toContain("prefers24HourClock()");
-    expect(taskModalSource).toContain("QUICK_REMINDER_HOURS");
-    expect(taskModalSource).toContain("nextOccurrenceForHour");
 
     expect(bulkActionBarSource).toContain("useTimeFormatPreference");
     expect(bulkActionBarSource).toContain("is24Hour={use24Hour}");
