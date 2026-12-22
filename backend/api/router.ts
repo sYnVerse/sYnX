@@ -37,6 +37,7 @@ import * as todoMarkReminderSent from "./v1/todos.$id.mark-reminder-sent";
 import * as todoStart from "./v1/todos.$id.start";
 import * as todoToggle from "./v1/todos.$id.toggle";
 import * as todoUndoRepeat from "./v1/todos.$id.undo-repeat";
+import * as wishlistUnfurl from "./v1/wishlist.unfurl";
 
 type StaticHandler = (args: ApiRouteArgs) => Promise<Response> | Response;
 type IdHandler = (args: ApiRouteArgs<{ id: string }>) => Promise<Response> | Response;
@@ -149,6 +150,8 @@ const API_ROUTES: RegisteredApiRoute[] = [
   staticRoute("/api/v1/sessions", sessions),
 
   staticRoute("/api/v1/stats/time", statsTime),
+
+  staticRoute("/api/v1/wishlist/unfurl", wishlistUnfurl),
 
   staticRoute("/api/v1/sync/ws", syncWs),
 
