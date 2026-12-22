@@ -27,6 +27,7 @@ export interface GuestList {
   owner_display_name?: string;
   archived_at?: number | null;
   revision?: number;
+  notifications_muted?: number | boolean | null;
   todos: Todo[];
 }
 

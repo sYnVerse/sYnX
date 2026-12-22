@@ -84,6 +84,7 @@ vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
 vi.mock("react-router", () => ({
   useFetcher: () => mocks.makeFetcher(),
+  useRevalidator: () => ({ revalidate: vi.fn(), state: "idle" }),
   href: (path: string, params?: Record<string, string>) =>
     params?.id ? path.replace(":id", params.id) : path,
   Await: ({ children }: { children?: ReactNode }) => children,
