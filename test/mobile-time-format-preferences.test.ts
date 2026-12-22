@@ -1,0 +1,305 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import appSource from "../mobile/App.tsx?raw";
+import taskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
+import bulkActionBarSource from "../mobile/src/components/BulkActionBar.tsx?raw";
+import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
+import calendarScreenSource from "../mobile/src/screens/CalendarScreen.tsx?raw";
+import smartViewPaneSource from "../mobile/src/components/SmartViewPane.tsx?raw";
+import { findAll, findFirst } from "./helpers/jsxTree";
+import type { TimeFormatPreference } from "../shared/reminder-time";
+
+const mocks = vi.hoisted(() => {
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    useState: <T>(initial: T | (() => T)) => [
+      typeof initial === "function" ? (initial as () => T)() : initial,
+      vi.fn(),
+    ],
+    useRef: <T>(initial: T) => ({ current: initial }),
+    useMemo: <T>(factory: () => T) => factory(),
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+    useEffect: () => {},
+    useSyncExternalStore: (
+      _subscribe: (cb: () => void) => () => void,
+      getSnapshot: () => unknown
+    ) => getSnapshot(),
+  };
+  react.default = react;
+
+  const makePrimitive = (name: string) => {
+    const fn = function Primitive() {
+      return null;
+    };
+    Object.defineProperty(fn, "name", { value: name });
+    return fn;
+  };
+
+  const View = makePrimitive("View");
+  const Text = makePrimitive("Text");
+  const Switch = makePrimitive("Switch");
+  const TouchableOpacity = makePrimitive("TouchableOpacity");
+
+  const reactNative = {
+    View,
+    Text,
+    Switch,
+    TouchableOpacity,
+    StyleSheet: {
+      create: <T>(styles: T) => styles,
+    },
+  };
+
+  const theme = {
+    bg: "#0F172A",
+    surface: "#1E293B",
+    cardBg: "#1E293B",
+    cardBorder: "#334155",
+    inputBg: "#0F172A",
+    inputBorder: "#334155",
+    inputPlaceholder: "#64748B",
+    textPrimary: "#F8FAFC",
+    textSecondary: "#CBD5E1",
+    textMuted: "#94A3B8",
+    accent: "#6366F1",
+    accentLight: "rgba(99, 102, 241, 0.15)",
+    onAccent: "#FFFFFF",
+    danger: "#EF4444",
+    success: "#22C55E",
+  };
+
+  const storage = new Map<string, string>();
+  const asyncStorage = {
+    default: {
+      getItem: vi.fn(async (k: string) => storage.get(k) ?? null),
+      setItem: vi.fn(async (k: string, v: string) => {
+        storage.set(k, v);
+      }),
+      removeItem: vi.fn(async (k: string) => {
+        storage.delete(k);
+      }),
+    },
+  };
+
+  const setTimeFormat = vi.fn<(pref: TimeFormatPreference) => Promise<void>>(async () => {});
+  const prefState = {
+    timeFormat: "auto" as TimeFormatPreference,
+    use24Hour: false,
+  };
+
+  return {
+    react,
+    jsxRuntime,
+    reactNative,
+    theme,
+    View,
+    Text,
+    Switch,
+    TouchableOpacity,
+    storage,
+    asyncStorage,
+    setTimeFormat,
+    prefState,
+  };
+});
+
+vi.mock("react", () => mocks.react);
+vi.mock("../node_modules/react", () => mocks.react);
+vi.mock("../node_modules/react/index.js", () => mocks.react);
+vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
+vi.mock("react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native", () => mocks.reactNative);
+vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+
+vi.mock("lucide-react-native", () => ({
+  Check: mocks.View,
+  Palette: mocks.View,
+  Snowflake: mocks.View,
+  Vibrate: mocks.View,
+}));
+
+vi.mock("../mobile/src/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: mocks.theme,
+    themeMode: "dark",
+    setThemeMode: vi.fn(),
+    hapticsEnabled: true,
+    setHapticsEnabled: vi.fn(),
+    isChristmasTheme: false,
+    festiveAnimationsEnabled: false,
+    setFestiveAnimationsEnabled: vi.fn(),
+    reduceMotionEnabled: false,
+  }),
+}));
+
+vi.mock("../mobile/src/hooks/useTimeFormatPreference", () => ({
+  useTimeFormatPreference: () => ({
+    timeFormat: mocks.prefState.timeFormat,
+    use24Hour: mocks.prefState.use24Hour,
+    setTimeFormat: mocks.setTimeFormat,
+  }),
+}));
+
+vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
+vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
+
+import {
+  STORAGE_KEY_TIME_FORMAT,
+  getTimeFormatPreference,
+  loadTimeFormatPreference,
+  resetTimeFormatPreferenceForTest,
+  setTimeFormatPreference,
+  subscribeTimeFormatPreference,
+} from "../mobile/src/services/timeFormatPreferences";
+import { AppearanceSettingsSection } from "../mobile/src/components/settings/AppearanceSettingsSection";
+import { computeQuickAddFormState } from "../mobile/src/utils/quickAddForm";
+
+describe("mobile timeFormatPreferences service & wiring", () => {
+  beforeEach(() => {
+    mocks.storage.clear();
+    resetTimeFormatPreferenceForTest();
+    mocks.prefState.timeFormat = "auto";
+    mocks.prefState.use24Hour = false;
+    vi.clearAllMocks();
+  });
+
+  it("defaults to auto and loads valid persisted values", async () => {
+    expect(getTimeFormatPreference()).toBe("auto");
+    await loadTimeFormatPreference();
+    expect(getTimeFormatPreference()).toBe("auto");
+
+    resetTimeFormatPreferenceForTest();
+    mocks.storage.set(STORAGE_KEY_TIME_FORMAT, "24h");
+    await loadTimeFormatPreference();
+    expect(getTimeFormatPreference()).toBe("24h");
+
+    resetTimeFormatPreferenceForTest();
+    mocks.storage.set(STORAGE_KEY_TIME_FORMAT, "12h");
+    await loadTimeFormatPreference();
+    expect(getTimeFormatPreference()).toBe("12h");
+  });
+
+  it("falls back to auto for invalid stored values", async () => {
+    mocks.storage.set(STORAGE_KEY_TIME_FORMAT, "bogus");
+    await loadTimeFormatPreference();
+    expect(getTimeFormatPreference()).toBe("auto");
+  });
+
+  it("notifies subscribers immediately and persists changes", async () => {
+    const listener = vi.fn();
+    const unsub = subscribeTimeFormatPreference(listener);
+
+    await setTimeFormatPreference("24h");
+    expect(getTimeFormatPreference()).toBe("24h");
+    expect(mocks.storage.get(STORAGE_KEY_TIME_FORMAT)).toBe("24h");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    await setTimeFormatPreference("12h");
+    expect(getTimeFormatPreference()).toBe("12h");
+    expect(mocks.storage.get(STORAGE_KEY_TIME_FORMAT)).toBe("12h");
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    // Invalid runtime value falls back to auto.
+    await setTimeFormatPreference("invalid" as TimeFormatPreference);
+    expect(getTimeFormatPreference()).toBe("auto");
+    expect(mocks.storage.get(STORAGE_KEY_TIME_FORMAT)).toBe("auto");
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    unsub();
+  });
+
+  it("renders TIME FORMAT radio options in AppearanceSettingsSection", () => {
+    const triggerImpact = vi.fn();
+    mocks.prefState.timeFormat = "24h";
+    mocks.prefState.use24Hour = true;
+
+    const tree = AppearanceSettingsSection({ triggerImpact });
+    const options = findAll(
+      tree,
+      (el) =>
+        el.type === mocks.TouchableOpacity &&
+        typeof el.props.testID === "string" &&
+        el.props.testID.startsWith("settings-time-format-")
+    );
+    expect(options).toHaveLength(3);
+
+    const opt24 = findFirst(
+      tree,
+      (el) => el.type === mocks.TouchableOpacity && el.props.testID === "settings-time-format-24h"
+    );
+    expect(opt24?.props.accessibilityRole).toBe("radio");
+    expect(opt24?.props.accessibilityState).toEqual({ selected: true });
+
+    const opt12 = findFirst(
+      tree,
+      (el) => el.type === mocks.TouchableOpacity && el.props.testID === "settings-time-format-12h"
+    );
+    expect(opt12?.props.accessibilityState).toEqual({ selected: false });
+    (opt12!.props.onPress as () => void)();
+    expect(triggerImpact).toHaveBeenCalledTimes(1);
+    expect(mocks.setTimeFormat).toHaveBeenCalledWith("12h");
+  });
+
+  it("threads use24Hour through quickAddForm date chips", () => {
+    const now = new Date(2026, 9, 26, 10, 0, 0, 0).getTime();
+    const state24 = computeQuickAddFormState({
+      text: "Call Bob tomorrow at 5pm",
+      isEditing: false,
+      smartEnabled: true,
+      now,
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+      use24Hour: true,
+    });
+    const state12 = computeQuickAddFormState({
+      text: "Call Bob tomorrow at 5pm",
+      isEditing: false,
+      smartEnabled: true,
+      now,
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+      use24Hour: false,
+    });
+
+    const dateChip24 = state24.chips.find((c) => c.kind === "date");
+    const dateChip12 = state12.chips.find((c) => c.kind === "date");
+    expect(dateChip24?.label).toContain("17:00");
+    expect(dateChip12?.label).toMatch(/5:00\s*PM/i);
+  });
+
+  it("wires time format preference across mobile screens", () => {
+    expect(appSource).toContain("loadTimeFormatPreference");
+
+    expect(taskModalSource).toContain("useTimeFormatPreference");
+    expect(taskModalSource).toContain("is24Hour={use24Hour}");
+    expect(taskModalSource).not.toContain("prefers24HourClock()");
+
+    expect(bulkActionBarSource).toContain("useTimeFormatPreference");
+    expect(bulkActionBarSource).toContain("is24Hour={use24Hour}");
+    expect(bulkActionBarSource).not.toContain("prefers24HourClock()");
+
+    expect(taskRowSource).toContain("formatReminderPillLabel(item.reminderAt, undefined, use24Hour)");
+    expect(calendarScreenSource).toContain("formatReminderTime(item.reminderAt, undefined, use24Hour)");
+    expect(smartViewPaneSource).toContain("formatReminderLabel(task.reminderAt, use24Hour)");
+  });
+});

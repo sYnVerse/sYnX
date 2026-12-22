@@ -6,8 +6,11 @@ import {
   formatReminderPreview,
   initialReminderSelection,
   nextFullHour,
+  prefers24HourClock,
   resolveReminderAt,
+  resolveUse24HourClock,
 } from "../shared/reminder-time";
+import { formatReminderTime, formatWidgetReminderLabel } from "../shared/mobile-ux";
 
 const MIN = 60 * 1000;
 // Local-time fixtures so the tests hold in any time zone.
@@ -82,5 +85,40 @@ describe("date & time picker helpers", () => {
       text: "⚠️ Reminder time has passed: today at 9:00 AM",
       isPast: true,
     });
+  });
+
+  it("formats times in 12h or 24h mode including midnight as 00:00", () => {
+    const midnight = new Date(2026, 9, 27, 0, 0).getTime();
+    const afternoon = new Date(2026, 9, 26, 17, 5).getTime();
+    const morning = new Date(2026, 9, 27, 9, 0).getTime();
+
+    expect(formatReminderTime(midnight, "en-US", true)).toBe("00:00");
+    expect(formatReminderTime(midnight, "en-US", false)).toBe("12:00 AM");
+    expect(formatReminderTime(afternoon, "en-US", true)).toBe("17:05");
+    expect(formatReminderTime(afternoon, "en-US", false)).toBe("5:05 PM");
+    expect(formatReminderTime(morning, "en-US", true)).toBe("09:00");
+    expect(formatReminderTime(morning, "en-US", false)).toBe("9:00 AM");
+    // Omitting use24Hour keeps the locale default.
+    expect(formatReminderTime(afternoon, "en-US")).toBe("5:05 PM");
+
+    expect(formatWidgetReminderLabel(afternoon, now, "en-US", true)).toBe("Today, 17:05");
+    expect(formatWidgetReminderLabel(afternoon, now, "en-US", false)).toBe("Today, 5:05 PM");
+    expect(formatReminderPillLabel(morning, "en-US", true)).toBe("Tue, Oct 27 · 09:00");
+    expect(formatReminderPillLabel(morning, "en-US", false)).toBe("Tue, Oct 27 · 9:00 AM");
+    expect(formatReminderPreview(now + 15 * MIN, now, "en-US", true)).toEqual({
+      text: "🔔 Reminds you today at 14:25 (in 15 min)",
+      isPast: false,
+    });
+    expect(formatReminderPreview(now + 15 * MIN, now, "en-US", false)).toEqual({
+      text: "🔔 Reminds you today at 2:25 PM (in 15 min)",
+      isPast: false,
+    });
+  });
+
+  it("resolves use24Hour clock preference for explicit and auto modes", () => {
+    expect(resolveUse24HourClock("24h", "en-US")).toBe(true);
+    expect(resolveUse24HourClock("12h", "de-DE")).toBe(false);
+    expect(resolveUse24HourClock("auto", "en-US")).toBe(prefers24HourClock("en-US"));
+    expect(resolveUse24HourClock("auto", "de-DE")).toBe(prefers24HourClock("de-DE"));
   });
 });

@@ -18,6 +18,7 @@ import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from "../shared
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useTimeStats } from "../hooks/useTimeStats";
+import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
 import { formatLoggedTodayBadge } from "../shared";
 import { TaskModal } from "../components/TaskModal";
 import { ListPermissionBanner } from "../components/ListPermissionBanner";
@@ -43,6 +44,7 @@ export const CalendarScreen: React.FC<{
   onOpenUnscheduled?: () => void;
 }> = ({ listId, unscheduledCount, onOpenUnscheduled }) => {
   const { theme, resolvedMode, hapticsEnabled, isChristmasTheme } = useTheme();
+  const { use24Hour } = useTimeFormatPreference();
   const { user } = useAuth();
   const { data: timeStats } = useTimeStats({
     range: "7d",
@@ -337,7 +339,7 @@ export const CalendarScreen: React.FC<{
                       <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
                         <Bell size={11} color={theme.accent} />
                         <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                          {formatReminderTime(item.reminderAt)}
+                          {formatReminderTime(item.reminderAt, undefined, use24Hour)}
                         </Text>
                       </View>
                     ) : null}

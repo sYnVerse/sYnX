@@ -51,6 +51,8 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
+    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
+      getSnapshot(),
     useLayoutEffect: (effect: () => void | (() => void)) => {
       effect();
     },

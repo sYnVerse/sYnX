@@ -10,6 +10,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "FIX",
+        text: "Added a Time Format setting (Auto / 24-hour / 12-hour) in Settings → Appearance & Haptics and applied the selected clock format consistently across the reminder time picker and mobile reminder labels.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.0",
+    date: "2026-12-22",
+    title: "What's new?",
+    changes: [
+      {
         type: "NEW",
         text: "Added Wishlist Mode with product link autofill, store badges, Share-sheet support, guest claiming, and a spoiler-free Surprise Mode for list owners.",
       },

@@ -2,6 +2,8 @@ import React from "react";
 import { View, Text, Switch, TouchableOpacity } from "react-native";
 import { Check, Palette, Snowflake, Vibrate } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { useTimeFormatPreference } from "../../hooks/useTimeFormatPreference";
+import type { TimeFormatPreference } from "../../shared/reminder-time";
 import type { ThemeMode } from "../../theme/theme";
 import { settingsStyles as styles } from "./settingsStyles";
 
@@ -14,6 +16,12 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string; preview: string; previewB
   { mode: "dark", label: "Modern Glass Dark", preview: "#0F172A" },
   { mode: "light", label: "Light Pastel", preview: "#FAF7F2", previewBorder: true },
   { mode: "christmas", label: "Christmas (Winter Night)", preview: "#09141C", previewBorder: true },
+];
+
+const TIME_FORMAT_OPTIONS: { value: TimeFormatPreference; label: string; example?: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "24h", label: "24-hour", example: "14:30" },
+  { value: "12h", label: "12-hour", example: "2:30 PM" },
 ];
 
 export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps> = ({
@@ -30,6 +38,7 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
     setFestiveAnimationsEnabled,
     reduceMotionEnabled,
   } = useTheme();
+  const { timeFormat, setTimeFormat } = useTimeFormatPreference();
 
   return (
     <>
@@ -77,6 +86,51 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
                   />
                 )}
                 <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>{opt.label}</Text>
+                {selected && <Check size={14} color={theme.accent} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.subLabel, { color: theme.textMuted }]}>TIME FORMAT</Text>
+        <View
+          style={[styles.themeRow, { flexDirection: "row", flexWrap: "wrap" }]}
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Time format"
+        >
+          {TIME_FORMAT_OPTIONS.map((opt) => {
+            const selected = timeFormat === opt.value;
+            return (
+              <TouchableOpacity
+                key={opt.value}
+                testID={`settings-time-format-${opt.value}`}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                accessibilityLabel={
+                  opt.example ? `Time format ${opt.label}, ${opt.example}` : `Time format ${opt.label}`
+                }
+                style={[
+                  styles.themeOption,
+                  {
+                    flexGrow: 1,
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.inputBorder,
+                    justifyContent: "center",
+                  },
+                  selected && {
+                    backgroundColor: theme.accentLight,
+                    borderColor: theme.accent,
+                    borderWidth: 2,
+                  },
+                ]}
+                onPress={() => {
+                  triggerImpact();
+                  void setTimeFormat(opt.value);
+                }}
+              >
+                <Text style={[styles.themeOptionText, { flex: 0, color: theme.textPrimary }]}>
+                  {opt.example ? `${opt.label} (${opt.example})` : opt.label}
+                </Text>
                 {selected && <Check size={14} color={theme.accent} />}
               </TouchableOpacity>
             );

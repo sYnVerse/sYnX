@@ -27,6 +27,7 @@ import { useToast } from "../context/ToastContext";
 import { promptOpenSubtasksAlert } from "../hooks/useSetTodoCompleted";
 import { useTaskSelection } from "../hooks/useTaskSelection";
 import { useTimeStats } from "../hooks/useTimeStats";
+import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
 import {
   formatLoggedTodayBadge,
   getSmartViewBounds,
@@ -159,14 +160,19 @@ const VIEW_LABELS: Record<
   },
 };
 
-function formatReminderLabel(reminderAt?: number | null): string {
+function formatReminderLabel(reminderAt?: number | null, use24Hour?: boolean): string {
   if (!reminderAt) return "";
   try {
+    const timeOptions: Intl.DateTimeFormatOptions =
+      typeof use24Hour === "boolean"
+        ? use24Hour
+          ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+          : { hour: "numeric", minute: "2-digit", hour12: true }
+        : { hour: "numeric", minute: "2-digit" };
     return new Date(reminderAt).toLocaleString(undefined, {
       month: "short",
       day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
+      ...timeOptions,
     });
   } catch {
     return "";
@@ -193,6 +199,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   hasActiveTimer = false,
 }) => {
   const { theme, isChristmasTheme, festiveAnimationsActive } = useTheme();
+  const { use24Hour } = useTimeFormatPreference();
   const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
   const triggerSmartTaskCompletion = useCallback(
     (target: SmartViewTask) => {
@@ -1131,7 +1138,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                                   },
                                 ]}
                               >
-                                {formatReminderLabel(task.reminderAt)}
+                                {formatReminderLabel(task.reminderAt, use24Hour)}
                               </Text>
                             );
                           })()

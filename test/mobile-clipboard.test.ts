@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => {
       vi.fn(),
     ],
     useEffect: () => {},
+    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
+      getSnapshot(),
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),
     useRef: <T>(initial: T) => ({ current: initial }),

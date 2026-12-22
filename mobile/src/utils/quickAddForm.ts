@@ -33,6 +33,7 @@ export interface ComputeQuickAddFormInput {
   initialRecurrence: RecurrencePattern;
   initialDurationMinutes?: number | null;
   initialReminderAt?: number;
+  use24Hour?: boolean;
 }
 
 export interface QuickAddFormState {
@@ -70,6 +71,7 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     initialRecurrence,
     initialDurationMinutes,
     initialReminderAt,
+    use24Hour,
   } = input;
 
   const baseDurationText = initialDurationMinutes != null ? String(initialDurationMinutes) : "";
@@ -106,7 +108,7 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
         key: `date:${m.start}:${m.end}`,
         kind: "date",
         dismissToken: `date:${m.text}`,
-        label: `📅 ${formatReminderPillLabel(parsed.reminderAt)}`,
+        label: `📅 ${formatReminderPillLabel(parsed.reminderAt, undefined, use24Hour)}`,
       });
     } else if (m.kind === "recurrence") {
       if (manualRecurrence !== null || !parsed.recurrence || parsed.recurrence === "none") continue;

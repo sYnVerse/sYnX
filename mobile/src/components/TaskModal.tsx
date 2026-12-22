@@ -42,7 +42,6 @@ import {
   isCustomRecurrence,
   nextFullHour,
   normalizeCustomRecurrence,
-  prefers24HourClock,
   resolveModalSaveBaseValues,
   resolveReminderAt,
   type ConflictResolutionChoice,
@@ -61,6 +60,7 @@ import { copyToClipboard } from "../utils/clipboard";
 import { useToast } from "../context/ToastContext";
 import { usePushPrompt } from "../context/PushPromptContext";
 import { useQuickAddPreferences } from "../hooks/useQuickAddPreferences";
+import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
 import { getTaskInputPlaceholder } from "../shared/quick-add";
 import { computeQuickAddFormState } from "../utils/quickAddForm";
 import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
@@ -130,6 +130,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const { showError, showSuccess } = useToast();
   const { maybeAskOnReminder } = usePushPrompt();
   const prefSmartQuickAdd = useQuickAddPreferences();
+  const { use24Hour } = useTimeFormatPreference();
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
@@ -344,6 +345,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialRecurrence: isEditing ? openBaseValues.recurrence : initialRecurrence,
     initialDurationMinutes: isEditing ? openBaseValues.durationMinutes : initialDurationMinutes,
     initialReminderAt: isEditing ? (openBaseValues.reminderAt ?? undefined) : initialReminderAt,
+    use24Hour,
   });
 
   const hasConflictUI = conflictFields.length > 0;
@@ -355,7 +357,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const durationMinutes = quickState.effectiveDurationText;
   const reminder = quickState.effectiveReminderSelection;
   const effectiveReminderAt = quickState.resolveEffectiveReminderAt(now);
-  const reminderPreview = formatReminderPreview(effectiveReminderAt, now);
+  const reminderPreview = formatReminderPreview(effectiveReminderAt, now, undefined, use24Hour);
   const showAnchorScope =
     isEditing &&
     !isSubtask &&
@@ -474,7 +476,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     }
     if (field === "reminderAt") {
       if (values.reminderAt == null) return "None";
-      return formatReminderPreview(values.reminderAt, now)?.text ?? new Date(values.reminderAt).toLocaleString();
+      return (
+        formatReminderPreview(values.reminderAt, now, undefined, use24Hour)?.text ??
+        new Date(values.reminderAt).toLocaleString()
+      );
     }
     return formatRecurrenceLabel(values.recurrence || "none");
   };
@@ -1284,7 +1289,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 accessibilityState={{ selected: reminder.kind === "at", expanded: pickerStep !== null }}
                 accessibilityLabel={
                   reminder.kind === "at"
-                    ? `Reminder ${formatReminderPillLabel(reminder.timestamp)}. Change date and time`
+                    ? `Reminder ${formatReminderPillLabel(reminder.timestamp, undefined, use24Hour)}. Change date and time`
                     : "Pick reminder date and time"
                 }
                 style={[
@@ -1305,7 +1310,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   ]}
                   maxFontSizeMultiplier={1.3}
                 >
-                  {reminder.kind === "at" ? formatReminderPillLabel(reminder.timestamp) : "Pick date & time"}
+                  {reminder.kind === "at"
+                    ? formatReminderPillLabel(reminder.timestamp, undefined, use24Hour)
+                    : "Pick date & time"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1398,7 +1405,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 key={timePickerKey}
                 value={pickerDraft}
                 mode="time"
-                is24Hour={prefers24HourClock()}
+                is24Hour={use24Hour}
                 accentColor={theme.accent}
                 onValueChange={(_event, date) => handlePickedTime(date)}
                 onDismiss={() => setPickerStep(null)}

@@ -155,11 +155,18 @@ export function formatFriendlyDate(
   });
 }
 
-export function formatReminderTime(reminderAt: number, locale?: string): string {
-  return new Date(reminderAt).toLocaleTimeString(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+export function formatReminderTime(
+  reminderAt: number,
+  locale?: string,
+  use24Hour?: boolean
+): string {
+  const options: Intl.DateTimeFormatOptions =
+    typeof use24Hour === "boolean"
+      ? use24Hour
+        ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+        : { hour: "numeric", minute: "2-digit", hour12: true }
+      : { hour: "numeric", minute: "2-digit" };
+  return new Date(reminderAt).toLocaleTimeString(locale, options);
 }
 
 /**
@@ -169,7 +176,8 @@ export function formatReminderTime(reminderAt: number, locale?: string): string 
 export function formatWidgetReminderLabel(
   reminderAt: number,
   now: number = Date.now(),
-  locale?: string
+  locale?: string,
+  use24Hour?: boolean
 ): string {
   if (reminderAt == null || !Number.isFinite(reminderAt)) {
     return "";
@@ -180,7 +188,7 @@ export function formatWidgetReminderLabel(
     return "";
   }
 
-  const timePart = formatReminderTime(reminderAt, locale);
+  const timePart = formatReminderTime(reminderAt, locale, use24Hour);
 
   const utcRem = Date.UTC(remDate.getFullYear(), remDate.getMonth(), remDate.getDate());
   const utcNow = Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());

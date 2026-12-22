@@ -48,6 +48,7 @@
     "mobile-move-task-between-lists.test.ts",
     "mobile-phone-carriers-ui.test.ts",
     "mobile-snooze-preferences.test.ts",
+    "mobile-time-format-preferences.test.ts",
     "mobile-welcome-tutorial.test.ts",
     "mobile-changelog-modal.test.ts",
     "mobile-christmas-theme.test.ts",
