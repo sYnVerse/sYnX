@@ -145,10 +145,6 @@ export const API_ENDPOINTS = {
       method: "DELETE",
       path: `/api/v1/lists/${encodeURIComponent(id)}/shared`,
     }),
-    updateSharedPreferences: (id: string): ApiEndpoint => ({
-      method: "PATCH",
-      path: `/api/v1/lists/${encodeURIComponent(id)}/shared`,
-    }),
     activity: (id: string, query?: string | URLSearchParams): ApiEndpoint => ({
       method: "GET",
       path: `/api/v1/lists/${encodeURIComponent(id)}/activity${formatQuery(query)}`,

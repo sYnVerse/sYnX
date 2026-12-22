@@ -189,8 +189,6 @@ export interface TodoList {
   allTasksCompleted?: boolean;
   /** Monotonic per-list revision for ordering and catch-up (starts at 0). */
   revision?: number;
-  /** Additive: true when a collaborator has muted reminder notifications for this shared list */
-  notificationsMuted?: boolean;
 }
 
 export type SyncConflictCode = "version_conflict";
@@ -354,14 +352,6 @@ export const UpdateShareModeSchema = v.object({
 });
 
 export type UpdateShareModeInput = v.InferOutput<typeof UpdateShareModeSchema>;
-
-export const UpdateSharedListPreferencesSchema = v.object({
-  notificationsMuted: v.boolean(),
-});
-
-export type UpdateSharedListPreferencesInput = v.InferOutput<
-  typeof UpdateSharedListPreferencesSchema
->;
 
 export const RegisterDeviceTokenSchema = v.object({
   token: v.pipe(v.string(), v.minLength(1, "Push token is required")),

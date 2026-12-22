@@ -21,9 +21,9 @@ export interface DueReminderRow {
 }
 
 /**
- * Marks due reminders as handled only when zero eligible non-archived,
- * non-muted recipients remain so reminders that came due while archived are
- * not delivered late after unarchive without suppressing other collaborators.
+ * Marks due reminders as handled only when zero eligible non-archived
+ * recipients remain so reminders that came due while archived are not
+ * delivered late after unarchive without suppressing other collaborators.
  */
 export async function suppressDueRemindersForArchivedRecipients(
   db: D1Database,
@@ -43,12 +43,8 @@ export async function suppressDueRemindersForArchivedRecipients(
            LEFT JOIN list_archives la
              ON la.list_id = l.id
             AND la.user_id = COALESCE(todos.reminder_user_id, l.owner_id)
-           LEFT JOIN shared_list_access sla_mute
-             ON sla_mute.list_id = l.id
-            AND sla_mute.user_id = COALESCE(todos.reminder_user_id, l.owner_id)
            WHERE l.id = todos.list_id
              AND la.list_id IS NULL
-             AND (COALESCE(todos.reminder_user_id, l.owner_id) = l.owner_id OR COALESCE(sla_mute.notifications_muted, 0) = 0)
          )
          AND NOT EXISTS (
            SELECT 1
@@ -65,7 +61,6 @@ export async function suppressDueRemindersForArchivedRecipients(
            FROM lists l
            JOIN shared_list_access sla
              ON sla.list_id = l.id
-            AND sla.notifications_muted = 0
            LEFT JOIN list_archives la
              ON la.list_id = l.id
             AND la.user_id = sla.user_id
@@ -83,7 +78,7 @@ export async function suppressDueRemindersForArchivedRecipients(
  * Unsent reminders on open tasks that are due at `now`, with each eligible
  * recipient's notification settings. Always includes reminder_user_id (falling
  * back to the list owner). On public_edit lists, also fans out to the list
- * owner and all non-muted collaborators in shared_list_access (deduped).
+ * owner and all collaborators in shared_list_access (deduped).
  * Reminders are excluded only for recipients who archived that list.
  */
 export async function getDueReminderRecipients(db: D1Database, now: number): Promise<DueReminderRow[]> {
@@ -111,7 +106,6 @@ export async function getDueReminderRecipients(db: D1Database, now: number): Pro
       FROM due_todos dt
       JOIN shared_list_access sla
         ON sla.list_id = dt.list_id
-       AND sla.notifications_muted = 0
       WHERE dt.share_mode = 'public_edit'
     )
     SELECT
@@ -123,9 +117,7 @@ export async function getDueReminderRecipients(db: D1Database, now: number): Pro
     JOIN recipients r ON r.todo_id = dt.id
     LEFT JOIN user_settings s ON r.user_id = s.user_id
     LEFT JOIN list_archives la ON la.list_id = dt.list_id AND la.user_id = r.user_id
-    LEFT JOIN shared_list_access sla_mute ON sla_mute.list_id = dt.list_id AND sla_mute.user_id = r.user_id
     WHERE la.list_id IS NULL
-      AND (r.user_id = dt.owner_id OR COALESCE(sla_mute.notifications_muted, 0) = 0)
   `).bind(now).all<DueReminderRow>();
   return results || [];
 }

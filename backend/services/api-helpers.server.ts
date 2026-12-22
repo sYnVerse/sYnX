@@ -56,7 +56,6 @@ export interface ListRow {
   share_mode: string | null;
   category: string | null;
   revision?: number | null;
-  notifications_muted?: number | boolean | null;
 }
 
 export function parseListScope(raw: string | null): ListScope {
@@ -267,9 +266,6 @@ export async function serializeListRow(
     archivedAt,
     isArchived: archivedAt !== null,
     revision: Number(row.revision ?? 0),
-    ...(!isOwner && row.notifications_muted != null
-      ? { notificationsMuted: Boolean(row.notifications_muted) }
-      : {}),
   };
 }
 

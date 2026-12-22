@@ -1,6 +1,6 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.5.0";
+export const WEB_VERSION = "v7.4.2";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
@@ -9,12 +9,8 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
-        type: "NEW",
-        text: "Added a per-list Mute/Unmute notifications toggle on shared editable lists in the sidebar so collaborators can opt out of reminders without losing list access.",
-      },
-      {
         type: "FIX",
-        text: "Fixed due reminder notifications on shared editable lists so both the list owner and non-muted collaborators receive alerts, and archiving a list only suppresses reminders for that user.",
+        text: "Fixed due reminder notifications on shared editable lists so both the list owner and collaborators receive alerts, and archiving a list only suppresses reminders for that user.",
       },
     ],
   },

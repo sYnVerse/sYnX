@@ -33,8 +33,6 @@ import {
   ChevronUp,
   BarChart3,
   CalendarClock,
-  Bell,
-  BellOff,
 } from "lucide-react-native";
 import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
 import { showAppAlert } from "../utils/appAlert";
@@ -547,7 +545,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     unarchiveListMutation,
     deleteListMutation,
     removeSharedMutation,
-    setSharedNotificationsMutedMutation,
   } = useListMutations({
     onArchiveOptimistic: (archivedId, remainingActive) => {
       if (archivedId === activeListId) {
@@ -1519,40 +1516,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               ) : (
                 /* Shared with me actions */
                 <>
-                  {actionSheetList.shareMode === "public_edit" && (
-                    <TouchableOpacity
-                      style={[
-                        styles.sheetActionItem,
-                        { backgroundColor: theme.inputBg, borderColor: theme.cardBorder },
-                      ]}
-                      onPress={() => {
-                        const target = actionSheetList;
-                        setActionSheetList(null);
-                        setSharedNotificationsMutedMutation.mutate({
-                          id: target.id,
-                          notificationsMuted: !target.notificationsMuted,
-                        });
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        actionSheetList.notificationsMuted
-                          ? `Unmute notifications for ${actionSheetList.name}`
-                          : `Mute notifications for ${actionSheetList.name}`
-                      }
-                    >
-                      {actionSheetList.notificationsMuted ? (
-                        <Bell size={18} color={theme.accent} />
-                      ) : (
-                        <BellOff size={18} color={theme.textPrimary} />
-                      )}
-                      <Text style={[styles.sheetActionItemText, { color: theme.textPrimary }]}>
-                        {actionSheetList.notificationsMuted
-                          ? "Unmute notifications"
-                          : "Mute notifications"}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-
                   {actionSheetList.shareMode === "public_edit" && (
                     <TouchableOpacity
                       style={[
