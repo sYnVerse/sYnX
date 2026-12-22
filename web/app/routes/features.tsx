@@ -236,7 +236,7 @@ export default function FeaturesPage() {
               href="https://christran.io"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-slate-200 hover:text-emerald-300 transition-colors"
+              className="text-slate-200 underline decoration-slate-500 underline-offset-2 hover:text-emerald-300 hover:decoration-emerald-300 transition-colors"
             >
               Chris Tran
             </a>
