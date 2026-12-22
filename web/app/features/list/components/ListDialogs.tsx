@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { href, type FetcherWithComponents } from "react-router";
 import type { GuestActionPayload } from "~/guest-context";
 import { MAX_CATEGORY_LENGTH, MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
@@ -122,17 +122,21 @@ export function ListDialogs({
   const [newHideClaims, setNewHideClaims] = useState(true);
   const [editIsWishlist, setEditIsWishlist] = useState(false);
   const [editHideClaims, setEditHideClaims] = useState(true);
+  const [syncedEditListId, setSyncedEditListId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!listToEditCategory) return;
-    setEditIsWishlist(Boolean(listToEditCategory.is_wishlist));
-    setEditHideClaims(
-      listToEditCategory.hide_claims_from_owner === undefined ||
-        listToEditCategory.hide_claims_from_owner === null
-        ? true
-        : Boolean(listToEditCategory.hide_claims_from_owner)
-    );
-  }, [listToEditCategory]);
+  const currentEditListId = listToEditCategory?.id ?? null;
+  if (currentEditListId !== syncedEditListId) {
+    setSyncedEditListId(currentEditListId);
+    if (listToEditCategory) {
+      setEditIsWishlist(Boolean(listToEditCategory.is_wishlist));
+      setEditHideClaims(
+        listToEditCategory.hide_claims_from_owner === undefined ||
+          listToEditCategory.hide_claims_from_owner === null
+          ? true
+          : Boolean(listToEditCategory.hide_claims_from_owner)
+      );
+    }
+  }
 
   const initialEditIsWishlist = Boolean(listToEditCategory?.is_wishlist);
   const initialEditHideClaims =
@@ -522,12 +526,15 @@ export function ListDialogs({
           )}
 
           <div className="mb-4 rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs font-semibold text-slate-200 block">🎁 Wishlist Mode</span>
+                <label htmlFor="create-list-wishlist" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                  🎁 Wishlist Mode
+                </label>
                 <span className="text-[11px] text-slate-400">Let family &amp; friends claim gifts without signing in.</span>
               </div>
               <input
+                id="create-list-wishlist"
                 type="checkbox"
                 checked={newIsWishlist}
                 onChange={(e) => {
@@ -536,20 +543,23 @@ export function ListDialogs({
                 }}
                 className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
               />
-            </label>
+            </div>
             {newIsWishlist && (
-              <label className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05] cursor-pointer">
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
                 <div>
-                  <span className="text-xs font-semibold text-slate-200 block">Surprise Mode</span>
+                  <label htmlFor="create-list-surprise" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                    Surprise Mode
+                  </label>
                   <span className="text-[11px] text-slate-400">Hide claimed gifts from me.</span>
                 </div>
                 <input
+                  id="create-list-surprise"
                   type="checkbox"
                   checked={newHideClaims}
                   onChange={(e) => setNewHideClaims(e.target.checked)}
                   className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
                 />
-              </label>
+              </div>
             )}
           </div>
 
@@ -653,12 +663,15 @@ export function ListDialogs({
           )}
 
           <div className="mb-4 rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs font-semibold text-slate-200 block">🎁 Wishlist Mode</span>
+                <label htmlFor="edit-list-wishlist" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                  🎁 Wishlist Mode
+                </label>
                 <span className="text-[11px] text-slate-400">Independent of category tag.</span>
               </div>
               <input
+                id="edit-list-wishlist"
                 type="checkbox"
                 checked={editIsWishlist}
                 onChange={(e) => {
@@ -667,20 +680,23 @@ export function ListDialogs({
                 }}
                 className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
               />
-            </label>
+            </div>
             {editIsWishlist && (
-              <label className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05] cursor-pointer">
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
                 <div>
-                  <span className="text-xs font-semibold text-slate-200 block">Surprise Mode</span>
+                  <label htmlFor="edit-list-surprise" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                    Surprise Mode
+                  </label>
                   <span className="text-[11px] text-slate-400">Hide claimed gifts from me.</span>
                 </div>
                 <input
+                  id="edit-list-surprise"
                   type="checkbox"
                   checked={editHideClaims}
                   onChange={(e) => setEditHideClaims(e.target.checked)}
                   className="w-4 h-4 accent-themeAccentFrom rounded cursor-pointer shrink-0"
                 />
-              </label>
+              </div>
             )}
           </div>
 

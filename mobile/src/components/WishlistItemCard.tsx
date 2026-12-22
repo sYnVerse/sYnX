@@ -45,7 +45,8 @@ export const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
   onClaim,
   onUnclaim,
 }) => {
-  const { theme, isDark } = useTheme();
+  const { theme, resolvedMode } = useTheme();
+  const isDark = resolvedMode === "dark";
   const [imgFailed, setImgFailed] = useState(false);
   const [claimFormOpen, setClaimFormOpen] = useState(false);
   const [claimerName, setClaimerName] = useState("");
@@ -101,7 +102,7 @@ export const WishlistItemCard: React.FC<WishlistItemCardProps> = ({
             ? isDark
               ? "rgba(16,185,129,0.08)"
               : "#ecfdf5"
-            : theme.card,
+            : theme.cardBg,
           borderColor: isClaimed && !isOwner
             ? isDark
               ? "rgba(16,185,129,0.3)"

@@ -174,7 +174,7 @@ export function isListWishlist(list: Pick<WishlistListFlags, "is_wishlist"> | nu
  * Surprise Mode defaults ON for wishlist lists if `hide_claims_from_owner` is null/undefined.
  */
 export function isSurpriseModeActive(list: WishlistListFlags | null | undefined): boolean {
-  if (!list || !Boolean(list.is_wishlist)) return false;
+  if (!list || !list.is_wishlist) return false;
   if (list.hide_claims_from_owner === undefined || list.hide_claims_from_owner === null) {
     return true;
   }

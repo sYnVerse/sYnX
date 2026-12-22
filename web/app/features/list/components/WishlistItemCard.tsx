@@ -3,16 +3,28 @@ import {
   getWishlistStorePill,
   getWishlistStorePillWebClasses,
   parseSafeHttpsUrl,
-  type TodoItem,
 } from "@synx/shared";
 
-interface WishlistItemCardProps {
-  todo: TodoItem;
+export interface WishlistItemView {
+  id: string;
+  text: string;
+  itemUrl?: string | null;
+  itemPrice?: string | null;
+  itemImageUrl?: string | null;
+  itemNotes?: string | null;
+  isClaimed?: boolean;
+  claimedByName?: string | null;
+  claimedAt?: number | null;
+  claimedByMe?: boolean;
+}
+
+interface WishlistItemCardProps<T extends WishlistItemView = WishlistItemView> {
+  todo: T;
   isOwner: boolean;
   canEdit: boolean;
   isWishlistSurpriseMode: boolean;
-  onEdit?: (todo: TodoItem) => void;
-  onDelete?: (todo: TodoItem) => void;
+  onEdit?: (todo: T) => void;
+  onDelete?: (todo: T) => void;
   onClaim?: (todoId: string, name: string | null) => Promise<{ ok: boolean; error?: string }>;
   onUnclaim?: (todoId: string) => Promise<{ ok: boolean; error?: string }>;
 }
@@ -23,7 +35,7 @@ interface WishlistItemCardProps {
  * - Guest / non-owner view: Claim gift button with optional inline name input,
  *   Claimed badge, and Unclaim button only when `todo.claimedByMe === true`.
  */
-export function WishlistItemCard({
+export function WishlistItemCard<T extends WishlistItemView>({
   todo,
   isOwner,
   canEdit,
@@ -32,7 +44,7 @@ export function WishlistItemCard({
   onDelete,
   onClaim,
   onUnclaim,
-}: WishlistItemCardProps) {
+}: WishlistItemCardProps<T>) {
   const [imgFailed, setImgFailed] = useState(false);
   const [claimFormOpen, setClaimFormOpen] = useState(false);
   const [claimerName, setClaimerName] = useState("");
@@ -213,7 +225,6 @@ export function WishlistItemCard({
                 onChange={(e) => setClaimerName(e.target.value)}
                 maxLength={60}
                 placeholder="Your name (optional)"
-                autoFocus
                 className="flex-1 min-w-0 text-xs rounded-xl bg-white/[0.04] border border-white/[0.08] text-slate-100 placeholder-slate-500 px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
               />
               <div className="flex items-center gap-1.5 justify-end shrink-0">

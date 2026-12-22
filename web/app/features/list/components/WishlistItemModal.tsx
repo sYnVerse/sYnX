@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   extractTitleFromProductUrl,
   normalizeStoreHostname,
@@ -6,9 +6,9 @@ import {
   parseSafeHttpsUrl,
   splitWishlistShareText,
   stripWishlistTrackingParams,
-  type TodoItem,
   type UnfurlWishlistResult,
 } from "@synx/shared";
+import type { WishlistItemView } from "./WishlistItemCard";
 import {
   MAX_TASK_TEXT_LENGTH,
   MAX_WISHLIST_NOTES_LENGTH,
@@ -28,41 +28,27 @@ export interface WishlistItemDraft {
 
 interface WishlistItemModalProps {
   open: boolean;
-  editingTodo: TodoItem | null;
+  editingTodo: WishlistItemView | null;
   isLoggedIn: boolean;
   onClose: () => void;
   onSave: (draft: WishlistItemDraft) => void;
 }
 
-export function WishlistItemModal({
-  open,
+function WishlistItemModalBody({
   editingTodo,
   isLoggedIn,
   onClose,
   onSave,
-}: WishlistItemModalProps) {
-  const [title, setTitle] = useState("");
-  const [itemUrl, setItemUrl] = useState("");
-  const [itemPrice, setItemPrice] = useState("");
-  const [itemImageUrl, setItemImageUrl] = useState("");
-  const [itemNotes, setItemNotes] = useState("");
+}: Omit<WishlistItemModalProps, "open">) {
+  const [title, setTitle] = useState(editingTodo?.text ?? "");
+  const [itemUrl, setItemUrl] = useState(editingTodo?.itemUrl ?? "");
+  const [itemPrice, setItemPrice] = useState(editingTodo?.itemPrice ?? "");
+  const [itemImageUrl, setItemImageUrl] = useState(editingTodo?.itemImageUrl ?? "");
+  const [itemNotes, setItemNotes] = useState(editingTodo?.itemNotes ?? "");
   const [isUnfurling, setIsUnfurling] = useState(false);
   const [unfurlHint, setUnfurlHint] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setTitle(editingTodo?.text ?? "");
-    setItemUrl(editingTodo?.itemUrl ?? "");
-    setItemPrice(editingTodo?.itemPrice ?? "");
-    setItemImageUrl(editingTodo?.itemImageUrl ?? "");
-    setItemNotes(editingTodo?.itemNotes ?? "");
-    setIsUnfurling(false);
-    setUnfurlHint(null);
-    setValidationError(null);
-    setPreviewFailed(false);
-  }, [open, editingTodo]);
 
   const runUnfurl = async (rawInput: string, currentTitle: string) => {
     const split = splitWishlistShareText(rawInput);
@@ -176,7 +162,7 @@ export function WishlistItemModal({
 
   return (
     <WebModal
-      open={open}
+      open
       onRequestClose={onClose}
       panelClassName="max-w-lg w-full p-6"
     >
@@ -326,5 +312,24 @@ export function WishlistItemModal({
         </div>
       </form>
     </WebModal>
+  );
+}
+
+export function WishlistItemModal({
+  open,
+  editingTodo,
+  isLoggedIn,
+  onClose,
+  onSave,
+}: WishlistItemModalProps) {
+  if (!open) return null;
+  return (
+    <WishlistItemModalBody
+      key={editingTodo?.id ?? "new"}
+      editingTodo={editingTodo}
+      isLoggedIn={isLoggedIn}
+      onClose={onClose}
+      onSave={onSave}
+    />
   );
 }

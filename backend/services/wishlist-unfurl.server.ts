@@ -424,7 +424,7 @@ async function readBodyCapped(response: Response, maxBytes: number): Promise<str
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+  return new TextDecoder("utf-8", { fatal: false, ignoreBOM: false }).decode(merged);
 }
 
 function buildFallbackResult(
