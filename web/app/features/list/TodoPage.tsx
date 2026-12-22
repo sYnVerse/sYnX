@@ -2562,10 +2562,10 @@ function TodoPageContent({
 
           {/* Header (Active list title + Progress) */}
           <header
-            className={`mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0 relative ${
+            className={`mb-3 sm:mb-6 flex flex-row items-center justify-between gap-3 sm:gap-4 min-w-0 relative ${
               isChristmasTheme
-                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-5 py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
-                : "border-b border-white/[0.04] pb-6"
+                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-4 py-3 sm:px-5 sm:py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
+                : "border-b border-white/[0.04] pb-3 sm:pb-6"
             }`}
           >
             {isChristmasTheme && (
@@ -2702,7 +2702,7 @@ function TodoPageContent({
               </p>
             </div>
 
-            <div className="flex items-center gap-3 flex-shrink-0 self-start sm:self-auto">
+            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0 self-center sm:self-auto">
               {canArchive && effectiveActiveListId && (
                 isActiveListArchived ? (
                   <button
@@ -2919,7 +2919,7 @@ function TodoPageContent({
           {activeOverdueCount > 0 && (
             <div
               data-testid="list-overdue-triage-banner"
-              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs"
+              className="mb-2.5 sm:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs"
             >
               <span className="font-semibold text-rose-200">
                 {activeOverdueCount} overdue

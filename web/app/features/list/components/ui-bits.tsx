@@ -35,7 +35,7 @@ export function ProgressRing({ percent }: { percent: number }) {
 
   return (
     <div className="relative inline-flex items-center justify-center">
-      <svg className="w-14 h-14 -rotate-90" viewBox="0 0 44 44">
+      <svg className="w-11 h-11 sm:w-14 sm:h-14 -rotate-90" viewBox="0 0 44 44">
         <circle
           cx="22"
           cy="22"
@@ -57,7 +57,7 @@ export function ProgressRing({ percent }: { percent: number }) {
           style={{ transition: "stroke-dashoffset 0.6s ease" }}
         />
       </svg>
-      <span className="absolute text-[11px] font-bold text-indigo-300 progress-ring-label">
+      <span className="absolute text-[10px] sm:text-[11px] font-bold text-indigo-300 progress-ring-label">
         {pct}%
       </span>
     </div>

@@ -70,6 +70,8 @@ export function CreateTaskForm({
   const [manualPrioritySet, setManualPrioritySet] = useState(false);
   const [manualDurationSet, setManualDurationSet] = useState(false);
   const [now, setNow] = useState(0);
+  const [isFocusedWithin, setIsFocusedWithin] = useState(false);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
 
   const isFormDirty =
     canEdit &&
@@ -122,6 +124,16 @@ export function CreateTaskForm({
     canSetReminders,
   });
 
+  const showMobileMetadata =
+    isFocusedWithin ||
+    rawText.trim().length > 0 ||
+    effectiveDurationMinutes !== null ||
+    effectivePriority !== "none" ||
+    reminderMode !== "none" ||
+    showDurationPicker ||
+    showReminderPanel ||
+    mobileOptionsOpen;
+
   if (!canEdit) {
     return (
       <div className="mb-6 bg-indigo-500/10 border border-indigo-500/20 rounded-xl p-3.5 flex items-center justify-between">
@@ -155,7 +167,13 @@ export function CreateTaskForm({
   return (
     <form
       method="post"
-      className="mb-6"
+      className="mb-3 sm:mb-6"
+      onFocus={() => setIsFocusedWithin(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsFocusedWithin(false);
+        }
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const submitTitle = (effectiveTitle || rawText.trim()).trim();
@@ -207,8 +225,8 @@ export function CreateTaskForm({
         name="durationMinutes"
         value={effectiveDurationMinutes !== null ? String(effectiveDurationMinutes) : ""}
       />
-      <div className="flex flex-col lg:flex-row gap-2.5 min-w-0">
-        <div className="flex-1 relative min-w-0">
+      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 sm:gap-2.5 min-w-0">
+        <div className="flex-1 relative min-w-0 order-1 sm:basis-full lg:basis-auto">
           <input
             ref={inputRef}
             type="text"
@@ -241,18 +259,37 @@ export function CreateTaskForm({
               }
             }}
             maxLength={MAX_TASK_TEXT_LENGTH}
-            className="w-full min-w-0 rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 shadow-inner px-4 py-3 text-sm focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus:border-themeAccentRing/50 transition-all duration-200"
+            className="w-full min-w-0 rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 shadow-inner px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus:border-themeAccentRing/50 transition-all duration-200"
             placeholder={getTaskInputPlaceholder(smartQuickAddEnabled)}
             autoComplete="off"
           />
         </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <button
+          type="button"
+          data-testid="mobile-composer-options-toggle"
+          aria-label={showMobileMetadata ? "Hide task options" : "Show task options"}
+          aria-expanded={showMobileMetadata}
+          onClick={() => setMobileOptionsOpen((prev) => !prev)}
+          className={`sm:hidden order-2 shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-all duration-200 cursor-pointer ${
+            showMobileMetadata
+              ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
+              : "bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+          </svg>
+        </button>
+
+        <div
+          className={`${showMobileMetadata ? "flex" : "hidden"} sm:flex flex-wrap gap-2 shrink-0 w-full sm:w-auto sm:flex-1 lg:flex-initial order-4 sm:order-2`}
+        >
           <div className="relative flex-1 sm:flex-initial min-w-[3rem]" title="Est. Duration in minutes">
             <button
               type="button"
               onClick={() => setShowDurationPicker(!showDurationPicker)}
-              className={`h-full w-full rounded-xl border px-3.5 py-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer ${
+              className={`h-full w-full rounded-xl border px-3.5 py-2.5 sm:py-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer ${
                 effectiveDurationMinutes !== null
                   ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
                   : "bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200"
@@ -273,7 +310,7 @@ export function CreateTaskForm({
                 setManualPrioritySet(true);
                 setNewPriority(e.target.value as "low" | "medium" | "high" | "none");
               }}
-              className="h-full w-full max-w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-350 text-xs px-3 py-3 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition-all duration-200 cursor-pointer appearance-none bg-slate-900 pr-6"
+              className="h-full w-full max-w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-350 text-xs px-3 py-2.5 sm:py-3 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition-all duration-200 cursor-pointer appearance-none bg-slate-900 pr-6"
             >
               <option value="none" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>⚪ No Priority</option>
               <option value="low" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>🟢 Low Priority</option>
@@ -295,7 +332,7 @@ export function CreateTaskForm({
                 }
               }
             }}
-            className={`rounded-xl border px-3.5 py-3 text-xs font-semibold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50
+            className={`rounded-xl border px-3.5 py-2.5 sm:py-3 text-xs font-semibold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50
               ${reminderMode !== "none" || parsedReminderAt !== null
                 ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
                 : "bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200"
@@ -309,30 +346,30 @@ export function CreateTaskForm({
               {reminderMode === "none" ? "Remind" : reminderMode === "duration" ? `${reminderDuration}m` : "Time"}
             </span>
           </button>
-
-          <button
-            type="submit"
-            name="intent"
-            value="create"
-            onClick={() => {
-              if (keepFocusAfterCreateRef) {
-                keepFocusAfterCreateRef.current = false;
-              }
-              setNow(Date.now());
-            }}
-            disabled={isCreating}
-            className="rounded-xl bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:from-themeAccentFrom hover:to-themeAccentTo text-white font-semibold px-5 py-3 text-sm shadow-lg shadow-themeAccentFrom/10 hover:shadow-themeAccentFrom/25 transition-all duration-200 disabled:opacity-50 cursor-pointer active:scale-98 flex items-center justify-center min-w-[70px] grow sm:grow-0"
-          >
-            {isCreating ? (
-              <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-            ) : (
-              "Add"
-            )}
-          </button>
         </div>
+
+        <button
+          type="submit"
+          name="intent"
+          value="create"
+          onClick={() => {
+            if (keepFocusAfterCreateRef) {
+              keepFocusAfterCreateRef.current = false;
+            }
+            setNow(Date.now());
+          }}
+          disabled={isCreating}
+          className="order-3 sm:order-3 shrink-0 rounded-xl bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:from-themeAccentFrom hover:to-themeAccentTo text-white font-semibold px-3.5 py-2.5 sm:px-5 sm:py-3 text-sm shadow-lg shadow-themeAccentFrom/10 hover:shadow-themeAccentFrom/25 transition-all duration-200 disabled:opacity-50 cursor-pointer active:scale-98 flex items-center justify-center min-w-[56px] sm:min-w-[70px] sm:ml-auto lg:ml-0"
+        >
+          {isCreating ? (
+            <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+          ) : (
+            "Add"
+          )}
+        </button>
       </div>
 
       {chips.length > 0 && (
