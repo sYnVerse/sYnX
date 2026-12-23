@@ -1742,18 +1742,20 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               </TouchableOpacity>
             ) : null}
 
-            <TouchableOpacity
-              style={[styles.headerIconBtn, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
-              onPress={() => {
-                triggerImpactHaptic();
-                onSwitchLists?.();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Switch lists"
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <FolderKanban size={18} color={theme.accent} />
-            </TouchableOpacity>
+            {onSwitchLists ? (
+              <TouchableOpacity
+                style={[styles.headerIconBtn, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  onSwitchLists();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Switch lists"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <FolderKanban size={18} color={theme.accent} />
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       )}

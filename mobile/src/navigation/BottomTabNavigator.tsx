@@ -1309,7 +1309,7 @@ const MainAppContent: React.FC = () => {
                       }
                       onOpenTaskRequestHandled={clearOpenTaskRequest}
                       onGoToMyLists={goToMyLists}
-                      onSwitchLists={() => handleTabSwitch("lists")}
+                      onSwitchLists={isTwoPane ? undefined : () => handleTabSwitch("lists")}
                     />
                   )}
                 </View>

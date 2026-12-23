@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import tasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 
 const mocks = vi.hoisted(() => {
   const viewport = {
@@ -541,5 +543,20 @@ describe("ScreenContainer", () => {
     expect(inner).not.toBeNull();
     const innerStyle = mocks.flattenStyle(inner!.props.style);
     expect(innerStyle.maxWidth).toBe(720);
+  });
+});
+
+describe("two-pane TasksScreen Switch lists header button", () => {
+  it("omits onSwitchLists in BottomTabNavigator during two-pane mode and keeps it on single-pane phones", () => {
+    expect(navigatorSource).toMatch(
+      /onSwitchLists=\{isTwoPane\s*\?\s*undefined\s*:\s*\(\)\s*=>\s*handleTabSwitch\("lists"\)\}/,
+    );
+    expect(navigatorSource).not.toMatch(/onSwitchLists=\{\(\)\s*=>\s*handleTabSwitch\("lists"\)\}/);
+  });
+
+  it("conditionally renders the Switch lists button in TasksScreen only when onSwitchLists is provided", () => {
+    expect(tasksScreenSource).toMatch(
+      /\{onSwitchLists\s*\?\s*\(\s*<TouchableOpacity[\s\S]*?accessibilityLabel="Switch lists"[\s\S]*?<FolderKanban[\s\S]*?<\/TouchableOpacity>\s*\)\s*:\s*null\}/,
+    );
   });
 });

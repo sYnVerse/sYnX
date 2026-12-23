@@ -11,6 +11,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "FIX",
+        text: "Hid the redundant top-right Switch lists button in the Tasks header during tablet landscape two-pane mode, where the lists sidebar is already visible.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.1",
+    date: "2026-12-22",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
         text: "Added a Time Format setting (Auto / 24-hour / 12-hour) in Settings → Appearance & Haptics and applied the selected clock format consistently across the reminder time picker and mobile reminder labels.",
       },
     ],
