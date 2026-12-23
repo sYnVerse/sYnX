@@ -16,6 +16,28 @@ name: EAS Post-Publish
 
 on:
   status:
+  workflow_call:
+    inputs:
+      commit_sha:
+        description: Commit SHA or ref to resolve
+        required: false
+        default: ""
+        type: string
+      mode:
+        description: Release type to resolve (auto, ota, or apk)
+        required: false
+        default: auto
+        type: string
+      build_id:
+        description: Optional explicit EAS Build ID override
+        required: false
+        default: ""
+        type: string
+      update_id:
+        description: Optional explicit EAS Update group ID override
+        required: false
+        default: ""
+        type: string
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -58,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'status' ||
       (
         github.event.state == 'success' &&
         (
@@ -98,10 +120,10 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           COMMIT_SHA: ${{ steps.target.outputs.commit_sha }}
-          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
+          RELEASE_MODE: ${{ github.event_name != 'status' && inputs.mode || 'auto' }}
           STATUS_CONTEXT: ${{ github.event.context }}
-          UPDATE_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.update_id || '' }}
-          BUILD_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.build_id || '' }}
+          UPDATE_ID: ${{ github.event_name != 'status' && inputs.update_id || '' }}
+          BUILD_ID: ${{ github.event_name != 'status' && inputs.build_id || '' }}
           UPDATE_CHANNEL: preview
           BUILD_PROFILE: preview
           PLATFORM: android
