@@ -38,6 +38,15 @@ export async function copyToClipboard(
   }
 }
 
+export async function readFromClipboard(): Promise<string | null> {
+  try {
+    const text = await Clipboard.getStringAsync();
+    return typeof text === "string" ? text : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface DeviceDiagnostics {
   manufacturer?: string | null;
   modelName?: string | null;

@@ -28,6 +28,8 @@ import {
   MAX_WISHLIST_URL_LENGTH,
 } from "../shared/write-limits";
 import { callMobileApi } from "../api/callMobileApi";
+import { unfurlWishlistUrlClient } from "../services/wishlistClientUnfurl";
+import { readFromClipboard } from "../utils/clipboard";
 import { useTheme } from "../context/ThemeContext";
 import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
 import { MobileModal } from "./MobileModal";
@@ -84,51 +86,93 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
 
     setIsUnfurling(true);
     setUnfurlHint(null);
-    try {
-      const res = await callMobileApi<UnfurlWishlistResult>(API_ENDPOINTS.wishlist.unfurl(), {
-        url: cleanedUrl,
-      });
-      const data = res.data;
-      if (data.url) {
-        setItemUrl(data.url);
+    let nextTitle = title.trim() || split.title || "";
+    let nextPrice = itemPrice.trim();
+    let nextImageUrl = itemImageUrl.trim();
+    let nextNotes = itemNotes.trim();
+    let hintDomain = domain || "this site";
+    let workerData: UnfurlWishlistResult | null = null;
+    let workerThrew = false;
+
+    const applyResult = (result: UnfurlWishlistResult) => {
+      if (result.url) {
+        setItemUrl(result.url);
       }
-      if (data.ok) {
-        if (data.title && !title.trim() && !split.title) {
-          setTitle(data.title);
-        }
-        if (data.price && !itemPrice.trim()) {
-          setItemPrice(data.price);
-        }
-        if (data.imageUrl && !itemImageUrl.trim()) {
-          setPreviewFailed(false);
-          setItemImageUrl(data.imageUrl);
-        }
-        if (data.notes && !itemNotes.trim()) {
-          setItemNotes(data.notes);
-        }
-        if (data.partial) {
-          setUnfurlHint(
-            `Couldn't auto-fetch full details from ${data.domain || domain || "this site"} — fill in manually.`
-          );
-        }
-      } else {
-        if (!title.trim() && !split.title && slugFallback) {
+      if (result.domain) {
+        hintDomain = result.domain;
+      }
+      if (!result.ok) return;
+
+      if (result.title && !nextTitle) {
+        setTitle(result.title);
+        nextTitle = result.title;
+      }
+      if (result.price && !nextPrice) {
+        setItemPrice(result.price);
+        nextPrice = result.price;
+      }
+      if (result.imageUrl && !nextImageUrl) {
+        setPreviewFailed(false);
+        setItemImageUrl(result.imageUrl);
+        nextImageUrl = result.imageUrl;
+      }
+      if (result.notes && !nextNotes) {
+        setItemNotes(result.notes);
+        nextNotes = result.notes;
+      }
+    };
+
+    try {
+      try {
+        const res = await callMobileApi<UnfurlWishlistResult>(API_ENDPOINTS.wishlist.unfurl(), {
+          url: cleanedUrl,
+        });
+        workerData = res.data;
+        applyResult(workerData);
+      } catch {
+        workerThrew = true;
+      }
+
+      const needsClientFallback =
+        workerThrew ||
+        !workerData ||
+        !workerData.ok ||
+        Boolean(workerData.blocked) ||
+        Boolean(workerData.partial);
+
+      let clientData: UnfurlWishlistResult | null = null;
+      if (needsClientFallback) {
+        clientData = await unfurlWishlistUrlClient(workerData?.url || cleanedUrl);
+        applyResult(clientData);
+      }
+
+      const hasCompleteMergedData =
+        Boolean(nextTitle) && Boolean(nextImageUrl || nextPrice);
+      const stillPartial = needsClientFallback
+        ? !clientData?.ok || Boolean(clientData.partial)
+        : Boolean(workerData?.partial);
+
+      if (!hasCompleteMergedData && stillPartial) {
+        if (!nextTitle && slugFallback) {
           setTitle(slugFallback);
+          nextTitle = slugFallback;
         }
         setUnfurlHint(
-          `Couldn't auto-fetch full details from ${data.domain || domain || "this site"} — fill in manually.`
+          `Couldn't auto-fetch full details from ${hintDomain} — fill in manually.`
         );
       }
-    } catch {
-      if (!title.trim() && !split.title && slugFallback) {
-        setTitle(slugFallback);
-      }
-      setUnfurlHint(
-        `Couldn't auto-fetch full details from ${domain || "this site"} — fill in manually.`
-      );
     } finally {
       setIsUnfurling(false);
     }
+  };
+
+  const handlePastePress = async () => {
+    const text = await readFromClipboard();
+    if (!text || !splitWishlistShareText(text).url) {
+      setUnfurlHint("Clipboard doesn't contain a valid http:// or https:// link.");
+      return;
+    }
+    void runUnfurl(text);
   };
 
   const handleSave = () => {
@@ -207,23 +251,24 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
             }}
           />
           <TouchableOpacity
+            accessibilityLabel="Paste product link from clipboard"
             style={[
               styles.autofillBtn,
               {
                 backgroundColor: theme.inputBg,
                 borderColor: theme.inputBorder,
-                opacity: isUnfurling || !itemUrl.trim() ? 0.5 : 1,
+                opacity: isUnfurling ? 0.5 : 1,
               },
             ]}
-            disabled={isUnfurling || !itemUrl.trim()}
+            disabled={isUnfurling}
             onPress={() => {
-              void runUnfurl(itemUrl);
+              void handlePastePress();
             }}
           >
             {isUnfurling ? (
               <ActivityIndicator size="small" color={theme.accent} />
             ) : (
-              <Text style={[styles.autofillText, { color: theme.textPrimary }]}>Autofill</Text>
+              <Text style={[styles.autofillText, { color: theme.textPrimary }]}>Paste</Text>
             )}
           </TouchableOpacity>
         </View>
