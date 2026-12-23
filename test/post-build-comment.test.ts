@@ -11,6 +11,7 @@ import {
   getInstallationToken,
   INVALID_PRIVATE_KEY_CODE,
 } from "../mobile/scripts/post-build-comment.js";
+import { renderQrUnicode } from "../mobile/scripts/qrcode.js";
 
 function verifyJwtSignature(jwt: string, publicKey: string): boolean {
   const [header, payload, signature] = jwt.split(".");
@@ -83,16 +84,22 @@ describe("post-build-comment script", () => {
         MATCHED_BUILD_ID: "build-111-222",
       });
 
+      const expectedApkUrl = "https://apk.christran.io/synx/synx-build-11.apk";
       expect(output).toContain("### 🚀 Over-The-Air (OTA) preview update published");
       expect(output).toContain("- **Channel**: `preview`");
       expect(output).toContain("- **Runtime Version**: `96f181b3dda58a5e307683b2593458d40c72a86c`");
       expect(output).toContain("- **Update Group ID**: `grp-456-abc`");
       expect(output).toContain(
-        "- **Base Preview Build**: `build-11` ([Download APK](https://apk.christran.io/synx/synx-build-11.apk))"
+        `- **Base Preview Build**: \`build-11\` ([Download APK](${expectedApkUrl}))`
       );
       expect(output).toContain(
         "Devices running the preview build will automatically receive this update on next app launch, or you can check immediately via **Settings > About & Release Notes > Check for updates**."
       );
+      expect(output).toContain("<details>");
+      expect(output).toContain("<summary>Scan QR code to install matching base preview APK</summary>");
+      expect(output).toContain(`\`\`\`text\n${renderQrUnicode(expectedApkUrl)}\n\`\`\``);
+      expect(output).toContain(`**[Download APK](${expectedApkUrl})**`);
+      expect(output).not.toContain("api.qrserver.com");
       expect(output).toContain("Commit `abcdef1`");
     });
 
@@ -107,6 +114,8 @@ describe("post-build-comment script", () => {
       expect(output).toContain("- **Channel**: `preview`");
       expect(output).toContain("- **Runtime Version**: `published-runtime-hash`");
       expect(output).toContain("- **Update Group ID**: `grp-789-xyz`");
+      expect(output).not.toContain("<details>");
+      expect(output).not.toContain("```text");
       expect(output).toContain("Commit `1234567`");
     });
 
@@ -115,6 +124,8 @@ describe("post-build-comment script", () => {
         UPDATE_ID: "grp-mismatch",
         UPDATES_JSON: JSON.stringify([{ runtimeVersion: "runtime-without-google-services" }]),
         FINGERPRINT_HASH: "runtime-with-google-services",
+        MATCHED_BUILD_ID: "build-111-222",
+        MATCHED_BUILD_ARTIFACT_URL: "https://apk.christran.io/synx/synx-build-11.apk",
         COMMIT_SHA: "abcdef123456",
       });
 
@@ -122,6 +133,8 @@ describe("post-build-comment script", () => {
       expect(output).toContain("- **Published Runtime**: `runtime-without-google-services`");
       expect(output).toContain("- **Expected Runtime (Preview APK)**: `runtime-with-google-services`");
       expect(output).toContain("The published update targets a runtime version that does not match the native preview APK");
+      expect(output).not.toContain("api.qrserver.com");
+      expect(output).not.toContain("```text");
     });
 
     it("formats OTA update failure comment with workflow link", () => {
@@ -135,6 +148,8 @@ describe("post-build-comment script", () => {
       expect(output).toContain("### ❌ Over-The-Air (OTA) preview update failed");
       expect(output).toContain("[Workflow run](https://expo.dev/accounts/chris-tran/projects/synx/workflows/wf-999)");
       expect(output).toContain("- **Runtime Version**: `fp-fail-hash`");
+      expect(output).not.toContain("api.qrserver.com");
+      expect(output).not.toContain("```text");
       expect(output).toContain("Commit `deadbee`");
     });
   });
@@ -153,8 +168,9 @@ describe("post-build-comment script", () => {
 
       expect(output).toContain("### 📱 Android preview build ready v3.7.0 (45)");
       expect(output).toContain(`**[Download APK](${expectedUrl})**`);
-      expect(output).toContain("https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=");
-      expect(output).toContain("![Scan to install APK](");
+      expect(output).not.toContain("api.qrserver.com");
+      expect(output).not.toContain("![Scan to install APK](");
+      expect(output).toContain(`\`\`\`text\n${renderQrUnicode(expectedUrl)}\n\`\`\``);
       expect(output).toContain("Scan the QR code above or open the link on your Android device to install the APK.");
       expect(output).toContain("- Native Runtime Fingerprint: `native-runtime-abc`");
       expect(output).toContain("Commit `fedcba0`");
@@ -173,6 +189,8 @@ describe("post-build-comment script", () => {
       expect(output).toContain("[Build logs](https://expo.dev/accounts/chris-tran/projects/synx/builds/bld-fail-123)");
       expect(output).toContain("[Workflow run](https://expo.dev/workflows/wf-fail)");
       expect(output).toContain("- Native Runtime Fingerprint: `fp-fail`");
+      expect(output).not.toContain("api.qrserver.com");
+      expect(output).not.toContain("```text");
       expect(output).toContain("Commit `aaaa111`");
     });
 
@@ -189,7 +207,8 @@ describe("post-build-comment script", () => {
       });
 
       expect(output).toContain(`**[Download APK](${apkUrl})**`);
-      expect(output).toContain(encodeURIComponent(apkUrl));
+      expect(output).toContain(`\`\`\`text\n${renderQrUnicode(apkUrl)}\n\`\`\``);
+      expect(output).not.toContain("api.qrserver.com");
       expect(output).not.toContain("Expo Build");
     });
 
@@ -220,6 +239,9 @@ describe("post-build-comment script", () => {
       expect(output).toContain(
         `- **Base Preview Build**: \`build-11\` ([Download APK](${apkUrl}))`
       );
+      expect(output).toContain("<summary>Scan QR code to install matching base preview APK</summary>");
+      expect(output).toContain(`\`\`\`text\n${renderQrUnicode(apkUrl)}\n\`\`\``);
+      expect(output).not.toContain("api.qrserver.com");
     });
 
     it("renders Base Preview Build safely when MATCHED_BUILD_ARTIFACT_URL is set without MATCHED_BUILD_ID", () => {
@@ -233,7 +255,10 @@ describe("post-build-comment script", () => {
       });
 
       expect(output).toContain(`- **Base Preview Build**: [Download APK](${apkUrl})`);
+      expect(output).toContain("<summary>Scan QR code to install matching base preview APK</summary>");
+      expect(output).toContain(`\`\`\`text\n${renderQrUnicode(apkUrl)}\n\`\`\``);
       expect(output).not.toContain("[](https://");
+      expect(output).not.toContain("api.qrserver.com");
     });
   });
 
@@ -661,7 +686,8 @@ describe("post-build-comment script", () => {
       );
 
       expect(postedComment).toContain(`**[Download APK](${expectedApkUrl})**`);
-      expect(postedComment).toContain(encodeURIComponent(expectedApkUrl));
+      expect(postedComment).toContain(`\`\`\`text\n${renderQrUnicode(expectedApkUrl)}\n\`\`\``);
+      expect(postedComment).not.toContain("api.qrserver.com");
       expect(postedComment).not.toContain("Expo Build");
     });
 
@@ -699,6 +725,9 @@ describe("post-build-comment script", () => {
       expect(postedComment).toContain(
         `- **Base Preview Build**: \`bld-matc\` ([Download APK](${expectedApkUrl}))`
       );
+      expect(postedComment).toContain("<summary>Scan QR code to install matching base preview APK</summary>");
+      expect(postedComment).toContain(`\`\`\`text\n${renderQrUnicode(expectedApkUrl)}\n\`\`\``);
+      expect(postedComment).not.toContain("api.qrserver.com");
     });
   });
 });

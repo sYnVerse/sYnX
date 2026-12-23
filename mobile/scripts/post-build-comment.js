@@ -27,6 +27,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { buildApkObjectKey, buildPublicApkUrl } = require("./r2-apk-storage");
 const { isValidHttpUrl } = require("./update-android-download-url");
+const { renderQrUnicode } = require("./qrcode");
 
 const DEFAULT_REPO = "sYnVerse/sYnX";
 const INVALID_PRIVATE_KEY_CODE = "INVALID_GITHUB_APP_PRIVATE_KEY";
@@ -294,6 +295,15 @@ function formatBasePreviewBuildLine(matchedBuildId, matchedBuildArtifactUrl) {
   return null;
 }
 
+function renderQrCodeBlock(url) {
+  if (typeof url !== "string" || !isValidHttpUrl(url)) return null;
+  try {
+    return ["```text", renderQrUnicode(url.trim()), "```"].join("\n");
+  } catch {
+    return null;
+  }
+}
+
 function body(env = process.env, overrides = {}) {
   const {
     BUILD_ID,
@@ -369,6 +379,20 @@ function body(env = process.env, overrides = {}) {
       "",
       "Devices running the preview build will automatically receive this update on next app launch, or you can check immediately via **Settings > About & Release Notes > Check for updates**.",
     ];
+    const baseQrBlock = renderQrCodeBlock(matchedBuildArtifactUrl);
+    if (baseQrBlock) {
+      lines.push(
+        "",
+        "<details>",
+        "<summary>Scan QR code to install matching base preview APK</summary>",
+        "",
+        baseQrBlock,
+        "",
+        `**[Download APK](${matchedBuildArtifactUrl})**`,
+        "",
+        "</details>"
+      );
+    }
     if (commitShort) {
       lines.push("", `Commit \`${commitShort}\``);
     }
@@ -392,9 +416,7 @@ function body(env = process.env, overrides = {}) {
   // 3. Android APK build succeeded or failed
   const ok = BUILD_STATUS === "success" && Boolean(buildId);
   const downloadUrl = buildArtifactUrl || WORKFLOW_URL || null;
-  const qrUrl = downloadUrl
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(downloadUrl)}`
-    : null;
+  const apkQrBlock = ok ? renderQrCodeBlock(downloadUrl) : null;
   const version = APP_VERSION ? `v${APP_VERSION}${APP_BUILD_VERSION ? ` (${APP_BUILD_VERSION})` : ""}` : "";
 
   const failedLinks = [
@@ -409,10 +431,12 @@ function body(env = process.env, overrides = {}) {
         `### 📱 Android preview build ready ${version}`.trim(),
         "",
         downloadUrl ? `**[Download APK](${downloadUrl})**` : null,
+        apkQrBlock ? "" : null,
+        apkQrBlock,
         "",
-        qrUrl ? `![Scan to install APK](${qrUrl})` : null,
-        "",
-        "Scan the QR code above or open the link on your Android device to install the APK.",
+        apkQrBlock
+          ? "Scan the QR code above or open the link on your Android device to install the APK."
+          : "Open the link above on your Android device to install the APK.",
       ]
     : [
         `### ❌ Android preview build ${BUILD_STATUS || "failed"}`,
