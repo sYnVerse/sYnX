@@ -486,6 +486,9 @@ vi.mock("../mobile/src/components/ScreenContainer", () => ({
 vi.mock("../mobile/src/components/NativeUpdateBanner", () => ({
   NativeUpdateBanner: () => null,
 }));
+vi.mock("../mobile/src/components/ChangelogModal", () => ({
+  ChangelogModal: () => null,
+}));
 vi.mock("../mobile/src/components/WelcomeTutorialModal", () => ({
   WelcomeTutorialModal: () => null,
 }));
