@@ -80,8 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'workflow_call' ||
+      github.event_name != 'status' ||
       (
         github.event.state == 'success' &&
         (
@@ -121,10 +120,10 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           COMMIT_SHA: ${{ steps.target.outputs.commit_sha }}
-          RELEASE_MODE: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.mode || 'auto' }}
+          RELEASE_MODE: ${{ github.event_name != 'status' && inputs.mode || 'auto' }}
           STATUS_CONTEXT: ${{ github.event.context }}
-          UPDATE_ID: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.update_id || '' }}
-          BUILD_ID: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') && inputs.build_id || '' }}
+          UPDATE_ID: ${{ github.event_name != 'status' && inputs.update_id || '' }}
+          BUILD_ID: ${{ github.event_name != 'status' && inputs.build_id || '' }}
           UPDATE_CHANNEL: preview
           BUILD_PROFILE: preview
           PLATFORM: android
