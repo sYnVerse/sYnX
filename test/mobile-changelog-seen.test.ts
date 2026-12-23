@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
+import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
 import tasksSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import welcomeSource from "../mobile/src/services/welcomeTutorial.ts?raw";
 
@@ -119,12 +120,16 @@ describe("What's New wiring", () => {
   });
 
   it("dismissing What's New and finishing the tour for a new install both mark it seen after closing", () => {
-    expect(tasksSource).toContain("const handleDismissChangelog");
-    expect(tasksSource).toContain("await markChangelogSeen();");
-    expect(tasksSource).toContain("onDismiss={handleChangelogDismissed}");
-    expect(tasksSource.indexOf("setShowChangelog(false)")).toBeLessThan(
-      tasksSource.indexOf("await markChangelogSeen();")
+    expect(navigatorSource).toContain("const handleDismissChangelog");
+    expect(navigatorSource).toContain("await markChangelogSeen();");
+    expect(navigatorSource).toContain("onDismiss={handleChangelogDismissed}");
+    expect(navigatorSource).toContain("const isAuthenticatedShellReady");
+    expect(navigatorSource.indexOf("setShowChangelog(false)")).toBeLessThan(
+      navigatorSource.indexOf("await markChangelogSeen();")
     );
+    expect(tasksSource).not.toContain("ChangelogModal");
+    expect(tasksSource).not.toContain("WelcomeTutorialModal");
+    expect(tasksSource).not.toContain("checkFirstRunModals");
     expect(welcomeSource).toContain("await markChangelogSeen();");
     expect(welcomeSource).toContain("await markWelcomeCompleted();");
   });

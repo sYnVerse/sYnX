@@ -100,6 +100,7 @@ import {
   skipPendingOtaUpdateToast,
   clearSkippedOtaUpdateToast,
   SKIPPED_OTA_UPDATE_ID_KEY,
+  UPDATE_CHECK_COOLDOWN_MS,
 } from "../mobile/src/services/updates";
 
 describe("mobile updates service", () => {
@@ -286,6 +287,10 @@ describe("mobile updates service", () => {
       expect(state.isUpdatePending).toBe(false);
       expect(state.isRollBackToEmbedded).toBe(false);
       expect(await reloadToApplyUpdate()).toBe(false);
+    });
+
+    it("uses a 15-minute cooldown for automatic foreground update checks", () => {
+      expect(UPDATE_CHECK_COOLDOWN_MS).toBe(15 * 60 * 1000);
     });
 
     it("throttles automatic checks within cooldown period", async () => {

@@ -478,6 +478,7 @@ vi.mock("../mobile/src/components/ScreenContainer", () => ({
   ScreenContainer: ({ children }: any) => children,
 }));
 vi.mock("../mobile/src/components/NativeUpdateBanner", () => ({ NativeUpdateBanner: () => null }));
+vi.mock("../mobile/src/components/ChangelogModal", () => ({ ChangelogModal: () => null }));
 vi.mock("../mobile/src/components/WelcomeTutorialModal", () => ({ WelcomeTutorialModal: () => null }));
 vi.mock("../mobile/src/screens/TasksScreen", () => ({
   TasksScreen: (props: { listId: string | null }) => {

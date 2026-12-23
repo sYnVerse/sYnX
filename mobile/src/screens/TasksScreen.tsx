@@ -71,14 +71,7 @@ import { WishlistItemModal, type WishlistItemDraft } from "../components/Wishlis
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
-import { ChangelogModal } from "../components/ChangelogModal";
-import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { MobileModal } from "../components/MobileModal";
-import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
-import {
-  completeWelcomeForNewInstall,
-  shouldShowWelcomeTutorial,
-} from "../services/welcomeTutorial";
 import { typography, spacing, MIN_TOUCH_TARGET, FLOATING_TAB_BAR_HEIGHT, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
 import { listOwnershipLabel, priorityColor } from "../utils/format";
 import { completeTaskFromRequest, promptOpenSubtasksAlert, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
@@ -180,10 +173,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
-  const [showWelcome, setShowWelcome] = useState(false);
-  const [showChangelog, setShowChangelog] = useState(false);
-  const pendingChangelogSeenRef = React.useRef(false);
-  const pendingWelcomeCompleteRef = React.useRef(false);
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
   const [dragPreviewLabel, setDragPreviewLabel] = useState<string | null>(null);
@@ -198,75 +187,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const completedOpen = completedOpenListId === listId;
   const taskSortPrefs = useTaskSortPreferences();
   const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
-
-  const openChangelogIfNeeded = React.useCallback(async () => {
-    if (!(await isChangelogSettled())) {
-      setShowChangelog(true);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    async function checkFirstRunModals() {
-      // The welcome tour normally runs on the signed-out screen. This is a fallback for
-      // new installs that reach the main app without seeing it (for example, a restored
-      // session). New installs see only the tour; upgrades see only What's New.
-      // Both helpers handle their own storage errors.
-      if (await shouldShowWelcomeTutorial()) {
-        setShowWelcome(true);
-        return;
-      }
-      await openChangelogIfNeeded();
-    }
-    checkFirstRunModals();
-  }, [openChangelogIfNeeded]);
-
-  React.useEffect(() => {
-    return () => {
-      if (pendingChangelogSeenRef.current) {
-        pendingChangelogSeenRef.current = false;
-        void markChangelogSeen();
-      }
-      if (pendingWelcomeCompleteRef.current) {
-        pendingWelcomeCompleteRef.current = false;
-        void completeWelcomeForNewInstall();
-      }
-    };
-  }, []);
-
-  const handleCompleteWelcome = async () => {
-    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
-    // collide with the dismissing modal transition.
-    setShowWelcome(false);
-    if (Platform.OS === "ios") {
-      pendingWelcomeCompleteRef.current = true;
-      return;
-    }
-    // Marks the current What's New as seen too, so it does not follow the tour.
-    await completeWelcomeForNewInstall();
-  };
-
-  const handleWelcomeDismissed = () => {
-    if (!pendingWelcomeCompleteRef.current) return;
-    pendingWelcomeCompleteRef.current = false;
-    void completeWelcomeForNewInstall();
-  };
-
-  const handleDismissChangelog = async () => {
-    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
-    // collide with the dismissing modal transition.
-    setShowChangelog(false);
-    if (Platform.OS === "ios") {
-      pendingChangelogSeenRef.current = true;
-      return;
-    }
-    await markChangelogSeen();
-  };
-
-  const handleChangelogDismissed = () => {
-    if (!pendingChangelogSeenRef.current) return;
-    pendingChangelogSeenRef.current = false;
-    void markChangelogSeen();
-  };
 
   const {
     data: listMeta,
@@ -2410,17 +2330,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onSave={(draft) => {
           void handleSaveWishlistItem(draft);
         }}
-      />
-
-      <WelcomeTutorialModal
-        visible={showWelcome}
-        onComplete={handleCompleteWelcome}
-        onDismiss={handleWelcomeDismissed}
-      />
-      <ChangelogModal
-        visible={showChangelog}
-        onClose={handleDismissChangelog}
-        onDismiss={handleChangelogDismissed}
       />
 
       <MobileModal

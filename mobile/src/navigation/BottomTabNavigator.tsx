@@ -36,6 +36,7 @@ import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
 import { showAppAlert } from "../utils/appAlert";
 import { pushTabHistory, resolveHardwareBack, resolveTabSwitch } from "../utils/tabHistory";
 import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
+import { ChangelogModal } from "../components/ChangelogModal";
 import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
 import { ChristmasSnowOverlay } from "../components/ChristmasSnowOverlay";
 import { PushPromptProvider } from "../context/PushPromptContext";
@@ -58,6 +59,7 @@ import {
 import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
 import { syncActiveList } from "../services/widgetSync";
 import { completeWelcomeForNewInstall, shouldShowWelcomeTutorial } from "../services/welcomeTutorial";
+import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
 import { subscribeToTaskCompleteRequests } from "../services/taskCompleteRequests";
 import { subscribeToUpdateNotificationRequests } from "../services/updateNotificationRequests";
 import { setNotificationNavigationHandler } from "../services/accountSwitchBridge";
@@ -948,6 +950,89 @@ const MainAppContent: React.FC = () => {
     setShowSignedOutWelcome(false);
   }, []);
 
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [showChangelog, setShowChangelog] = useState(false);
+  const pendingChangelogSeenRef = useRef(false);
+  const pendingWelcomeCompleteRef = useRef(false);
+
+  const isAuthenticatedShellReady = Boolean(token) && !isLoading && !listLoading && Boolean(activeListId);
+
+  const openChangelogIfNeeded = useCallback(async () => {
+    if (!(await isChangelogSettled())) {
+      setShowChangelog(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticatedShellReady) return;
+    let cancelled = false;
+    async function checkFirstRunModals() {
+      // The welcome tour normally runs on the signed-out screen. This is a fallback for
+      // new installs that reach the main app without seeing it (for example, a restored
+      // session). New installs see only the tour; upgrades see only What's New.
+      // Both helpers handle their own storage errors.
+      if (await shouldShowWelcomeTutorial()) {
+        if (!cancelled) setShowWelcome(true);
+        return;
+      }
+      if (!cancelled) {
+        await openChangelogIfNeeded();
+      }
+    }
+    void checkFirstRunModals();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticatedShellReady, openChangelogIfNeeded]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingChangelogSeenRef.current) {
+        pendingChangelogSeenRef.current = false;
+        void markChangelogSeen();
+      }
+      if (pendingWelcomeCompleteRef.current) {
+        pendingWelcomeCompleteRef.current = false;
+        void completeWelcomeForNewInstall();
+      }
+    };
+  }, []);
+
+  const handleCompleteWelcome = async () => {
+    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
+    // collide with the dismissing modal transition.
+    setShowWelcome(false);
+    if (Platform.OS === "ios") {
+      pendingWelcomeCompleteRef.current = true;
+      return;
+    }
+    // Marks the current What's New as seen too, so it does not follow the tour.
+    await completeWelcomeForNewInstall();
+  };
+
+  const handleWelcomeDismissed = () => {
+    if (!pendingWelcomeCompleteRef.current) return;
+    pendingWelcomeCompleteRef.current = false;
+    void completeWelcomeForNewInstall();
+  };
+
+  const handleDismissChangelog = async () => {
+    // Close the modal first; on iOS, wait for Modal.onDismiss so soft-ask modals never
+    // collide with the dismissing modal transition.
+    setShowChangelog(false);
+    if (Platform.OS === "ios") {
+      pendingChangelogSeenRef.current = true;
+      return;
+    }
+    await markChangelogSeen();
+  };
+
+  const handleChangelogDismissed = () => {
+    if (!pendingChangelogSeenRef.current) return;
+    pendingChangelogSeenRef.current = false;
+    void markChangelogSeen();
+  };
+
   const handleTestLogin = async () => {
     if (!DEV_TEST_AUTH_ENABLED) return;
     setTestLoginError(null);
@@ -1349,6 +1434,17 @@ const MainAppContent: React.FC = () => {
         />
 
         <ForgottenTimerModal />
+
+        <WelcomeTutorialModal
+          visible={showWelcome}
+          onComplete={handleCompleteWelcome}
+          onDismiss={handleWelcomeDismissed}
+        />
+        <ChangelogModal
+          visible={showChangelog}
+          onClose={handleDismissChangelog}
+          onDismiss={handleChangelogDismissed}
+        />
 
         <FloatingTabBar
           activeTab={activeTab}

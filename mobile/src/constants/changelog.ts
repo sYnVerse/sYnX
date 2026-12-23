@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-23",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Reduced automatic background update check cooldown from 6 hours to 15 minutes and moved the What's New modal to the root navigator so it appears immediately after an update reload regardless of the active tab.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.2",
     date: "2026-12-22",
     title: "What's new?",
     changes: [
