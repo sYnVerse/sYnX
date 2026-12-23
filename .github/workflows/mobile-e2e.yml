@@ -100,6 +100,14 @@ jobs:
               - '.github/scripts/**'
               - '.github/workflows/mobile-e2e.yml'
               - '!**/*.md'
+              - '!mobile/.eas/**'
+              - '!mobile/scripts/post-build-comment.js'
+              - '!mobile/scripts/qrcode.js'
+              - '!mobile/scripts/notify-mobile-update.js'
+              - '!mobile/scripts/r2-apk-storage.js'
+              - '!mobile/scripts/resolve-eas-release.js'
+              - '!mobile/scripts/update-android-download-url.js'
+              - '!.github/scripts/mobile-eas-release-helpers.mjs'
 
   build-apk:
     name: Build debug APK
