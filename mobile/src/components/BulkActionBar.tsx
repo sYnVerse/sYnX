@@ -75,7 +75,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError } = useToast();
-  const { use24Hour } = useTimeFormatPreference();
+  const { use24Hour, pickerUse24Hour } = useTimeFormatPreference();
   const insets = useSafeAreaInsets();
   const [rescheduleOpenedAt, setRescheduleOpenedAt] = useState<number | null>(null);
   const [moveVisible, setMoveVisible] = useState(false);
@@ -434,7 +434,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             key={timePickerKey}
             value={pickerDraft}
             mode="time"
-            is24Hour={use24Hour}
+            is24Hour={pickerUse24Hour}
             accentColor={theme.accent}
             onValueChange={(_event, date) => handlePickedTime(date)}
             onDismiss={() => setPickerStep(null)}

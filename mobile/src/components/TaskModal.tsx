@@ -135,7 +135,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const { showError, showSuccess } = useToast();
   const { maybeAskOnReminder } = usePushPrompt();
   const prefSmartQuickAdd = useQuickAddPreferences();
-  const { use24Hour } = useTimeFormatPreference();
+  const { use24Hour, pickerUse24Hour } = useTimeFormatPreference();
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
   const voiceBaseTextRef = useRef("");
   const voiceEnabled = Platform.OS === "android" && !isEditing;
@@ -1552,7 +1552,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 key={timePickerKey}
                 value={pickerDraft}
                 mode="time"
-                is24Hour={use24Hour}
+                is24Hour={pickerUse24Hour}
                 accentColor={theme.accent}
                 onValueChange={(_event, date) => handlePickedTime(date)}
                 onDismiss={() => setPickerStep(null)}
