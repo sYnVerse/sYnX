@@ -8,7 +8,12 @@ import {
   type RecurrencePattern,
   type ReminderSelection,
 } from "../shared";
-import { parseQuickAdd, type QuickAddMatchKind } from "../shared/quick-add";
+import {
+  parseQuickAdd,
+  resolveQuickAddTargetListId,
+  type QuickAddListCandidate,
+  type QuickAddMatchKind,
+} from "../shared/quick-add";
 
 export interface QuickAddChip {
   key: string;
@@ -34,6 +39,7 @@ export interface ComputeQuickAddFormInput {
   initialDurationMinutes?: number | null;
   initialReminderAt?: number;
   use24Hour?: boolean;
+  availableLists?: readonly QuickAddListCandidate[];
 }
 
 export interface QuickAddFormState {
@@ -42,6 +48,10 @@ export interface QuickAddFormState {
   effectiveRecurrence: RecurrencePattern;
   effectiveDurationText: string;
   effectiveReminderSelection: ReminderSelection;
+  listHint: string | null;
+  matchedListId: string | null;
+  matchedListName: string | null;
+  tags: string[];
   hasParsedReminder: boolean;
   reminderTouchedEffective: boolean;
   chips: QuickAddChip[];
@@ -72,18 +82,54 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     initialDurationMinutes,
     initialReminderAt,
     use24Hour,
+    availableLists,
   } = input;
 
   const baseDurationText = initialDurationMinutes != null ? String(initialDurationMinutes) : "";
   const baseReminderSelection = initialReminderSelection(initialReminderAt);
 
-  const parsed = parseQuickAdd(text, {
+  let parsed = parseQuickAdd(text, {
     now,
     baseDay,
     timeZone: timeZone ?? getLocalTimeZone(),
     dismissed,
     features: { enabled: smartEnabled && !isEditing },
   });
+
+  const hasAvailableLists = availableLists !== undefined;
+  let matchedListId: string | null = null;
+  let matchedListName: string | null = null;
+  let matchedListToken: string | null = null;
+
+  if (hasAvailableLists && parsed.listHint) {
+    // Only strip a #list token when it matches a real non-archived list;
+    // keep unmatched #tags in the saved title so user text is never lost.
+    const listMatches = parsed.matches.filter((m) => m.kind === "list");
+    const unmatchedDismiss: string[] = [];
+    for (const m of listMatches) {
+      const candidateTag = m.text.replace(/^#/, "");
+      const candidateId: string | null =
+        matchedListId === null
+          ? resolveQuickAddTargetListId(candidateTag, availableLists)
+          : null;
+      if (candidateId !== null) {
+        matchedListId = candidateId;
+        matchedListName = availableLists.find((l) => l.id === candidateId)?.name ?? null;
+        matchedListToken = m.text;
+      } else {
+        unmatchedDismiss.push(`list:${m.text}`);
+      }
+    }
+    if (unmatchedDismiss.length > 0) {
+      parsed = parseQuickAdd(text, {
+        now,
+        baseDay,
+        timeZone: timeZone ?? getLocalTimeZone(),
+        dismissed: [...dismissed, ...unmatchedDismiss],
+        features: { enabled: smartEnabled && !isEditing },
+      });
+    }
+  }
 
   const effectivePriority = manualPriority ?? parsed.priority ?? initialPriority;
   const effectiveRecurrence = manualRecurrence ?? parsed.recurrence ?? initialRecurrence;
@@ -134,6 +180,14 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
         dismissToken: `duration:${m.text}`,
         label: `⏱ ${parsed.durationMinutes}m`,
       });
+    } else if (m.kind === "list") {
+      const isMatchedToken = matchedListToken !== null && m.text === matchedListToken;
+      chips.push({
+        key: `list:${m.start}:${m.end}`,
+        kind: "list",
+        dismissToken: `list:${m.text}`,
+        label: isMatchedToken && matchedListName ? `🏷 ${matchedListName}` : `🏷 ${m.text}`,
+      });
     }
   }
 
@@ -143,6 +197,10 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     effectiveRecurrence,
     effectiveDurationText,
     effectiveReminderSelection,
+    listHint: parsed.listHint,
+    matchedListId,
+    matchedListName,
+    tags: parsed.tags,
     hasParsedReminder,
     reminderTouchedEffective,
     chips,

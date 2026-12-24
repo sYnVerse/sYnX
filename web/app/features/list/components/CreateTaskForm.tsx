@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { href, type FetcherWithComponents } from "react-router";
 import { GUEST_REMINDER_HINT, type GuestActionPayload } from "~/guest-context";
-import { getTaskInputPlaceholder } from "@synx/shared/quick-add";
+import { getTaskInputPlaceholder, type QuickAddListCandidate } from "@synx/shared/quick-add";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import { requestNotificationPermission } from "../format";
 import type { GuestList } from "../guest-lists";
@@ -33,6 +33,7 @@ interface CreateTaskFormProps {
   setShowReminderPanel: (show: boolean | ((prev: boolean) => boolean)) => void;
   canSetReminders: boolean;
   smartQuickAddEnabled?: boolean;
+  availableLists?: readonly QuickAddListCandidate[];
   handleGuestAction: (intent: string, payload?: GuestActionPayload) => void;
   showToast: (msg: string) => void;
 }
@@ -62,6 +63,7 @@ export function CreateTaskForm({
   setShowReminderPanel,
   canSetReminders,
   smartQuickAddEnabled = true,
+  availableLists,
   handleGuestAction,
   showToast,
 }: CreateTaskFormProps) {
@@ -110,6 +112,7 @@ export function CreateTaskForm({
     effectiveRecurrence,
     effectiveDurationMinutes,
     parsedReminderAt,
+    matchedListId,
     chips,
   } = computeWebQuickAddState({
     text: rawText,
@@ -122,6 +125,7 @@ export function CreateTaskForm({
     defaultPriority: newPriority,
     defaultDurationMinutes: newDurationMinutes,
     canSetReminders,
+    availableLists,
   });
 
   const showMobileMetadata =
@@ -214,7 +218,17 @@ export function CreateTaskForm({
         if (effectiveDurationMinutes !== null) {
           submitData.durationMinutes = effectiveDurationMinutes.toString();
         }
-        createFetcher.submit(submitData, { method: "post" });
+        const targetAction =
+          matchedListId &&
+          isLoggedIn &&
+          matchedListId !== activeListMeta?.id &&
+          !matchedListId.startsWith("guest_")
+            ? href("/:id", { id: matchedListId })
+            : undefined;
+        createFetcher.submit(
+          submitData,
+          targetAction ? { method: "post", action: targetAction } : { method: "post" }
+        );
       }}
     >
       <input type="hidden" name="text" value={effectiveTitle || rawText.trim()} />

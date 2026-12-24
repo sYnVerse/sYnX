@@ -3014,6 +3014,7 @@ function TodoPageContent({
             setShowReminderPanel={setShowReminderPanel}
             canSetReminders={canSetReminders}
             smartQuickAddEnabled={smartQuickAddEnabled}
+            availableLists={editableLists}
             handleGuestAction={handleGuestAction}
             showToast={showToast}
           />

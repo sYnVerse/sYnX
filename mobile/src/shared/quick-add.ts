@@ -9,7 +9,7 @@ import {
   toWallClock,
 } from "./time-zone";
 
-export type QuickAddMatchKind = "date" | "recurrence" | "priority" | "duration";
+export type QuickAddMatchKind = "date" | "recurrence" | "priority" | "duration" | "list";
 
 export const TASK_INPUT_PLACEHOLDER_DEFAULT = "What needs to be done?";
 export const TASK_INPUT_PLACEHOLDER_SMART_ADD =
@@ -35,6 +35,7 @@ export interface QuickAddFeatures {
   recurrence?: boolean;
   priority?: boolean;
   duration?: boolean;
+  list?: boolean;
 }
 
 export interface ParseQuickAddOptions {
@@ -52,12 +53,53 @@ export interface ParseQuickAddOptions {
   dismissed?: Iterable<string>;
 }
 
+export interface QuickAddListCandidate {
+  id: string;
+  name: string;
+  archivedAt?: number | null;
+  archived_at?: number | null;
+}
+
+function normalizeListLookupName(name: string): string {
+  return name.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+}
+
+/**
+ * Resolves a parsed `#list` hint to the matching non-archived list id.
+ * Tries exact case-insensitive name match first, then normalized whitespace/hyphen/underscore match.
+ */
+export function resolveQuickAddTargetListId(
+  listHint: string | null | undefined,
+  availableLists: readonly QuickAddListCandidate[] | null | undefined
+): string | null {
+  if (!listHint || !availableLists || availableLists.length === 0) return null;
+  const trimmedHint = listHint.trim();
+  if (!trimmedHint) return null;
+
+  const activeLists = availableLists.filter(
+    (l) => l.archivedAt == null && l.archived_at == null
+  );
+  if (activeLists.length === 0) return null;
+
+  const lowerHint = trimmedHint.toLowerCase();
+  const exact = activeLists.find((l) => l.name.trim().toLowerCase() === lowerHint);
+  if (exact) return exact.id;
+
+  const normalizedHint = normalizeListLookupName(trimmedHint);
+  const normalized = activeLists.find(
+    (l) => normalizeListLookupName(l.name) === normalizedHint
+  );
+  return normalized ? normalized.id : null;
+}
+
 export interface QuickAddResult {
   title: string;
   reminderAt: number | null;
   recurrence: RecurrencePattern | null;
   priority: PriorityLevel | null;
   durationMinutes: number | null;
+  listHint: string | null;
+  tags: string[];
   matches: QuickAddMatch[];
 }
 
@@ -180,6 +222,55 @@ function futureDayBareHour(rawHour1To12: number): number {
   if (rawHour1To12 === 12) return 12;
   if (rawHour1To12 >= 1 && rawHour1To12 <= 7) return rawHour1To12 + 12;
   return rawHour1To12;
+}
+
+function nextDayOfMonthWallClock(
+  fromMs: number,
+  targetDay: number,
+  hour: number,
+  minute: number,
+  zone: string
+): number {
+  const todayWc = toWallClock(fromMs, zone);
+  const clampDay = (year: number, month: number, day: number): number => {
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return Math.min(day, lastDay);
+  };
+
+  let year = todayWc.year;
+  let month = todayWc.month;
+  let candidateMs = fromWallClock(
+    {
+      year,
+      month,
+      day: clampDay(year, month, targetDay),
+      hour,
+      minute,
+      second: 0,
+      millisecond: 0,
+    },
+    zone
+  );
+  if (candidateMs <= fromMs) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    candidateMs = fromWallClock(
+      {
+        year,
+        month,
+        day: clampDay(year, month, targetDay),
+        hour,
+        minute,
+        second: 0,
+        millisecond: 0,
+      },
+      zone
+    );
+  }
+  return candidateMs;
 }
 
 function nextWeekdayWallClock(
@@ -370,10 +461,61 @@ const QUICK_ADD_RECURRENCE_UNIT_MAP: Record<string, CustomRecurrenceUnit> = {
 const WEEKDAY_PATTERN =
   "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
 
+function findListTagMatches(
+  workText: string,
+  dismissed: Set<string>
+): { listHint: string | null; tags: string[]; matches: QuickAddMatch[] } {
+  const regex =
+    /(?:^|(?<=[\s({,]))#([a-zA-Z][a-zA-Z0-9_-]{0,31})(?=$|[\s)\]},.!?;:])/g;
+  const tags: string[] = [];
+  const matches: QuickAddMatch[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(workText)) !== null) {
+    const raw = m[0];
+    const tag = m[1];
+    const start = m.index;
+    const end = start + raw.length;
+    if (isMatchDismissed(dismissed, "list", raw, tag)) continue;
+    tags.push(tag);
+    matches.push({ kind: "list", text: raw, start, end });
+  }
+  return {
+    listHint: tags.length > 0 ? tags[0] : null,
+    tags,
+    matches,
+  };
+}
+
 function findRecurrenceMatch(
   workText: string,
   dismissed: Set<string>
-): { recurrence: RecurrencePattern; weekday: number | null; match: QuickAddMatch } | null {
+): {
+  recurrence: RecurrencePattern;
+  weekday: number | null;
+  dayOfMonth: number | null;
+  match: QuickAddMatch;
+} | null {
+  // Specific day-of-month recurrence (e.g. "every 15th", "every the 1st of the month",
+  // "on the 15th of every month", "monthly on the 15th").
+  const dayOfMonthRegex =
+    /(?:^|(?<=[\s({,]))(every\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)(?:\s+(?:of\s+)?(?:the\s+|each\s+|every\s+)?month)?|on\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\s+of\s+(?:every|each)\s+month|monthly\s+on\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th))(?=$|[\s)\]},.!?;:])/gi;
+  let dm: RegExpExecArray | null;
+  while ((dm = dayOfMonthRegex.exec(workText)) !== null) {
+    const raw = dm[1];
+    const dayStr = dm[2] ?? dm[3] ?? dm[4];
+    const day = Number(dayStr);
+    if (!Number.isInteger(day) || day < 1 || day > 31) continue;
+    const start = dm.index;
+    const end = start + raw.length;
+    if (isMatchDismissed(dismissed, "recurrence", raw)) continue;
+    return {
+      recurrence: "monthly",
+      weekday: null,
+      dayOfMonth: day,
+      match: { kind: "recurrence", text: raw, start, end },
+    };
+  }
+
   const regex = new RegExp(
     `(?:^|(?<=[\\s({,]))(every\\s+(?:weekday\\b|other\\s+(?:week\\b|(${WEEKDAY_PATTERN}))|(\\d+)\\s+(days?|weeks?|months?|years?)|(day|week|month|year|${WEEKDAY_PATTERN}))|everyday|bi-?weekly|daily|weekly|monthly|yearly|annually)(?=$|[\\s)\\]},.!?;:])`,
     "gi"
@@ -428,6 +570,7 @@ function findRecurrenceMatch(
     return {
       recurrence,
       weekday,
+      dayOfMonth: null,
       match: { kind: "recurrence", text: raw, start, end },
     };
   }
@@ -747,6 +890,8 @@ export function parseQuickAdd(
     recurrence: null,
     priority: null,
     durationMinutes: null,
+    listHint: null,
+    tags: [],
     matches: [],
   };
 
@@ -770,7 +915,22 @@ export function parseQuickAdd(
   let durationMinutes: number | null = null;
   let recurrence: RecurrencePattern | null = null;
   let recurrenceWeekday: number | null = null;
+  let recurrenceDayOfMonth: number | null = null;
   let reminderAt: number | null = null;
+  let listHint: string | null = null;
+  let tags: string[] = [];
+
+  if (features.list !== false) {
+    const found = findListTagMatches(workChars.join(""), dismissed);
+    if (found.matches.length > 0) {
+      listHint = found.listHint;
+      tags = found.tags;
+      for (const m of found.matches) {
+        matches.push(m);
+        maskSpan(workChars, m.start, m.end);
+      }
+    }
+  }
 
   if (features.priority !== false) {
     const found = findPriorityMatch(workChars.join(""), dismissed);
@@ -795,6 +955,7 @@ export function parseQuickAdd(
     if (found) {
       recurrence = found.recurrence;
       recurrenceWeekday = found.weekday;
+      recurrenceDayOfMonth = found.dayOfMonth;
       matches.push(found.match);
       maskSpan(workChars, found.match.start, found.match.end);
     }
@@ -822,10 +983,19 @@ export function parseQuickAdd(
     );
     if (found) {
       reminderAt = found.reminderAt;
-      // If "every <Weekday>" supplied a weekday and the date parser only saw a
-      // time-of-day without an explicit calendar date or relative offset, align
-      // the reminder to that weekday.
-      if (recurrenceWeekday !== null && reminderAt !== null && !found.hasExplicitDate) {
+      // If "every <Weekday>" or "every 15th" supplied a recurrence anchor and the date
+      // parser only saw a time-of-day without an explicit calendar date or relative
+      // offset, align the reminder to that anchor.
+      if (recurrenceDayOfMonth !== null && reminderAt !== null && !found.hasExplicitDate) {
+        const resWc = toWallClock(reminderAt, zone);
+        reminderAt = nextDayOfMonthWallClock(
+          now,
+          recurrenceDayOfMonth,
+          resWc.hour,
+          resWc.minute,
+          zone
+        );
+      } else if (recurrenceWeekday !== null && reminderAt !== null && !found.hasExplicitDate) {
         const resWc = toWallClock(reminderAt, zone);
         reminderAt = nextWeekdayWallClock(
           now,
@@ -836,6 +1006,8 @@ export function parseQuickAdd(
         );
       }
       matches.push(found.match);
+    } else if (recurrenceDayOfMonth !== null) {
+      reminderAt = nextDayOfMonthWallClock(now, recurrenceDayOfMonth, defaultHour, 0, zone);
     } else if (recurrenceWeekday !== null) {
       reminderAt = nextWeekdayWallClock(now, recurrenceWeekday, defaultHour, 0, zone);
     }
@@ -849,6 +1021,8 @@ export function parseQuickAdd(
     recurrence,
     priority,
     durationMinutes,
+    listHint,
+    tags,
     matches,
   };
 }

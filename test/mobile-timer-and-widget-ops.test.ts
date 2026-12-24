@@ -227,6 +227,8 @@ vi.mock("lucide-react-native", () => ({
   Check: mocks.View,
   Clock: mocks.View,
   ListTree: mocks.View,
+  Mic: mocks.View,
+  MicOff: mocks.View,
   Play: mocks.Play,
   Repeat: mocks.View,
   Bell: mocks.View,
@@ -245,6 +247,16 @@ vi.mock("@tanstack/react-query", () => ({
 
 vi.mock("expo-localization", () => ({
   getCalendars: () => [{ uses24hourClock: null }],
+}));
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
 }));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn(async () => true),

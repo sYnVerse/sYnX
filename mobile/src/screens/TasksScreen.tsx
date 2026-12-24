@@ -2182,6 +2182,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
       <TaskModal
         visible={modalVisible}
+        currentListId={listId}
+        availableLists={allLists
+          .filter(
+            (l) =>
+              !l.archivedAt &&
+              (l.ownerId === user?.userId || l.shareMode === "public_edit")
+          )
+          .map((l) => ({ id: l.id, name: l.name }))}
         initialText={activeNewTaskPrefill?.text}
         initialPriority={activeNewTaskPrefill?.priority}
         initialReminderAt={

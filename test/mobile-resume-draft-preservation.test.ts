@@ -569,6 +569,8 @@ const mocks = vi.hoisted(() => {
     FolderKanban: icon("FolderKanban"),
     Pencil: icon("Pencil"),
     Copy: icon("Copy"),
+    Mic: icon("Mic"),
+    MicOff: icon("MicOff"),
     X: icon("X"),
     CalendarClock: icon("CalendarClock"),
     Trash2: icon("Trash2"),
@@ -689,6 +691,16 @@ vi.mock("react-native-safe-area-context", () => mocks.safeAreaMod);
 vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaMod);
 vi.mock("../node_modules/react-native-safe-area-context/lib/commonjs/index.js", () => mocks.safeAreaMod);
 vi.mock("lucide-react-native", () => mocks.iconsMod);
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
+}));
 vi.mock("../node_modules/lucide-react-native", () => mocks.iconsMod);
 vi.mock("../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js", () => mocks.iconsMod);
 vi.mock("../mobile/src/api/client", () => mocks.clientModule);
