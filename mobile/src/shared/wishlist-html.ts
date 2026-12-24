@@ -67,28 +67,185 @@ export function decodeHtmlEntities(raw: string): string {
   );
 }
 
-export function extractMetaContent(html: string, keys: readonly string[]): string | null {
-  const metaTagRe = /<meta\s+[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = metaTagRe.exec(html)) !== null) {
-    const tag = match[0];
-    const propMatch = tag.match(/(?:property|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-    const key = (propMatch?.[1] ?? propMatch?.[2] ?? propMatch?.[3] ?? "").trim().toLowerCase();
-    if (!key || !keys.includes(key)) continue;
-    const contentMatch = tag.match(/content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-    const value = (contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3] ?? "").trim();
-    if (value) {
-      return decodeHtmlEntities(value).replace(/\s+/g, " ").trim();
+function isHtmlWhitespace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
+}
+
+function isAttrNameBoundary(code: number): boolean {
+  return code === 0 || isHtmlWhitespace(code) || code === 47 || code === 60; // \0, ws, '/', '<'
+}
+
+/**
+ * Linear-time HTML attribute reader (zero regex backtracking).
+ * Looks up the first matching attribute name in a single opening tag slice.
+ */
+function getHtmlAttribute(tag: string, lowerTag: string, names: readonly string[]): string | null {
+  let cursor = 0;
+  const len = lowerTag.length;
+
+  while (cursor < len) {
+    // Advance to the start of the next attribute name (after whitespace or '/')
+    while (cursor < len && !isHtmlWhitespace(lowerTag.charCodeAt(cursor)) && lowerTag.charCodeAt(cursor) !== 47) {
+      // Skip quoted attribute values so we don't match fake attributes inside quotes
+      const ch = lowerTag.charCodeAt(cursor);
+      if (ch === 34 || ch === 39) {
+        const endQuote = lowerTag.indexOf(lowerTag[cursor], cursor + 1);
+        if (endQuote === -1) return null;
+        cursor = endQuote + 1;
+        continue;
+      }
+      cursor++;
+    }
+    while (cursor < len && (isHtmlWhitespace(lowerTag.charCodeAt(cursor)) || lowerTag.charCodeAt(cursor) === 47)) {
+      cursor++;
+    }
+    if (cursor >= len || lowerTag.charCodeAt(cursor) === 62) break; // '>'
+
+    const nameStart = cursor;
+    while (
+      cursor < len &&
+      !isHtmlWhitespace(lowerTag.charCodeAt(cursor)) &&
+      lowerTag.charCodeAt(cursor) !== 61 && // '='
+      lowerTag.charCodeAt(cursor) !== 62 && // '>'
+      lowerTag.charCodeAt(cursor) !== 47 // '/'
+    ) {
+      cursor++;
+    }
+    const attrName = lowerTag.slice(nameStart, cursor);
+    if (!attrName) {
+      cursor++;
+      continue;
+    }
+
+    while (cursor < len && isHtmlWhitespace(lowerTag.charCodeAt(cursor))) cursor++;
+    if (cursor >= len || lowerTag.charCodeAt(cursor) !== 61) {
+      // Boolean attribute with no '='
+      continue;
+    }
+    cursor++; // skip '='
+    while (cursor < len && isHtmlWhitespace(lowerTag.charCodeAt(cursor))) cursor++;
+    if (cursor >= len) return null;
+
+    let value: string;
+    const quoteCode = lowerTag.charCodeAt(cursor);
+    if (quoteCode === 34 || quoteCode === 39) {
+      const endQuote = tag.indexOf(tag[cursor], cursor + 1);
+      if (endQuote === -1) return null;
+      value = tag.slice(cursor + 1, endQuote);
+      cursor = endQuote + 1;
+    } else {
+      const valStart = cursor;
+      while (
+        cursor < len &&
+        !isHtmlWhitespace(lowerTag.charCodeAt(cursor)) &&
+        lowerTag.charCodeAt(cursor) !== 62
+      ) {
+        cursor++;
+      }
+      value = tag.slice(valStart, cursor);
+    }
+
+    if (names.includes(attrName)) {
+      return value;
     }
   }
+
+  return null;
+}
+
+function hasClassToken(classValue: string | null, token: string): boolean {
+  if (!classValue) return false;
+  const lower = classValue.toLowerCase();
+  const len = lower.length;
+  let start = 0;
+  while (start < len) {
+    while (start < len && isHtmlWhitespace(lower.charCodeAt(start))) start++;
+    if (start >= len) break;
+    let end = start;
+    while (end < len && !isHtmlWhitespace(lower.charCodeAt(end))) end++;
+    if (end - start === token.length && lower.slice(start, end) === token) {
+      return true;
+    }
+    start = end;
+  }
+  return false;
+}
+
+function matchesIdAttrValue(lower: string, valueStart: number, minBound: number): boolean {
+  if (valueStart <= minBound) return false;
+  const quote = lower.charCodeAt(valueStart - 1);
+  if (quote !== 34 && quote !== 39) return false; // '"' or "'"
+
+  let pos = valueStart - 2;
+  while (pos >= minBound && isHtmlWhitespace(lower.charCodeAt(pos))) pos--;
+  if (pos < minBound || lower.charCodeAt(pos) !== 61) return false; // '='
+  pos--;
+  while (pos >= minBound && isHtmlWhitespace(lower.charCodeAt(pos))) pos--;
+  if (pos - 1 < minBound) return false;
+  if (lower.charCodeAt(pos) !== 100 || lower.charCodeAt(pos - 1) !== 105) return false; // 'd', 'i'
+  const before = pos - 2 >= 0 ? lower.charCodeAt(pos - 2) : 0;
+  return isAttrNameBoundary(before);
+}
+
+export function extractMetaContent(html: string, keys: readonly string[]): string | null {
+  const lower = html.toLowerCase();
+  let cursor = 0;
+
+  while (cursor < lower.length) {
+    const start = lower.indexOf("<meta", cursor);
+    if (start === -1) break;
+    const afterName = start + 5;
+    if (afterName >= lower.length || !isHtmlWhitespace(lower.charCodeAt(afterName))) {
+      cursor = afterName;
+      continue;
+    }
+    const end = lower.indexOf(">", afterName);
+    if (end === -1) break;
+
+    const tag = html.slice(start, end + 1);
+    const lowerTag = lower.slice(start, end + 1);
+    const key = (getHtmlAttribute(tag, lowerTag, ["property", "name"]) ?? "").trim().toLowerCase();
+    if (key && keys.includes(key)) {
+      const value = (getHtmlAttribute(tag, lowerTag, ["content"]) ?? "").trim();
+      if (value) {
+        return decodeHtmlEntities(value).replace(/\s+/g, " ").trim();
+      }
+    }
+
+    cursor = end + 1;
+  }
+
   return null;
 }
 
 export function extractTitleTag(html: string): string | null {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (!m?.[1]) return null;
-  const decoded = decodeHtmlEntities(m[1]).replace(/\s+/g, " ").trim();
-  return decoded || null;
+  const lower = html.toLowerCase();
+  let cursor = 0;
+
+  while (cursor < lower.length) {
+    const start = lower.indexOf("<title", cursor);
+    if (start === -1) return null;
+    const afterName = start + 6;
+    if (afterName >= lower.length) return null;
+    const nextCode = lower.charCodeAt(afterName);
+    if (nextCode !== 62 && nextCode !== 47 && !isHtmlWhitespace(nextCode)) {
+      cursor = afterName;
+      continue;
+    }
+    const openEnd = lower.indexOf(">", afterName);
+    if (openEnd === -1) return null;
+    if (lower.charCodeAt(openEnd - 1) === 47) {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeStart = lower.indexOf("</title", openEnd + 1);
+    if (closeStart === -1) return null;
+    const rawTitle = html.slice(openEnd + 1, closeStart);
+    const decoded = decodeHtmlEntities(rawTitle).replace(/\s+/g, " ").trim();
+    return decoded || null;
+  }
+
+  return null;
 }
 
 export function extractJsonLdProduct(html: string): {
@@ -97,8 +254,7 @@ export function extractJsonLdProduct(html: string): {
   price?: string | null;
   currency?: string | null;
 } | null {
-  const scriptRe = /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let match: RegExpExecArray | null;
+  const lower = html.toLowerCase();
 
   const visit = (node: unknown): {
     title?: string | null;
@@ -150,17 +306,42 @@ export function extractJsonLdProduct(html: string): {
     return null;
   };
 
-  while ((match = scriptRe.exec(html)) !== null) {
-    const rawJson = match[1]?.trim();
-    if (!rawJson) continue;
-    try {
-      const parsed = JSON.parse(rawJson);
-      const found = visit(parsed);
-      if (found) return found;
-    } catch {
-      // Ignore invalid JSON-LD blocks
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf("<script", cursor);
+    if (start === -1) break;
+    const afterName = start + 7;
+    if (afterName >= lower.length) break;
+    const nextCode = lower.charCodeAt(afterName);
+    if (nextCode !== 62 && !isHtmlWhitespace(nextCode)) {
+      cursor = afterName;
+      continue;
     }
+    const openEnd = lower.indexOf(">", afterName);
+    if (openEnd === -1) break;
+
+    const tag = html.slice(start, openEnd + 1);
+    const lowerTag = lower.slice(start, openEnd + 1);
+    const scriptType = (getHtmlAttribute(tag, lowerTag, ["type"]) ?? "").trim().toLowerCase();
+    const closeStart = lower.indexOf("</script", openEnd + 1);
+    if (closeStart === -1) break;
+
+    if (scriptType === "application/ld+json") {
+      const rawJson = html.slice(openEnd + 1, closeStart).trim();
+      if (rawJson) {
+        try {
+          const parsed = JSON.parse(rawJson);
+          const found = visit(parsed);
+          if (found) return found;
+        } catch {
+          // Ignore invalid JSON-LD blocks
+        }
+      }
+    }
+
+    cursor = closeStart + 8;
   }
+
   return null;
 }
 
@@ -169,29 +350,110 @@ export function extractAmazonSelectors(html: string): {
   image?: string | null;
   price?: string | null;
 } {
+  const lower = html.toLowerCase();
+
   let title: string | null = null;
-  const titleMatch = html.match(/id\s*=\s*["']productTitle["'][^>]*>([\s\S]*?)<\//i);
-  if (titleMatch?.[1]) {
-    const cleaned = decodeHtmlEntities(titleMatch[1]).replace(/\s+/g, " ").trim();
-    if (cleaned) title = cleaned;
+  let titleCursor = 0;
+  while (titleCursor < lower.length) {
+    const idx = lower.indexOf("producttitle", titleCursor);
+    if (idx === -1) break;
+    const afterVal = idx + 12;
+    const quoteCode = idx > 0 ? lower.charCodeAt(idx - 1) : 0;
+    const closingQuote = afterVal < lower.length ? lower.charCodeAt(afterVal) : 0;
+    if (
+      (quoteCode === 34 || quoteCode === 39) &&
+      closingQuote === quoteCode &&
+      matchesIdAttrValue(lower, idx, titleCursor)
+    ) {
+      const openEnd = lower.indexOf(">", afterVal + 1);
+      if (openEnd === -1) break;
+      const closeStart = lower.indexOf("</", openEnd + 1);
+      if (closeStart === -1) break;
+      const cleaned = decodeHtmlEntities(html.slice(openEnd + 1, closeStart))
+        .replace(/\s+/g, " ")
+        .trim();
+      if (cleaned) {
+        title = cleaned;
+        break;
+      }
+      titleCursor = closeStart + 2;
+      continue;
+    }
+    titleCursor = afterVal;
   }
 
   let image: string | null = null;
-  const imgTagMatch = html.match(/<img[^>]*id\s*=\s*["']landingImage["'][^>]*>/i);
-  if (imgTagMatch?.[0]) {
-    const hiResMatch = imgTagMatch[0].match(/data-old-hires\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-    const srcMatch = imgTagMatch[0].match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-    const candidate = (hiResMatch?.[1] ?? hiResMatch?.[2] ?? srcMatch?.[1] ?? srcMatch?.[2] ?? "").trim();
-    if (candidate) image = decodeHtmlEntities(candidate);
+  let imgCursor = 0;
+  while (imgCursor < lower.length) {
+    const start = lower.indexOf("<img", imgCursor);
+    if (start === -1) break;
+    const afterName = start + 4;
+    if (afterName >= lower.length || !isHtmlWhitespace(lower.charCodeAt(afterName))) {
+      imgCursor = afterName;
+      continue;
+    }
+    const openEnd = lower.indexOf(">", afterName);
+    if (openEnd === -1) break;
+    const tag = html.slice(start, openEnd + 1);
+    const lowerTag = lower.slice(start, openEnd + 1);
+    const idAttr = (getHtmlAttribute(tag, lowerTag, ["id"]) ?? "").trim().toLowerCase();
+    if (idAttr === "landingimage") {
+      const hiRes = getHtmlAttribute(tag, lowerTag, ["data-old-hires"]);
+      const src = getHtmlAttribute(tag, lowerTag, ["src"]);
+      const candidate = (hiRes ?? src ?? "").trim();
+      if (candidate) {
+        image = decodeHtmlEntities(candidate);
+        break;
+      }
+    }
+    imgCursor = openEnd + 1;
   }
 
   let price: string | null = null;
-  const priceMatch = html.match(
-    /class\s*=\s*["'][^"']*\ba-price\b[^"']*["'][\s\S]{0,400}?class\s*=\s*["'][^"']*\ba-offscreen\b[^"']*["'][^>]*>([^<]+)</i
-  );
-  if (priceMatch?.[1]) {
-    const cleaned = decodeHtmlEntities(priceMatch[1]).replace(/\s+/g, " ").trim();
-    if (cleaned) price = cleaned;
+  let tagCursor = 0;
+  while (tagCursor < lower.length && !price) {
+    const priceTagStart = lower.indexOf("<", tagCursor);
+    if (priceTagStart === -1) break;
+    const priceTagEnd = lower.indexOf(">", priceTagStart + 1);
+    if (priceTagEnd === -1) break;
+    tagCursor = priceTagEnd + 1;
+
+    // Fast pre-check before parsing attributes
+    const tagLower = lower.slice(priceTagStart, priceTagEnd + 1);
+    if (!tagLower.includes("a-price")) continue;
+
+    const priceTag = html.slice(priceTagStart, priceTagEnd + 1);
+    const priceClass = getHtmlAttribute(priceTag, tagLower, ["class"]);
+    if (!hasClassToken(priceClass, "a-price")) continue;
+
+    const searchStart = priceTagEnd + 1;
+    const searchEnd = Math.min(lower.length, searchStart + 400);
+    let offCursor = searchStart;
+    while (offCursor < searchEnd) {
+      const offTagStart = lower.indexOf("<", offCursor);
+      if (offTagStart === -1 || offTagStart >= searchEnd) break;
+      const offTagEnd = lower.indexOf(">", offTagStart + 1);
+      if (offTagEnd === -1) break;
+      offCursor = offTagEnd + 1;
+
+      const offTagLower = lower.slice(offTagStart, offTagEnd + 1);
+      if (!offTagLower.includes("a-offscreen")) continue;
+
+      const offTag = html.slice(offTagStart, offTagEnd + 1);
+      const offClass = getHtmlAttribute(offTag, offTagLower, ["class"]);
+      if (!hasClassToken(offClass, "a-offscreen")) continue;
+
+      const closeLt = lower.indexOf("<", offTagEnd + 1);
+      if (closeLt !== -1) {
+        const cleaned = decodeHtmlEntities(html.slice(offTagEnd + 1, closeLt))
+          .replace(/\s+/g, " ")
+          .trim();
+        if (cleaned) {
+          price = cleaned;
+          break;
+        }
+      }
+    }
   }
 
   return { title, image, price };
