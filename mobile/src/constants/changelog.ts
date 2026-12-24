@@ -10,6 +10,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "IMPR",
+        text: "Prepared the Mobile v5.7.0 release branch; changelog notes will be updated as feature and fix pull requests land before release.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.3",
+    date: "2026-12-23",
+    title: "What's new?",
+    changes: [
+      {
         type: "FIX",
         text: "Reduced automatic background update check cooldown from 6 hours to 15 minutes and moved the What's New modal to the root navigator so it appears immediately after an update reload regardless of the active tab.",
       },
