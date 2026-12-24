@@ -42,6 +42,8 @@ export interface QuickAddFormState {
   effectiveRecurrence: RecurrencePattern;
   effectiveDurationText: string;
   effectiveReminderSelection: ReminderSelection;
+  listHint: string | null;
+  tags: string[];
   hasParsedReminder: boolean;
   reminderTouchedEffective: boolean;
   chips: QuickAddChip[];
@@ -134,6 +136,13 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
         dismissToken: `duration:${m.text}`,
         label: `⏱ ${parsed.durationMinutes}m`,
       });
+    } else if (m.kind === "list") {
+      chips.push({
+        key: `list:${m.start}:${m.end}`,
+        kind: "list",
+        dismissToken: `list:${m.text}`,
+        label: `🏷 ${m.text}`,
+      });
     }
   }
 
@@ -143,6 +152,8 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     effectiveRecurrence,
     effectiveDurationText,
     effectiveReminderSelection,
+    listHint: parsed.listHint,
+    tags: parsed.tags,
     hasParsedReminder,
     reminderTouchedEffective,
     chips,

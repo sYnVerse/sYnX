@@ -36,6 +36,8 @@ export interface WebQuickAddState {
   effectiveRecurrence: RecurrencePattern;
   effectiveDurationMinutes: number | null;
   parsedReminderAt: number | null;
+  listHint: string | null;
+  tags: string[];
   chips: WebQuickAddChip[];
 }
 
@@ -124,6 +126,13 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
         dismissToken: `duration:${m.text}`,
         label: `⏱ ${parsed.durationMinutes}m`,
       });
+    } else if (m.kind === "list") {
+      chips.push({
+        key: `list:${m.start}:${m.end}`,
+        kind: "list",
+        dismissToken: `list:${m.text}`,
+        label: `🏷 ${m.text}`,
+      });
     }
   }
 
@@ -133,6 +142,8 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
     effectiveRecurrence,
     effectiveDurationMinutes,
     parsedReminderAt,
+    listHint: parsed.listHint,
+    tags: parsed.tags,
     chips,
   };
 }

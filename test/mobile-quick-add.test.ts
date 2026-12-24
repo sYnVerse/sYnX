@@ -299,4 +299,57 @@ describe("mobile quick add form helper (#100)", () => {
     expect(state.effectivePriority).toBe("high");
     expect(state.chips.find((c) => c.kind === "priority")?.label).toBe("🔴 High");
   });
+
+  it("extracts every 15th recurrence and #list/#tag chips with dismissal (#516)", () => {
+    const state = computeQuickAddFormState({
+      text: "Pay electricity bill every 15th at 9am #finance !high",
+      isEditing: false,
+      smartEnabled: true,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+
+    expect(state.effectiveTitle).toBe("Pay electricity bill");
+    expect(state.effectiveRecurrence).toBe("monthly");
+    expect(state.effectivePriority).toBe("high");
+    expect(state.listHint).toBe("finance");
+    expect(state.tags).toEqual(["finance"]);
+    expect(state.resolveEffectiveReminderAt(NOV_16_10AM_UTC)).toBe(
+      Date.UTC(2026, 11, 15, 9, 0, 0, 0)
+    );
+    expect(state.chips.map((c) => c.kind)).toEqual([
+      "recurrence",
+      "date",
+      "list",
+      "priority",
+    ]);
+
+    const listChip = state.chips.find((c) => c.kind === "list");
+    expect(listChip?.label).toBe("🏷 #finance");
+
+    const afterDismiss = computeQuickAddFormState({
+      text: "Pay electricity bill every 15th at 9am #finance !high",
+      isEditing: false,
+      smartEnabled: true,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [listChip!.dismissToken],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+    });
+    expect(afterDismiss.effectiveTitle).toBe("Pay electricity bill #finance");
+    expect(afterDismiss.listHint).toBeNull();
+    expect(afterDismiss.tags).toEqual([]);
+  });
 });

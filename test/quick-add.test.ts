@@ -440,6 +440,8 @@ describe("shared/quick-add parser (#98)", () => {
         recurrence: null,
         priority: null,
         durationMinutes: null,
+        listHint: null,
+        tags: [],
         matches: [],
       });
     });
@@ -468,6 +470,8 @@ describe("shared/quick-add parser (#98)", () => {
         recurrence: null,
         priority: null,
         durationMinutes: null,
+        listHint: null,
+        tags: [],
         matches: [],
       });
 
@@ -483,6 +487,8 @@ describe("shared/quick-add parser (#98)", () => {
         recurrence: null,
         priority: null,
         durationMinutes: null,
+        listHint: null,
+        tags: [],
         matches: [],
       });
 
@@ -567,7 +573,7 @@ describe("shared/quick-add parser (#98)", () => {
       { name: "bare med is ignored", input: "Pick up med prescription", expectedTitle: "Pick up med prescription", expectedPriority: null },
       { name: "space after bang is ignored", input: "Check ! high latency", expectedTitle: "Check ! high latency", expectedPriority: null },
       { name: "!p1 is ignored", input: "Review !p1 spec", expectedTitle: "Review !p1 spec", expectedPriority: null },
-      { name: "#high tag is ignored", input: "Tag #high issue", expectedTitle: "Tag #high issue", expectedPriority: null },
+      { name: "#high tag is ignored as priority", input: "Tag #high issue", expectedTitle: "Tag issue", expectedPriority: null },
       { name: "!4 out of range is ignored", input: "Check !4 item", expectedTitle: "Check !4 item", expectedPriority: null },
       { name: "highway substring is ignored", input: "Drive on highway 101", expectedTitle: "Drive on highway 101", expectedPriority: null },
       { name: "highlight substring is ignored", input: "Add highlight reel", expectedTitle: "Add highlight reel", expectedPriority: null },
@@ -609,6 +615,138 @@ describe("shared/quick-add parser (#98)", () => {
       });
       expect(res.priority).toBeNull();
       expect(res.title).toBe("Pay rent high priority");
+    });
+  });
+
+  describe("day-of-month recurrence and #list/#tag hints (#516)", () => {
+    it("parses the full #516 example phrase accurately", () => {
+      const res = parseQuickAdd(
+        "Pay electricity bill every 15th at 9am #finance !high",
+        { now: baseNow, timeZone: LA }
+      );
+      expect(res.title).toBe("Pay electricity bill");
+      expect(res.recurrence).toBe("monthly");
+      expect(res.priority).toBe("high");
+      expect(res.listHint).toBe("finance");
+      expect(res.tags).toEqual(["finance"]);
+      expect(wall(res.reminderAt)).toEqual({
+        year: 2026,
+        month: 11,
+        day: 15,
+        hour: 9,
+        minute: 0,
+      });
+      expect(res.matches.map((m) => m.kind)).toEqual([
+        "recurrence",
+        "date",
+        "list",
+        "priority",
+      ]);
+    });
+
+    it("handles day-of-month recurrence variants and rolls past days to next month", () => {
+      const pastDay = parseQuickAdd("Pay rent every 1st", {
+        now: baseNow, // Nov 6, 2026
+        timeZone: LA,
+      });
+      expect(pastDay.title).toBe("Pay rent");
+      expect(pastDay.recurrence).toBe("monthly");
+      expect(wall(pastDay.reminderAt)).toEqual({
+        year: 2026,
+        month: 12,
+        day: 1,
+        hour: 9,
+        minute: 0,
+      });
+
+      const onThe = parseQuickAdd("Audit budget on the 15th of every month", {
+        now: baseNow,
+        timeZone: LA,
+      });
+      expect(onThe.title).toBe("Audit budget");
+      expect(onThe.recurrence).toBe("monthly");
+      expect(wall(onThe.reminderAt)).toEqual({
+        year: 2026,
+        month: 11,
+        day: 15,
+        hour: 9,
+        minute: 0,
+      });
+
+      const monthlyOn = parseQuickAdd("Back up server monthly on the 22nd", {
+        now: baseNow,
+        timeZone: LA,
+      });
+      expect(monthlyOn.title).toBe("Back up server");
+      expect(monthlyOn.recurrence).toBe("monthly");
+      expect(wall(monthlyOn.reminderAt)).toEqual({
+        year: 2026,
+        month: 11,
+        day: 22,
+        hour: 9,
+        minute: 0,
+      });
+
+      // Clamp 31st to Feb 28 in non-leap year 2027
+      const febClamp = parseQuickAdd("Close books every 31st", {
+        now: la(2027, 2, 1, 10, 0),
+        timeZone: LA,
+      });
+      expect(febClamp.recurrence).toBe("monthly");
+      expect(wall(febClamp.reminderAt)).toEqual({
+        year: 2027,
+        month: 2,
+        day: 28,
+        hour: 9,
+        minute: 0,
+      });
+    });
+
+    it("extracts multiple #list/#tag hints and supports individual chip dismissal", () => {
+      const res = parseQuickAdd("Buy groceries #errands #weekend-trip !low", {
+        now: baseNow,
+        timeZone: LA,
+      });
+      expect(res.title).toBe("Buy groceries");
+      expect(res.listHint).toBe("errands");
+      expect(res.tags).toEqual(["errands", "weekend-trip"]);
+      expect(res.priority).toBe("low");
+
+      const dismissedOne = parseQuickAdd("Buy groceries #errands #weekend-trip !low", {
+        now: baseNow,
+        timeZone: LA,
+        dismissed: ["list:#errands"],
+      });
+      expect(dismissedOne.title).toBe("Buy groceries #errands");
+      expect(dismissedOne.listHint).toBe("weekend-trip");
+      expect(dismissedOne.tags).toEqual(["weekend-trip"]);
+    });
+
+    it("respects features.list=false and avoids false positives on plain titles", () => {
+      const listDisabled = parseQuickAdd("Call bank #finance", {
+        now: baseNow,
+        timeZone: LA,
+        features: { list: false },
+      });
+      expect(listDisabled.listHint).toBeNull();
+      expect(listDisabled.tags).toEqual([]);
+      expect(listDisabled.title).toBe("Call bank #finance");
+
+      for (const plain of [
+        "Buy milk and bread",
+        "Fix issue #516 in repo",
+        "Read C# handbook",
+        'Keep "#finance" literal',
+        "Check https://example.com#section",
+      ]) {
+        const res = parseQuickAdd(plain, { now: baseNow, timeZone: LA });
+        expect(res.listHint).toBeNull();
+        expect(res.tags).toEqual([]);
+        expect(res.recurrence).toBeNull();
+        expect(res.priority).toBeNull();
+        expect(res.reminderAt).toBeNull();
+        expect(res.title).toBe(plain);
+      }
     });
   });
 });
