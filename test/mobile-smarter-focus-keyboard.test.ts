@@ -141,8 +141,20 @@ vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 vi.mock("lucide-react-native", () => ({
   CalendarClock: mocks.IconStub,
   Copy: mocks.IconStub,
+  Mic: mocks.IconStub,
+  MicOff: mocks.IconStub,
   Trash2: mocks.IconStub,
   X: mocks.IconStub,
+}));
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
 }));
 vi.mock("expo-localization", () => ({
   getCalendars: () => [{ uses24hourClock: null }],

@@ -6,6 +6,7 @@ import {
   TASK_INPUT_PLACEHOLDER_SMART_ADD,
   getTaskInputPlaceholder,
   parseQuickAdd,
+  resolveQuickAddTargetListId,
 } from "../shared/quick-add";
 
 const LA = "America/Los_Angeles";
@@ -747,6 +748,24 @@ describe("shared/quick-add parser (#98)", () => {
         expect(res.reminderAt).toBeNull();
         expect(res.title).toBe(plain);
       }
+    });
+
+    it("resolveQuickAddTargetListId matches exact, case-insensitive, normalized, and ignores archived lists", () => {
+      const lists = [
+        { id: "l-fin", name: "Finance" },
+        { id: "l-trip", name: "Weekend Trip" },
+        { id: "l-arch", name: "Bills", archivedAt: 123456 },
+        { id: "l-arch2", name: "Taxes", archived_at: 123456 },
+      ];
+      expect(resolveQuickAddTargetListId("Finance", lists)).toBe("l-fin");
+      expect(resolveQuickAddTargetListId("finance", lists)).toBe("l-fin");
+      expect(resolveQuickAddTargetListId("weekend-trip", lists)).toBe("l-trip");
+      expect(resolveQuickAddTargetListId("weekend_trip", lists)).toBe("l-trip");
+      expect(resolveQuickAddTargetListId("bills", lists)).toBeNull();
+      expect(resolveQuickAddTargetListId("taxes", lists)).toBeNull();
+      expect(resolveQuickAddTargetListId("unknown", lists)).toBeNull();
+      expect(resolveQuickAddTargetListId(null, lists)).toBeNull();
+      expect(resolveQuickAddTargetListId("finance", [])).toBeNull();
     });
   });
 });

@@ -90,6 +90,7 @@ interface TaskModalProps {
       reminderAt?: number;
       recurrence: RecurrencePattern;
       durationMinutes?: number | null;
+      listId?: string;
     },
     editMeta?: TaskEditMeta
   ) => void | Promise<void>;
@@ -141,11 +142,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
   const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
+  const [manualTargetListSet, setManualTargetListSet] = useState(false);
   const listResetKey = `${visible}:${taskId ?? ""}:${currentListId ?? ""}`;
   const [prevListResetKey, setPrevListResetKey] = useState(listResetKey);
   if (listResetKey !== prevListResetKey) {
     setPrevListResetKey(listResetKey);
     setTargetListId(currentListId);
+    setManualTargetListSet(false);
   }
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -278,7 +281,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
   >({});
+  /** Clock for smart quick-add & reminder preview; ticks on each minute boundary while open. */
+  const [now, setNow] = useState(() => Date.now());
   const handleVoiceTranscript = useCallback((transcript: string) => {
+    setNow(Date.now());
     const prefix = voiceBaseTextRef.current.trim();
     setText(prefix ? `${prefix} ${transcript}` : transcript);
     setConflictChoices((prev) =>
@@ -307,8 +313,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   /** Bumped to remount (re-open) the time dialog after a past time is rejected. */
   const [timePickerKey, setTimePickerKey] = useState(0);
   const [saving, setSaving] = useState(false);
-  /** Clock for smart quick-add & reminder preview; ticks on each minute boundary while open. */
-  const [now, setNow] = useState(() => Date.now());
 
   // Reset the form only when the sheet opens or switches task. Background cache
   // or draft updates while already open never wipe the user's live edits.
@@ -375,6 +379,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialDurationMinutes: isEditing ? openBaseValues.durationMinutes : initialDurationMinutes,
     initialReminderAt: isEditing ? (openBaseValues.reminderAt ?? undefined) : initialReminderAt,
     use24Hour,
+    availableLists: !isEditing && !isSubtask ? availableLists : undefined,
   });
 
   const hasConflictUI = conflictFields.length > 0;
@@ -696,6 +701,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       }
     };
 
+    const resolvedCreateListId =
+      !isEditing && !isSubtask
+        ? manualTargetListSet
+          ? targetListId
+          : quickState.matchedListId ?? targetListId
+        : undefined;
+
     try {
       const result = onSave(
         {
@@ -704,6 +716,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           reminderAt: reminderAt as any,
           recurrence,
           durationMinutes: resolvedDurationMinutes,
+          ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
         },
         editMeta
       );
@@ -1054,6 +1067,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                           Keyboard.dismiss();
                           triggerHaptic();
                           setTargetListId(list.id);
+                          setManualTargetListSet(true);
                         }}
                         disabled={saving}
                       >

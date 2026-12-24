@@ -357,4 +357,36 @@ describe("repeating-task toggle activity log (#101)", () => {
     expect(afterDismiss.listHint).toBeNull();
     expect(afterDismiss.tags).toEqual([]);
   });
+
+  it("matches #list hints against availableLists and keeps unmatched #tags in title", () => {
+    const lists = [{ id: "l-fin", name: "Finance" }];
+    const matched = computeWebQuickAddState({
+      text: "Pay bill #finance",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+      availableLists: lists,
+    });
+    expect(matched.effectiveTitle).toBe("Pay bill");
+    expect(matched.matchedListId).toBe("l-fin");
+    expect(matched.matchedListName).toBe("Finance");
+    expect(matched.chips.find((c) => c.kind === "list")?.label).toBe("🏷 Finance");
+
+    const unmatched = computeWebQuickAddState({
+      text: "Read notes #nonexistent",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+      availableLists: lists,
+    });
+    expect(unmatched.effectiveTitle).toBe("Read notes #nonexistent");
+    expect(unmatched.matchedListId).toBeNull();
+    expect(unmatched.matchedListName).toBeNull();
+  });
 });

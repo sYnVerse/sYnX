@@ -2171,6 +2171,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <TaskModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
+        currentListId={listId}
+        availableLists={allLists
+          .filter(
+            (l) =>
+              !l.archivedAt &&
+              (l.ownerId === user?.userId || l.shareMode === "public_edit")
+          )
+          .map((l) => ({ id: l.id, name: l.name }))}
         onSave={(task) => {
           if (!canEdit) return;
           createMutation.mutate(task);

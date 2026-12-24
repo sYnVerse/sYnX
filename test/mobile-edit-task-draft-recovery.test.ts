@@ -448,8 +448,20 @@ vi.mock("@expo/ui/community/datetime-picker", () => ({
 vi.mock("lucide-react-native", () => ({
   CalendarClock: "CalendarClock",
   Copy: "Copy",
+  Mic: "Mic",
+  MicOff: "MicOff",
   Trash2: "Trash2",
   X: "X",
+}));
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),

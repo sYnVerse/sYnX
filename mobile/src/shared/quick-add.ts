@@ -53,6 +53,45 @@ export interface ParseQuickAddOptions {
   dismissed?: Iterable<string>;
 }
 
+export interface QuickAddListCandidate {
+  id: string;
+  name: string;
+  archivedAt?: number | null;
+  archived_at?: number | null;
+}
+
+function normalizeListLookupName(name: string): string {
+  return name.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+}
+
+/**
+ * Resolves a parsed `#list` hint to the matching non-archived list id.
+ * Tries exact case-insensitive name match first, then normalized whitespace/hyphen/underscore match.
+ */
+export function resolveQuickAddTargetListId(
+  listHint: string | null | undefined,
+  availableLists: readonly QuickAddListCandidate[] | null | undefined
+): string | null {
+  if (!listHint || !availableLists || availableLists.length === 0) return null;
+  const trimmedHint = listHint.trim();
+  if (!trimmedHint) return null;
+
+  const activeLists = availableLists.filter(
+    (l) => l.archivedAt == null && l.archived_at == null
+  );
+  if (activeLists.length === 0) return null;
+
+  const lowerHint = trimmedHint.toLowerCase();
+  const exact = activeLists.find((l) => l.name.trim().toLowerCase() === lowerHint);
+  if (exact) return exact.id;
+
+  const normalizedHint = normalizeListLookupName(trimmedHint);
+  const normalized = activeLists.find(
+    (l) => normalizeListLookupName(l.name) === normalizedHint
+  );
+  return normalized ? normalized.id : null;
+}
+
 export interface QuickAddResult {
   title: string;
   reminderAt: number | null;

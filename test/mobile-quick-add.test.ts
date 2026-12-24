@@ -352,4 +352,47 @@ describe("mobile quick add form helper (#100)", () => {
     expect(afterDismiss.listHint).toBeNull();
     expect(afterDismiss.tags).toEqual([]);
   });
+
+  it("matches #list hints against availableLists and keeps unmatched #tags in title", () => {
+    const lists = [
+      { id: "l-fin", name: "Finance" },
+      { id: "l-home", name: "Home Chores" },
+    ];
+    const matched = computeQuickAddFormState({
+      text: "Pay bill #finance",
+      isEditing: false,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+      availableLists: lists,
+    });
+    expect(matched.effectiveTitle).toBe("Pay bill");
+    expect(matched.matchedListId).toBe("l-fin");
+    expect(matched.matchedListName).toBe("Finance");
+    expect(matched.chips.find((c) => c.kind === "list")?.label).toBe("🏷 Finance");
+
+    const unmatched = computeQuickAddFormState({
+      text: "Read notes #nonexistent",
+      isEditing: false,
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualRecurrence: null,
+      manualDurationText: null,
+      manualReminder: null,
+      initialPriority: "none",
+      initialRecurrence: "none",
+      availableLists: lists,
+    });
+    expect(unmatched.effectiveTitle).toBe("Read notes #nonexistent");
+    expect(unmatched.matchedListId).toBeNull();
+    expect(unmatched.matchedListName).toBeNull();
+  });
 });
