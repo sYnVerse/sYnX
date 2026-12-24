@@ -316,4 +316,77 @@ describe("repeating-task toggle activity log (#101)", () => {
     expect(activity.entries).toHaveLength(2);
     expect(activity.entries.every((e) => e.action === "task_completed")).toBe(true);
   });
+
+  it("extracts every 15th recurrence and #list/#tag chips with dismissal (#516)", () => {
+    const state = computeWebQuickAddState({
+      text: "Pay electricity bill every 15th at 9am #finance !high",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+
+    expect(state.effectiveTitle).toBe("Pay electricity bill");
+    expect(state.effectiveRecurrence).toBe("monthly");
+    expect(state.effectivePriority).toBe("high");
+    expect(state.listHint).toBe("finance");
+    expect(state.tags).toEqual(["finance"]);
+    expect(state.parsedReminderAt).toBe(Date.UTC(2026, 11, 15, 9, 0, 0, 0));
+    expect(state.chips.map((c) => c.kind)).toEqual([
+      "recurrence",
+      "date",
+      "list",
+      "priority",
+    ]);
+
+    const listChip = state.chips.find((c) => c.kind === "list");
+    expect(listChip?.label).toBe("🏷 #finance");
+
+    const afterDismiss = computeWebQuickAddState({
+      text: "Pay electricity bill every 15th at 9am #finance !high",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [listChip!.dismissToken],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+    });
+    expect(afterDismiss.effectiveTitle).toBe("Pay electricity bill #finance");
+    expect(afterDismiss.listHint).toBeNull();
+    expect(afterDismiss.tags).toEqual([]);
+  });
+
+  it("matches #list hints against availableLists and keeps unmatched #tags in title", () => {
+    const lists = [{ id: "l-fin", name: "Finance" }];
+    const matched = computeWebQuickAddState({
+      text: "Pay bill #finance",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+      availableLists: lists,
+    });
+    expect(matched.effectiveTitle).toBe("Pay bill");
+    expect(matched.matchedListId).toBe("l-fin");
+    expect(matched.matchedListName).toBe("Finance");
+    expect(matched.chips.find((c) => c.kind === "list")?.label).toBe("🏷 Finance");
+
+    const unmatched = computeWebQuickAddState({
+      text: "Read notes #nonexistent",
+      now: NOV_16_10AM_UTC,
+      timeZone: "UTC",
+      dismissed: [],
+      manualPriority: null,
+      manualDuration: undefined,
+      manualReminderActive: false,
+      availableLists: lists,
+    });
+    expect(unmatched.effectiveTitle).toBe("Read notes #nonexistent");
+    expect(unmatched.matchedListId).toBeNull();
+    expect(unmatched.matchedListName).toBeNull();
+  });
 });

@@ -14,7 +14,10 @@ import { startCalendarReconcileService } from "./src/services/calendarReconcile"
 import { startNotificationResponseService } from "./src/services/notifications";
 import { registerWidgetBackgroundSync } from "./src/services/widgetBackgroundTask";
 import { subscribeAppOrientation } from "./src/services/screenOrientation";
-import { loadTimeFormatPreference } from "./src/services/timeFormatPreferences";
+import {
+  loadTimeFormatPreference,
+  startSystemTimeFormatListener,
+} from "./src/services/timeFormatPreferences";
 import {
   startPeriodicUpdateService,
   useUpdatesBridge,
@@ -37,12 +40,14 @@ export default function App() {
     // Evaluate the native floor promptly so the full-screen gate can appear before the shell.
     checkNativeAppUpdate().catch(() => {});
     loadTimeFormatPreference().catch(() => {});
+    const unsubTimeFormat = startSystemTimeFormatListener();
     return () => {
       unsubWidgets();
       unsubCalendar();
       unsubNotifications();
       unsubUpdates();
       unsubOrientation();
+      unsubTimeFormat();
     };
   }, []);
 

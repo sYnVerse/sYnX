@@ -2,7 +2,7 @@
   "expo": {
     "name": "sYnX",
     "slug": "synx",
-    "version": "5.6.3",
+    "version": "5.7.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -23,7 +23,8 @@
         "POST_NOTIFICATIONS",
         "VIBRATE",
         "READ_CALENDAR",
-        "WRITE_CALENDAR"
+        "WRITE_CALENDAR",
+        "RECORD_AUDIO"
       ],
       "intentFilters": [
         {
@@ -39,6 +40,186 @@
               "scheme": "https",
               "host": "synx.christran.io",
               "pathPrefix": "/list"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/view"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/views"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/insights"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/analytics"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/inbox"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/focus"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/wishlist"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/wishlists"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/tasks"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/task"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/lists"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/calendar"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/today"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/upcoming"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/overdue"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/unscheduled"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/quick-add"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/add"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/search"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/timer"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/plan"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/plan-day"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/voice"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/voice-add"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/settings"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/themes"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/notifications"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/reminders"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/changelog"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/about"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/account"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/integrations"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/widgets"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/invite"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/join"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/pick-pinned-list"
             }
           ],
           "category": [
@@ -68,6 +249,13 @@
         "expo-calendar",
         {
           "calendarPermission": "Allow sYnX to access your calendar to sync your task reminders."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow sYnX to access your microphone for voice task capture.",
+          "speechRecognitionPermission": "Allow sYnX to use speech recognition for voice task capture."
         }
       ],
       "expo-secure-store",

@@ -378,6 +378,9 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("react", () => harness.reactMock);
 vi.mock("../node_modules/react", () => harness.reactMock);
 vi.mock("../node_modules/react/index.js", () => harness.reactMock);
@@ -390,6 +393,16 @@ vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock
 vi.mock("react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native", () => mocks.reactNative);
 vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn().mockResolvedValue(true),
 }));
@@ -413,6 +426,8 @@ vi.mock("lucide-react-native", () => ({
   Check: "Check",
   Clock: "Clock",
   ListTree: "ListTree",
+  Mic: "Mic",
+  MicOff: "MicOff",
   Play: "Play",
   Repeat: "Repeat",
   Bell: "Bell",

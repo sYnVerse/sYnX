@@ -835,6 +835,7 @@ export function CalendarView({
         <QuickAddTaskModal
           date={quickAddDate}
           activeListId={activeListId}
+          availableLists={availableLists}
           smartQuickAddEnabled={smartQuickAddEnabled}
           onClose={() => setQuickAddDate(null)}
         />

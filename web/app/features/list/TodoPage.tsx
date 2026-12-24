@@ -24,6 +24,7 @@ import {
   isForgottenTimer,
   isListCompleted,
   isPresetCategory,
+  isValidDeepLinkDate,
   getLocalTimeZone,
   markArchivePromptDismissed,
   parseDismissedArchivePrompts,
@@ -179,6 +180,7 @@ import {
   withDismissedImportSignature,
 } from "./guest-import-dismissal";
 import {
+  buildOpenInAppHref,
   buildUrlWithView,
   parseUrlView,
   type UrlViewParam,
@@ -1240,6 +1242,86 @@ function TodoPageContent({
       replace: true,
     });
   }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
+
+  const urlDeepLinkParams = useMemo(() => {
+    if (isIndexRedirecting || !location.search) {
+      return { q: null as string | null, date: null as string | null, action: null as string | null };
+    }
+    const params = new URLSearchParams(location.search);
+    return {
+      q: params.get("q"),
+      date: params.get("date"),
+      action: params.get("action"),
+    };
+  }, [isIndexRedirecting, location.search]);
+
+  const [handledDeepLinkKey, setHandledDeepLinkKey] = useState<string | null>(null);
+  const currentDeepLinkKey =
+    urlDeepLinkParams.q !== null ||
+    urlDeepLinkParams.date !== null ||
+    urlDeepLinkParams.action === "newTask"
+      ? `${location.pathname}|${location.search}`
+      : null;
+
+  if (!currentDeepLinkKey && handledDeepLinkKey !== null) {
+    setHandledDeepLinkKey(null);
+  } else if (currentDeepLinkKey && currentDeepLinkKey !== handledDeepLinkKey) {
+    setHandledDeepLinkKey(currentDeepLinkKey);
+    if (urlDeepLinkParams.q?.trim()) {
+      setSearchQuery(urlDeepLinkParams.q.trim());
+    }
+    if (urlDeepLinkParams.date && isValidDeepLinkDate(urlDeepLinkParams.date)) {
+      setReminderMode("specific");
+      setReminderDateTime(`${urlDeepLinkParams.date.trim()}T09:00`);
+    }
+  }
+
+  useEffect(() => {
+    if (!currentDeepLinkKey || handledDeepLinkKey !== currentDeepLinkKey) return;
+    const params = new URLSearchParams(location.search);
+    let changed = false;
+
+    if (params.has("q")) {
+      params.delete("q");
+      changed = true;
+    }
+    if (params.has("date")) {
+      params.delete("date");
+      changed = true;
+    }
+    if (params.get("action") === "newTask") {
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 0);
+      params.delete("action");
+      changed = true;
+    }
+
+    if (changed) {
+      const nextSearch = params.toString();
+      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}${location.hash}`, {
+        replace: true,
+      });
+    }
+  }, [
+    currentDeepLinkKey,
+    handledDeepLinkKey,
+    location.hash,
+    location.pathname,
+    location.search,
+    navigate,
+  ]);
+
+  const openInAppHref = useMemo(
+    () =>
+      buildOpenInAppHref({
+        activeListId: effectiveActiveListId,
+        activeSmartView,
+        activeTimeInsights,
+        detailsTodoId,
+      }),
+    [activeSmartView, activeTimeInsights, detailsTodoId, effectiveActiveListId]
+  );
 
   const handleAdjustForgottenDuration = useCallback(
     async (durationMinutes: number | null) => {
@@ -2466,7 +2548,7 @@ function TodoPageContent({
           </div>
           <div className="flex items-center gap-2">
             <a
-              href={`synx://${activeListId || ""}`}
+              href={openInAppHref}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-themeAccentFrom/20 border border-themeAccentFrom/40 text-themeAccentText hover:bg-themeAccentFrom/30 text-xs font-semibold transition-all shadow-sm"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
@@ -2932,6 +3014,7 @@ function TodoPageContent({
             setShowReminderPanel={setShowReminderPanel}
             canSetReminders={canSetReminders}
             smartQuickAddEnabled={smartQuickAddEnabled}
+            availableLists={editableLists}
             handleGuestAction={handleGuestAction}
             showToast={showToast}
           />

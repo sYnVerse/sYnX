@@ -105,6 +105,19 @@ vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
 vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("react-native", () => mocks.reactNative);
 
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: mocks.setStringAsync,
 }));
@@ -125,6 +138,8 @@ vi.mock("lucide-react-native", () => ({
   Copy: mocks.IconMock,
   ExternalLink: mocks.IconMock,
   Eye: mocks.IconMock,
+  Mic: mocks.IconMock,
+  MicOff: mocks.IconMock,
   Lock: mocks.IconMock,
   RefreshCw: mocks.IconMock,
   RotateCcw: mocks.IconMock,

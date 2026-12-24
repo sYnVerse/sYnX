@@ -38,7 +38,7 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
     setFestiveAnimationsEnabled,
     reduceMotionEnabled,
   } = useTheme();
-  const { timeFormat, setTimeFormat } = useTimeFormatPreference();
+  const { timeFormat, systemUses24Hour, setTimeFormat } = useTimeFormatPreference();
 
   return (
     <>
@@ -100,6 +100,13 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
         >
           {TIME_FORMAT_OPTIONS.map((opt) => {
             const selected = timeFormat === opt.value;
+            const autoExample =
+              opt.value === "auto" && typeof systemUses24Hour === "boolean"
+                ? systemUses24Hour
+                  ? "24h"
+                  : "12h"
+                : undefined;
+            const displayExample = opt.example ?? autoExample;
             return (
               <TouchableOpacity
                 key={opt.value}
@@ -107,7 +114,9 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 accessibilityLabel={
-                  opt.example ? `Time format ${opt.label}, ${opt.example}` : `Time format ${opt.label}`
+                  displayExample
+                    ? `Time format ${opt.label}, ${displayExample}`
+                    : `Time format ${opt.label}`
                 }
                 style={[
                   styles.themeOption,
@@ -129,7 +138,7 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
                 }}
               >
                 <Text style={[styles.themeOptionText, { flex: 0, color: theme.textPrimary }]}>
-                  {opt.example ? `${opt.label} (${opt.example})` : opt.label}
+                  {displayExample ? `${opt.label} (${displayExample})` : opt.label}
                 </Text>
                 {selected && <Check size={14} color={theme.accent} />}
               </TouchableOpacity>

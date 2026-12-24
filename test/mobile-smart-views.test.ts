@@ -189,6 +189,9 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
     dismissToast: vi.fn(),
   }),
 }));
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "Success", Error: "Error" },
   notificationAsync: mocks.notificationAsync,

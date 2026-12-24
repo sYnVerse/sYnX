@@ -1,4 +1,9 @@
-import { parseQuickAdd, type QuickAddMatchKind } from "@synx/shared/quick-add";
+import {
+  parseQuickAdd,
+  resolveQuickAddTargetListId,
+  type QuickAddListCandidate,
+  type QuickAddMatchKind,
+} from "@synx/shared/quick-add";
 import {
   formatRecurrenceLabel,
   formatReminderPillLabel,
@@ -28,6 +33,7 @@ export interface ComputeWebQuickAddInput {
   defaultPriority?: PriorityLevel;
   defaultDurationMinutes?: number | null;
   canSetReminders?: boolean;
+  availableLists?: readonly QuickAddListCandidate[];
 }
 
 export interface WebQuickAddState {
@@ -36,6 +42,10 @@ export interface WebQuickAddState {
   effectiveRecurrence: RecurrencePattern;
   effectiveDurationMinutes: number | null;
   parsedReminderAt: number | null;
+  listHint: string | null;
+  matchedListId: string | null;
+  matchedListName: string | null;
+  tags: string[];
   chips: WebQuickAddChip[];
 }
 
@@ -71,15 +81,51 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
     defaultPriority = "none",
     defaultDurationMinutes = null,
     canSetReminders = true,
+    availableLists,
   } = input;
 
-  const parsed = parseQuickAdd(text, {
+  let parsed = parseQuickAdd(text, {
     now,
     baseDay,
     timeZone: timeZone ?? getLocalTimeZone(),
     dismissed,
     features: { enabled: smartEnabled },
   });
+
+  const hasAvailableLists = availableLists !== undefined;
+  let matchedListId: string | null = null;
+  let matchedListName: string | null = null;
+  let matchedListToken: string | null = null;
+
+  if (hasAvailableLists && parsed.listHint) {
+    // Only strip a #list token when it matches a real non-archived list;
+    // keep unmatched #tags in the saved title so user text is never lost.
+    const listMatches = parsed.matches.filter((m) => m.kind === "list");
+    const unmatchedDismiss: string[] = [];
+    for (const m of listMatches) {
+      const candidateTag = m.text.replace(/^#/, "");
+      const candidateId: string | null =
+        matchedListId === null
+          ? resolveQuickAddTargetListId(candidateTag, availableLists)
+          : null;
+      if (candidateId !== null) {
+        matchedListId = candidateId;
+        matchedListName = availableLists.find((l) => l.id === candidateId)?.name ?? null;
+        matchedListToken = m.text;
+      } else {
+        unmatchedDismiss.push(`list:${m.text}`);
+      }
+    }
+    if (unmatchedDismiss.length > 0) {
+      parsed = parseQuickAdd(text, {
+        now,
+        baseDay,
+        timeZone: timeZone ?? getLocalTimeZone(),
+        dismissed: [...dismissed, ...unmatchedDismiss],
+        features: { enabled: smartEnabled },
+      });
+    }
+  }
 
   const effectivePriority = manualPriority ?? parsed.priority ?? defaultPriority;
   const effectiveRecurrence = canSetReminders ? parsed.recurrence ?? "none" : "none";
@@ -124,6 +170,14 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
         dismissToken: `duration:${m.text}`,
         label: `⏱ ${parsed.durationMinutes}m`,
       });
+    } else if (m.kind === "list") {
+      const isMatchedToken = matchedListToken !== null && m.text === matchedListToken;
+      chips.push({
+        key: `list:${m.start}:${m.end}`,
+        kind: "list",
+        dismissToken: `list:${m.text}`,
+        label: isMatchedToken && matchedListName ? `🏷 ${matchedListName}` : `🏷 ${m.text}`,
+      });
     }
   }
 
@@ -133,6 +187,10 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
     effectiveRecurrence,
     effectiveDurationMinutes,
     parsedReminderAt,
+    listHint: parsed.listHint,
+    matchedListId,
+    matchedListName,
+    tags: parsed.tags,
     chips,
   };
 }

@@ -129,6 +129,25 @@ function WishlistItemModalBody({
     }
   };
 
+  const handlePasteClick = async () => {
+    if (!navigator.clipboard?.readText) {
+      setUnfurlHint("Clipboard access was denied — paste the link directly into the field.");
+      return;
+    }
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      setUnfurlHint("Clipboard access was denied — paste the link directly into the field.");
+      return;
+    }
+    if (!text.trim() || !splitWishlistShareText(text).url) {
+      setUnfurlHint("Clipboard doesn't contain a valid http:// or https:// product link.");
+      return;
+    }
+    void runUnfurl(text, title);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedTitle = title.trim();
@@ -200,11 +219,12 @@ function WishlistItemModalBody({
             />
             <button
               type="button"
-              disabled={isUnfurling || !itemUrl.trim()}
-              onClick={() => void runUnfurl(itemUrl, title)}
+              aria-label="Paste product link from clipboard"
+              disabled={isUnfurling}
+              onClick={() => void handlePasteClick()}
               className="px-3 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-slate-200 transition-colors disabled:opacity-40 cursor-pointer shrink-0"
             >
-              {isUnfurling ? "Fetching…" : "Autofill"}
+              {isUnfurling ? "Fetching…" : "Paste"}
             </button>
           </div>
           {unfurlHint && (
