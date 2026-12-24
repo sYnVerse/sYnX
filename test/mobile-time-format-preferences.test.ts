@@ -104,9 +104,12 @@ const mocks = vi.hoisted(() => {
   };
 
   const setTimeFormat = vi.fn<(pref: TimeFormatPreference) => Promise<void>>(async () => {});
+  const setUse24HourPicker = vi.fn<(enabled: boolean) => Promise<void>>(async () => {});
   const prefState = {
     timeFormat: "auto" as TimeFormatPreference,
     use24Hour: false,
+    use24HourPicker: false,
+    pickerUse24Hour: false,
     systemUses24Hour: null as boolean | null,
   };
 
@@ -125,6 +128,7 @@ const mocks = vi.hoisted(() => {
     storage,
     asyncStorage,
     setTimeFormat,
+    setUse24HourPicker,
     prefState,
   };
 });
@@ -167,8 +171,11 @@ vi.mock("../mobile/src/hooks/useTimeFormatPreference", () => ({
   useTimeFormatPreference: () => ({
     timeFormat: mocks.prefState.timeFormat,
     use24Hour: mocks.prefState.use24Hour,
+    use24HourPicker: mocks.prefState.use24HourPicker,
+    pickerUse24Hour: mocks.prefState.pickerUse24Hour,
     systemUses24Hour: mocks.prefState.systemUses24Hour,
     setTimeFormat: mocks.setTimeFormat,
+    setUse24HourPicker: mocks.setUse24HourPicker,
   }),
 }));
 
@@ -181,16 +188,21 @@ vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks
 
 import {
   STORAGE_KEY_TIME_FORMAT,
+  STORAGE_KEY_USE_24H_PICKER,
   getSystemUses24HourClock,
   getTimeFormatPreference,
+  getUse24HourPickerPreference,
   loadTimeFormatPreference,
   readSystemUses24HourClock,
   refreshSystemUses24HourClock,
   resetTimeFormatPreferenceForTest,
   setTimeFormatPreference,
+  setUse24HourPickerPreference,
   startSystemTimeFormatListener,
   subscribeTimeFormatPreference,
+  subscribeUse24HourPickerPreference,
 } from "../mobile/src/services/timeFormatPreferences";
+import { resolveUse24HourClock } from "../shared/reminder-time";
 import { AppearanceSettingsSection } from "../mobile/src/components/settings/AppearanceSettingsSection";
 import { computeQuickAddFormState } from "../mobile/src/utils/quickAddForm";
 
@@ -201,6 +213,8 @@ describe("mobile timeFormatPreferences service & wiring", () => {
     resetTimeFormatPreferenceForTest();
     mocks.prefState.timeFormat = "auto";
     mocks.prefState.use24Hour = false;
+    mocks.prefState.use24HourPicker = false;
+    mocks.prefState.pickerUse24Hour = false;
     mocks.prefState.systemUses24Hour = null;
     mocks.getCalendars.mockReset();
     mocks.getCalendars.mockReturnValue([{ uses24hourClock: false }]);
@@ -227,6 +241,76 @@ describe("mobile timeFormatPreferences service & wiring", () => {
     mocks.storage.set(STORAGE_KEY_TIME_FORMAT, "bogus");
     await loadTimeFormatPreference();
     expect(getTimeFormatPreference()).toBe("auto");
+  });
+
+  it("defaults use24HourPicker to false, loads persisted values, and falls back on invalid/missing", async () => {
+    expect(getUse24HourPickerPreference()).toBe(false);
+    await loadTimeFormatPreference();
+    expect(getUse24HourPickerPreference()).toBe(false);
+
+    resetTimeFormatPreferenceForTest();
+    mocks.storage.set(STORAGE_KEY_USE_24H_PICKER, "true");
+    await loadTimeFormatPreference();
+    expect(getUse24HourPickerPreference()).toBe(true);
+
+    resetTimeFormatPreferenceForTest();
+    mocks.storage.set(STORAGE_KEY_USE_24H_PICKER, "false");
+    await loadTimeFormatPreference();
+    expect(getUse24HourPickerPreference()).toBe(false);
+
+    for (const invalid of ["yes", "1", "bogus"]) {
+      resetTimeFormatPreferenceForTest();
+      mocks.storage.set(STORAGE_KEY_USE_24H_PICKER, invalid);
+      await loadTimeFormatPreference();
+      expect(getUse24HourPickerPreference()).toBe(false);
+    }
+  });
+
+  it("notifies use24HourPicker subscribers immediately and persists changes", async () => {
+    const listener = vi.fn();
+    const unsub = subscribeUse24HourPickerPreference(listener);
+
+    await setUse24HourPickerPreference(true);
+    expect(getUse24HourPickerPreference()).toBe(true);
+    expect(mocks.storage.get(STORAGE_KEY_USE_24H_PICKER)).toBe("true");
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    await setUse24HourPickerPreference(false);
+    expect(getUse24HourPickerPreference()).toBe(false);
+    expect(mocks.storage.get(STORAGE_KEY_USE_24H_PICKER)).toBe("false");
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsub();
+  });
+
+  it("derives pickerUse24Hour = use24Hour || use24HourPicker across all combinations", () => {
+    const cases: Array<{
+      timeFormat: TimeFormatPreference;
+      systemUses24Hour: boolean;
+      use24HourPicker: boolean;
+      expectedUse24Hour: boolean;
+      expectedPickerUse24Hour: boolean;
+    }> = [
+      { timeFormat: "auto", systemUses24Hour: false, use24HourPicker: false, expectedUse24Hour: false, expectedPickerUse24Hour: false },
+      { timeFormat: "auto", systemUses24Hour: false, use24HourPicker: true, expectedUse24Hour: false, expectedPickerUse24Hour: true },
+      { timeFormat: "auto", systemUses24Hour: true, use24HourPicker: false, expectedUse24Hour: true, expectedPickerUse24Hour: true },
+      { timeFormat: "auto", systemUses24Hour: true, use24HourPicker: true, expectedUse24Hour: true, expectedPickerUse24Hour: true },
+      { timeFormat: "12h", systemUses24Hour: false, use24HourPicker: false, expectedUse24Hour: false, expectedPickerUse24Hour: false },
+      { timeFormat: "12h", systemUses24Hour: false, use24HourPicker: true, expectedUse24Hour: false, expectedPickerUse24Hour: true },
+      { timeFormat: "12h", systemUses24Hour: true, use24HourPicker: false, expectedUse24Hour: false, expectedPickerUse24Hour: false },
+      { timeFormat: "12h", systemUses24Hour: true, use24HourPicker: true, expectedUse24Hour: false, expectedPickerUse24Hour: true },
+      { timeFormat: "24h", systemUses24Hour: false, use24HourPicker: false, expectedUse24Hour: true, expectedPickerUse24Hour: true },
+      { timeFormat: "24h", systemUses24Hour: false, use24HourPicker: true, expectedUse24Hour: true, expectedPickerUse24Hour: true },
+      { timeFormat: "24h", systemUses24Hour: true, use24HourPicker: false, expectedUse24Hour: true, expectedPickerUse24Hour: true },
+      { timeFormat: "24h", systemUses24Hour: true, use24HourPicker: true, expectedUse24Hour: true, expectedPickerUse24Hour: true },
+    ];
+
+    for (const c of cases) {
+      const use24Hour = resolveUse24HourClock(c.timeFormat, undefined, c.systemUses24Hour);
+      const pickerUse24Hour = use24Hour || c.use24HourPicker;
+      expect(use24Hour).toBe(c.expectedUse24Hour);
+      expect(pickerUse24Hour).toBe(c.expectedPickerUse24Hour);
+    }
   });
 
   it("notifies subscribers immediately and persists changes", async () => {
@@ -293,6 +377,40 @@ describe("mobile timeFormatPreferences service & wiring", () => {
     expect(optAuto?.props.accessibilityLabel).toBe("Time format Auto, 24h");
     const optAutoText = findFirst(optAuto, (el) => el.type === mocks.Text);
     expect(optAutoText?.props.children).toBe("Auto (24h)");
+
+    // Hidden when display is resolved to 24-hour.
+    expect(
+      findFirst(tree, (el) => el.props.testID === "settings-use-24h-picker-switch")
+    ).toBeNull();
+  });
+
+  it("conditionally renders Use 24-hour time picker switch only when !use24Hour", () => {
+    const triggerImpact = vi.fn();
+    mocks.prefState.timeFormat = "12h";
+    mocks.prefState.use24Hour = false;
+    mocks.prefState.use24HourPicker = false;
+
+    const tree12h = AppearanceSettingsSection({ triggerImpact });
+    const pickerSwitch = findFirst(
+      tree12h,
+      (el) => el.type === mocks.Switch && el.props.testID === "settings-use-24h-picker-switch"
+    );
+    expect(pickerSwitch).toBeDefined();
+    expect(pickerSwitch?.props.value).toBe(false);
+    expect(pickerSwitch?.props.accessibilityLabel).toBe("Use 24-hour time picker");
+
+    (pickerSwitch!.props.onValueChange as (val: boolean) => void)(true);
+    expect(triggerImpact).toHaveBeenCalledTimes(1);
+    expect(mocks.setUse24HourPicker).toHaveBeenCalledWith(true);
+
+    // Hidden when auto resolves to 24-hour on a 24h locale.
+    mocks.prefState.timeFormat = "auto";
+    mocks.prefState.use24Hour = true;
+    mocks.prefState.systemUses24Hour = true;
+    const treeAuto24h = AppearanceSettingsSection({ triggerImpact });
+    expect(
+      findFirst(treeAuto24h, (el) => el.props.testID === "settings-use-24h-picker-switch")
+    ).toBeNull();
   });
 
   it("reads OS 24-hour clock via expo-localization and refreshes on AppState active", () => {
@@ -377,13 +495,13 @@ describe("mobile timeFormatPreferences service & wiring", () => {
     expect(appSource).toContain("startSystemTimeFormatListener");
 
     expect(taskModalSource).toContain("useTimeFormatPreference");
-    expect(taskModalSource).toContain("is24Hour={use24Hour}");
+    expect(taskModalSource).toContain("is24Hour={pickerUse24Hour}");
     expect(taskModalSource).not.toContain("prefers24HourClock()");
     expect(taskModalSource).toContain("QUICK_REMINDER_HOURS");
     expect(taskModalSource).toContain("nextOccurrenceForHour");
 
     expect(bulkActionBarSource).toContain("useTimeFormatPreference");
-    expect(bulkActionBarSource).toContain("is24Hour={use24Hour}");
+    expect(bulkActionBarSource).toContain("is24Hour={pickerUse24Hour}");
     expect(bulkActionBarSource).not.toContain("prefers24HourClock()");
 
     expect(taskRowSource).toContain("formatReminderPillLabel(item.reminderAt, undefined, use24Hour)");

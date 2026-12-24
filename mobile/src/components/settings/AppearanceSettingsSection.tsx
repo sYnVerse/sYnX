@@ -38,7 +38,14 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
     setFestiveAnimationsEnabled,
     reduceMotionEnabled,
   } = useTheme();
-  const { timeFormat, systemUses24Hour, setTimeFormat } = useTimeFormatPreference();
+  const {
+    timeFormat,
+    use24Hour,
+    use24HourPicker,
+    systemUses24Hour,
+    setTimeFormat,
+    setUse24HourPicker,
+  } = useTimeFormatPreference();
 
   return (
     <>
@@ -145,6 +152,28 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
             );
           })}
         </View>
+
+        {!use24Hour ? (
+          <View style={[styles.switchRow, { marginTop: -4, marginBottom: 8 }]}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={[styles.label, { color: theme.textPrimary }]}>Use 24-hour time picker</Text>
+              <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
+                Skip the AM/PM toggle when picking times while keeping reminder labels in 12-hour format.
+              </Text>
+            </View>
+            <Switch
+              testID="settings-use-24h-picker-switch"
+              value={use24HourPicker}
+              onValueChange={(val) => {
+                triggerImpact();
+                void setUse24HourPicker(val);
+              }}
+              trackColor={{ false: theme.inputBg, true: theme.accentLight }}
+              thumbColor={use24HourPicker ? theme.accent : theme.textMuted}
+              accessibilityLabel="Use 24-hour time picker"
+            />
+          </View>
+        ) : null}
 
         <View style={styles.switchRow}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
