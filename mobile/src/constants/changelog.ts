@@ -11,6 +11,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Added an optional \"Use 24-hour time picker\" toggle in Settings → Appearance & Haptics so users displaying 12-hour AM/PM reminder labels can pick times with the 24-hour clock without an extra AM/PM tap.",
+      },
+    ],
+  },
+  {
+    version: "v5.7.0",
+    date: "2026-12-24",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
         text: "Added 1-tap Android voice task capture in quick-add, plus natural-language day-of-month recurrence (such as 'every 15th') and #list routing to save directly into matching lists.",
       },
       {

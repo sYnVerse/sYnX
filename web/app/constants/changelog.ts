@@ -1,10 +1,21 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.6.0";
+export const WEB_VERSION = "v7.7.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-24",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added an OAuth-protected remote Streamable HTTP MCP server at https://synx.christran.io/mcp (with RFC 9728 discovery) so AI clients can securely read, search, create, update, and complete lists and tasks with live sync and Wishlist Surprise Mode privacy.",
+      },
+    ],
+  },
+  {
+    version: "v7.6.0",
     date: "2026-12-24",
     title: "What's new?",
     changes: [
