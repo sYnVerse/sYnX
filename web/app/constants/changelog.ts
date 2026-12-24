@@ -5,12 +5,20 @@ export const WEB_VERSION = "v7.6.0";
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
-    date: "2026-12-23",
+    date: "2026-12-24",
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Enhanced natural-language quick-add parsing with specific day-of-month recurrence (such as 'every 15th') and #list routing to automatically save new tasks into matching lists.",
+      },
+      {
+        type: "NEW",
+        text: "Expanded deep link and URL query support (?q=, ?date=, ?action=newTask) and updated Open in App to preserve the active list, Smart View, Time Insights, or open task.",
+      },
+      {
         type: "IMPR",
-        text: "Prepared the Web v7.6.0 release branch; changelog notes will be updated as feature and fix pull requests land before release.",
+        text: "Hardened Wishlist link unfurling on the Worker and switched the Wishlist URL button from Autofill to Paste for faster gift entry.",
       },
     ],
   },

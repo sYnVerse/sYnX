@@ -6,9 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
-    date: "2026-12-23",
+    date: "2026-12-24",
     title: "What's new?",
     changes: [
+      {
+        type: "NEW",
+        text: "Added 1-tap Android voice task capture in quick-add, plus natural-language day-of-month recurrence (such as 'every 15th') and #list routing to save directly into matching lists.",
+      },
+      {
+        type: "NEW",
+        text: "Expanded cross-platform deep links and Android App Links across Smart Views, Time Insights, Search, Quick Add prefills, Calendar dates, Settings sections, and task timers.",
+      },
       {
         type: "NEW",
         text: "Added one-tap quick reminder time chips (09:00, 12:00, 17:00, 20:00) in the task sheet that roll over to tomorrow when the time has already passed today.",
@@ -16,6 +24,14 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "NEW",
         text: "Added automatic OS 24-hour / 12-hour clock detection for Auto time format mode via expo-localization, updating live when returning to the app.",
+      },
+      {
+        type: "IMPR",
+        text: "Updated Expo SDK 58 native dependencies and switched the Wishlist URL button to Paste with a mobile client-side link unfurl fallback.",
+      },
+      {
+        type: "FIX",
+        text: "Hardened Android home-screen widget updates (WidgetsUpdater.kt) and retired the legacy WidgetInteractionAction patch.",
       },
     ],
   },
