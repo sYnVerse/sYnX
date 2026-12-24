@@ -98,6 +98,11 @@ export interface TasksScreenProps {
   listId: string;
   /** Set when a widget or quick-add link asked to open the new task form. */
   newTaskRequestId?: number;
+  newTaskPrefill?: {
+    text?: string;
+    priority?: PriorityLevel;
+    dueDate?: string;
+  } | null;
   /** Called once the request has been handled so it isn't replayed on the next list open. */
   onNewTaskRequestHandled?: () => void;
   /**
@@ -147,6 +152,7 @@ function classifyListMetaError(error: unknown): {
 export const TasksScreen: React.FC<TasksScreenProps> = ({
   listId,
   newTaskRequestId,
+  newTaskPrefill,
   onNewTaskRequestHandled,
   openTaskRequest,
   onOpenTaskRequestHandled,
@@ -307,11 +313,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   // loaded (or failed). Done during render (React's "adjust state when a prop
   // changes" pattern), then the parent is told in an effect that it was used up.
   const [handledNewTaskId, setHandledNewTaskId] = useState<number | null>(null);
+  const [activeNewTaskPrefill, setActiveNewTaskPrefill] = useState<{
+    text?: string;
+    priority?: PriorityLevel;
+    dueDate?: string;
+  } | null>(null);
   const listMetaSettled = !listMetaLoading && (!!listMeta || listMetaIsError);
   if (newTaskRequestId && newTaskRequestId !== handledNewTaskId && listMetaSettled) {
     setHandledNewTaskId(newTaskRequestId);
     if (listMeta && canEdit) {
       setEditingTask(null);
+      setActiveNewTaskPrefill(newTaskPrefill ?? null);
       setModalVisible(true);
     }
   }
@@ -2170,7 +2182,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
       <TaskModal
         visible={modalVisible}
-        onClose={() => setModalVisible(false)}
+        initialText={activeNewTaskPrefill?.text}
+        initialPriority={activeNewTaskPrefill?.priority}
+        initialReminderAt={
+          activeNewTaskPrefill?.dueDate
+            ? new Date(`${activeNewTaskPrefill.dueDate}T09:00:00`).getTime()
+            : undefined
+        }
+        onClose={() => {
+          setModalVisible(false);
+          setActiveNewTaskPrefill(null);
+        }}
         onSave={(task) => {
           if (!canEdit) return;
           createMutation.mutate(task);
