@@ -9,5 +9,6 @@ Disallow: /accounts/
 Disallow: /list/
 Disallow: /guest_
 Disallow: /api/
+Disallow: /mcp
 
 Sitemap: https://synx.christran.io/sitemap.xml

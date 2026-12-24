@@ -13,6 +13,68 @@ export interface ParseJsonBodyOptions {
   allowEmpty?: boolean;
 }
 
+export type ReadRequestBodyResult =
+  | { ok: true; text: string }
+  | { ok: false; tooLarge: boolean };
+
+/**
+ * Reads a request body as UTF-8 text while enforcing a strict maximum byte size.
+ * Rejects oversized `Content-Length` headers immediately and also tracks streamed
+ * byte length so chunked or spoofed headers cannot bypass the limit.
+ */
+export async function readRequestBodyWithLimit(
+  request: Request,
+  maxBytes: number
+): Promise<ReadRequestBodyResult> {
+  const limit = Math.max(0, Math.floor(maxBytes));
+  const rawContentLength = request.headers.get("Content-Length");
+  if (rawContentLength !== null) {
+    const parsedLength = Number(rawContentLength.trim());
+    if (Number.isFinite(parsedLength) && parsedLength > limit) {
+      return { ok: false, tooLarge: true };
+    }
+  }
+
+  if (!request.body) {
+    return { ok: true, text: "" };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > limit) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Best-effort cancellation when aborting oversized uploads
+        }
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, tooLarge: false };
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return { ok: true, text: new TextDecoder().decode(combined) };
+}
+
 const OBJECT_SCHEMA_TYPES = new Set([
   "object",
   "strict_object",
