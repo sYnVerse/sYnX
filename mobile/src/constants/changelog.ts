@@ -10,8 +10,12 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
-        type: "IMPR",
-        text: "Prepared the Mobile v5.7.0 release branch; changelog notes will be updated as feature and fix pull requests land before release.",
+        type: "NEW",
+        text: "Added one-tap quick reminder time chips (09:00, 12:00, 17:00, 20:00) in the task sheet that roll over to tomorrow when the time has already passed today.",
+      },
+      {
+        type: "NEW",
+        text: "Added automatic OS 24-hour / 12-hour clock detection for Auto time format mode via expo-localization, updating live when returning to the app.",
       },
     ],
   },

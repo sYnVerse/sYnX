@@ -86,6 +86,39 @@ export function combineDateAndTime(datePart: Date | number, timePart: Date | num
 /** Device-local clock display preference for the mobile time picker and reminder labels. */
 export type TimeFormatPreference = "auto" | "24h" | "12h";
 
+/** Preset wall-clock hours shown as one-tap quick time chips in the reminder picker. */
+export const QUICK_REMINDER_HOURS = [9, 12, 17, 20] as const;
+
+/**
+ * Local timestamp for `hour:00:00.000` today if still strictly in the future,
+ * otherwise tomorrow at `hour:00:00.000` (local calendar day rollover keeps the
+ * wall-clock hour accurate across DST transitions).
+ */
+export function nextOccurrenceForHour(hour: number, now: number = Date.now()): number {
+  const base = new Date(now);
+  const todayCandidate = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    hour,
+    0,
+    0,
+    0
+  ).getTime();
+  if (todayCandidate > now) {
+    return todayCandidate;
+  }
+  return new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + 1,
+    hour,
+    0,
+    0,
+    0
+  ).getTime();
+}
+
 /** Compact pill label for a specific reminder, e.g. "Sun, Nov 8 · 8:00 AM". */
 export function formatReminderPillLabel(
   timestamp: number,
@@ -106,13 +139,18 @@ export function prefers24HourClock(locale?: string): boolean {
   }
 }
 
-/** Resolves whether to display a 24-hour clock given the user's preference and locale. */
+/**
+ * Resolves whether to display a 24-hour clock given the user's preference, locale,
+ * and optional OS-reported 24-hour clock flag (e.g. from `expo-localization`).
+ */
 export function resolveUse24HourClock(
   preference: TimeFormatPreference,
-  locale?: string
+  locale?: string,
+  systemUses24Hour?: boolean | null
 ): boolean {
   if (preference === "24h") return true;
   if (preference === "12h") return false;
+  if (typeof systemUses24Hour === "boolean") return systemUses24Hour;
   return prefers24HourClock(locale);
 }
 

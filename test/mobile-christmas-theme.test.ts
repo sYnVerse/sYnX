@@ -264,6 +264,9 @@ vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
 vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
 vi.mock("react-native", () => mocks.reactNative);
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: mocks.asyncStorage,
 }));

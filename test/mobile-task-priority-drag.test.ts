@@ -230,6 +230,9 @@ describe("mobile drag-and-drop task priority helpers (#109)", () => {
     for (const p of jsxPaths) vi.doMock(p, () => jsxStub);
     for (const p of rnPaths) vi.doMock(p, () => reactNativeStub);
     for (const p of iconPaths) vi.doMock(p, () => iconsStub);
+    vi.doMock("expo-localization", () => ({
+      getCalendars: () => [{ uses24hourClock: null }],
+    }));
     vi.doMock("../mobile/src/context/ThemeContext", () => ({
       useTheme: () => ({
         theme: {

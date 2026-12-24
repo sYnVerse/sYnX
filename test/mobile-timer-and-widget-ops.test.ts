@@ -243,6 +243,9 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: mocks.useQuery,
 }));
 
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn(async () => true),
 }));

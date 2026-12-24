@@ -658,6 +658,15 @@ vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js"
 vi.mock("expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking", () => mocks.linkingMod);
 vi.mock("../node_modules/expo-linking/build/Linking.js", () => mocks.linkingMod);
+vi.mock("expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
+vi.mock("../node_modules/expo-localization", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
+vi.mock("../node_modules/expo-localization/build/Localization.js", () => ({
+  getCalendars: () => [{ uses24hourClock: null }],
+}));
 vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn().mockResolvedValue(true),
 }));
