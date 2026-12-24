@@ -327,9 +327,10 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
 
   const createMutation = useMutation<CreateTaskResult, unknown, any, CreateTaskContext>({
     mutationFn: async (newTodo: any) => {
+      const targetListId = newTodo?.listId || listId;
       const res = await callMobileApi<{ todo: TodoItem; unarchivedList?: boolean }>(
         API_ENDPOINTS.todos.create(),
-        { ...newTodo, listId }
+        { ...newTodo, listId: targetListId }
       );
       return {
         todo: res.data.todo as TodoItem,
@@ -338,10 +339,11 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
     },
     onMutate: async (newTodo: any) => {
       triggerSuccessHaptic(hapticsEnabled);
+      const targetListId = newTodo?.listId || listId;
       const tempId = createTempTodoId();
       const optimisticTodo: TodoItem = {
         id: tempId,
-        listId,
+        listId: targetListId,
         parentId: newTodo?.parentId ?? null,
         text: typeof newTodo?.text === "string" ? newTodo.text : "",
         completed: false,
@@ -354,22 +356,23 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         createdAt: Date.now(),
       };
       const applyOptimisticCreate = () => {
-        if (!listId) return;
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) => {
+        if (!targetListId) return;
+        queryClient.setQueryData<TodoItem[]>(["todos", targetListId], (old) => {
           if (!old) return [optimisticTodo];
           return old.some((t) => t.id === tempId) ? old : [...old, optimisticTodo];
         });
       };
       applyOptimisticCreate();
-      if (listId) {
-        await queryClient.cancelQueries({ queryKey: ["todos", listId] });
+      if (targetListId) {
+        await queryClient.cancelQueries({ queryKey: ["todos", targetListId] });
         applyOptimisticCreate();
       }
       return { tempId };
     },
-    onSuccess: ({ todo: createdTodo, unarchivedList }, _vars, context) => {
+    onSuccess: ({ todo: createdTodo, unarchivedList }, vars, context) => {
+      const targetListId = createdTodo?.listId || vars?.listId || listId;
       if (createdTodo) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+        queryClient.setQueryData<TodoItem[]>(["todos", targetListId], (old) =>
           reconcileCreatedTodoInCache(old, context?.tempId, createdTodo)
         );
         syncTaskToNativeCalendar(createdTodo, {
@@ -378,18 +381,19 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       }
       if (unarchivedList) {
         queryClient.setQueryData<{ isArchived?: boolean; archivedAt?: number | null } & Record<string, any>>(
-          ["list_meta", listId],
+          ["list_meta", targetListId],
           (old) => (old ? { ...old, isArchived: false, archivedAt: null } : old)
         );
         queryClient.invalidateQueries({ queryKey: ["lists"] });
-        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] });
+        queryClient.invalidateQueries({ queryKey: ["list_meta", targetListId] });
         showSuccess("List unarchived");
       }
-      queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      queryClient.invalidateQueries({ queryKey: ["todos", targetListId] });
     },
-    onError: (e, _vars, context) => {
-      if (listId && context?.tempId) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+    onError: (e, vars, context) => {
+      const targetListId = vars?.listId || listId;
+      if (targetListId && context?.tempId) {
+        queryClient.setQueryData<TodoItem[]>(["todos", targetListId], (old) =>
           removeTaskFromTodosCache(old, context.tempId)
         );
       }

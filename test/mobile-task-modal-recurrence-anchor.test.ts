@@ -126,8 +126,20 @@ vi.mock("lucide-react-native", () => ({
   CalendarClock: mocks.IconMock,
   Check: mocks.IconMock,
   Copy: mocks.IconMock,
+  Mic: mocks.IconMock,
+  MicOff: mocks.IconMock,
   Trash2: mocks.IconMock,
   X: mocks.IconMock,
+}));
+vi.mock("expo-speech-recognition", () => ({
+  ExpoSpeechRecognitionModule: {
+    isRecognitionAvailable: vi.fn(() => false),
+    requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
+    start: vi.fn(),
+    stop: vi.fn(),
+    abort: vi.fn(),
+  },
+  useSpeechRecognitionEvent: vi.fn(),
 }));
 vi.mock("../mobile/src/api/client", () => ({
   apiClient: { get: vi.fn() },

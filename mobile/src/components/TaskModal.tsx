@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { CalendarClock, Check, Copy, Trash2, X } from "lucide-react-native";
+import { CalendarClock, Check, Copy, Mic, MicOff, Trash2, X } from "lucide-react-native";
 import { callMobileApi } from "../api/callMobileApi";
 import {
   API_ENDPOINTS,
@@ -64,6 +64,7 @@ import { useToast } from "../context/ToastContext";
 import { usePushPrompt } from "../context/PushPromptContext";
 import { useQuickAddPreferences } from "../hooks/useQuickAddPreferences";
 import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
+import { useVoiceQuickAdd } from "../hooks/useVoiceQuickAdd";
 import { getTaskInputPlaceholder } from "../shared/quick-add";
 import { computeQuickAddFormState } from "../utils/quickAddForm";
 import { confirmDiscardIfNeeded } from "../utils/confirmDiscard";
@@ -89,6 +90,7 @@ interface TaskModalProps {
       reminderAt?: number;
       recurrence: RecurrencePattern;
       durationMinutes?: number | null;
+      listId?: string;
     },
     editMeta?: TaskEditMeta
   ) => void | Promise<void>;
@@ -135,14 +137,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const prefSmartQuickAdd = useQuickAddPreferences();
   const { use24Hour } = useTimeFormatPreference();
   const effectiveSmartEnabled = smartEnabled ?? prefSmartQuickAdd;
+  const voiceBaseTextRef = useRef("");
+  const voiceEnabled = Platform.OS === "android" && !isEditing;
   const insets = useSafeAreaInsets();
   const [copiedTask, setCopiedTask] = useState(false);
   const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
+  const [manualTargetListSet, setManualTargetListSet] = useState(false);
   const listResetKey = `${visible}:${taskId ?? ""}:${currentListId ?? ""}`;
   const [prevListResetKey, setPrevListResetKey] = useState(listResetKey);
   if (listResetKey !== prevListResetKey) {
     setPrevListResetKey(listResetKey);
     setTargetListId(currentListId);
+    setManualTargetListSet(false);
   }
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -275,14 +281,38 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
   >({});
+  /** Clock for smart quick-add & reminder preview; ticks on each minute boundary while open. */
+  const [now, setNow] = useState(() => Date.now());
+  const handleVoiceTranscript = useCallback((transcript: string) => {
+    setNow(Date.now());
+    const prefix = voiceBaseTextRef.current.trim();
+    setText(prefix ? `${prefix} ${transcript}` : transcript);
+    setConflictChoices((prev) =>
+      prev.text === "latest" ? { ...prev, text: "mine" } : prev
+    );
+  }, []);
+  const {
+    isListening: isVoiceListening,
+    errorMessage: voiceError,
+    clearError: clearVoiceError,
+    toggleListening: toggleVoiceListening,
+    stopListening: stopVoiceListening,
+  } = useVoiceQuickAdd({
+    enabled: voiceEnabled,
+    onTranscript: handleVoiceTranscript,
+  });
+  useEffect(() => {
+    if (!visible) {
+      stopVoiceListening();
+      clearVoiceError();
+    }
+  }, [visible, stopVoiceListening, clearVoiceError]);
   /** Which native picker dialog is open: the date first, then the time. */
   const [pickerStep, setPickerStep] = useState<"date" | "time" | null>(null);
   const [pickerDraft, setPickerDraft] = useState<Date>(() => new Date(nextFullHour()));
   /** Bumped to remount (re-open) the time dialog after a past time is rejected. */
   const [timePickerKey, setTimePickerKey] = useState(0);
   const [saving, setSaving] = useState(false);
-  /** Clock for smart quick-add & reminder preview; ticks on each minute boundary while open. */
-  const [now, setNow] = useState(() => Date.now());
 
   // Reset the form only when the sheet opens or switches task. Background cache
   // or draft updates while already open never wipe the user's live edits.
@@ -349,6 +379,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialDurationMinutes: isEditing ? openBaseValues.durationMinutes : initialDurationMinutes,
     initialReminderAt: isEditing ? (openBaseValues.reminderAt ?? undefined) : initialReminderAt,
     use24Hour,
+    availableLists: !isEditing && !isSubtask ? availableLists : undefined,
   });
 
   const hasConflictUI = conflictFields.length > 0;
@@ -670,6 +701,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       }
     };
 
+    const resolvedCreateListId =
+      !isEditing && !isSubtask
+        ? manualTargetListSet
+          ? targetListId
+          : quickState.matchedListId ?? targetListId
+        : undefined;
+
     try {
       const result = onSave(
         {
@@ -678,6 +716,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           reminderAt: reminderAt as any,
           recurrence,
           durationMinutes: resolvedDurationMinutes,
+          ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
         },
         editMeta
       );
@@ -819,29 +858,84 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               }
             >
               <Text style={[styles.label, { color: theme.textMuted }]}>Task Description</Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    color: theme.textPrimary,
-                    backgroundColor: theme.inputBg,
-                    borderColor: conflictFields.includes("text") ? "#F59E0B" : theme.inputBorder,
-                  },
-                ]}
-                placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
-                placeholderTextColor={theme.inputPlaceholder}
-                value={text}
-                onChangeText={(next) => {
-                  setNow(Date.now());
-                  setText(next);
-                  if (conflictChoices.text === "latest") {
-                    setConflictChoices((prev) => ({ ...prev, text: "mine" }));
-                  }
-                }}
-                autoFocus={!isEditing}
-                editable={!saving}
-                accessibilityLabel="Task description"
-              />
+              <View style={styles.inputRow}>
+                <TextInput
+                  style={[
+                    styles.input,
+                    styles.inputRowField,
+                    {
+                      color: theme.textPrimary,
+                      backgroundColor: theme.inputBg,
+                      borderColor: conflictFields.includes("text") ? "#F59E0B" : theme.inputBorder,
+                    },
+                  ]}
+                  placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
+                  placeholderTextColor={theme.inputPlaceholder}
+                  value={text}
+                  onChangeText={(next) => {
+                    setNow(Date.now());
+                    setText(next);
+                    if (voiceError) clearVoiceError();
+                    if (conflictChoices.text === "latest") {
+                      setConflictChoices((prev) => ({ ...prev, text: "mine" }));
+                    }
+                  }}
+                  autoFocus={!isEditing}
+                  editable={!saving}
+                  accessibilityLabel="Task description"
+                />
+                {voiceEnabled && (
+                  <TouchableOpacity
+                    testID="quick-add-voice-btn"
+                    style={[
+                      styles.voiceButton,
+                      {
+                        backgroundColor: isVoiceListening ? theme.accent : theme.inputBg,
+                        borderColor: isVoiceListening ? theme.accent : theme.inputBorder,
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerHaptic();
+                      if (!isVoiceListening) {
+                        voiceBaseTextRef.current = text;
+                      }
+                      void toggleVoiceListening();
+                    }}
+                    disabled={saving}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isVoiceListening ? "Stop voice input" : "Start voice input"
+                    }
+                    accessibilityState={{ busy: isVoiceListening }}
+                  >
+                    {isVoiceListening ? (
+                      <MicOff size={18} color="#ffffff" />
+                    ) : (
+                      <Mic size={18} color={theme.textSecondary} />
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
+              {voiceEnabled && isVoiceListening && (
+                <Text
+                  testID="quick-add-voice-listening"
+                  style={[styles.voiceStatusText, { color: theme.accent }]}
+                  accessibilityLiveRegion="polite"
+                  maxFontSizeMultiplier={1.25}
+                >
+                  Listening... speak your task, then tap mic to stop.
+                </Text>
+              )}
+              {voiceEnabled && !isVoiceListening && voiceError && (
+                <Text
+                  testID="quick-add-voice-error"
+                  style={[styles.voiceStatusText, { color: "#F59E0B" }]}
+                  accessibilityLiveRegion="polite"
+                  maxFontSizeMultiplier={1.25}
+                >
+                  {voiceError}
+                </Text>
+              )}
               {renderConflictControls("text")}
             </View>
             {!isEditing && effectiveSmartEnabled && text.trim().length === 0 && (
@@ -849,7 +943,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 style={[styles.quickAddHint, { color: theme.textMuted }]}
                 maxFontSizeMultiplier={1.25}
               >
-                Tip: type a time, repeat, duration, or priority (e.g. tomorrow 3pm high priority)
+                Tip: type a date, repeat (e.g. every 15th), #list, or priority (!high)
               </Text>
             )}
             {quickState.chips.length > 0 && (
@@ -973,6 +1067,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                           Keyboard.dismiss();
                           triggerHaptic();
                           setTargetListId(list.id);
+                          setManualTargetListSet(true);
                         }}
                         disabled={saving}
                       >
@@ -1571,6 +1666,29 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     textTransform: "uppercase",
     letterSpacing: 0.5,
+  },
+  inputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  inputRowField: {
+    flex: 1,
+  },
+  voiceButton: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  voiceStatusText: {
+    fontSize: typography.xs,
+    fontWeight: "600",
+    marginTop: 2,
+    marginBottom: 4,
   },
   input: {
     padding: spacing.sm,

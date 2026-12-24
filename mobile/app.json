@@ -23,7 +23,8 @@
         "POST_NOTIFICATIONS",
         "VIBRATE",
         "READ_CALENDAR",
-        "WRITE_CALENDAR"
+        "WRITE_CALENDAR",
+        "RECORD_AUDIO"
       ],
       "intentFilters": [
         {
@@ -68,6 +69,13 @@
         "expo-calendar",
         {
           "calendarPermission": "Allow sYnX to access your calendar to sync your task reminders."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow sYnX to access your microphone for voice task capture.",
+          "speechRecognitionPermission": "Allow sYnX to use speech recognition for voice task capture."
         }
       ],
       "expo-secure-store",

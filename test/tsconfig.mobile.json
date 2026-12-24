@@ -43,6 +43,7 @@
     "mobile-drag-handle-gesture.test.ts",
     "mobile-complete-subtasks-prompt.test.ts",
     "mobile-quick-add.test.ts",
+    "mobile-voice-quick-add.test.ts",
     "mobile-timer-and-widget-ops.test.ts",
     "mobile-unsaved-drafts-ui.test.ts",
     "mobile-ux-components.test.ts",

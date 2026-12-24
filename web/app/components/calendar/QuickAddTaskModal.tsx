@@ -1,7 +1,7 @@
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
-import { useFetcher } from "react-router";
+import { href, useFetcher } from "react-router";
 import { GuestContext } from "~/guest-context";
-import { getTaskInputPlaceholder } from "@synx/shared/quick-add";
+import { getTaskInputPlaceholder, type QuickAddListCandidate } from "@synx/shared/quick-add";
 import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
 import { priorityConfig, requestNotificationPermission } from "~/features/list/format";
 import type { PriorityLevel } from "@synx/shared";
@@ -16,12 +16,15 @@ import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
 export interface QuickAddTaskModalProps {
   date: Date;
   activeListId: string;
+  availableLists?: readonly QuickAddListCandidate[];
   smartQuickAddEnabled?: boolean;
   onClose: () => void;
 }
 
 export function QuickAddTaskModal({
   date,
+  activeListId,
+  availableLists,
   smartQuickAddEnabled = true,
   onClose,
 }: QuickAddTaskModalProps) {
@@ -45,6 +48,7 @@ export function QuickAddTaskModal({
     manualDuration: undefined,
     manualReminderActive: false,
     canSetReminders,
+    availableLists,
   });
 
   useEffect(() => {
@@ -126,7 +130,17 @@ export function QuickAddTaskModal({
     if (quickState.effectiveDurationMinutes !== null) {
       submitData.durationMinutes = quickState.effectiveDurationMinutes.toString();
     }
-    fetcher.submit(submitData, { method: "post" });
+    const targetAction =
+      quickState.matchedListId &&
+      isLoggedIn &&
+      quickState.matchedListId !== activeListId &&
+      !quickState.matchedListId.startsWith("guest_")
+        ? href("/:id", { id: quickState.matchedListId })
+        : undefined;
+    fetcher.submit(
+      submitData,
+      targetAction ? { method: "post", action: targetAction } : { method: "post" }
+    );
     onClose();
   };
 
