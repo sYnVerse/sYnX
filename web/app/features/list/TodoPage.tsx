@@ -11,9 +11,6 @@ import {
   DEFAULT_TASK_SORT_MODE,
   QUICK_PICK_DURATION_MINUTES,
   applyOptimisticReorder,
-  buildListDeepLink,
-  buildTabDeepLink,
-  buildViewDeepLink,
   canArchiveList,
   canMoveTaskInDirection,
   clearArchivePromptDismissed,
@@ -41,7 +38,6 @@ import {
   groupSmartViewTasks,
   groupSubtasksByParentId,
   type BatchOpenSubtasksConflict,
-  type DeepLinkViewKind,
   type ListActivityEntry,
   type OverdueRescheduleTarget,
   type PendingDeleteRequest,
@@ -184,6 +180,7 @@ import {
   withDismissedImportSignature,
 } from "./guest-import-dismissal";
 import {
+  buildOpenInAppHref,
   buildUrlWithView,
   parseUrlView,
   type UrlViewParam,
@@ -1315,21 +1312,16 @@ function TodoPageContent({
     navigate,
   ]);
 
-  const openInAppHref = useMemo(() => {
-    const activeView: DeepLinkViewKind | null = activeTimeInsights
-      ? "insights"
-      : activeSmartView ?? null;
-    if (effectiveActiveListId) {
-      return buildListDeepLink(effectiveActiveListId, {
-        view: activeView,
-        taskId: detailsTodoId ?? null,
-      });
-    }
-    if (activeView) {
-      return buildViewDeepLink(activeView);
-    }
-    return buildTabDeepLink("tasks");
-  }, [activeSmartView, activeTimeInsights, detailsTodoId, effectiveActiveListId]);
+  const openInAppHref = useMemo(
+    () =>
+      buildOpenInAppHref({
+        activeListId: effectiveActiveListId,
+        activeSmartView,
+        activeTimeInsights,
+        detailsTodoId,
+      }),
+    [activeSmartView, activeTimeInsights, detailsTodoId, effectiveActiveListId]
+  );
 
   const handleAdjustForgottenDuration = useCallback(
     async (durationMinutes: number | null) => {

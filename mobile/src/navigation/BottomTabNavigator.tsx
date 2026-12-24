@@ -51,6 +51,7 @@ import {
   type RecurrencePattern,
   type SmartViewKind,
   type SmartViewTask,
+  type DeepLinkAction,
   type DeepLinkSettingsSection,
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
@@ -216,6 +217,21 @@ const MainAppContent: React.FC = () => {
   const clearNewListRequest = useCallback(() => setNewListRequestId(null), []);
   const [showArchivedRequestId, setShowArchivedRequestId] = useState<number | null>(null);
   const clearShowArchivedRequest = useCallback(() => setShowArchivedRequestId(null), []);
+  const [pendingTimerTaskRequest, setPendingTimerTaskRequest] = useState<{
+    id: number;
+    taskId: string;
+    action: DeepLinkAction | null;
+  } | null>(null);
+  const [pendingTaskOnlyRequest, setPendingTaskOnlyRequest] = useState<{
+    id: number;
+    taskId: string;
+    action: DeepLinkAction | null;
+    isColdStart: boolean;
+  } | null>(null);
+  const [pendingWishlistRequest, setPendingWishlistRequest] = useState<{
+    id: number;
+    isColdStart: boolean;
+  } | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -223,7 +239,10 @@ const MainAppContent: React.FC = () => {
   const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
   const [activeTimeInsights, setActiveTimeInsights] = useState(false);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
-  const { data: allListsData = [] } = useQuery<TodoList[]>({
+  const {
+    data: allListsData = [],
+    isFetched: allListsFetched,
+  } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
     queryFn: async () => {
       const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.listAll());
@@ -381,6 +400,12 @@ const MainAppContent: React.FC = () => {
             if (shouldToggle) {
               void toggleSmartTimerRef.current(targetTask);
             }
+          } else {
+            setPendingTimerTaskRequest({
+              id: requestId,
+              taskId: parsed.taskId,
+              action: parsed.action,
+            });
           }
         }
         return;
@@ -426,6 +451,7 @@ const MainAppContent: React.FC = () => {
             setActiveTimeInsights(false);
             applyDeepLinkedList(wishlist.id, { isColdStart });
           } else {
+            setPendingWishlistRequest({ id: requestId, isColdStart });
             switchTabWithRefreshRef.current("lists", { recordHistory });
           }
           return;
@@ -455,6 +481,12 @@ const MainAppContent: React.FC = () => {
           }
           return;
         }
+        setPendingTimerTaskRequest({
+          id: requestId,
+          taskId: parsed.taskId,
+          action: parsed.action,
+        });
+        return;
       }
 
       if (parsed.listId) {
@@ -505,11 +537,19 @@ const MainAppContent: React.FC = () => {
             taskId: parsed.taskId,
             ...(parsed.action === "completeTask" ? { complete: true } : {}),
           });
+        } else {
+          setPendingTaskOnlyRequest({
+            id: requestId,
+            taskId: parsed.taskId,
+            action: parsed.action,
+            isColdStart,
+          });
         }
       } else if (parsed.view) {
         if (parsed.view === "insights") {
           setActiveSmartView(null);
           setActiveTimeInsights(true);
+          switchTabWithRefreshRef.current("lists", { recordHistory });
         } else if (
           parsed.view === "today" ||
           parsed.view === "upcoming" ||
@@ -518,11 +558,101 @@ const MainAppContent: React.FC = () => {
         ) {
           setActiveTimeInsights(false);
           setActiveSmartView(parsed.view);
+          switchTabWithRefreshRef.current("lists", { recordHistory });
         }
       }
     },
     [applyDeepLinkedList]
   );
+
+  useEffect(() => {
+    if (!pendingTimerTaskRequest || !user?.userId || smartViewsLoading) return;
+    const targetTask = allSmartSourceTodos.find(
+      (t) => t.id === pendingTimerTaskRequest.taskId
+    );
+    const shouldClear = !targetTask && allListsFetched && allSmartSourceTodos.length > 0;
+    if (!targetTask && !shouldClear) return;
+    const request = pendingTimerTaskRequest;
+    const handle = setTimeout(() => {
+      setPendingTimerTaskRequest((current) => (current?.id === request.id ? null : current));
+      if (!targetTask) return;
+      const isRunning = targetTask.startedAt != null && !targetTask.completed;
+      const shouldToggle =
+        request.action === "toggleTimer" ||
+        request.action === null ||
+        (request.action === "startTimer" && !isRunning) ||
+        (request.action === "stopTimer" && isRunning);
+      if (shouldToggle) {
+        void toggleSmartTimerRef.current(targetTask);
+      }
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [
+    allListsFetched,
+    allSmartSourceTodos,
+    pendingTimerTaskRequest,
+    smartViewsLoading,
+    user?.userId,
+  ]);
+
+  useEffect(() => {
+    if (!pendingTaskOnlyRequest || !user?.userId || smartViewsLoading) return;
+    const targetTask = allSmartSourceTodos.find(
+      (t) => t.id === pendingTaskOnlyRequest.taskId
+    );
+    const shouldClear = !targetTask && allListsFetched && allSmartSourceTodos.length > 0;
+    if (!targetTask && !shouldClear) return;
+    const request = pendingTaskOnlyRequest;
+    const handle = setTimeout(() => {
+      setPendingTaskOnlyRequest((current) => (current?.id === request.id ? null : current));
+      if (!targetTask) return;
+      setActiveSmartView(null);
+      setActiveTimeInsights(false);
+      applyDeepLinkedList(targetTask.listId, {
+        isColdStart: request.isColdStart,
+      });
+      setNewTaskRequest(null);
+      setOpenTaskRequest({
+        id: request.id,
+        listId: targetTask.listId,
+        taskId: targetTask.id,
+        ...(request.action === "completeTask" ? { complete: true } : {}),
+      });
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [
+    allListsFetched,
+    allSmartSourceTodos,
+    applyDeepLinkedList,
+    pendingTaskOnlyRequest,
+    smartViewsLoading,
+    user?.userId,
+  ]);
+
+  useEffect(() => {
+    if (!pendingWishlistRequest || !user?.userId || !allListsFetched) return;
+    const wishlist = allListsData.find(
+      (l) => l.isWishlist && !l.archivedAt && !l.isArchived
+    );
+    const request = pendingWishlistRequest;
+    const handle = setTimeout(() => {
+      setPendingWishlistRequest((current) => (current?.id === request.id ? null : current));
+      if (wishlist) {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        applyDeepLinkedList(wishlist.id, {
+          isColdStart: request.isColdStart,
+        });
+      }
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [
+    allListsData,
+    allListsFetched,
+    applyDeepLinkedList,
+    pendingWishlistRequest,
+    user?.userId,
+  ]);
 
   // Reminder Complete on a task with open subtasks asks the app to show the question.
   useEffect(

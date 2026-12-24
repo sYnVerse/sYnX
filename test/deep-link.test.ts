@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildOpenInAppHref } from "../web/app/features/list/url-view-state";
 import {
   OPEN_CALENDAR_URL,
   PICK_PINNED_LIST_URL,
@@ -493,6 +494,68 @@ describe("shared/deep-link expanded suite (#475)", () => {
         inviteToken: "abc-token",
         inviteKind: "invite",
       });
+    });
+  });
+
+  describe("Web Open in App handoff (buildOpenInAppHref)", () => {
+    it("uses view deep links for Smart Views and Time Insights when no task is open", () => {
+      expect(
+        buildOpenInAppHref({
+          activeListId: "list-1",
+          activeSmartView: "today",
+          activeTimeInsights: false,
+          detailsTodoId: null,
+        })
+      ).toBe("synx://view/today");
+
+      expect(
+        buildOpenInAppHref({
+          activeListId: "list-1",
+          activeSmartView: null,
+          activeTimeInsights: true,
+          detailsTodoId: null,
+        })
+      ).toBe("synx://view/insights");
+    });
+
+    it("preserves list, view, and task when a task details modal is open", () => {
+      expect(
+        buildOpenInAppHref({
+          activeListId: "list-1",
+          activeSmartView: "overdue",
+          activeTimeInsights: false,
+          detailsTodoId: "task-9",
+        })
+      ).toBe("synx://list/list-1?view=overdue&task=task-9");
+
+      expect(
+        buildOpenInAppHref({
+          activeListId: "list-1",
+          activeSmartView: null,
+          activeTimeInsights: false,
+          detailsTodoId: "task-9",
+        })
+      ).toBe("synx://list/list-1?task=task-9");
+    });
+
+    it("falls back to active list or tasks tab when no view or task is active", () => {
+      expect(
+        buildOpenInAppHref({
+          activeListId: "list-1",
+          activeSmartView: null,
+          activeTimeInsights: false,
+          detailsTodoId: null,
+        })
+      ).toBe("synx://list/list-1");
+
+      expect(
+        buildOpenInAppHref({
+          activeListId: null,
+          activeSmartView: null,
+          activeTimeInsights: false,
+          detailsTodoId: null,
+        })
+      ).toBe("synx://tasks");
     });
   });
 });
