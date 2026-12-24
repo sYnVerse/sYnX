@@ -78,6 +78,7 @@
     "test/mobile-time-insights.test.ts",
     "test/mobile-widget-purge-phase3.test.ts",
     "test/mobile-widget-unpinning.test.ts",
+    "test/mobile-wishlist-client-unfurl.test.ts",
     "test/offline-outbox-stage1b.test.ts",
     "test/widget-agenda.test.ts",
     "test/widget-diagnostics.test.ts",
