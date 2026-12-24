@@ -123,6 +123,15 @@ interface ListsScreenProps {
   pickPinnedListRequestId?: number | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
   onPickPinnedListHandled?: () => void;
+  /** One-shot request from `synx://search?q=...` deep link. */
+  searchQueryRequest?: { id: number; query: string } | null;
+  onSearchQueryRequestHandled?: () => void;
+  /** One-shot request from `synx://lists?action=newList` deep link. */
+  newListRequestId?: number | null;
+  onNewListRequestHandled?: () => void;
+  /** One-shot request from `synx://lists?archived=true` deep link. */
+  showArchivedRequestId?: number | null;
+  onShowArchivedRequestHandled?: () => void;
 }
 
 interface ListsScreenSection {
@@ -148,6 +157,12 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   hasActiveTimer: propHasActiveTimer,
   pickPinnedListRequestId,
   onPickPinnedListHandled,
+  searchQueryRequest,
+  onSearchQueryRequestHandled,
+  newListRequestId,
+  onNewListRequestHandled,
+  showArchivedRequestId,
+  onShowArchivedRequestHandled,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { user } = useAuth();
@@ -224,6 +239,28 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     onPickPinnedListHandled?.();
   }, [handledPickRequestId, onPickPinnedListHandled, user?.userId]);
 
+  const [handledNewListRequestId, setHandledNewListRequestId] = useState<number | null>(null);
+  if (newListRequestId && newListRequestId !== handledNewListRequestId) {
+    setHandledNewListRequestId(newListRequestId);
+    setModalVisible(true);
+  }
+  useEffect(() => {
+    if (handledNewListRequestId !== null) onNewListRequestHandled?.();
+  }, [handledNewListRequestId, onNewListRequestHandled]);
+
+  const [handledShowArchivedRequestId, setHandledShowArchivedRequestId] = useState<number | null>(null);
+  if (showArchivedRequestId && showArchivedRequestId !== handledShowArchivedRequestId) {
+    setHandledShowArchivedRequestId(showArchivedRequestId);
+    setSectionPrefsState((prev) => ({
+      ...prev,
+      dirty: true,
+      prefs: { ...prev.prefs, archivedListsExpanded: true },
+    }));
+  }
+  useEffect(() => {
+    if (handledShowArchivedRequestId !== null) onShowArchivedRequestHandled?.();
+  }, [handledShowArchivedRequestId, onShowArchivedRequestHandled]);
+
   const [newListName, setNewListName] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryOption | null>(null);
   const [newIsWishlist, setNewIsWishlist] = useState(false);
@@ -234,6 +271,14 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   const { archiveSuggestionsEnabled } = useArchivePreferences();
   const [searchQuery, setSearchQuery] = useState("");
+  const [handledSearchRequestId, setHandledSearchRequestId] = useState<number | null>(null);
+  if (searchQueryRequest && searchQueryRequest.id !== handledSearchRequestId) {
+    setHandledSearchRequestId(searchQueryRequest.id);
+    setSearchQuery(searchQueryRequest.query);
+  }
+  useEffect(() => {
+    if (handledSearchRequestId !== null) onSearchQueryRequestHandled?.();
+  }, [handledSearchRequestId, onSearchQueryRequestHandled]);
   const [localSmartView, setLocalSmartView] = useState<SmartViewKind | null>(null);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
   const [localTimeInsights, setLocalTimeInsights] = useState(false);

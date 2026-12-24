@@ -1,10 +1,40 @@
-import type { SmartViewKind } from "@synx/shared";
+import {
+  buildListDeepLink,
+  buildTabDeepLink,
+  buildViewDeepLink,
+  type DeepLinkViewKind,
+  type SmartViewKind,
+} from "@synx/shared";
 
 export type UrlViewParam = SmartViewKind | "insights";
 
 export interface ParsedUrlViewState {
   activeSmartView: SmartViewKind | null;
   activeTimeInsights: boolean;
+}
+
+export function buildOpenInAppHref(options: {
+  activeListId?: string | null;
+  activeSmartView?: SmartViewKind | null;
+  activeTimeInsights?: boolean;
+  detailsTodoId?: string | null;
+}): string {
+  const activeView: DeepLinkViewKind | null = options.activeTimeInsights
+    ? "insights"
+    : options.activeSmartView ?? null;
+  if (activeView && !options.detailsTodoId) {
+    return buildViewDeepLink(activeView);
+  }
+  if (options.activeListId) {
+    return buildListDeepLink(options.activeListId, {
+      view: activeView,
+      taskId: options.detailsTodoId ?? null,
+    });
+  }
+  if (activeView) {
+    return buildViewDeepLink(activeView);
+  }
+  return buildTabDeepLink("tasks");
 }
 
 const VALID_SMART_VIEWS = new Set<SmartViewKind>([

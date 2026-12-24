@@ -117,12 +117,16 @@ interface SettingsScreenProps {
   onDirtyChange?: (isDirty: boolean) => void;
   onRegisterActions?: (actions: SettingsSectionActions | null) => void;
   resetToHubSignal?: number;
+  sectionRequest?: { id: number; section: SettingsSectionId } | null;
+  onSectionRequestHandled?: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDirtyChange,
   onRegisterActions,
   resetToHubSignal,
+  sectionRequest,
+  onSectionRequestHandled,
 }) => {
   const { user } = useAuth();
   const { theme, themeMode, hapticsEnabled } = useTheme();
@@ -146,6 +150,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setPrevResetSignal(resetToHubSignal);
     if (resetToHubSignal && !isTwoPane) setActiveSection(null);
   }
+
+  const [handledSectionRequestId, setHandledSectionRequestId] = useState<number | null>(null);
+  if (sectionRequest && sectionRequest.id !== handledSectionRequestId) {
+    setHandledSectionRequestId(sectionRequest.id);
+    setActiveSection(sectionRequest.section);
+  }
+  useEffect(() => {
+    if (handledSectionRequestId !== null) {
+      onSectionRequestHandled?.();
+    }
+  }, [handledSectionRequestId, onSectionRequestHandled]);
 
   const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);
   const [initialChannels, setInitialChannels] = useState<NotificationChannelsState>(

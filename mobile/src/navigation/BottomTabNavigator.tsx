@@ -14,7 +14,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { TasksScreen } from "../screens/TasksScreen";
 import { CalendarScreen } from "../screens/CalendarScreen";
 import { ListsScreen } from "../screens/ListsScreen";
-import { SettingsScreen } from "../screens/SettingsScreen";
+import { SettingsScreen, type SettingsSectionId } from "../screens/SettingsScreen";
 import { FloatingTabBar, TabType } from "../components/FloatingTabBar";
 import { SmartViewPane } from "../components/SmartViewPane";
 import { StickyActiveTimerBar } from "../components/StickyActiveTimerBar";
@@ -51,6 +51,8 @@ import {
   type RecurrencePattern,
   type SmartViewKind,
   type SmartViewTask,
+  type DeepLinkAction,
+  type DeepLinkSettingsSection,
   shouldShowPendingOtaToast,
   shouldShowSettingsUpdateBadge,
   type TodoList,
@@ -97,6 +99,34 @@ async function fetchOrCreateActiveListId(): Promise<string> {
     throw new Error("Could not create a default list.");
   }
   return newId;
+}
+
+function mapDeepLinkSettingsSection(
+  section: DeepLinkSettingsSection
+): SettingsSectionId {
+  switch (section) {
+    case "account":
+      return "account";
+    case "appearance":
+    case "themes":
+      return "appearance";
+    case "tasks":
+      return "tasks";
+    case "notifications":
+      return "notifications";
+    case "integrations":
+    case "calendar":
+    case "widgets":
+    case "sync":
+    case "backup":
+      return "integrations";
+    case "about":
+    case "changelog":
+    case "privacy":
+    case "terms":
+    case "support":
+      return "about";
+  }
 }
 
 const MainAppContent: React.FC = () => {
@@ -146,7 +176,15 @@ const MainAppContent: React.FC = () => {
    * Cleared as soon as TasksScreen handles it, so later list opens (which remount
    * TasksScreen) don't reopen the form.
    */
-  const [newTaskRequest, setNewTaskRequest] = useState<{ id: number; listId: string | null } | null>(null);
+  const [newTaskRequest, setNewTaskRequest] = useState<{
+    id: number;
+    listId: string | null;
+    prefill?: {
+      text?: string;
+      priority?: PriorityLevel;
+      dueDate?: string;
+    };
+  } | null>(null);
   const clearNewTaskRequest = useCallback(() => setNewTaskRequest(null), []);
   /**
    * One-shot request from a widget task row tap (`synx://list/<listId>?task=<taskId>`).
@@ -163,6 +201,37 @@ const MainAppContent: React.FC = () => {
   /** One-shot request from the Pinned List widget's switch button to choose its list. */
   const [pickPinnedListRequest, setPickPinnedListRequest] = useState<number | null>(null);
   const clearPickPinnedListRequest = useCallback(() => setPickPinnedListRequest(null), []);
+  const [calendarDateRequest, setCalendarDateRequest] = useState<{ id: number; date: string } | null>(null);
+  const clearCalendarDateRequest = useCallback(() => setCalendarDateRequest(null), []);
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
+    id: number;
+    section: SettingsSectionId;
+  } | null>(null);
+  const clearSettingsSectionRequest = useCallback(() => setSettingsSectionRequest(null), []);
+  const [listsSearchQueryRequest, setListsSearchQueryRequest] = useState<{
+    id: number;
+    query: string;
+  } | null>(null);
+  const clearListsSearchQueryRequest = useCallback(() => setListsSearchQueryRequest(null), []);
+  const [newListRequestId, setNewListRequestId] = useState<number | null>(null);
+  const clearNewListRequest = useCallback(() => setNewListRequestId(null), []);
+  const [showArchivedRequestId, setShowArchivedRequestId] = useState<number | null>(null);
+  const clearShowArchivedRequest = useCallback(() => setShowArchivedRequestId(null), []);
+  const [pendingTimerTaskRequest, setPendingTimerTaskRequest] = useState<{
+    id: number;
+    taskId: string;
+    action: DeepLinkAction | null;
+  } | null>(null);
+  const [pendingTaskOnlyRequest, setPendingTaskOnlyRequest] = useState<{
+    id: number;
+    taskId: string;
+    action: DeepLinkAction | null;
+    isColdStart: boolean;
+  } | null>(null);
+  const [pendingWishlistRequest, setPendingWishlistRequest] = useState<{
+    id: number;
+    isColdStart: boolean;
+  } | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -170,7 +239,10 @@ const MainAppContent: React.FC = () => {
   const [activeSmartView, setActiveSmartView] = useState<SmartViewKind | null>(null);
   const [activeTimeInsights, setActiveTimeInsights] = useState(false);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
-  const { data: allListsData = [] } = useQuery<TodoList[]>({
+  const {
+    data: allListsData = [],
+    isFetched: allListsFetched,
+  } = useQuery<TodoList[]>({
     queryKey: ["lists", "all"],
     queryFn: async () => {
       const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.listAll());
@@ -250,42 +322,337 @@ const MainAppContent: React.FC = () => {
     setListLoading(false);
   }, [setPendingDeepLinkListId]);
 
+  const allSmartSourceTodosRef = useRef(allSmartSourceTodos);
+  const allListsDataRef = useRef(allListsData);
+  const toggleSmartTimerRef = useRef(toggleSmartTimer);
+  useEffect(() => {
+    allSmartSourceTodosRef.current = allSmartSourceTodos;
+    allListsDataRef.current = allListsData;
+    toggleSmartTimerRef.current = toggleSmartTimer;
+  }, [allSmartSourceTodos, allListsData, toggleSmartTimer]);
+
   const handleDeepLink = useCallback(
     (url: string | null, options?: { isColdStart?: boolean }) => {
       if (!url) return;
       const isColdStart = Boolean(options?.isColdStart);
       const recordHistory = !isColdStart;
       const parsed = parseDeepLinkUrl(url);
+      const requestId = Date.now();
+
       if (parsed.action === "pickPinnedList") {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
         switchTabWithRefreshRef.current("lists", { recordHistory });
-        setPickPinnedListRequest(Date.now());
+        setPickPinnedListRequest(requestId);
         return;
       }
-      if (parsed.action === "openCalendar") {
+
+      if (parsed.action === "openCalendar" || parsed.tab === "calendar") {
         switchTabWithRefreshRef.current("calendar", { recordHistory });
+        if (parsed.date) {
+          setCalendarDateRequest({ id: requestId, date: parsed.date });
+        }
         return;
       }
-      if (parsed.listId) {
-        applyDeepLinkedList(parsed.listId, { isColdStart });
+
+      if (parsed.tab === "settings") {
+        switchTabWithRefreshRef.current("settings", { recordHistory });
+        if (parsed.settingsSection) {
+          setSettingsSectionRequest({
+            id: requestId,
+            section: mapDeepLinkSettingsSection(parsed.settingsSection),
+          });
+        }
+        return;
       }
+
+      if (parsed.feature === "notifications" || parsed.feature === "reminders") {
+        switchTabWithRefreshRef.current("settings", { recordHistory });
+        setSettingsSectionRequest({ id: requestId, section: "notifications" });
+        return;
+      }
+
+      if (parsed.feature === "search") {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        switchTabWithRefreshRef.current("lists", { recordHistory });
+        setListsSearchQueryRequest({ id: requestId, query: parsed.query ?? "" });
+        return;
+      }
+
+      // Future-only reserved routes: parse safely and fall back without throwing.
+      if (parsed.feature === "plan" || parsed.feature === "voice" || parsed.inviteToken) {
+        return;
+      }
+
+      if (parsed.feature === "timer") {
+        if (parsed.taskId) {
+          const targetTask = allSmartSourceTodosRef.current.find(
+            (t) => t.id === parsed.taskId
+          );
+          if (targetTask) {
+            const isRunning = targetTask.startedAt != null && !targetTask.completed;
+            const shouldToggle =
+              parsed.action === "toggleTimer" ||
+              parsed.action === null ||
+              (parsed.action === "startTimer" && !isRunning) ||
+              (parsed.action === "stopTimer" && isRunning);
+            if (shouldToggle) {
+              void toggleSmartTimerRef.current(targetTask);
+            }
+          } else {
+            setPendingTimerTaskRequest({
+              id: requestId,
+              taskId: parsed.taskId,
+              action: parsed.action,
+            });
+          }
+        }
+        return;
+      }
+
+      if (parsed.tab === "lists") {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        switchTabWithRefreshRef.current("lists", { recordHistory });
+        if (parsed.action === "newList") {
+          setNewListRequestId(requestId);
+        }
+        if (parsed.archived) {
+          setShowArchivedRequestId(requestId);
+        }
+        return;
+      }
+
+      if (parsed.view && !parsed.listId && !parsed.taskId) {
+        if (parsed.view === "insights") {
+          setActiveSmartView(null);
+          setActiveTimeInsights(true);
+          switchTabWithRefreshRef.current("lists", { recordHistory });
+          return;
+        }
+        if (
+          parsed.view === "today" ||
+          parsed.view === "upcoming" ||
+          parsed.view === "overdue" ||
+          parsed.view === "unscheduled"
+        ) {
+          setActiveTimeInsights(false);
+          setActiveSmartView(parsed.view);
+          switchTabWithRefreshRef.current("lists", { recordHistory });
+          return;
+        }
+        if (parsed.view === "wishlist") {
+          const wishlist = allListsDataRef.current.find(
+            (l) => l.isWishlist && !l.archivedAt && !l.isArchived
+          );
+          if (wishlist) {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
+            applyDeepLinkedList(wishlist.id, { isColdStart });
+          } else {
+            setPendingWishlistRequest({ id: requestId, isColdStart });
+            switchTabWithRefreshRef.current("lists", { recordHistory });
+          }
+          return;
+        }
+        // Reserved future view kinds (completed, priority, inbox, focus): fall back cleanly.
+        switchTabWithRefreshRef.current("lists", { recordHistory });
+        return;
+      }
+
+      if (
+        parsed.taskId &&
+        (parsed.action === "toggleTimer" ||
+          parsed.action === "startTimer" ||
+          parsed.action === "stopTimer")
+      ) {
+        const targetTask = allSmartSourceTodosRef.current.find(
+          (t) => t.id === parsed.taskId
+        );
+        if (targetTask) {
+          const isRunning = targetTask.startedAt != null && !targetTask.completed;
+          const shouldToggle =
+            parsed.action === "toggleTimer" ||
+            (parsed.action === "startTimer" && !isRunning) ||
+            (parsed.action === "stopTimer" && isRunning);
+          if (shouldToggle) {
+            void toggleSmartTimerRef.current(targetTask);
+          }
+          return;
+        }
+        setPendingTimerTaskRequest({
+          id: requestId,
+          taskId: parsed.taskId,
+          action: parsed.action,
+        });
+        return;
+      }
+
+      if (parsed.listId) {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        applyDeepLinkedList(parsed.listId, { isColdStart });
+      } else if (parsed.tab === "tasks") {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        switchTabWithRefreshRef.current("tasks", { recordHistory });
+      }
+
       if (parsed.action === "newTask") {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
         if (!parsed.listId) {
           switchTabWithRefreshRef.current("tasks", { recordHistory });
         }
         setOpenTaskRequest(null);
-        setNewTaskRequest({ id: Date.now(), listId: parsed.listId ?? null });
-      } else if (parsed.listId && parsed.taskId) {
-        setNewTaskRequest(null);
-        setOpenTaskRequest({
-          id: Date.now(),
-          listId: parsed.listId,
-          taskId: parsed.taskId,
-          ...(parsed.action === "completeTask" ? { complete: true } : {}),
+        setNewTaskRequest({
+          id: requestId,
+          listId: parsed.listId ?? null,
+          ...(parsed.quickAdd
+            ? {
+                prefill: {
+                  text: parsed.quickAdd.text,
+                  priority: parsed.quickAdd.priority,
+                  dueDate: parsed.quickAdd.due,
+                },
+              }
+            : {}),
         });
+      } else if (parsed.taskId) {
+        const resolvedListId =
+          parsed.listId ??
+          allSmartSourceTodosRef.current.find((t) => t.id === parsed.taskId)?.listId ??
+          null;
+        if (resolvedListId) {
+          if (!parsed.listId) {
+            setActiveSmartView(null);
+            setActiveTimeInsights(false);
+            applyDeepLinkedList(resolvedListId, { isColdStart });
+          }
+          setNewTaskRequest(null);
+          setOpenTaskRequest({
+            id: requestId,
+            listId: resolvedListId,
+            taskId: parsed.taskId,
+            ...(parsed.action === "completeTask" ? { complete: true } : {}),
+          });
+        } else {
+          setPendingTaskOnlyRequest({
+            id: requestId,
+            taskId: parsed.taskId,
+            action: parsed.action,
+            isColdStart,
+          });
+        }
+      } else if (parsed.view) {
+        if (parsed.view === "insights") {
+          setActiveSmartView(null);
+          setActiveTimeInsights(true);
+          switchTabWithRefreshRef.current("lists", { recordHistory });
+        } else if (
+          parsed.view === "today" ||
+          parsed.view === "upcoming" ||
+          parsed.view === "overdue" ||
+          parsed.view === "unscheduled"
+        ) {
+          setActiveTimeInsights(false);
+          setActiveSmartView(parsed.view);
+          switchTabWithRefreshRef.current("lists", { recordHistory });
+        }
       }
     },
     [applyDeepLinkedList]
   );
+
+  useEffect(() => {
+    if (!pendingTimerTaskRequest || !user?.userId || smartViewsLoading) return;
+    const targetTask = allSmartSourceTodos.find(
+      (t) => t.id === pendingTimerTaskRequest.taskId
+    );
+    const shouldClear = !targetTask && allListsFetched && allSmartSourceTodos.length > 0;
+    if (!targetTask && !shouldClear) return;
+    const request = pendingTimerTaskRequest;
+    const handle = setTimeout(() => {
+      setPendingTimerTaskRequest((current) => (current?.id === request.id ? null : current));
+      if (!targetTask) return;
+      const isRunning = targetTask.startedAt != null && !targetTask.completed;
+      const shouldToggle =
+        request.action === "toggleTimer" ||
+        request.action === null ||
+        (request.action === "startTimer" && !isRunning) ||
+        (request.action === "stopTimer" && isRunning);
+      if (shouldToggle) {
+        void toggleSmartTimerRef.current(targetTask);
+      }
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [
+    allListsFetched,
+    allSmartSourceTodos,
+    pendingTimerTaskRequest,
+    smartViewsLoading,
+    user?.userId,
+  ]);
+
+  useEffect(() => {
+    if (!pendingTaskOnlyRequest || !user?.userId || smartViewsLoading) return;
+    const targetTask = allSmartSourceTodos.find(
+      (t) => t.id === pendingTaskOnlyRequest.taskId
+    );
+    const shouldClear = !targetTask && allListsFetched && allSmartSourceTodos.length > 0;
+    if (!targetTask && !shouldClear) return;
+    const request = pendingTaskOnlyRequest;
+    const handle = setTimeout(() => {
+      setPendingTaskOnlyRequest((current) => (current?.id === request.id ? null : current));
+      if (!targetTask) return;
+      setActiveSmartView(null);
+      setActiveTimeInsights(false);
+      applyDeepLinkedList(targetTask.listId, {
+        isColdStart: request.isColdStart,
+      });
+      setNewTaskRequest(null);
+      setOpenTaskRequest({
+        id: request.id,
+        listId: targetTask.listId,
+        taskId: targetTask.id,
+        ...(request.action === "completeTask" ? { complete: true } : {}),
+      });
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [
+    allListsFetched,
+    allSmartSourceTodos,
+    applyDeepLinkedList,
+    pendingTaskOnlyRequest,
+    smartViewsLoading,
+    user?.userId,
+  ]);
+
+  useEffect(() => {
+    if (!pendingWishlistRequest || !user?.userId || !allListsFetched) return;
+    const wishlist = allListsData.find(
+      (l) => l.isWishlist && !l.archivedAt && !l.isArchived
+    );
+    const request = pendingWishlistRequest;
+    const handle = setTimeout(() => {
+      setPendingWishlistRequest((current) => (current?.id === request.id ? null : current));
+      if (wishlist) {
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        applyDeepLinkedList(wishlist.id, {
+          isColdStart: request.isColdStart,
+        });
+      }
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [
+    allListsData,
+    allListsFetched,
+    applyDeepLinkedList,
+    pendingWishlistRequest,
+    user?.userId,
+  ]);
 
   // Reminder Complete on a task with open subtasks asks the app to show the question.
   useEffect(
@@ -1309,6 +1676,12 @@ const MainAppContent: React.FC = () => {
                     }}
                     pickPinnedListRequestId={pickPinnedListRequest}
                     onPickPinnedListHandled={clearPickPinnedListRequest}
+                    searchQueryRequest={listsSearchQueryRequest}
+                    onSearchQueryRequestHandled={clearListsSearchQueryRequest}
+                    newListRequestId={newListRequestId}
+                    onNewListRequestHandled={clearNewListRequest}
+                    showArchivedRequestId={showArchivedRequestId}
+                    onShowArchivedRequestHandled={clearShowArchivedRequest}
                   />
                 </View>
               ) : null}
@@ -1382,6 +1755,11 @@ const MainAppContent: React.FC = () => {
                           ? newTaskRequest.id
                           : undefined
                       }
+                      newTaskPrefill={
+                        newTaskRequest && (!newTaskRequest.listId || newTaskRequest.listId === activeListId)
+                          ? newTaskRequest.prefill
+                          : undefined
+                      }
                       onNewTaskRequestHandled={clearNewTaskRequest}
                       openTaskRequest={
                         openTaskRequest && openTaskRequest.listId === activeListId
@@ -1410,6 +1788,8 @@ const MainAppContent: React.FC = () => {
                 setActiveSmartView("unscheduled");
                 handleTabSwitch("lists");
               }}
+              initialDateRequest={calendarDateRequest}
+              onInitialDateRequestHandled={clearCalendarDateRequest}
             />
           )}
           {activeTab === "settings" && (
@@ -1417,6 +1797,8 @@ const MainAppContent: React.FC = () => {
               onDirtyChange={setSettingsDirty}
               onRegisterActions={setSettingsActions}
               resetToHubSignal={settingsResetCount}
+              sectionRequest={settingsSectionRequest}
+              onSectionRequestHandled={clearSettingsSectionRequest}
             />
           )}
         </ScreenContainer>

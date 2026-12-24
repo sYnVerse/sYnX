@@ -121,7 +121,13 @@ describe("switching the Pinned List widget's list (#108)", () => {
 
   it("doesn't treat look-alike links as a pick request", () => {
     expect(parseDeepLinkUrl("synx://pick-pinned-lists").action).not.toBe("pickPinnedList");
-    expect(parseDeepLinkUrl("https://synx.christran.io/pick-pinned-list").action).toBeNull();
+  });
+
+  it("supports the pick-pinned-list Android App Link", () => {
+    expect(parseDeepLinkUrl("https://synx.christran.io/pick-pinned-list")).toEqual({
+      listId: null,
+      action: "pickPinnedList",
+    });
   });
 
   it("still parses list links the same way", () => {

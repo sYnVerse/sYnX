@@ -42,7 +42,15 @@ export const CalendarScreen: React.FC<{
   listId: string;
   unscheduledCount?: number;
   onOpenUnscheduled?: () => void;
-}> = ({ listId, unscheduledCount, onOpenUnscheduled }) => {
+  initialDateRequest?: { id: number; date: string } | null;
+  onInitialDateRequestHandled?: () => void;
+}> = ({
+  listId,
+  unscheduledCount,
+  onOpenUnscheduled,
+  initialDateRequest,
+  onInitialDateRequestHandled,
+}) => {
   const { theme, resolvedMode, hapticsEnabled, isChristmasTheme } = useTheme();
   const { use24Hour } = useTimeFormatPreference();
   const { user } = useAuth();
@@ -59,6 +67,16 @@ export const CalendarScreen: React.FC<{
   const fabBottom = getFabBottomOffset(insets.bottom);
   const today = getLocalDateString();
   const [selectedDate, setSelectedDate] = useState(today);
+  const [handledDateRequestId, setHandledDateRequestId] = useState<number | null>(null);
+  if (initialDateRequest && initialDateRequest.id !== handledDateRequestId) {
+    setHandledDateRequestId(initialDateRequest.id);
+    setSelectedDate(initialDateRequest.date);
+  }
+  useEffect(() => {
+    if (handledDateRequestId !== null) {
+      onInitialDateRequestHandled?.();
+    }
+  }, [handledDateRequestId, onInitialDateRequestHandled]);
   const [modalVisible, setModalVisible] = useState(false);
 
   const { data: listMeta } = useQuery({
