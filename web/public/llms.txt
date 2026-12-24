@@ -12,6 +12,15 @@ sYnX is a fast, free productivity app built on React Router, Cloudflare Workers,
 - **Full Task Controls:** Recurring tasks, subtasks, time tracking with completion stats, bulk actions, drag-and-drop ordering, and list archiving.
 - **Cross-Platform:** Works instantaneously on the web (including offline-friendly guest lists) and as a native Android app with home screen widgets and reminder notifications.
 
+## Connect with MCP
+
+sYnX exposes an OAuth-protected remote Streamable HTTP Model Context Protocol (MCP) server so compatible AI clients can read and manage your lists and tasks with sYnID authentication and live Durable Object sync.
+
+- **MCP Endpoint:** https://synx.christran.io/mcp
+- **OAuth Resource Metadata (RFC 9728):** https://synx.christran.io/.well-known/oauth-protected-resource
+- **Available Tools:** `synx_list_lists`, `synx_create_list`, `synx_list_tasks`, `synx_get_smart_view`, `synx_search_tasks`, `synx_add_task`, `synx_update_task`, `synx_complete_task`
+- **Privacy Guardrail:** Wishlist Surprise Mode never exposes gift claim status or claimer identities to the list owner.
+
 ## Links
 
 - App: https://synx.christran.io/

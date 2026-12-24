@@ -24,6 +24,7 @@ import { pruneExpiredAuthSessions } from "./services/auth-sessions.server";
 import { phoneCarrierGatewayDomain } from "@synx/shared/phone-carriers";
 import { REMINDER_NOTIFICATION_CATEGORY } from "@synx/shared";
 import { handleApiRequest } from "./api/router";
+import { handleMcpWorkerRequest } from "./services/mcp-server.server";
 
 export { ListSyncDO } from "./durable-objects/list-sync-do";
 
@@ -52,7 +53,9 @@ export default {
       }
 
       const apiResponse = await handleApiRequest(request, loadContext);
-      const response = apiResponse ?? (await handleRequest(request, loadContext));
+      const mcpResponse = apiResponse ? null : await handleMcpWorkerRequest(request, loadContext);
+      const response =
+        apiResponse ?? mcpResponse ?? (await handleRequest(request, loadContext));
       return finalizeWorkerResponse(request, response, env);
     } catch (error) {
       console.log(error);

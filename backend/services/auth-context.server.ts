@@ -46,6 +46,8 @@ const SKIP_WEB_AUTH_PREFIXES = [
   "/download/android",
   "/accounts/switch",
   "/accounts/select",
+  "/mcp",
+  "/.well-known",
 ];
 
 function isContextProvider(context: unknown): context is RouterContextProvider {

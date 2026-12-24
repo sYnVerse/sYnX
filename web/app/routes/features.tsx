@@ -205,6 +205,39 @@ export default function FeaturesPage() {
           </div>
         </section>
 
+        <section
+          id="mcp"
+          aria-labelledby="mcp-heading"
+          className="mt-20 rounded-2xl border border-emerald-500/25 bg-slate-900/75 p-6 sm:p-8"
+        >
+          <span className="inline-block rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+            AI Integrations · MCP
+          </span>
+          <h2
+            id="mcp-heading"
+            className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl"
+          >
+            Connect with MCP
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
+            Connect compatible AI clients to your sYnX lists over Streamable HTTP using
+            OAuth 2.1 Bearer authentication via sYnID. Query Smart Views, search tasks,
+            create lists, and complete items with instant sync to web and Android — while
+            Wishlist Surprise Mode keeps gift claims hidden from list owners.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <code className="rounded-xl border border-white/10 bg-slate-950/90 px-4 py-2.5 text-sm text-emerald-300 select-all">
+              https://synx.christran.io/mcp
+            </code>
+            <a
+              href="/.well-known/oauth-protected-resource"
+              className="rounded-xl border border-white/15 bg-slate-950/60 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+            >
+              OAuth Resource Metadata (RFC 9728)
+            </a>
+          </div>
+        </section>
+
         <section aria-labelledby="faq-heading" className="mt-20">
           <h2
             id="faq-heading"
