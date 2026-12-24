@@ -178,10 +178,11 @@ describe("TodoPage Wishlist Mode state guards", () => {
 });
 
 describe("web changelog v7.5.1 entry", () => {
-  it("bumps WEB_VERSION to v7.5.1 and keeps v7.5.0 directly below it", () => {
-    expect(WEB_VERSION).toBe("v7.5.1");
-    expect(WEB_CHANGELOG[0]?.version).toBe("v7.5.1");
-    expect(WEB_CHANGELOG[0]?.changes[0]?.type).toBe("FIX");
-    expect(WEB_CHANGELOG[1]?.version).toBe("v7.5.0");
+  it("records the v7.5.1 FIX entry directly above v7.5.0", () => {
+    expect(WEB_CHANGELOG[0]?.version).toBe(WEB_VERSION);
+    const idx = WEB_CHANGELOG.findIndex((entry) => entry.version === "v7.5.1");
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(WEB_CHANGELOG[idx]?.changes[0]?.type).toBe("FIX");
+    expect(WEB_CHANGELOG[idx + 1]?.version).toBe("v7.5.0");
   });
 });
