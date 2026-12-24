@@ -18,7 +18,7 @@ import { callMobileApi } from "../api/callMobileApi";
 import { onNativeUpdateRequired } from "../api/client";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 
-export const UPDATE_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours
+export const UPDATE_CHECK_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 export const SKIPPED_OTA_UPDATE_ID_KEY = "synx_skipped_ota_update_id";
 
 export interface NativeUpdateState {

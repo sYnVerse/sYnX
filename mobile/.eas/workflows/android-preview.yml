@@ -1,19 +1,10 @@
 name: Android preview build
 
-# Evaluates the native runtime fingerprint on push to main (mobile/** or shared/**).
-# If a matching Android preview APK exists for that fingerprint, publishes an
-# Over-The-Air (OTA) EAS Update to the preview channel (consuming no build credits).
-# If native dependencies or configurations changed, builds a new preview APK.
-# Post-publish steps (R2 APK upload, device push notifications, and GitHub PR
-# comments) run in GitHub Actions (.github/workflows/eas-post-publish.yml)
-# triggered by EAS commit status checks.
-on:
-  push:
-    branches: ['main']
-    paths:
-      - 'mobile/**'
-      - 'shared/**'
-      - '!**/*.md'
+# Manual-only fallback. Automatic push orchestration moved to GitHub Actions
+# (.github/workflows/mobile-android-preview.yml) so pushes to main do not
+# consume Expo Free Plan EAS Workflows minutes (60 min/month cap).
+# Can still be invoked manually with `eas workflow:run android-preview.yml` or
+# from the Expo dashboard (`on:` is optional in EAS Workflows YAML).
 
 concurrency:
   cancel_in_progress: true

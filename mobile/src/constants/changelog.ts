@@ -6,7 +6,7 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
-    date: "2026-12-22",
+    date: "2026-12-23",
     title: "What's new?",
     changes: [
       {
@@ -16,6 +16,28 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
       {
         type: "NEW",
         text: "Added automatic OS 24-hour / 12-hour clock detection for Auto time format mode via expo-localization, updating live when returning to the app.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.3",
+    date: "2026-12-23",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Reduced automatic background update check cooldown from 6 hours to 15 minutes and moved the What's New modal to the root navigator so it appears immediately after an update reload regardless of the active tab.",
+      },
+    ],
+  },
+  {
+    version: "v5.6.2",
+    date: "2026-12-22",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Hid the redundant top-right Switch lists button in the Tasks header during tablet landscape two-pane mode, where the lists sidebar is already visible.",
       },
     ],
   },

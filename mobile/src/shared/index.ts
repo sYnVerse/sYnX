@@ -749,6 +749,8 @@ export * from "./native-update";
 
 export * from "./api-endpoints";
 
+export * from "./wishlist-html";
+
 export * from "./wishlist-store";
 
 export * from "./wishlist-url";

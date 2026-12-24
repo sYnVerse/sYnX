@@ -579,7 +579,7 @@ const mocks = vi.hoisted(() => {
     Bell: icon("Bell"),
     Play: icon("Play"),
     GripVertical: icon("GripVertical"),
-    // WelcomeTutorialModal slides (imported via TasksScreen)
+    // WelcomeTutorialModal slides (imported via BottomTabNavigator)
     Sparkles: icon("Sparkles"),
     Wand2: icon("Wand2"),
     Timer: icon("Timer"),

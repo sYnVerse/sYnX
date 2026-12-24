@@ -4,7 +4,13 @@
   // typecheck. Run with `npm run typecheck:mobile-tests`.
   "extends": "../mobile/tsconfig.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@/*": ["../mobile/src/*"],
+      "@shared": ["../mobile/src/shared/index.ts"],
+      "@shared/*": ["../mobile/src/shared/*"],
+      "~/*": ["../web/app/*"]
+    }
   },
   "include": [
     "helpers/jsxTree.ts",
@@ -65,6 +71,7 @@
     "mobile-smarter-focus-keyboard.test.ts",
     "mobile-time-insights.test.ts",
     "mobile-widget-purge-phase3.test.ts",
+    "mobile-wishlist-client-unfurl.test.ts",
     "offline-outbox-stage1b.test.ts",
     "mobile-issue-104.test.ts",
     "android-app-links.test.ts",

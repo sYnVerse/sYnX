@@ -685,6 +685,97 @@ describe("Wishlist Mode (#489)", () => {
       expect(parsed.title).toBe("Cable &lt;USB-C&gt; &quot;Pro&quot;");
       expect(parsed.notes).toBe("5 < 10 & 'fast' ™");
     });
+
+    it("parses Amazon selectors past 256 KB of leading HTML", () => {
+      const padding = "<!-- padding -->".repeat(20_000); // ~320 KB
+      const amazonHtml = `
+        <html>
+          <head><title>Sony Headphones - Amazon</title></head>
+          <body>
+            ${padding}
+            <span id="productTitle">Sony WH-1000XM5 Wireless</span>
+            <img id="landingImage" data-old-hires="https://m.media-amazon.com/images/sony.jpg" />
+            <span class="a-price"><span class="a-offscreen">$348.00</span></span>
+          </body>
+        </html>
+      `;
+      expect(amazonHtml.length).toBeGreaterThan(256 * 1024);
+      const parsed = parseWishlistHtmlMetadata(amazonHtml, "https://www.amazon.com/dp/B09XS7JWHH");
+      expect(parsed.blocked).toBe(false);
+      expect(parsed.title).toBe("Sony WH-1000XM5 Wireless");
+      expect(parsed.imageUrl).toBe("https://m.media-amazon.com/images/sony.jpg");
+      expect(parsed.price).toBe("$348.00");
+    });
+
+    it("retries once with WhatsApp/2.24.0 A on 403/503/challenge and succeeds on product HTML", async () => {
+      const productHtml = `
+        <html>
+          <head>
+            <meta property="og:title" content="Keychron Q1 Pro" />
+            <meta property="og:image" content="https://cdn.keychron.com/q1.jpg" />
+            <meta property="product:price:amount" content="199.00" />
+            <meta property="product:price:currency" content="USD" />
+          </head>
+        </html>
+      `;
+
+      for (const firstResponseFactory of [
+        () => new Response("Denied", { status: 403 }),
+        () => new Response("Unavailable", { status: 503 }),
+        () => new Response("<html><title>Robot Check</title></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+      ]) {
+        const seenUserAgents: string[] = [];
+        const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+          const headers = init?.headers as Record<string, string> | undefined;
+          seenUserAgents.push(headers?.["User-Agent"] ?? "");
+          if (seenUserAgents.length === 1) {
+            return firstResponseFactory();
+          }
+          return new Response(productHtml, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        }) as unknown as typeof fetch;
+
+        const result = await unfurlWishlistUrl("https://www.example.com/products/q1-pro", mockFetch);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(seenUserAgents[0]).toContain("sYnXWishlistBot/1.0");
+        expect(seenUserAgents[1]).toBe("WhatsApp/2.24.0 A");
+        expect(result.ok).toBe(true);
+        expect(result.blocked).toBe(false);
+        expect(result.partial).toBe(false);
+        expect(result.title).toBe("Keychron Q1 Pro");
+        expect(result.price).toBe("$199.00");
+        expect(result.imageUrl).toBe("https://cdn.keychron.com/q1.jpg");
+      }
+    });
+
+    it("follows up to 5 redirects before parsing the destination page", async () => {
+      let calls = 0;
+      const mockFetch = vi.fn(async () => {
+        calls++;
+        if (calls <= 5) {
+          return new Response("redirect", {
+            status: 302,
+            headers: { Location: `https://example.com/hop-${calls}` },
+          });
+        }
+        return new Response(
+          `<html><head><meta property="og:title" content="Final Product" /><meta property="product:price:amount" content="49.99" /></head></html>`,
+          { status: 200, headers: { "Content-Type": "text/html" } }
+        );
+      }) as unknown as typeof fetch;
+
+      const result = await unfurlWishlistUrl("https://a.co/d/abc123", mockFetch);
+      expect(mockFetch).toHaveBeenCalledTimes(6);
+      expect(result.ok).toBe(true);
+      expect(result.title).toBe("Final Product");
+      expect(result.price).toBe("$49.99");
+      expect(result.url).toBe("https://example.com/hop-5");
+    });
   });
 
   describe("Shared URL helpers & store pill derivation", () => {
