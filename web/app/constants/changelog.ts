@@ -12,6 +12,14 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "NEW",
         text: "Added a branded /download/android page with Open Graph link previews, version badge, direct APK download button, and sideload instructions.",
       },
+      {
+        type: "NEW",
+        text: "Added MCP discovery endpoints (/.well-known/mcp/server-card.json and /.well-known/mcp), Official MCP Registry metadata (server.json), a one-click VS Code install link, and copyable setup snippets for Claude Code, VS Code, Cursor, and Gemini CLI on /features#mcp and in Web Settings.",
+      },
+      {
+        type: "IMPR",
+        text: "Hardened MCP OAuth 2.1 with resource-scoped audience isolation (/mcp only), per-tool scope enforcement, verified client attribution in List History, and per-client rate limiting.",
+      },
     ],
   },
   {
