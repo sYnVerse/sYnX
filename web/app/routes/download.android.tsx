@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { data } from "react-router";
 import type { Route } from "./+types/download.android";
 import { getCloudflareContext } from "@synx/backend/services/context.server";
 import { MOBILE_APP_VERSION } from "@synx/shared/mobile-version";
@@ -43,6 +44,8 @@ function extractVersionFromFileName(fileName: string): string {
   return match ? match[1] : MOBILE_APP_VERSION;
 }
 
+export const headers: Route.HeadersFunction = ({ loaderHeaders }) => loaderHeaders;
+
 export const meta: Route.MetaFunction = ({ loaderData }) => {
   const title =
     loaderData?.available && loaderData.version
@@ -74,13 +77,21 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       });
     }
 
-    return {
-      available: false,
-      downloadUrl: null,
-      fileName: null,
-      version: MOBILE_APP_VERSION,
-      autoDownload: false,
-    };
+    return data(
+      {
+        available: false,
+        downloadUrl: null,
+        fileName: null,
+        version: MOBILE_APP_VERSION,
+        autoDownload: false,
+      },
+      {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   }
 
   if (direct) {

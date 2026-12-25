@@ -5,10 +5,13 @@ export const WEB_VERSION = "v7.7.0";
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
-    date: "2026-12-25",
+    date: "2026-12-24",
     title: "What's new?",
     changes: [
-      // Placeholder — add v7.7.0 release notes here.
+      {
+        type: "NEW",
+        text: "Added a branded /download/android page with Open Graph link previews, version badge, direct APK download button, and sideload instructions.",
+      },
     ],
   },
   {

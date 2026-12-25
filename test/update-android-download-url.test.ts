@@ -314,13 +314,15 @@ describe("update-android-download-url script", () => {
       fetchImpl: fetchImpl as any,
     });
 
-    await uploadApkFromUrlToR2({
-      sourceUrl: "https://expo.dev/artifacts/eas/build.apk",
-      objectKey: "synx/",
-      accountId: "acct-1",
-      apiToken: "cf-token",
-      fetchImpl: fetchImpl as any,
-    });
+    for (const objectKey of ["synx/", "synx/..", "synx/."]) {
+      await uploadApkFromUrlToR2({
+        sourceUrl: "https://expo.dev/artifacts/eas/build.apk",
+        objectKey,
+        accountId: "acct-1",
+        apiToken: "cf-token",
+        fetchImpl: fetchImpl as any,
+      });
+    }
 
     expect(putHeaders[0]).toMatchObject({
       Authorization: "Bearer cf-token",
@@ -328,10 +330,12 @@ describe("update-android-download-url script", () => {
       "Content-Disposition": 'attachment; filename="myapp5.7.0.apk"',
       "Cache-Control": "public, max-age=31536000, immutable",
     });
-    expect(putHeaders[1]).toMatchObject({
-      "Content-Disposition": 'attachment; filename="synx.apk"',
-      "Cache-Control": "public, max-age=31536000, immutable",
-    });
+    for (const headers of putHeaders.slice(1)) {
+      expect(headers).toMatchObject({
+        "Content-Disposition": 'attachment; filename="synx.apk"',
+        "Cache-Control": "public, max-age=31536000, immutable",
+      });
+    }
   });
 
   it("redirects /download/android?direct=1 to ANDROID_DOWNLOAD_URL and returns 503 when unset or self-referencing", async () => {

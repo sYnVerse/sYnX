@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { loader as versionLoader } from "../backend/api/v1/mobile.version";
-import { loader as downloadLoader, meta as downloadMeta } from "../web/app/routes/download.android";
+import {
+  headers as downloadHeaders,
+  loader as downloadLoader,
+  meta as downloadMeta,
+} from "../web/app/routes/download.android";
 import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   finalizeWorkerResponse,
@@ -132,39 +136,52 @@ describe("mobile version API and download routes", () => {
   });
 
   describe("GET /download/android", () => {
-    it("returns unavailable loader data when ANDROID_DOWNLOAD_URL is unset, self-referencing, or non-https", async () => {
+    it("returns unavailable 503 no-store loader data when ANDROID_DOWNLOAD_URL is unset, self-referencing, or non-https", async () => {
       const request = new Request("https://synx.christran.io/download/android");
 
-      const unsetData = await downloadLoader({
+      const unsetResult = (await downloadLoader({
         request,
         context: createMockContext(),
         params: {},
-      } as any);
-      expect(unsetData).toEqual({
+      } as any)) as { type: string; data: unknown; init: ResponseInit | null };
+      expect(unsetResult.type).toBe("DataWithResponseInit");
+      expect(unsetResult.data).toEqual({
         available: false,
         downloadUrl: null,
         fileName: null,
         version: MOBILE_APP_VERSION,
         autoDownload: false,
       });
+      expect(unsetResult.init?.status).toBe(503);
+      expect(new Headers(unsetResult.init?.headers).get("Cache-Control")).toBe("no-store");
 
-      const selfRefData = await downloadLoader({
+      const selfRefResult = (await downloadLoader({
         request,
         context: createMockContext({
           ANDROID_DOWNLOAD_URL: "https://synx.christran.io/download/android",
         }),
         params: {},
-      } as any);
-      expect((selfRefData as any).available).toBe(false);
+      } as any)) as { data: { available: boolean }; init: ResponseInit | null };
+      expect(selfRefResult.data.available).toBe(false);
+      expect(selfRefResult.init?.status).toBe(503);
+      expect(new Headers(selfRefResult.init?.headers).get("Cache-Control")).toBe("no-store");
 
-      const httpData = await downloadLoader({
+      const httpResult = (await downloadLoader({
         request,
         context: createMockContext({
           ANDROID_DOWNLOAD_URL: "http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk",
         }),
         params: {},
-      } as any);
-      expect((httpData as any).available).toBe(false);
+      } as any)) as { data: { available: boolean }; init: ResponseInit | null };
+      expect(httpResult.data.available).toBe(false);
+      expect(httpResult.init?.status).toBe(503);
+      expect(new Headers(httpResult.init?.headers).get("Cache-Control")).toBe("no-store");
+    });
+
+    it("forwards loaderHeaders including Cache-Control: no-store from the headers export", () => {
+      const loaderHeaders = new Headers({ "Cache-Control": "no-store" });
+      const forwarded = downloadHeaders({ loaderHeaders } as any);
+      expect(new Headers(forwarded).get("Cache-Control")).toBe("no-store");
     });
 
     it("returns structured metadata for the branded download page and honors ?auto=1", async () => {
