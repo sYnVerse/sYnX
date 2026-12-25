@@ -77,7 +77,7 @@ For the Android app's extras, see [Mobile app](#mobile-app).
 | Styling | Tailwind CSS 3 |
 | Auth | [OpenAuth](https://openauth.js.org/) client (`@openauthjs/openauth`) against sYnID |
 | Validation | [Valibot](https://valibot.dev/) |
-| Tooling | Wrangler 4, TypeScript 6.0, ESLint 9 (flat config), Vitest 4 with `@cloudflare/vitest-pool-workers` |
+| Tooling | Wrangler 4, TypeScript 6.0, ESLint 9 (flat config), Vitest 4 with `@cloudflare/vitest-plugin` |
 
 `backend/server.ts` is the Worker entry. Its `fetch` handler dispatches `/api/v1/*` requests (including WebSocket upgrades) through `backend/api/router.ts` and falls through to the React Router web app (`web/`), while its `scheduled` handler runs the every-minute reminder cron and hourly expired guest-list cleanup (`triggers.crons` in `backend/wrangler.jsonc`).
 
@@ -263,7 +263,7 @@ The local app runs in guest mode until you sign in. Signing in locally needs a s
 
 Tests live in [`test/`](test/) (Vitest), [`e2e/`](e2e/) (Playwright), and [`.maestro/`](.maestro/) (Maestro Android E2E).
 
-* **Unit and Integration Tests** (`test/`) run inside the Workers runtime with `@cloudflare/vitest-pool-workers`. Each test file gets its own isolated D1 database built from `backend/migrations/`, and tests cover backend API handlers, `ListSyncDO` Durable Object hibernation/throttling, silent FCM push dispatch, web server routes and hooks, `shared/`, and mobile services/hooks.
+* **Unit and Integration Tests** (`test/`) run inside the Workers runtime with `@cloudflare/vitest-plugin`. Each test file gets its own isolated D1 database built from `backend/migrations/`, and tests cover backend API handlers, `ListSyncDO` Durable Object hibernation/throttling, silent FCM push dispatch, web server routes and hooks, `shared/`, and mobile services/hooks.
 * **Web End-to-End Tests** (`e2e/`) run in real Chromium via Playwright against a local `wrangler dev` Worker instance backed by a local D1 database. They cover guest workflows, guest-list import prompts, synthetic test authentication, multi-user list sharing, permissions, and live WebSocket sync (`e2e/realtime-sync.spec.ts`).
 * **Mobile End-to-End Tests** (`.maestro/`) run on Android emulators via Maestro in [`.github/workflows/mobile-e2e.yml`](.github/workflows/mobile-e2e.yml) across four parallel shards (`smoke-tasks`, `smoke-lists-calendar`, `tour-and-widget`, `account-switcher`) with an always-reporting gate job. Pure JS/TS changes repack a cached debug APK (`.github/scripts/repack-debug-apk.mjs`) instead of recompiling Gradle from scratch. Flows cover live 409 conflict detection and recovery, offline completion and reconnect, subtask prompts, widget check-offs, and multi-account switching.
 

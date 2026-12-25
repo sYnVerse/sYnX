@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { env as workerEnv } from "cloudflare:test";
 import { RouterContextProvider } from "react-router";
 import {
@@ -81,11 +81,16 @@ function mockFcmFetch(sentMessages: SentFcmMessage[]) {
 
 describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy helpers", () => {
   let db: D1Database;
+  let saJson: string;
   const baseEnv = workerEnv as unknown as Env;
   const ownerId = "user-stage3-owner";
   const collabId = "user-stage3-collab";
   const listA = "list-stage3-a";
   const listB = "list-stage3-b";
+
+  beforeAll(async () => {
+    saJson = await makeTempServiceAccountJson();
+  });
 
   beforeEach(async () => {
     vi.restoreAllMocks();
@@ -123,7 +128,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
 
   describe("Stage 3A: Backend sync-push.server.ts and ListSyncDO throttling", () => {
     it("skips the acting device, includes device_id IS NULL and other Android devices, and excludes iOS", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
@@ -207,7 +211,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       expect(supportsSilentSyncAppVersion("5.0.0")).toBe(true);
       expect(supportsSilentSyncAppVersion("v5.0.1")).toBe(true);
 
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
@@ -282,7 +285,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("enforces two-tier per-(user, list) throttle in ListSyncDO (15s high, 60s normal, high bypasses normal)", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
@@ -400,7 +402,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("wires /api/v1 mutations through waitUntil to send high push for reminders and normal for reorder, skipping actor device", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
@@ -505,7 +506,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("removes UNREGISTERED Android device tokens during silent FCM dispatch while keeping valid ones", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
@@ -566,7 +566,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("includes reminderAt in due-reminder cron FCM payload for headless snooze expectedReminderAt", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       const dueAt = now - 5_000;
       await db
@@ -622,7 +621,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("covers all remaining wired /api/v1/* routes and web actions for push priority and acting-device exclusion", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       const createdLists: string[] = [];
 
@@ -1055,7 +1053,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("covers all remaining Stage 2 and Stage 3 Web action intents and API edge cases", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       const createdLists: string[] = [];
 
@@ -1778,7 +1775,6 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
     });
 
     it("broadcastListDeleted still dispatches silent push when LIST_SYNC_DO is absent", async () => {
-      const saJson = await makeTempServiceAccountJson();
       const now = Date.now();
       await db.batch([
         db
