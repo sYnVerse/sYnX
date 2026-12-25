@@ -498,34 +498,50 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             </View>
           )}
 
-          {!isSubtask && subtaskCount > 0 && effectiveCanToggleSubtasks && (
-            <TouchableOpacity
-              testID={`task-subtask-toggle-${item.id}`}
-              disabled={selectionMode || isOptimisticPending}
-              style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
-              onPress={() => {
-                if (isOptimisticPending) return;
-                if (onToggleSubtasksExpanded) {
-                  onToggleSubtasksExpanded(item);
-                } else {
-                  onOpenSubtasks?.(item);
-                }
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: subtasksExpanded }}
-              accessibilityLabel={`${subtasksExpanded ? "Collapse" : "Expand"} ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <ListTree size={11} color={theme.accent} />
-              <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                {completedSubtasks}/{subtaskCount} subtasks
-              </Text>
-              {subtasksExpanded ? (
-                <ChevronDown size={11} color={theme.accent} />
-              ) : (
-                <ChevronRight size={11} color={theme.accent} />
-              )}
-            </TouchableOpacity>
+          {!isSubtask && subtaskCount > 0 && (
+            effectiveCanToggleSubtasks ? (
+              <TouchableOpacity
+                testID={`task-subtask-toggle-${item.id}`}
+                disabled={selectionMode || isOptimisticPending}
+                style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
+                onPress={() => {
+                  if (isOptimisticPending) return;
+                  if (onToggleSubtasksExpanded) {
+                    onToggleSubtasksExpanded(item);
+                  } else {
+                    onOpenSubtasks?.(item);
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: subtasksExpanded }}
+                accessibilityLabel={`${subtasksExpanded ? "Collapse" : "Expand"} ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <ListTree size={11} color={theme.accent} />
+                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                  {completedSubtasks}/{subtaskCount} subtasks
+                </Text>
+                {subtasksExpanded ? (
+                  <ChevronDown size={11} color={theme.accent} />
+                ) : (
+                  <ChevronRight size={11} color={theme.accent} />
+                )}
+              </TouchableOpacity>
+            ) : (
+              <View
+                testID={`task-subtask-toggle-${item.id}`}
+                style={[
+                  styles.pillBadge,
+                  { backgroundColor: theme.accentLight, opacity: 0.72 },
+                ]}
+                accessibilityLabel={`${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+              >
+                <ListTree size={11} color={theme.accent} />
+                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                  {completedSubtasks}/{subtaskCount} subtasks
+                </Text>
+              </View>
+            )
           )}
 
           {!isSubtask && isDraggingPriority && dragPreviewPriority ? (

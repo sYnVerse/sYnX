@@ -1007,19 +1007,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pendingDeleteController] = useState(() => createPendingBulkDeleteController());
 
-  const filteredTodos = useMemo(
-    () =>
-      structuredTodos.filter((parent) => {
-        if (pendingHiddenDeleteIds.has(parent.id)) return false;
-        if (!search.trim()) return true;
-        const q = search.toLowerCase().trim();
-        const parentMatches = parent.text.toLowerCase().includes(q);
-        const subtaskMatches = parent.subtasks?.some((st) => st.text.toLowerCase().includes(q));
-        return parentMatches || subtaskMatches;
-      }),
-    [pendingHiddenDeleteIds, search, structuredTodos]
-  );
-
   // Build flat rows with inline indented subtasks, collapsible completed sections,
   // and auto-expanded parent context when a subtask matches the active search query.
   const taskRows: TaskListRow[] = useMemo(
@@ -1521,7 +1508,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       showToast("You're offline. Connect to run bulk actions.", "error");
       return;
     }
-    const selectedTasks = filteredTodos.filter((t) => selectedIds.has(t.id));
+    const selectedTasks = taskRows
+      .filter(
+        (r): r is Extract<TaskListRow, { kind: "task" }> =>
+          r.kind === "task" && selectedIds.has(r.task.id)
+      )
+      .map((r) => r.task);
     const summary = summarizeBulkDeleteTargets(selectedTasks, {
       isOwner,
       currentUserId: user?.userId,
@@ -1539,12 +1531,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     ]);
   }, [
     bulkBusy,
-    filteredTodos,
     isOwner,
     scheduleBulkDelete,
     selectedIdList,
     selectedIds,
     showToast,
+    taskRows,
     user?.userId,
   ]);
 
@@ -2137,11 +2129,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             </View>
           }
           renderItem={({ item: row }) => {
+            const isSearching = search.trim().length > 0;
             if (row.kind === "completed-header") {
               return (
                 <CompletedSectionHeader
                   count={row.count}
-                  expanded={completedOpen}
+                  expanded={isSearching ? true : completedOpen}
+                  disabled={isSearching}
                   onToggle={() => {
                     triggerImpactHaptic();
                     setCompletedOpenListId(completedOpen ? null : listId);
@@ -2156,8 +2150,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                     count={row.count}
                     expanded={row.expanded}
                     itemLabel="subtasks"
+                    disabled={isSearching}
                     onToggle={() => {
-                      if (search.trim()) return;
                       triggerImpactHaptic();
                       toggleCompletedSubtasksExpanded(row.parentId);
                     }}
@@ -2227,7 +2221,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 />
               );
             }
-            const isSearching = search.trim().length > 0;
             const hasMatchingSubtask = isSearching
               ? (row.task.subtasks ?? []).some((st) =>
                   st.text.toLowerCase().includes(search.trim().toLowerCase())
@@ -2285,11 +2278,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   if (isTempTodoId(task.id)) return;
                   setEditingTask(task);
                 }}
-                onToggleSubtasksExpanded={(task) => {
-                  if (isTempTodoId(task.id) || isSearching) return;
-                  triggerImpactHaptic();
-                  toggleSubtasksExpanded(task.id);
-                }}
+                onToggleSubtasksExpanded={
+                  isSearching
+                    ? undefined
+                    : (task) => {
+                        if (isTempTodoId(task.id)) return;
+                        triggerImpactHaptic();
+                        toggleSubtasksExpanded(task.id);
+                      }
+                }
                 onAddSubtask={(task) => {
                   if (isTempTodoId(task.id) || !canEdit || task.completed) return;
                   triggerImpactHaptic();

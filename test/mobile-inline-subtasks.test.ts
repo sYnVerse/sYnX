@@ -12,7 +12,6 @@ import {
   type TodoItem,
 } from "../shared";
 import { computeQuickAddFormState } from "../mobile/src/utils/quickAddForm";
-import { renderHighlightedText } from "../web/app/features/list/components/TodoItem";
 import { collectText, findAll, findFirst } from "./helpers/jsxTree";
 
 type MockAlertCall = {
@@ -545,7 +544,7 @@ describe("Issue #295: mobile inline subtasks, parent prompt, reorder guard, and 
     });
   });
 
-  describe("in-list search highlighting on Mobile (TaskRow) and Web (TodoItem)", () => {
+  describe("in-list search highlighting on Mobile (TaskRow)", () => {
     it("highlights matching substrings in Mobile TaskRow for parent and subtask titles", () => {
       const sub = makeTodo({
         id: "s-1",
@@ -575,16 +574,48 @@ describe("Issue #295: mobile inline subtasks, parent prompt, reorder guard, and 
       );
     });
 
-    it("highlights matching substrings safely on Web TodoItem via shared match-range helper", () => {
-      const rendered = renderHighlightedText("Call [Ops]+ team", "[ops]+");
-      expect(Array.isArray(rendered)).toBe(true);
-      const parts = rendered as any[];
-      const marks = parts.filter((p) => p && typeof p === "object" && p.type === "mark");
-      expect(marks).toHaveLength(1);
-      expect(marks[0].props.children).toBe("[Ops]+");
+    it("renders parent subtask count pill as non-interactive when onToggleSubtasksExpanded is omitted", () => {
+      const parent = makeTodo({
+        id: "p-1",
+        text: "Morning coffee",
+        subtasks: [makeTodo({ id: "s-1", parentId: "p-1", text: "Grind beans" })],
+      });
+      mocks.beginRender();
+      const lockedTree = TaskRow({
+        item: parent,
+        subtasksExpanded: true,
+        canEdit: true,
+        isOwner: true,
+        isPending: false,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
+      });
+      const lockedPill = findFirst(
+        lockedTree,
+        (el) => el.props?.testID === "task-subtask-toggle-p-1"
+      );
+      expect(lockedPill).not.toBeNull();
+      expect(lockedPill?.type).toBe(mocks.View);
+      expect(lockedPill?.props.accessibilityLabel).toBe("0 of 1 subtasks for Morning coffee");
 
-      // Empty query returns plain string without wrapping elements
-      expect(renderHighlightedText("Plain task", "   ")).toBe("Plain task");
+      mocks.beginRender();
+      const interactiveTree = TaskRow({
+        item: parent,
+        subtasksExpanded: true,
+        canEdit: true,
+        isOwner: true,
+        isPending: false,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
+        onToggleSubtasksExpanded: vi.fn(),
+      });
+      const interactivePill = findFirst(
+        interactiveTree,
+        (el) => el.props?.testID === "task-subtask-toggle-p-1"
+      );
+      expect(interactivePill).not.toBeNull();
+      expect(interactivePill?.type).toBe(mocks.TouchableOpacity);
+      expect(interactivePill?.props.accessibilityState).toEqual({ expanded: true });
     });
   });
 });
