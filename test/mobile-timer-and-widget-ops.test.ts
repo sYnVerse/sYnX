@@ -225,6 +225,8 @@ vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 
 vi.mock("lucide-react-native", () => ({
   Check: mocks.View,
+  ChevronDown: mocks.View,
+  ChevronRight: mocks.View,
   Clock: mocks.View,
   ListTree: mocks.View,
   Mic: mocks.View,

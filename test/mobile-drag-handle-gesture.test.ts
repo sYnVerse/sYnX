@@ -239,25 +239,12 @@ vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
     isSlowPendingId: () => false,
   }),
 }));
-vi.mock("../mobile/src/hooks/useSubtaskMutations", () => ({
-  useSubtaskMutations: () => ({
-    addSubtaskMutation: { isPending: false, mutate: vi.fn() },
-    removeSubtaskMutation: { isPending: false, mutate: vi.fn() },
-    updateSubtaskMutation: { isPending: false, mutate: vi.fn() },
-    reorderSubtasksMutation: { isPending: false, mutate: vi.fn() },
-  }),
-}));
-vi.mock("../mobile/src/components/SubtaskEditModal", () => ({
-  SubtaskEditModal: () => null,
-}));
-
 import {
   createDragHandleGesture,
   DRAG_START_THRESHOLD_PX,
   type DragHandleHandlers,
 } from "../mobile/src/utils/dragHandleGesture";
 import { TaskRow } from "../mobile/src/components/TaskRow";
-import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
 import type { TodoItem } from "../shared";
 
 function expandTree(node: unknown): unknown {
@@ -435,50 +422,38 @@ describe("task row drag handle gesture", () => {
     expect(onReorderDragEnd).toHaveBeenCalledWith(baseTask, 40);
   });
 
-  it("renders TaskBreakdownModal's subtask drag handle only when canDragTaskToReorder allows it", () => {
-    const parentTask: TodoItem = {
-      ...baseTask,
-      subtasks: [
-        {
-          id: "sub-1",
-          listId: "list-1",
-          parentId: "t-1",
-          text: "Step 1",
-          completed: false,
-          createdAt: 1_700_000_000_000,
-          priority: "none",
-          reminderSent: false,
-          recurrence: "none",
-        },
-        {
-          id: "sub-2",
-          listId: "list-1",
-          parentId: "t-1",
-          text: "Step 2",
-          completed: false,
-          createdAt: 1_700_000_001_000,
-          priority: "none",
-          reminderSent: false,
-          recurrence: "none",
-        },
-      ],
+  it("renders inline subtask TaskRow's drag handle only for editable reorderable siblings (never priority drag)", () => {
+    const subtaskItem: TodoItem = {
+      id: "sub-1",
+      listId: "list-1",
+      parentId: "t-1",
+      text: "Step 1",
+      completed: false,
+      createdAt: 1_700_000_000_000,
+      priority: "none",
+      reminderSent: false,
+      recurrence: "none",
     };
 
-    // In manual sort mode, each subtask drag handle renders with an active PanResponder
     mocks.beginRender();
-    const manualTree = expandTree(
-      TaskBreakdownModal({
-        visible: true,
-        task: parentTask,
+    const reorderTree = expandTree(
+      TaskRow({
+        item: subtaskItem,
+        isSubtask: true,
+        parentTitle: "Parent task",
         canEdit: true,
-        sortMode: "manual",
-        onClose: vi.fn(),
+        isOwner: true,
+        isPending: false,
+        canDragPriority: true, // Must be ignored on subtasks
+        canDragReorder: true,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
       })
     );
-    expect(mocks.panResponderCreate).toHaveBeenCalledTimes(2);
+    expect(mocks.panResponderCreate).toHaveBeenCalledTimes(1);
 
     const handle = findFirst(
-      manualTree,
+      reorderTree,
       (el) =>
         el.props.accessibilityRole === "adjustable" &&
         el.props.accessibilityLabel === "Drag to reorder subtask Step 1"
@@ -486,22 +461,27 @@ describe("task row drag handle gesture", () => {
     expect(handle).not.toBeNull();
     expect((handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(event, gesture(0))).toBe(true);
 
-    // When read-only (canEdit: false), subtask drag handle is omitted
+    // When canDragReorder is false (e.g. read-only or solo sibling), subtask drag handle is omitted even if canDragPriority is true
     mocks.resetHookState();
     mocks.panResponderCreate.mockClear();
     mocks.beginRender();
-    const readOnlyTree = expandTree(
-      TaskBreakdownModal({
-        visible: true,
-        task: parentTask,
+    const hiddenTree = expandTree(
+      TaskRow({
+        item: subtaskItem,
+        isSubtask: true,
+        parentTitle: "Parent task",
         canEdit: false,
-        sortMode: "manual",
-        onClose: vi.fn(),
+        isOwner: false,
+        isPending: false,
+        canDragPriority: true,
+        canDragReorder: false,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
       })
     );
     const hiddenHandle = findFirst(
-      readOnlyTree,
-      (el) => el.props.accessibilityLabel === "Drag to reorder subtask Step 1"
+      hiddenTree,
+      (el) => el.props.accessibilityRole === "adjustable"
     );
     expect(hiddenHandle).toBeNull();
   });

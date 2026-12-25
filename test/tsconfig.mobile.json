@@ -42,6 +42,7 @@
     "mobile-task-modal-recurrence-anchor.test.ts",
     "mobile-drag-handle-gesture.test.ts",
     "mobile-complete-subtasks-prompt.test.ts",
+    "mobile-inline-subtasks.test.ts",
     "mobile-quick-add.test.ts",
     "mobile-voice-quick-add.test.ts",
     "mobile-timer-and-widget-ops.test.ts",

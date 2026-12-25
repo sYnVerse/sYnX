@@ -296,34 +296,29 @@ describe("mobile TaskModal recurrence anchor scope toggle (#435)", () => {
     expect(editMeta?.draftValues.updateRecurrenceAnchor).toBe(true);
   });
 
-  it("hides reschedule scope toggle for subtasks even when reminder changes", () => {
+  it("hides reminder, recurrence, and reschedule scope controls for subtasks", () => {
     const initialReminder = Date.parse("2026-12-01T09:00:00Z");
-    const renderModal = () => {
-      mocks.resetState();
-      return TaskModal({
-        visible: true,
-        isEditing: true,
-        isSubtask: true,
-        taskId: "subtask-rec-1",
-        initialText: "Subtask",
-        initialPriority: "none",
-        initialRecurrence: "monthly",
-        initialReminderAt: initialReminder,
-        onClose: vi.fn(),
-        onSave: vi.fn(),
-      });
-    };
+    mocks.resetState();
+    const tree = TaskModal({
+      visible: true,
+      isEditing: true,
+      isSubtask: true,
+      taskId: "subtask-rec-1",
+      initialText: "Subtask",
+      initialPriority: "none",
+      initialRecurrence: "monthly",
+      initialReminderAt: initialReminder,
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+    });
 
-    const tree1 = renderModal();
-    const preset15 = findFirst(
-      tree1,
-      (n) => n.props.accessibilityLabel === "Push reminder back 15 minutes"
-    );
-    expect(preset15).toBeTruthy();
-    (preset15!.props.onPress as () => void)();
-
-    const tree2 = renderModal();
-    expect(findFirst(tree2, (n) => n.props.testID === "recurrence-anchor-scope")).toBeNull();
+    expect(
+      findFirst(tree, (n) => n.props.accessibilityLabel === "Push reminder back 15 minutes")
+    ).toBeNull();
+    expect(
+      findFirst(tree, (n) => n.props.accessibilityLabel === "Recurrence Monthly")
+    ).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === "recurrence-anchor-scope")).toBeNull();
   });
 
   it("restores updateRecurrenceAnchor: false when reopening a recovered draft", () => {

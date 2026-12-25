@@ -237,21 +237,8 @@ vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
     isSlowPendingId: () => false,
   }),
 }));
-vi.mock("../mobile/src/hooks/useSubtaskMutations", () => ({
-  useSubtaskMutations: () => ({
-    addSubtaskMutation: { isPending: false, mutate: vi.fn() },
-    removeSubtaskMutation: { isPending: false, mutate: vi.fn() },
-    updateSubtaskMutation: { isPending: false, mutate: vi.fn() },
-    reorderSubtasksMutation: { isPending: false, mutate: vi.fn() },
-  }),
-}));
-vi.mock("../mobile/src/components/SubtaskEditModal", () => ({
-  SubtaskEditModal: () => null,
-}));
-
 import { TaskRow } from "../mobile/src/components/TaskRow";
 import { ListRow } from "../mobile/src/components/ListRow";
-import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
 
 function expandTree(node: unknown): unknown {
   if (node == null || typeof node !== "object") return node;
@@ -357,40 +344,26 @@ describe("mobile unsaved draft UI indicators (#340)", () => {
     ).toBeNull();
   });
 
-  it("renders UNSAVED_EDIT_BADGE_LABEL on subtask rows in TaskBreakdownModal when a draft exists", () => {
-    const parentTask: TodoItem = {
+  it("renders UNSAVED_EDIT_BADGE_LABEL on inline subtask TaskRow when hasUnsavedDraft is true", () => {
+    const subtaskItem: TodoItem = {
       ...sampleTask,
-      subtasks: [
-        {
-          ...sampleTask,
-          id: "sub-1",
-          parentId: "t-1",
-          text: "Subtask 1",
-        },
-      ],
+      id: "sub-1",
+      parentId: "t-1",
+      text: "Subtask 1",
     };
 
     mocks.beginRender();
     const withDraft = expandTree(
-      TaskBreakdownModal({
-        visible: true,
-        task: parentTask,
-        sortMode: "manual",
-        onClose: vi.fn(),
-        recoveredDrafts: {
-          "sub-1": {
-            version: 1,
-            kind: "modal",
-            todoId: "sub-1",
-            listId: "list-1",
-            dirtyFields: ["text"],
-            draftValues: { text: "Edited sub" },
-            baseFields: { text: "Subtask 1" },
-            isConflict: false,
-            conflictingFields: [],
-            savedAt: Date.now(),
-          },
-        },
+      TaskRow({
+        item: subtaskItem,
+        isSubtask: true,
+        parentTitle: sampleTask.text,
+        canEdit: true,
+        isOwner: true,
+        isPending: false,
+        hasUnsavedDraft: true,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
       })
     );
     expect(collectText(withDraft)).toContain(UNSAVED_EDIT_BADGE_LABEL);
@@ -398,12 +371,16 @@ describe("mobile unsaved draft UI indicators (#340)", () => {
     mocks.resetHooks();
     mocks.beginRender();
     const clean = expandTree(
-      TaskBreakdownModal({
-        visible: true,
-        task: parentTask,
-        sortMode: "manual",
-        onClose: vi.fn(),
-        recoveredDrafts: {},
+      TaskRow({
+        item: subtaskItem,
+        isSubtask: true,
+        parentTitle: sampleTask.text,
+        canEdit: true,
+        isOwner: true,
+        isPending: false,
+        hasUnsavedDraft: false,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
       })
     );
     expect(collectText(clean)).not.toContain(UNSAVED_EDIT_BADGE_LABEL);

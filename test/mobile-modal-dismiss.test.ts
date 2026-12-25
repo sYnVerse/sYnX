@@ -322,8 +322,6 @@ import { MobileModal } from "../mobile/src/components/MobileModal";
 import { CalendarAccessSoftAsk } from "../mobile/src/components/CalendarAccessSoftAsk";
 import { NotificationSoftAsk } from "../mobile/src/components/NotificationSoftAsk";
 import { TaskModal } from "../mobile/src/components/TaskModal";
-import { SubtaskEditModal } from "../mobile/src/components/SubtaskEditModal";
-import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
 import { EditListModal } from "../mobile/src/components/EditListModal";
 import { ChangelogModal } from "../mobile/src/components/ChangelogModal";
 import { WelcomeTutorialModal } from "../mobile/src/components/WelcomeTutorialModal";
@@ -625,15 +623,18 @@ describe("mobile modal wiring", () => {
     expect(getCurrentAppAlert()?.message).toBe("You have unsaved changes. Discard them?");
     expect(onTaskClose).toHaveBeenCalledTimes(1);
 
-    // SubtaskEditModal (clean -> closes; dirty -> asks)
+    // Unified TaskModal in subtask editing mode (clean -> closes; dirty -> asks)
     resetAppAlertsForTest();
     const onSubtaskClose = vi.fn();
     mocks.resetHookState();
     mocks.beginRender();
     const subTree = expandTree(
-      SubtaskEditModal({
+      TaskModal({
         visible: true,
-        subtask: sampleTask,
+        isEditing: true,
+        isSubtask: true,
+        taskId: sampleTask.id,
+        initialText: sampleTask.text,
         onClose: onSubtaskClose,
         onSave: vi.fn(),
       }),
@@ -651,9 +652,12 @@ describe("mobile modal wiring", () => {
     mocks.beginRender();
     const dirtySubShell = findFirst(
       expandTree(
-        SubtaskEditModal({
+        TaskModal({
           visible: true,
-          subtask: sampleTask,
+          isEditing: true,
+          isSubtask: true,
+          taskId: sampleTask.id,
+          initialText: sampleTask.text,
           onClose: onSubtaskClose,
           onSave: vi.fn(),
         }),
@@ -665,45 +669,6 @@ describe("mobile modal wiring", () => {
     expect(getCurrentAppAlert()?.title).toBe("Unsaved changes");
     expect(getCurrentAppAlert()?.message).toBe("You have unsaved changes. Discard them?");
     expect(onSubtaskClose).toHaveBeenCalledTimes(1);
-
-    // TaskBreakdownModal (clean -> closes; dirty newSubtaskText -> asks)
-    resetAppAlertsForTest();
-    const onBreakdownClose = vi.fn();
-    mocks.resetHookState();
-    mocks.beginRender();
-    const breakdownTree = expandTree(
-      TaskBreakdownModal({
-        visible: true,
-        task: sampleTask,
-        sortMode: "manual",
-        onClose: onBreakdownClose,
-      }),
-      mobileModalStop
-    );
-    const breakdownShell = findFirst(breakdownTree, (el) => el.type === MobileModal);
-    expect(breakdownShell).not.toBeNull();
-    expect(breakdownShell!.props.dismissible).not.toBe(false);
-    (breakdownShell!.props.onRequestClose as () => void)();
-    expect(onBreakdownClose).toHaveBeenCalledTimes(1);
-
-    const breakdownInput = findFirst(breakdownTree, (el) => el.type === mocks.reactNative.TextInput);
-    expect(breakdownInput).not.toBeNull();
-    (breakdownInput!.props.onChangeText as (v: string) => void)("Draft subtask");
-    mocks.beginRender();
-    const dirtyBreakdownShell = findFirst(
-      expandTree(
-        TaskBreakdownModal({
-          visible: true,
-          task: sampleTask,
-          sortMode: "manual",
-          onClose: onBreakdownClose,
-        }),
-        mobileModalStop
-      ),
-      (el) => el.type === MobileModal
-    );
-    (dirtyBreakdownShell!.props.onRequestClose as () => void)();
-    expect(getCurrentAppAlert()).not.toBeNull();
 
     // EditListModal (clean -> closes; dirty name -> asks)
     resetAppAlertsForTest();

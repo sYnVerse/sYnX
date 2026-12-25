@@ -8,6 +8,7 @@ import {
   DEFAULT_TASK_SORT_MODE,
   UNSAVED_EDIT_BADGE_LABEL,
   canMoveTaskInDirection,
+  findCaseInsensitiveMatches,
   formatElapsedTimerLabel,
   formatRescheduledToast,
   formatTaskCompletionStatsLine,
@@ -17,6 +18,7 @@ import {
   hasNonExpiredRecoveredDraftForTodo,
   isReminderTimePassedToday,
   splitCompletedTasks,
+  splitHighlightSegments,
   type RecoveredTaskDraft,
   type TaskCompletionStats,
   type TaskSortMode,
@@ -33,30 +35,19 @@ import { CompletedSectionToggle } from "./CompletedSectionToggle";
 import { ChristmasSparkleBurst } from "./ChristmasDecorations";
 
 export function renderHighlightedText(text: string, query: string) {
-  const trimmed = query.trim();
-  if (!trimmed) return text;
+  const ranges = findCaseInsensitiveMatches(text, query);
+  if (ranges.length === 0) return text;
 
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  let regex: RegExp;
-  try {
-    regex = new RegExp("(" + escaped + ")", "gi");
-  } catch {
-    return text;
-  }
-  const parts = text.split(regex);
-  if (parts.length === 1) return text;
-
-  const lowerQuery = trimmed.toLowerCase();
-  return parts.map((part, i) =>
-    part.toLowerCase() === lowerQuery ? (
+  return splitHighlightSegments(text, ranges).map((seg, i) =>
+    seg.matched ? (
       <mark
         key={i}
         className="bg-themeAccentFrom/20 text-themeAccentText font-semibold rounded px-0.5"
       >
-        {part}
+        {seg.text}
       </mark>
     ) : (
-      part
+      seg.text
     )
   );
 }

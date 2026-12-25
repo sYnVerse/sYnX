@@ -269,6 +269,80 @@ export function formatSubtaskCompletionPrompt(
 }
 
 /**
+ * Returns the incomplete, non-recurring, non-pending-delete parent task when completing
+ * `subtask` finishes that parent's last remaining open subtask; otherwise returns `null`.
+ */
+export function getParentToPromptOnLastSubtask<
+  T extends {
+    id: string;
+    completed: boolean;
+    parentId?: string | null;
+    pendingDelete?: boolean;
+    recurrence?: string | null;
+    subtasks?: readonly T[];
+  },
+>(
+  subtask: {
+    id: string;
+    completed: boolean;
+    parentId?: string | null;
+    pendingDelete?: boolean;
+  },
+  desiredCompleted: boolean,
+  allTodos?: readonly T[]
+): T | null {
+  if (!desiredCompleted || subtask.completed || subtask.pendingDelete || !allTodos) {
+    return null;
+  }
+  const parentId =
+    subtask.parentId ?? allTodos.find((item) => item.id === subtask.id)?.parentId;
+  if (!parentId) return null;
+
+  const parent = allTodos.find((item) => item.id === parentId);
+  if (!parent || parent.completed || parent.pendingDelete || isRecurring(parent.recurrence)) {
+    return null;
+  }
+
+  const seen = new Set<string>();
+  const siblings: { id: string; completed: boolean }[] = [];
+  const collect = (
+    items: readonly { id: string; completed: boolean }[] | undefined
+  ) => {
+    if (!items) return;
+    for (const item of items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      siblings.push(item);
+    }
+  };
+  collect(allTodos.filter((item) => item.parentId === parentId));
+  collect(parent.subtasks);
+
+  const otherOpen = siblings.filter((s) => s.id !== subtask.id && !s.completed);
+  if (otherOpen.length > 0) return null;
+
+  return parent;
+}
+
+/** Formats alert copy for completing a parent task after finishing its last open subtask. */
+export function formatParentCompletionPrompt(parentTitle?: string): {
+  title: string;
+  message: string;
+  completeLabel: string;
+  keepOpenLabel: string;
+} {
+  const trimmed = parentTitle?.trim();
+  return {
+    title: "All subtasks complete!",
+    message: trimmed
+      ? `You finished the last subtask for "${trimmed}". Mark the parent task complete too?`
+      : "You finished the last subtask. Mark the parent task complete too?",
+    completeLabel: "Complete parent",
+    keepOpenLabel: "Keep parent open",
+  };
+}
+
+/**
  * Optimistically applies `setCompleted` to a list cache together with either
  * completing all incomplete subtasks (`"complete"`) or promoting them to
  * top-level tasks placed directly after the completed parent (`"promote"`).
