@@ -38,8 +38,10 @@ export default function handleRequest(
   );
 }
 
+// Always log SSR errors because SENTRY_DSN lives on the Workers `env` binding
+// (not reliably populated on `process.env` at module load time).
 export const handleError: HandleErrorFunction = Sentry.createSentryHandleError({
-  logErrors: false,
+  logErrors: true,
 });
 
 export const instrumentations = [Sentry.createSentryServerInstrumentation()];
