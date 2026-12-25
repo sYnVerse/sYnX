@@ -68,8 +68,11 @@ export function isTaskOrderFixedBySort<T extends SortableTask & { id: string }>(
   sortMode: TaskSortMode;
   taskId: string;
   activeSiblings: readonly T[];
+  /** False for subtasks, which cannot change priority via drag even in Priority sort. */
+  allowPriorityChange?: boolean;
 }): boolean {
-  if (params.sortMode === "manual" || params.sortMode === "priority") return false;
+  if (params.sortMode === "manual") return false;
+  if (params.sortMode === "priority" && params.allowPriorityChange !== false) return false;
   return !hasTiedNeighborInSortMode(params.activeSiblings, params.taskId, params.sortMode);
 }
 

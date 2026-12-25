@@ -424,6 +424,8 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
 }));
 vi.mock("lucide-react-native", () => ({
   Check: "Check",
+  ChevronDown: "ChevronDown",
+  ChevronRight: "ChevronRight",
   Clock: "Clock",
   ListTree: "ListTree",
   Mic: "Mic",
@@ -489,11 +491,9 @@ import { useListMutations, type UseListMutationsOptions } from "../mobile/src/ho
 import { isTempTodoId } from "../mobile/src/utils/optimisticIds";
 import { getSharedNameNotice, type TodoItem, type TodoList } from "../shared";
 import { TaskModal } from "../mobile/src/components/TaskModal";
-import { SubtaskEditModal } from "../mobile/src/components/SubtaskEditModal";
 import { EditListModal } from "../mobile/src/components/EditListModal";
 import { ShareListModal } from "../mobile/src/components/ShareListModal";
 import { TaskRow } from "../mobile/src/components/TaskRow";
-import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -1371,38 +1371,52 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       const syncSubtaskSave = vi.fn();
       const onCloseSubtask = vi.fn();
       harness.mount(() =>
-        harness.reactMock.createElement(SubtaskEditModal, {
-          visible: true,
-          subtask: { id: "st-1", text: "Check aisle 4", durationMinutes: null },
-          onClose: onCloseSubtask,
-          onSave: syncSubtaskSave,
-        })
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(TaskModal, {
+            visible: true,
+            isEditing: true,
+            isSubtask: true,
+            taskId: "st-1",
+            initialText: "Check aisle 4",
+            onClose: onCloseSubtask,
+            onSave: syncSubtaskSave,
+          })
+        )
       );
       const saveSubtaskBtn = findFirst(
         harness.getTree(),
-        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save Subtask")
       );
       expect(saveSubtaskBtn).not.toBeNull();
       (saveSubtaskBtn!.props.onPress as () => void)();
       expect(syncSubtaskSave).toHaveBeenCalledTimes(1);
       expect(onCloseSubtask).toHaveBeenCalledTimes(1);
 
-      // Async onSave for SubtaskEditModal: stays open while pending, closes on resolve
+      // Async onSave for unified TaskModal in subtask mode: stays open while pending, closes on resolve
       harness.resetTree();
       const asyncSubtaskDeferred = createDeferred<void>();
       const asyncSubtaskSave = vi.fn(() => asyncSubtaskDeferred.promise);
       const onCloseSubtaskAsync = vi.fn();
       harness.mount(() =>
-        harness.reactMock.createElement(SubtaskEditModal, {
-          visible: true,
-          subtask: { id: "st-2", text: "Check aisle 5", durationMinutes: null },
-          onClose: onCloseSubtaskAsync,
-          onSave: asyncSubtaskSave,
-        })
+        harness.reactMock.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          harness.reactMock.createElement(TaskModal, {
+            visible: true,
+            isEditing: true,
+            isSubtask: true,
+            taskId: "st-2",
+            initialText: "Check aisle 5",
+            onClose: onCloseSubtaskAsync,
+            onSave: asyncSubtaskSave,
+          })
+        )
       );
       const saveSubtaskAsyncBtn = findFirst(
         harness.getTree(),
-        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save")
+        (el) => el.type === "TouchableOpacity" && collectText(el).includes("Save Subtask")
       );
       expect(saveSubtaskAsyncBtn).not.toBeNull();
       (saveSubtaskAsyncBtn!.props.onPress as () => void)();
@@ -1528,46 +1542,29 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
       expect(taskCheckbox!.props.disabled).toBe(true);
 
       harness.resetTree();
-      const parentTask: TodoItem = {
-        id: "task-1",
+      const tempSubtask: TodoItem = {
+        id: "temp_subtask-1",
         listId: "list-breakdown",
-        text: "Parent task",
+        parentId: "task-1",
+        text: "Temp subtask",
         completed: false,
         priority: "none",
         reminderSent: false,
         recurrence: "none",
         createdAt: 1000,
-        subtasks: [
-          {
-            id: "temp_subtask-1",
-            listId: "list-breakdown",
-            parentId: "task-1",
-            text: "Temp subtask",
-            completed: false,
-            priority: "none",
-            reminderSent: false,
-            recurrence: "none",
-            createdAt: 1000,
-          },
-        ],
       };
-      queryClient.setQueryData<TodoItem[]>(["todos", "list-breakdown"], [
-        parentTask,
-        ...(parentTask.subtasks || []),
-      ]);
 
       harness.mount(() =>
-        harness.reactMock.createElement(
-          QueryClientProvider,
-          { client: queryClient },
-          harness.reactMock.createElement(TaskBreakdownModal, {
-            visible: true,
-            task: parentTask,
-            canEdit: true,
-            sortMode: "manual",
-            onClose: vi.fn(),
-          })
-        )
+        harness.reactMock.createElement(TaskRow, {
+          item: tempSubtask,
+          isSubtask: true,
+          parentTitle: "Parent task",
+          canEdit: true,
+          isOwner: true,
+          isPending: false,
+          onToggleCompleted: vi.fn(),
+          onEdit: vi.fn(),
+        })
       );
 
       const disabledSubtaskCheckbox = findFirst(
@@ -1575,7 +1572,7 @@ describe("mobile instant optimistic UI & tap-time haptics (#303)", () => {
         (el) =>
           el.type === "TouchableOpacity" &&
           el.props.accessibilityRole === "checkbox" &&
-          el.props.accessibilityLabel === "Mark subtask complete"
+          el.props.accessibilityLabel === "Mark subtask Temp subtask of Parent task complete"
       );
       expect(disabledSubtaskCheckbox).not.toBeNull();
       expect(disabledSubtaskCheckbox!.props.disabled).toBe(true);

@@ -20,6 +20,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Hardened MCP OAuth 2.1 with resource-scoped audience isolation (/mcp only), per-tool scope enforcement, verified client attribution in List History, and per-client rate limiting.",
       },
+      {
+        type: "IMPR",
+        text: "Unified in-list search query highlighting in task and subtask titles to use the shared match-range highlighter for consistent, regex-safe highlighting.",
+      },
     ],
   },
   {
