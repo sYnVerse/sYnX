@@ -14,8 +14,10 @@ import {
   applySetCompletedLocal,
   applySetCompletedWithSubtasksLocal,
   formatRescheduledToast,
+  formatParentCompletionPrompt,
   formatSubtaskCompletionPrompt,
   getIncompleteSubtasks,
+  getParentToPromptOnLastSubtask,
   isForgottenTimer,
   isRecurring,
   shouldPromptSubtaskCompletion,
@@ -55,6 +57,33 @@ export function promptOpenSubtasksAlert(
     {
       cancelable: true,
       ...(onCancel ? { onDismiss: onCancel } : {}),
+    }
+  );
+}
+
+export function promptParentCompletionAlert(
+  parentTitle: string | undefined,
+  onConfirmCompleteParent: () => void,
+  onKeepOpen?: () => void
+): void {
+  const prompt = formatParentCompletionPrompt(parentTitle);
+  showAppAlert(
+    prompt.title,
+    prompt.message,
+    [
+      {
+        text: prompt.keepOpenLabel,
+        style: "cancel",
+        ...(onKeepOpen ? { onPress: onKeepOpen } : {}),
+      },
+      {
+        text: prompt.completeLabel,
+        onPress: onConfirmCompleteParent,
+      },
+    ],
+    {
+      cancelable: true,
+      ...(onKeepOpen ? { onDismiss: onKeepOpen } : {}),
     }
   );
 }
@@ -288,6 +317,7 @@ type SetCompletedVars = {
   subtaskAction?: SubtaskCompletionAction;
   expectedReminderAt?: number | null;
   baseFields?: SetTodoCompletedBaseFields;
+  fromLastSubtaskPrompt?: boolean;
 };
 type SetCompletedResult = {
   todo: TodoItem;
@@ -316,6 +346,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
   const hadOverlapByIdRef = useRef<Map<string, boolean>>(new Map());
   const needsReconcileRef = useRef(false);
   const baselineByIdRef = useRef<Map<string, TaskBaselineSnapshot>>(new Map());
+  const pendingParentPromptBySeqRef = useRef<Map<number, { parentId: string; parentText: string; subtaskId: string }>>(new Map());
   const { slowPendingIds, isSlowPendingId, startSlowTimer, finishSlowTracking } =
     useSlowPendingTracker();
 
@@ -454,6 +485,20 @@ export function useSetTodoCompleted(listId: string | undefined) {
         const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
         const itemSnapshot = findTodoInCache(listSnapshot, id);
         baselineByIdRef.current.set(id, { listSnapshot, itemSnapshot });
+        if (completed && itemSnapshot && !itemSnapshot.completed && !itemSnapshot.pendingDelete && itemSnapshot.parentId) {
+          const parentCandidate = getParentToPromptOnLastSubtask(
+            itemSnapshot,
+            true,
+            listSnapshot
+          );
+          if (parentCandidate) {
+            pendingParentPromptBySeqRef.current.set(seq, {
+              parentId: parentCandidate.id,
+              parentText: (parentCandidate as TodoItem).text ?? "",
+              subtaskId: id,
+            });
+          }
+        }
       }
       inFlightCountByIdRef.current.set(id, prevCount + 1);
 
@@ -610,6 +655,65 @@ export function useSetTodoCompleted(listId: string | undefined) {
         showToast?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE, "info");
         return;
       }
+
+      if (vars.fromLastSubtaskPrompt && vars.completed && data?.todo?.completed && !data?.rescheduled) {
+        const completedParent = data.todo;
+        const undoAction: ToastAction = {
+          label: "Undo",
+          testID: "toast-undo-parent-complete",
+          variant: "primary",
+          onPress: () => {
+            if (inFlightDesiredByIdRef.current.get(completedParent.id) === false) return;
+            inFlightDesiredByIdRef.current.set(completedParent.id, false);
+            mutation.mutate({
+              id: completedParent.id,
+              completed: false,
+              baseFields: { completed: true },
+            });
+          },
+        };
+        showSuccess(
+          completedParent.text
+            ? `Completed "${completedParent.text}"`
+            : "Completed parent task",
+          { durationMs: 5000, actions: [undoAction] }
+        );
+        return;
+      }
+
+      const pendingParentPrompt =
+        context?.seq !== undefined
+          ? pendingParentPromptBySeqRef.current.get(context.seq)
+          : undefined;
+      if (pendingParentPrompt && context?.seq !== undefined) {
+        pendingParentPromptBySeqRef.current.delete(context.seq);
+        const liveTodos = listId
+          ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
+          : undefined;
+        const liveParent = liveTodos?.find((t) => t.id === pendingParentPrompt.parentId);
+        const stillEligible =
+          Boolean(liveParent) &&
+          !liveParent!.completed &&
+          !liveParent!.pendingDelete &&
+          !isRecurring(liveParent!.recurrence) &&
+          getIncompleteSubtasks(liveParent!, liveTodos).every(
+            (st) => st.id === pendingParentPrompt.subtaskId
+          );
+        if (stillEligible && liveParent) {
+          promptParentCompletionAlert(liveParent.text, () => {
+            if (inFlightDesiredByIdRef.current.get(liveParent.id) === true) return;
+            inFlightDesiredByIdRef.current.set(liveParent.id, true);
+            mutation.mutate({
+              id: liveParent.id,
+              completed: true,
+              subtaskAction: "complete",
+              baseFields: { completed: false },
+              fromLastSubtaskPrompt: true,
+            });
+            notifyTaskCompleted?.();
+          });
+        }
+      }
       const completion = data?.completion;
       if (vars.completed) {
         void queryClient.invalidateQueries({ queryKey: ["time-stats"] });
@@ -686,6 +790,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
       // Intentionally skip invalidateQueries so a refetch cannot undo an in-flight sibling toggle.
     },
     onSettled: (_data, _error, vars, context) => {
+      if (context?.seq !== undefined) {
+        pendingParentPromptBySeqRef.current.delete(context.seq);
+      }
       const nextCount = Math.max(0, (inFlightCountByIdRef.current.get(vars.id) ?? 1) - 1);
       if (nextCount === 0) {
         inFlightCountByIdRef.current.delete(vars.id);

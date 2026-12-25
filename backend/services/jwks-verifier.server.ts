@@ -123,6 +123,11 @@ export interface VerifyAccessJwtOptions<TSubjects extends SubjectMap = SubjectMa
 export interface VerifiedJwtResult<TProperties = Record<string, string>> {
   aud: string | string[] | undefined;
   exp: number | undefined;
+  scope?: string;
+  hasScopeClaim?: boolean;
+  azp?: string;
+  clientId?: string;
+  clientName?: string;
   subject: {
     type: string;
     properties: TProperties;
@@ -185,9 +190,19 @@ export async function verifyAccessJwtWithJwks<TSubjects extends SubjectMap>(
       return null;
     }
 
+    const hasScopeClaim =
+      Object.prototype.hasOwnProperty.call(payload, "scope") &&
+      payload.scope !== undefined &&
+      payload.scope !== null;
+
     return {
       aud: payload.aud,
       exp: typeof payload.exp === "number" ? payload.exp : undefined,
+      hasScopeClaim,
+      scope: typeof payload.scope === "string" ? payload.scope : undefined,
+      azp: typeof payload.azp === "string" ? payload.azp : undefined,
+      clientId: typeof payload.client_id === "string" ? payload.client_id : undefined,
+      clientName: typeof payload.client_name === "string" ? payload.client_name : undefined,
       subject: {
         type: payload.type,
         properties: validated.value as Record<string, string>,

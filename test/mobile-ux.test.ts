@@ -6,7 +6,6 @@ import IntegrationsSettingsSectionSource from "../mobile/src/components/settings
 import useNotificationsSettingsSource from "../mobile/src/hooks/settings/useNotificationsSettings.ts?raw";
 import useIntegrationsSettingsSource from "../mobile/src/hooks/settings/useIntegrationsSettings.ts?raw";
 import TaskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
-import TaskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
 import ListsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import TasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import EditListModalSource from "../mobile/src/components/EditListModal.tsx?raw";
@@ -313,7 +312,6 @@ describe("floating action button and tab bar layout math", () => {
 
   it("ensures all mobile bottom sheets wire getSheetBottomPadding for system nav clearance", () => {
     expect(TaskModalSource).toContain("getSheetBottomPadding(insets.bottom");
-    expect(TaskBreakdownModalSource).toContain("getSheetBottomPadding(insets.bottom");
     expect(ListsScreenSource).toContain("getSheetBottomPadding(insets.bottom");
     expect(TasksScreenSource).toContain("getSheetBottomPadding(insets.bottom");
   });

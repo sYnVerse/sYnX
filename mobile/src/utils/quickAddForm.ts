@@ -40,6 +40,8 @@ export interface ComputeQuickAddFormInput {
   initialReminderAt?: number;
   use24Hour?: boolean;
   availableLists?: readonly QuickAddListCandidate[];
+  /** When true, disables date/reminder, recurrence, and #list parsing (matches Web subtasks). */
+  isSubtask?: boolean;
 }
 
 export interface QuickAddFormState {
@@ -83,6 +85,7 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     initialReminderAt,
     use24Hour,
     availableLists,
+    isSubtask = false,
   } = input;
 
   const baseDurationText = initialDurationMinutes != null ? String(initialDurationMinutes) : "";
@@ -93,7 +96,12 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     baseDay,
     timeZone: timeZone ?? getLocalTimeZone(),
     dismissed,
-    features: { enabled: smartEnabled && !isEditing },
+    features: {
+      enabled: smartEnabled && !isEditing,
+      date: !isSubtask,
+      recurrence: !isSubtask,
+      list: !isSubtask,
+    },
   });
 
   const hasAvailableLists = availableLists !== undefined;
@@ -126,7 +134,12 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
         baseDay,
         timeZone: timeZone ?? getLocalTimeZone(),
         dismissed: [...dismissed, ...unmatchedDismiss],
-        features: { enabled: smartEnabled && !isEditing },
+        features: {
+          enabled: smartEnabled && !isEditing,
+          date: !isSubtask,
+          recurrence: !isSubtask,
+          list: !isSubtask,
+        },
       });
     }
   }

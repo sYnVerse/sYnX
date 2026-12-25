@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { findFirst, findAll, collectText, flattenStyle } from "./helpers/jsxTree";
+import { findFirst, collectText, flattenStyle } from "./helpers/jsxTree";
 import { priorityColor, formatReminderPillLabel } from "../mobile/src/utils/format";
 import type { TodoItem, TodoList } from "../shared";
 
@@ -185,6 +185,8 @@ vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
 
 vi.mock("lucide-react-native", () => ({
   Check: mocks.IconStub,
+  ChevronDown: mocks.IconStub,
+  ChevronRight: mocks.IconStub,
   Clock: mocks.IconStub,
   ListTree: mocks.IconStub,
   Mic: mocks.IconStub,
@@ -314,8 +316,6 @@ vi.mock("../mobile/src/components/MobileModal", () => ({
 
 import { TaskRow } from "../mobile/src/components/TaskRow";
 import { TaskModal } from "../mobile/src/components/TaskModal";
-import { TaskBreakdownModal } from "../mobile/src/components/TaskBreakdownModal";
-import { SubtaskEditModal } from "../mobile/src/components/SubtaskEditModal";
 import { ListOptionsModal } from "../mobile/src/components/ListOptionsModal";
 import { CalendarAccessSoftAsk } from "../mobile/src/components/CalendarAccessSoftAsk";
 import { ListRow } from "../mobile/src/components/ListRow";
@@ -449,7 +449,7 @@ describe("mobile UX rendered component checks", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Add or manage subtasks for Buy groceries"
+          el.props.accessibilityLabel === "Add subtask for Buy groceries"
       );
       expect(addSubtaskBtn).not.toBeNull();
       expect(findFirst(addSubtaskBtn, (el) => el.type === mocks.Plus)).not.toBeNull();
@@ -460,7 +460,7 @@ describe("mobile UX rendered component checks", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Manage 1 of 2 subtasks for Buy groceries"
+          el.props.accessibilityLabel === "Expand 1 of 2 subtasks for Buy groceries"
       );
       expect(chip).not.toBeNull();
       (chip!.props.onPress as () => void)();
@@ -560,236 +560,110 @@ describe("mobile UX rendered component checks", () => {
     });
   });
 
-  describe("TaskBreakdownModal & SubtaskEditModal", () => {
-    it("renders multiline subtask titles, shows duration badge only when set, and defaults new subtask duration to null", () => {
-      const parentTask: TodoItem = {
-        id: "task-1",
+  describe("Inline subtask TaskRow & unified TaskModal", () => {
+    it("renders subtask TaskRow with parent accessibility context, duration badge only when set, and no reminder/repeat/add-subtask", () => {
+      const timedSubtask: TodoItem = {
+        id: "st-timed",
         listId: "list-1",
-        text: "Plan trip",
+        parentId: "task-1",
+        text: "Book flights and compare arrival times across airlines",
         completed: false,
-        priority: "none",
+        priority: "high",
+        reminderAt: Date.now() + 3_600_000,
         reminderSent: false,
-        recurrence: "none",
+        recurrence: "daily",
+        durationMinutes: 25,
         createdAt: 1_700_000_000_000,
-        subtasks: [
-          {
-            id: "st-timed",
-            listId: "list-1",
-            parentId: "task-1",
-            text: "Book flights and compare arrival times across airlines",
-            completed: false,
-            priority: "none",
-            reminderSent: false,
-            recurrence: "none",
-            durationMinutes: 25,
-            createdAt: 1_700_000_000_000,
-          },
-          {
-            id: "st-untimed",
-            listId: "list-1",
-            parentId: "task-1",
-            text: "Pack passport",
-            completed: false,
-            priority: "none",
-            reminderSent: false,
-            recurrence: "none",
-            durationMinutes: null,
-            createdAt: 1_700_000_000_000,
-          },
-        ],
-      };
-
-      const expandTree = (node: unknown): unknown => {
-        if (!node || typeof node !== "object") return node;
-        if (Array.isArray(node)) return node.map(expandTree);
-        const el = node as { type: unknown; props: Record<string, unknown>; key?: unknown };
-        const primitives = new Set<unknown>([
-          mocks.View,
-          mocks.Text,
-          mocks.TouchableOpacity,
-          mocks.TextInput,
-          mocks.reactNative.ScrollView,
-          mocks.reactNative.Modal,
-          mocks.reactNative.KeyboardAvoidingView,
-          mocks.reactNative.ActivityIndicator,
-          mocks.reactNative.Animated.View,
-          mocks.Plus,
-          mocks.Pencil,
-          mocks.Trash2,
-          mocks.IconStub,
-        ]);
-        if (typeof el.type === "function" && !primitives.has(el.type)) {
-          return expandTree((el.type as (p: Record<string, unknown>) => unknown)(el.props));
-        }
-        if (el.props?.children !== undefined) {
-          return { ...el, props: { ...el.props, children: expandTree(el.props.children) } };
-        }
-        return el;
       };
 
       mocks.beginRender();
-      const tree = expandTree(
-        TaskBreakdownModal({
-          visible: true,
-          task: parentTask,
-          canEdit: true,
-          sortMode: "manual",
-          onClose: vi.fn(),
-        })
-      );
-
-      const timedTitle = findFirst(
-        tree,
-        (el) =>
-          el.type === mocks.Text &&
-          collectText(el).includes("Book flights and compare arrival times")
-      );
-      expect(timedTitle).not.toBeNull();
-      expect(timedTitle!.props.numberOfLines).not.toBe(1);
-
-      const treeText = collectText(tree);
-      expect(treeText).toContain("25 m");
-      expect(treeText).toContain("overall duration:  25  min.");
-
-      const untimedRow = findFirst(
-        tree,
-        (el) =>
-          el.type === mocks.View &&
-          collectText(el).includes("Pack passport") &&
-          !collectText(el).includes("Book flights")
-      );
-      expect(untimedRow).not.toBeNull();
-      expect(collectText(untimedRow)).not.toMatch(/\b\d+\s*m\b/);
-
-      // Only 1 TextInput exists in TaskBreakdownModal (no inline duration inputs on rows)
-      expect(findAll(tree, (el) => el.type === mocks.TextInput)).toHaveLength(1);
-
-      // Pencil edit button on subtask row opens SubtaskEditModal
-      const pencilBtn = findFirst(
-        tree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          findFirst(el, (child) => child.type === mocks.Pencil) !== null
-      );
-      expect(pencilBtn).not.toBeNull();
-      (pencilBtn!.props.onPress as () => void)();
-      mocks.beginRender();
-      const withEditModalTree = expandTree(
-        TaskBreakdownModal({
-          visible: true,
-          task: parentTask,
-          canEdit: true,
-          sortMode: "manual",
-          onClose: vi.fn(),
-        })
-      );
-      expect(collectText(withEditModalTree)).toContain("Edit Subtask");
-
-      // Submit a new subtask via input + add button and verify durationMinutes defaults to null
-      const addInput = findFirst(
-        tree,
-        (el) =>
-          el.type === mocks.TextInput &&
-          el.props.accessibilityLabel === "New subtask text"
-      );
-      expect(addInput).not.toBeNull();
-      (addInput!.props.onChangeText as (t: string) => void)("Confirm hotel");
-
-      mocks.beginRender();
-      const updatedTree = TaskBreakdownModal({
-        visible: true,
-        task: parentTask,
+      const timedTree = TaskRow({
+        item: timedSubtask,
+        isSubtask: true,
+        parentTitle: "Plan trip",
         canEdit: true,
-        sortMode: "manual",
-        onClose: vi.fn(),
+        isOwner: true,
+        isPending: false,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
       });
-      const addBtn = findFirst(
-        updatedTree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Add subtask"
+
+      const timedRowBtn = findFirst(
+        timedTree,
+        (el) => el.type === mocks.TouchableOpacity && el.props.testID === "task-row-st-timed"
       );
-      expect(addBtn).not.toBeNull();
-      (addBtn!.props.onPress as () => void)();
-      expect(mocks.addSubtaskMutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          text: "Confirm hotel",
-          durationMinutes: null,
-        })
+      expect(timedRowBtn?.props.accessibilityLabel).toBe(
+        "Subtask of Plan trip: Book flights and compare arrival times across airlines"
       );
+      const timedText = collectText(timedTree);
+      expect(timedText).toContain("25 m");
+      expect(timedText).not.toContain("Daily");
+      expect(
+        findFirst(timedTree, (el) => el.props?.testID === "task-add-subtask-st-timed")
+      ).toBeNull();
+      expect(
+        findFirst(timedTree, (el) => el.props?.testID === "task-subtask-toggle-st-timed")
+      ).toBeNull();
+
+      const untimedSubtask: TodoItem = {
+        ...timedSubtask,
+        id: "st-untimed",
+        text: "Pack passport",
+        durationMinutes: null,
+        reminderAt: undefined,
+        recurrence: "none",
+      };
+      mocks.beginRender();
+      const untimedTree = TaskRow({
+        item: untimedSubtask,
+        isSubtask: true,
+        parentTitle: "Plan trip",
+        canEdit: true,
+        isOwner: true,
+        isPending: false,
+        onToggleCompleted: vi.fn(),
+        onEdit: vi.fn(),
+      });
+      expect(collectText(untimedTree)).not.toMatch(/\b\d+\s*m\b/);
     });
 
-    it("SubtaskEditModal renders title input, optional duration input, cancel, and save controls", () => {
+    it("unified TaskModal in subtask mode hides reminder & repeat while exposing title, duration, and priority", () => {
       const onClose = vi.fn();
       const onSave = vi.fn();
       mocks.beginRender();
-      const tree = SubtaskEditModal({
+      const tree = TaskModal({
         visible: true,
-        subtask: { id: "st-1", text: "Pack passport", durationMinutes: 10 },
+        isEditing: true,
+        isSubtask: true,
+        parentTaskTitle: "Plan trip",
+        taskId: "st-1",
+        initialText: "Pack passport",
+        initialDurationMinutes: 10,
+        initialPriority: "medium",
         onClose,
         onSave,
       });
 
       const text = collectText(tree);
       expect(text).toContain("Edit Subtask");
-      expect(text).toContain("Title");
-      expect(text).toContain("Duration (minutes, optional)");
-      expect(
-        findFirst(
-          tree,
-          (el) => el.type === mocks.TextInput && el.props.placeholder === "Subtask title"
-        )
-      ).not.toBeNull();
-      expect(findAll(tree, (el) => el.type === mocks.TextInput).length).toBeGreaterThanOrEqual(2);
-
-      const cancelBtn = findFirst(
-        tree,
-        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes("Cancel")
-      );
-      expect(cancelBtn).not.toBeNull();
-      (cancelBtn!.props.onPress as () => void)();
-      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(text).toContain("Subtask of Plan trip");
+      expect(text).toContain("Priority Level");
+      expect(text).not.toContain("Recurrence Pattern");
+      expect(text).not.toContain("Set Quick Reminder");
 
       const saveBtn = findFirst(
         tree,
-        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes("Save")
+        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes("Save Subtask")
       );
       expect(saveBtn).not.toBeNull();
       (saveBtn!.props.onPress as () => void)();
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
-          id: "st-1",
           text: "Pack passport",
+          priority: "medium",
           durationMinutes: 10,
-        }),
-        expect.any(Object)
-      );
-
-      // Updating duration input parses via parseSubtaskDurationMinutes
-      const durationInput = findFirst(
-        tree,
-        (el) => el.type === mocks.TextInput && el.props.placeholder !== "Subtask title"
-      );
-      expect(durationInput).not.toBeNull();
-      (durationInput!.props.onChangeText as (t: string) => void)("15");
-      mocks.beginRender();
-      const updatedEditTree = SubtaskEditModal({
-        visible: true,
-        subtask: { id: "st-1", text: "Pack passport", durationMinutes: 10 },
-        onClose,
-        onSave,
-      });
-      const updatedSaveBtn = findFirst(
-        updatedEditTree,
-        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes("Save")
-      );
-      expect(updatedSaveBtn).not.toBeNull();
-      (updatedSaveBtn!.props.onPress as () => void)();
-      expect(onSave).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          id: "st-1",
-          text: "Pack passport",
-          durationMinutes: 15,
+          recurrence: "none",
+          reminderAt: undefined,
         }),
         expect.any(Object)
       );

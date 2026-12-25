@@ -7,8 +7,6 @@ import calendarScreenSource from "../mobile/src/screens/CalendarScreen.tsx?raw";
 import listsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
 import taskRowSource from "../mobile/src/components/TaskRow.tsx?raw";
 import taskModalSource from "../mobile/src/components/TaskModal.tsx?raw";
-import taskBreakdownModalSource from "../mobile/src/components/TaskBreakdownModal.tsx?raw";
-import subtaskEditModalSource from "../mobile/src/components/SubtaskEditModal.tsx?raw";
 import currentListWidgetSource from "../mobile/src/widgets/CurrentListWidget.tsx?raw";
 import listProgressWidgetSource from "../mobile/src/widgets/ListProgressWidget.tsx?raw";
 import pinnedListWidgetSource from "../mobile/src/widgets/PinnedListWidget.tsx?raw";
@@ -35,8 +33,6 @@ describe("mobile React Compiler configuration (#171)", () => {
       ["mobile/src/screens/ListsScreen.tsx", listsScreenSource],
       ["mobile/src/components/TaskRow.tsx", taskRowSource],
       ["mobile/src/components/TaskModal.tsx", taskModalSource],
-      ["mobile/src/components/TaskBreakdownModal.tsx", taskBreakdownModalSource],
-      ["mobile/src/components/SubtaskEditModal.tsx", subtaskEditModalSource],
     ];
 
     for (const [file, source] of compiledTargets) {

@@ -5,7 +5,7 @@ declare module "cloudflare:test" {
     TEST_MIGRATIONS: D1Migration[];
   }
 
-  // From @cloudflare/vitest-pool-workers/types (not in tsconfig "types",
+  // From @cloudflare/vitest-plugin/types (not in tsconfig "types",
   // which would retype `env`), declared here for test/apply-migrations.ts.
   export interface D1Migration {
     name: string;

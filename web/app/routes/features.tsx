@@ -1,5 +1,13 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/features";
+import {
+  MCP_CLIENT_SNIPPETS,
+  MCP_ENDPOINT_URL,
+  MCP_MANIFEST_URL,
+  MCP_RESOURCE_METADATA_URL,
+  MCP_SERVER_CARD_URL,
+} from "~/constants/mcp";
 import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
 
 export const meta: Route.MetaFunction = () =>
@@ -227,15 +235,28 @@ export default function FeaturesPage() {
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <code className="rounded-xl border border-white/10 bg-slate-950/90 px-4 py-2.5 text-sm text-emerald-300 select-all">
-              https://synx.christran.io/mcp
+              {MCP_ENDPOINT_URL}
             </code>
             <a
-              href="/.well-known/oauth-protected-resource"
-              className="rounded-xl border border-white/15 bg-slate-950/60 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+              href={MCP_SERVER_CARD_URL}
+              className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+            >
+              Server Card (SEP-1649)
+            </a>
+            <a
+              href={MCP_MANIFEST_URL}
+              className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+            >
+              MCP Manifest (SEP-1960)
+            </a>
+            <a
+              href={MCP_RESOURCE_METADATA_URL}
+              className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
             >
               OAuth Resource Metadata (RFC 9728)
             </a>
           </div>
+          <McpClientSetupGrid />
         </section>
 
         <section aria-labelledby="faq-heading" className="mt-20">
@@ -310,6 +331,54 @@ export default function FeaturesPage() {
           </div>
         </div>
       </footer>
+    </div>
+  );
+}
+
+function McpClientSetupGrid() {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = (id: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 2000);
+  };
+
+  return (
+    <div className="mt-6 grid gap-4 md:grid-cols-2">
+      {MCP_CLIENT_SNIPPETS.map((client) => (
+        <article
+          key={client.id}
+          className="flex flex-col rounded-xl border border-white/10 bg-slate-950/70 p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">{client.label}</h3>
+            <div className="flex items-center gap-2">
+              {client.installUrl && client.installLabel && (
+                <a
+                  href={client.installUrl}
+                  className="rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-600 transition-colors"
+                >
+                  {client.installLabel}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => handleCopy(client.id, client.snippet)}
+                className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors cursor-pointer"
+              >
+                {copiedId === client.id ? "Copied!" : client.copyLabel}
+              </button>
+            </div>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-400">{client.hint}</p>
+          <pre className="mt-2.5 overflow-x-auto rounded-lg border border-white/10 bg-slate-950 p-3 text-xs leading-relaxed text-emerald-300 select-all">
+            <code>{client.snippet}</code>
+          </pre>
+        </article>
+      ))}
     </div>
   );
 }

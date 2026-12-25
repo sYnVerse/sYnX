@@ -518,7 +518,6 @@ import {
   QueryClientProvider,
 } from "../node_modules/@tanstack/react-query/build/modern/index.js";
 import { TaskModal } from "../mobile/src/components/TaskModal";
-import { SubtaskEditModal } from "../mobile/src/components/SubtaskEditModal";
 import { useTaskMutations } from "../mobile/src/hooks/useTaskMutations";
 import { useSubtaskMutations } from "../mobile/src/hooks/useSubtaskMutations";
 import { useModalDraftRecovery } from "../mobile/src/hooks/useModalDraftRecovery";
@@ -651,7 +650,7 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
       baseFields: { text: "Original task" },
     });
 
-    // SubtaskEditModal: synchronous close + dirty fields + baseFields
+    // Unified TaskModal (subtask mode): synchronous close + dirty fields + baseFields
     harness.resetTree();
     let subVisible = true;
     let subMeta: any = null;
@@ -659,9 +658,13 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
       harness.reactMock.createElement(
         QueryClientProvider,
         { client: queryClient },
-        harness.reactMock.createElement(SubtaskEditModal, {
+        harness.reactMock.createElement(TaskModal, {
           visible: subVisible,
-          subtask: baseSubtask,
+          isEditing: true,
+          isSubtask: true,
+          taskId: baseSubtask.id,
+          initialText: baseSubtask.text,
+          initialDurationMinutes: baseSubtask.durationMinutes,
           onClose: () => {
             subVisible = false;
           },
@@ -673,7 +676,7 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     );
 
     const subDur = harness.findAll(
-      (n) => n.kind === "host" && n.props?.accessibilityLabel === "Subtask duration in minutes"
+      (n) => n.kind === "host" && n.props?.accessibilityLabel === "Estimated duration in minutes"
     )[0];
     subDur.props.onChangeText("25");
     rerenderSub();
@@ -1139,16 +1142,20 @@ describe("Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
       baseFields: { text: "Original task" },
     });
 
-    // SubtaskEditModal non-conflict Reopen also preserves original baseFields after remote change
+    // Unified TaskModal (subtask mode) non-conflict Reopen also preserves original baseFields after remote change
     let subMeta: any = null;
     harness.resetTree();
     harness.mount(() =>
       harness.reactMock.createElement(
         QueryClientProvider,
         { client: queryClient },
-        harness.reactMock.createElement(SubtaskEditModal, {
+        harness.reactMock.createElement(TaskModal, {
           visible: true,
-          subtask: { id: "sub-1", text: "Remote sub title", durationMinutes: 10 },
+          isEditing: true,
+          isSubtask: true,
+          taskId: "sub-1",
+          initialText: "Remote sub title",
+          initialDurationMinutes: 10,
           recoveredDraft: {
             version: 1,
             kind: "subtaskModal",

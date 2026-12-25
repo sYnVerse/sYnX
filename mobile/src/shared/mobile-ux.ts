@@ -329,8 +329,8 @@ export function getListBottomPadding(insetsBottom: number): number {
 }
 
 /**
- * Calculates bottom padding for bottom sheets (like TaskModal, TaskBreakdownModal,
- * ListsScreen sheet, and TasksScreen activity sheet) so that action buttons at the
+ * Calculates bottom padding for bottom sheets (like TaskModal, ListsScreen sheet,
+ * and TasksScreen activity sheet) so that action buttons at the
  * bottom remain fully above the system navigation bar (Android 3-button/gesture or iOS home indicator)
  * while preserving comfortable visual breathing room.
  */
@@ -547,4 +547,157 @@ export function buildListPreviewTasks<T extends {
     completedMainCount: completedMain.length,
     totalMainCount: sortedTopLevel.length,
   };
+}
+
+export type InlineTaskListRow<T> =
+  | { kind: "task"; task: T; isSubtask: false }
+  | {
+      kind: "subtask";
+      task: T;
+      parentId: string;
+      parentTitle: string;
+      parentCompleted: boolean;
+      isSubtask: true;
+      activeSiblings: T[];
+    }
+  | {
+      kind: "subtask-completed-header";
+      parentId: string;
+      parentTitle: string;
+      count: number;
+      expanded: boolean;
+    }
+  | { kind: "completed-header"; count: number };
+
+/**
+ * Flattens top-level tasks and their inline subtasks for Mobile's TasksScreen FlatList:
+ * - Shows a parent's subtasks indented underneath when that parent is expanded.
+ * - Keeps completed subtasks in a collapsible section under the parent.
+ * - When `searchQuery` is non-empty, keeps any parent matching the query OR having a
+ *   matching subtask, auto-expanding parents with matching subtasks (including completed
+ *   matching subtasks) so search hits are never hidden.
+ */
+export function buildInlineTaskRows<
+  T extends {
+    id: string;
+    text: string;
+    completed: boolean;
+    parentId?: string | null;
+    subtasks?: readonly T[];
+  } & SortableTask,
+>(params: {
+  structuredTodos: readonly T[];
+  searchQuery?: string;
+  sortMode: TaskSortMode;
+  expandedParentIds: ReadonlySet<string>;
+  expandedCompletedSubtaskParentIds: ReadonlySet<string>;
+  completedOpen: boolean;
+  hiddenIds?: ReadonlySet<string>;
+}): InlineTaskListRow<T>[] {
+  const {
+    structuredTodos,
+    searchQuery = "",
+    sortMode,
+    expandedParentIds,
+    expandedCompletedSubtaskParentIds,
+    completedOpen,
+    hiddenIds,
+  } = params;
+
+  const q = searchQuery.trim().toLowerCase();
+  const isSearching = q.length > 0;
+
+  const filteredParents = structuredTodos.filter((parent) => {
+    if (hiddenIds?.has(parent.id)) return false;
+    if (!isSearching) return true;
+    if (parent.text.toLowerCase().includes(q)) return true;
+    return (parent.subtasks ?? []).some(
+      (st) => !hiddenIds?.has(st.id) && st.text.toLowerCase().includes(q)
+    );
+  });
+
+  const { active: activeParents, completed: completedParents } =
+    splitCompletedTasks(filteredParents);
+
+  const rows: InlineTaskListRow<T>[] = [];
+
+  const appendParentAndSubtasks = (parent: T) => {
+    rows.push({ kind: "task", task: parent, isSubtask: false });
+
+    const rawSubs = (parent.subtasks ?? []).filter((st) => !hiddenIds?.has(st.id));
+    if (rawSubs.length === 0) return;
+
+    const matchingSubs = isSearching
+      ? rawSubs.filter((st) => st.text.toLowerCase().includes(q))
+      : rawSubs;
+
+    const shouldExpandParent = isSearching
+      ? matchingSubs.length > 0
+      : expandedParentIds.has(parent.id);
+
+    if (!shouldExpandParent || matchingSubs.length === 0) return;
+
+    const sortedAllSubs = sortTasks(rawSubs as (T & SortableTask & { subtasks?: SortableTask[] })[], sortMode) as T[];
+    const { active: allActiveSubs } = splitCompletedTasks(sortedAllSubs);
+
+    const sortedDisplaySubs = isSearching
+      ? (sortTasks(matchingSubs as (T & SortableTask & { subtasks?: SortableTask[] })[], sortMode) as T[])
+      : sortedAllSubs;
+    const { active: activeSubs, completed: completedSubs } =
+      splitCompletedTasks(sortedDisplaySubs);
+
+    for (const sub of activeSubs) {
+      rows.push({
+        kind: "subtask",
+        task: sub,
+        parentId: parent.id,
+        parentTitle: parent.text,
+        parentCompleted: parent.completed,
+        isSubtask: true,
+        activeSiblings: allActiveSubs,
+      });
+    }
+
+    if (completedSubs.length > 0) {
+      const completedExpanded = isSearching
+        ? true
+        : expandedCompletedSubtaskParentIds.has(parent.id);
+      rows.push({
+        kind: "subtask-completed-header",
+        parentId: parent.id,
+        parentTitle: parent.text,
+        count: completedSubs.length,
+        expanded: completedExpanded,
+      });
+      if (completedExpanded) {
+        for (const sub of completedSubs) {
+          rows.push({
+            kind: "subtask",
+            task: sub,
+            parentId: parent.id,
+            parentTitle: parent.text,
+            parentCompleted: parent.completed,
+            isSubtask: true,
+            activeSiblings: allActiveSubs,
+          });
+        }
+      }
+    }
+  };
+
+  for (const parent of activeParents) {
+    appendParentAndSubtasks(parent);
+  }
+
+  if (completedParents.length > 0) {
+    const showCompletedParents = isSearching ? true : completedOpen;
+    rows.push({ kind: "completed-header", count: completedParents.length });
+    if (showCompletedParents) {
+      for (const parent of completedParents) {
+        appendParentAndSubtasks(parent);
+      }
+    }
+  }
+
+  return rows;
 }

@@ -72,23 +72,23 @@ appId: io.christran.synx
     visible: "Maestro Edited Task"
     timeout: 15000
 
-- tapOn: "Add or manage subtasks for Maestro Edited Task"
+- tapOn: "Add subtask for Maestro Edited Task"
 - extendedWaitUntil:
-    visible: "New subtask text"
+    visible: "New Subtask"
     timeout: 10000
-- tapOn: "New subtask text"
+- tapOn: "Task description"
 - inputText: "Maestro Subtask"
 - hideKeyboard
-- tapOn: "Add subtask"
+- tapOn: "Create subtask"
 - extendedWaitUntil:
     visible: "Maestro Subtask"
     timeout: 15000
-- tapOn: "Edit subtask Maestro Subtask"
+- tapOn: "Subtask of Maestro Edited Task: Maestro Subtask"
 - extendedWaitUntil:
     visible: "Edit Subtask"
     timeout: 10000
 - tapOn:
-    text: "Subtask title"
+    text: "Task description"
     point: "95%,50%"
 - eraseText: 20
 - inputText: "Maestro Edited Sub"
@@ -97,11 +97,25 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Maestro Edited Sub"
     timeout: 15000
-- tapOn: "Remove subtask Maestro Edited Sub"
+- tapOn: "Subtask of Maestro Edited Task: Maestro Edited Sub"
+- extendedWaitUntil:
+    visible: "Edit Subtask"
+    timeout: 10000
+- tapOn:
+    text: "Task description"
+    point: "95%,50%"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Delete subtask"
+    timeout: 10000
+- tapOn: "Delete subtask"
+- extendedWaitUntil:
+    visible: "Are you sure you want to delete.*"
+    timeout: 10000
+- tapOn: "Delete"
 - extendedWaitUntil:
     notVisible: "Maestro Edited Sub"
     timeout: 15000
-- tapOn: "Done"
 
 - tapOn: "Maestro Edited Task"
 - extendedWaitUntil:
