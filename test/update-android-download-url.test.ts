@@ -8,6 +8,7 @@ import {
   buildApkObjectKey,
   buildPublicApkUrl,
   pruneOldApksInR2,
+  uploadApkFromUrlToR2,
 } from "../mobile/scripts/r2-apk-storage.js";
 import { loader as downloadAndroidLoader } from "../web/app/routes/download.android";
 import { RouterContextProvider } from "react-router";
@@ -45,11 +46,15 @@ describe("update-android-download-url script", () => {
   });
 
   it("uploads APK to R2, prunes older APKs to last 2, and writes R2 URL to Worker secret", async () => {
-    const calls: { method: string; url: string }[] = [];
+    const calls: { method: string; url: string; headers?: Record<string, string> }[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method || "GET";
-      calls.push({ method, url });
+      calls.push({
+        method,
+        url,
+        headers: init?.headers as Record<string, string> | undefined,
+      });
       const parsed = new URL(url);
 
       if (parsed.hostname === "api.expo.dev") {
@@ -114,13 +119,17 @@ describe("update-android-download-url script", () => {
     expect(result.skipped).toBe(false);
     if (!("downloadUrl" in result)) throw new Error("expected downloadUrl");
     expect(result.downloadUrl).toBe("https://apk.christran.io/synx/synx-5.1.0-build-ab.apk");
-    expect(
-      calls.some(
-        (c) =>
-          c.method === "PUT" &&
-          c.url.includes("/r2/buckets/mobile-apk/objects/synx/synx-5.1.0-build-ab.apk")
-      )
-    ).toBe(true);
+    const putCall = calls.find(
+      (c) =>
+        c.method === "PUT" &&
+        c.url.includes("/r2/buckets/mobile-apk/objects/synx/synx-5.1.0-build-ab.apk")
+    );
+    expect(putCall).toBeDefined();
+    expect(putCall?.headers?.["Content-Type"]).toBe("application/vnd.android.package-archive");
+    expect(putCall?.headers?.["Content-Disposition"]).toBe(
+      'attachment; filename="synx-5.1.0-build-ab.apk"'
+    );
+    expect(putCall?.headers?.["Cache-Control"]).toBe("public, max-age=31536000, immutable");
     expect(
       calls.some(
         (c) =>
@@ -283,7 +292,49 @@ describe("update-android-download-url script", () => {
     expect(deletedUrls[0]).toContain("synx/synx-5.0.0-oldest.apk");
   });
 
-  it("redirects /download/android to ANDROID_DOWNLOAD_URL and returns 503 when unset or self-referencing", async () => {
+  it("sends sanitized Content-Disposition and immutable Cache-Control headers on uploadApkFromUrlToR2 PUT", async () => {
+    const putHeaders: Record<string, string>[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("https://expo.dev/")) {
+        return {
+          ok: true,
+          arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+        } as unknown as Response;
+      }
+      putHeaders.push((init?.headers || {}) as Record<string, string>);
+      return { ok: true, text: async () => "" } as Response;
+    });
+
+    await uploadApkFromUrlToR2({
+      sourceUrl: "https://expo.dev/artifacts/eas/build.apk",
+      objectKey: 'synx/my "app" (5.7.0).apk',
+      accountId: "acct-1",
+      apiToken: "cf-token",
+      fetchImpl: fetchImpl as any,
+    });
+
+    await uploadApkFromUrlToR2({
+      sourceUrl: "https://expo.dev/artifacts/eas/build.apk",
+      objectKey: "synx/",
+      accountId: "acct-1",
+      apiToken: "cf-token",
+      fetchImpl: fetchImpl as any,
+    });
+
+    expect(putHeaders[0]).toMatchObject({
+      Authorization: "Bearer cf-token",
+      "Content-Type": "application/vnd.android.package-archive",
+      "Content-Disposition": 'attachment; filename="myapp5.7.0.apk"',
+      "Cache-Control": "public, max-age=31536000, immutable",
+    });
+    expect(putHeaders[1]).toMatchObject({
+      "Content-Disposition": 'attachment; filename="synx.apk"',
+      "Cache-Control": "public, max-age=31536000, immutable",
+    });
+  });
+
+  it("redirects /download/android?direct=1 to ANDROID_DOWNLOAD_URL and returns 503 when unset or self-referencing", async () => {
     const makeCtx = (envVars: Record<string, string | undefined>) => {
       const ctx = new RouterContextProvider();
       ctx.set(cloudflareContext, {
@@ -292,21 +343,27 @@ describe("update-android-download-url script", () => {
       });
       return ctx;
     };
+    const directRequest = new Request("https://synx.christran.io/download/android?direct=1");
 
-    const okRes = await downloadAndroidLoader({
+    const okRes = (await downloadAndroidLoader({
+      request: directRequest,
       context: makeCtx({ ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.1.0-12345678.apk" }),
-    } as any);
+    } as any)) as Response;
     expect(okRes.status).toBe(302);
     expect(okRes.headers.get("Location")).toBe(
       "https://apk.christran.io/synx/synx-5.1.0-12345678.apk"
     );
 
-    const unsetRes = await downloadAndroidLoader({ context: makeCtx({}) } as any);
+    const unsetRes = (await downloadAndroidLoader({
+      request: directRequest,
+      context: makeCtx({}),
+    } as any)) as Response;
     expect(unsetRes.status).toBe(503);
 
-    const selfRefRes = await downloadAndroidLoader({
+    const selfRefRes = (await downloadAndroidLoader({
+      request: directRequest,
       context: makeCtx({ ANDROID_DOWNLOAD_URL: "https://synx.christran.io/download/android" }),
-    } as any);
+    } as any)) as Response;
     expect(selfRefRes.status).toBe(503);
   });
 
