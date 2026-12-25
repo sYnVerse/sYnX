@@ -17,6 +17,8 @@ sYnX is a fast, free productivity app built on React Router, Cloudflare Workers,
 sYnX exposes an OAuth-protected remote Streamable HTTP Model Context Protocol (MCP) server so compatible AI clients can read and manage your lists and tasks with sYnID authentication and live Durable Object sync.
 
 - **MCP Endpoint:** https://synx.christran.io/mcp
+- **MCP Server Card (SEP-1649):** https://synx.christran.io/.well-known/mcp/server-card.json
+- **MCP Manifest (SEP-1960):** https://synx.christran.io/.well-known/mcp
 - **OAuth Resource Metadata (RFC 9728):** https://synx.christran.io/.well-known/oauth-protected-resource
 - **Available Tools:** `synx_list_lists`, `synx_create_list`, `synx_list_tasks`, `synx_get_smart_view`, `synx_search_tasks`, `synx_add_task`, `synx_update_task`, `synx_complete_task`
 - **Privacy Guardrail:** Wishlist Surprise Mode never exposes gift claim status or claimer identities to the list owner.

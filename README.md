@@ -109,6 +109,63 @@ The mobile app uses these routes (`backend/api/v1/`). They expect a sYnID access
 | `/api/v1/devices` | `POST` (register a push token), `DELETE` (unregister it) |
 | `/api/v1/mobile/update-notify` | `POST` (trigger OTA / native update notifications) |
 
+### Remote MCP server (`/mcp`)
+
+sYnX exposes an OAuth 2.1 protected Streamable HTTP Model Context Protocol (MCP) server at `https://synx.christran.io/mcp` using sYnID authentication (`https://auth.christran.io`). Wishlist Surprise Mode never exposes gift claim status or claimer identities to list owners.
+
+**Discovery endpoints**
+
+- **MCP Server Card (SEP-1649):** `https://synx.christran.io/.well-known/mcp/server-card.json`
+- **MCP Manifest (SEP-1960):** `https://synx.christran.io/.well-known/mcp`
+- **OAuth Protected Resource Metadata (RFC 9728):** `https://synx.christran.io/.well-known/oauth-protected-resource`
+
+**Client setup**
+
+* **Claude Code:**
+  ```bash
+  claude mcp add --transport http synx https://synx.christran.io/mcp
+  ```
+* **VS Code** ([Install in VS Code](vscode:mcp/install?%7B%22name%22%3A%22synx%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fsynx.christran.io%2Fmcp%22%7D)) — `.vscode/mcp.json`:
+  ```json
+  {
+    "servers": {
+      "synx": {
+        "type": "http",
+        "url": "https://synx.christran.io/mcp"
+      }
+    }
+  }
+  ```
+* **Cursor** — `.cursor/mcp.json` (or `~/.cursor/mcp.json`):
+  ```json
+  {
+    "mcpServers": {
+      "synx": {
+        "url": "https://synx.christran.io/mcp"
+      }
+    }
+  }
+  ```
+* **Gemini CLI** — `~/.gemini/settings.json` (or `.gemini/settings.json`):
+  ```json
+  {
+    "mcpServers": {
+      "synx": {
+        "httpUrl": "https://synx.christran.io/mcp"
+      }
+    }
+  }
+  ```
+
+**Official MCP Registry (`server.json`)**
+
+The repo root includes `server.json` conforming to the Official MCP Registry schema under `io.christran/synx`. Publishing is intentionally manual (not automated in CI) once end-to-end OAuth 2.1 login, token refresh, and tool calls are verified across clients:
+
+```bash
+mcp-publisher validate
+mcp-publisher publish
+```
+
 ### Environment variables and secrets
 
 Set these on the Worker in the Cloudflare dashboard, or locally in a `.dev.vars` file (gitignored). Only `DB` is needed to run locally. Each notification channel is skipped when its secret isn't set.

@@ -98,6 +98,8 @@ export async function unarchiveListIfArchivedOnTaskAdd(
     isOwner: boolean;
     shareMode?: string | null;
     request?: Request | null;
+    actorClientId?: string | null;
+    mcpClientName?: string | null;
     waitUntil?: ((p: Promise<unknown>) => void) | undefined;
   },
 ): Promise<boolean> {
@@ -111,6 +113,8 @@ export async function unarchiveListIfArchivedOnTaskAdd(
     actorId: input.userId,
     isOwner: input.isOwner,
     shareMode: input.shareMode,
+    actorClientId: input.actorClientId,
+    mcpClientName: input.mcpClientName,
     request: input.request,
     summary: "Unarchived when a task was added",
   });
