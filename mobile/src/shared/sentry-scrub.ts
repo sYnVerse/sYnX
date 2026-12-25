@@ -97,21 +97,41 @@ export interface ScrubbableEvent {
   breadcrumbs?: ScrubbableBreadcrumb[];
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object") return false;
+  if (value === null) return false;
+  return !Array.isArray(value);
+}
+
+function isUrlString(key: string, value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  return URL_DATA_KEYS.test(key);
+}
+
+function clampCutIndex(current: number, candidate: number): number {
+  if (candidate === -1) return current;
+  return Math.min(current, candidate);
+}
+
 export function stripUrlQueryAndHash(raw: string): string {
-  const queryIdx = raw.indexOf("?");
-  const hashIdx = raw.indexOf("#");
-  let end = raw.length;
-  if (queryIdx !== -1 && queryIdx < end) end = queryIdx;
-  if (hashIdx !== -1 && hashIdx < end) end = hashIdx;
+  const afterQuery = clampCutIndex(raw.length, raw.indexOf("?"));
+  const end = clampCutIndex(afterQuery, raw.indexOf("#"));
   return raw.slice(0, end);
 }
 
 export function scrubString(value: string): string {
-  let out = value.replace(INLINE_URL_QUERY_OR_HASH_PATTERN, stripUrlQueryAndHash);
-  for (const pattern of SENSITIVE_VALUE_PATTERNS) {
-    out = out.replace(pattern, FILTERED);
-  }
-  return out;
+  const withoutUrls = value.replace(
+    INLINE_URL_QUERY_OR_HASH_PATTERN,
+    stripUrlQueryAndHash,
+  );
+  return SENSITIVE_VALUE_PATTERNS.reduce(
+    (out, pattern) => out.replace(pattern, FILTERED),
+    withoutUrls,
+  );
+}
+
+function scrubOptionalString(value: string | undefined): string | undefined {
+  return value ? scrubString(value) : value;
 }
 
 function scrubUrlField(value: string): string {
@@ -119,21 +139,28 @@ function scrubUrlField(value: string): string {
 }
 
 function isSensitiveKey(key: string, extraSensitiveKeys?: RegExp): boolean {
-  return (
-    SENSITIVE_KEY_PATTERN.test(key) ||
-    Boolean(extraSensitiveKeys && extraSensitiveKeys.test(key))
-  );
+  if (SENSITIVE_KEY_PATTERN.test(key)) return true;
+  return Boolean(extraSensitiveKeys?.test(key));
 }
 
 export function scrubValue(value: unknown, depth = 0): unknown {
-  if (value === null || value === undefined) return value;
+  if (value == null) return value;
   if (typeof value === "string") return scrubString(value);
   if (typeof value !== "object") return value;
   if (depth > MAX_SCRUB_DEPTH) return FILTERED;
-  if (Array.isArray(value)) {
-    return value.map((item) => scrubValue(item, depth + 1));
-  }
+  if (Array.isArray(value)) return value.map((item) => scrubValue(item, depth + 1));
   return scrubRecord(value as Record<string, unknown>, depth + 1);
+}
+
+function scrubRecordEntryValue(
+  key: string,
+  entry: unknown,
+  depth: number,
+  extraSensitiveKeys?: RegExp,
+): unknown {
+  if (isSensitiveKey(key, extraSensitiveKeys)) return FILTERED;
+  if (isUrlString(key, entry)) return scrubUrlField(entry);
+  return scrubValue(entry, depth);
 }
 
 export function scrubRecord(
@@ -141,20 +168,15 @@ export function scrubRecord(
   depth = 0,
   extraSensitiveKeys?: RegExp,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(record)) {
-    if (isSensitiveKey(key, extraSensitiveKeys)) {
-      out[key] = FILTERED;
-    } else if (URL_DATA_KEYS.test(key) && typeof entry === "string") {
-      out[key] = scrubUrlField(entry);
-    } else {
-      out[key] = scrubValue(entry, depth);
-    }
-  }
-  return out;
+  const entries = Object.entries(record).map(([key, entry]) => [
+    key,
+    scrubRecordEntryValue(key, entry, depth, extraSensitiveKeys),
+  ]);
+  return Object.fromEntries(entries);
 }
 
-export function scrubRequest(request: ScrubbableRequest): void {
+export function scrubRequest(request: ScrubbableRequest | undefined): void {
+  if (!request) return;
   delete request.cookies;
   delete request.data;
   delete request.query_string;
@@ -173,45 +195,52 @@ export function scrubExceptionValues<T extends ScrubbableExceptionValue>(
   );
 }
 
+function scrubContextEntry(
+  entry: [string, unknown],
+): [string, unknown] | null {
+  const [key, value] = entry;
+  if (SENSITIVE_KEY_PATTERN.test(key)) return null;
+  const cleaned = isPlainObject(value) ? scrubRecord(value, 1) : scrubValue(value, 1);
+  return [key, cleaned];
+}
+
 export function scrubContexts<T extends Record<string, unknown>>(contexts: T): T {
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(contexts)) {
-    if (SENSITIVE_KEY_PATTERN.test(key)) continue;
-    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-      out[key] = scrubRecord(entry as Record<string, unknown>, 1);
-    } else {
-      out[key] = scrubValue(entry, 1);
-    }
-  }
-  return out as T;
+  const entries = Object.entries(contexts)
+    .map(scrubContextEntry)
+    .filter((entry): entry is [string, unknown] => entry !== null);
+  return Object.fromEntries(entries) as T;
 }
 
 export function scrubBreadcrumb<T extends ScrubbableBreadcrumb>(breadcrumb: T): T {
   const next: T = { ...breadcrumb };
-  if (next.message) {
-    next.message = scrubString(next.message);
-  }
+  next.message = scrubOptionalString(next.message);
   if (next.data) {
     next.data = scrubRecord(next.data, 0, SENSITIVE_BREADCRUMB_DATA_KEYS);
   }
   return next;
 }
 
+function isSensitiveSpanKey(key: string): boolean {
+  if (SENSITIVE_SPAN_ATTR_PREFIX_PATTERN.test(key)) return true;
+  return SENSITIVE_KEY_PATTERN.test(key);
+}
+
+function scrubSpanEntry(
+  entry: [string, unknown],
+): [string, unknown] | null {
+  const [key, value] = entry;
+  if (isSensitiveSpanKey(key)) return null;
+  const cleaned = isUrlString(key, value) ? scrubUrlField(value) : scrubValue(value);
+  return [key, cleaned];
+}
+
 function scrubSpanAttributes(
   attributes: Record<string, unknown>,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(attributes)) {
-    if (SENSITIVE_SPAN_ATTR_PREFIX_PATTERN.test(key) || SENSITIVE_KEY_PATTERN.test(key)) {
-      continue;
-    }
-    if (URL_DATA_KEYS.test(key) && typeof value === "string") {
-      out[key] = scrubUrlField(value);
-    } else {
-      out[key] = scrubValue(value);
-    }
-  }
-  return out;
+  const entries = Object.entries(attributes)
+    .map(scrubSpanEntry)
+    .filter((entry): entry is [string, unknown] => entry !== null);
+  return Object.fromEntries(entries);
 }
 
 export function scrubSpan<T extends ScrubbableSpan>(span: T): T {
@@ -222,29 +251,20 @@ export function scrubSpan<T extends ScrubbableSpan>(span: T): T {
   };
 }
 
+function scrubEventCollections<T extends ScrubbableEvent>(event: T): void {
+  event.extra = event.extra ? scrubRecord(event.extra) : event.extra;
+  event.contexts = event.contexts ? scrubContexts(event.contexts) : event.contexts;
+  event.tags = event.tags ? (scrubRecord(event.tags) as T["tags"]) : event.tags;
+  event.breadcrumbs = event.breadcrumbs?.map(scrubBreadcrumb);
+}
+
 export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
   delete event.user;
-
-  if (event.message) {
-    event.message = scrubString(event.message);
-  }
+  event.message = scrubOptionalString(event.message);
   if (event.exception?.values) {
     event.exception.values = scrubExceptionValues(event.exception.values);
   }
-  if (event.request) {
-    scrubRequest(event.request);
-  }
-  if (event.extra) {
-    event.extra = scrubRecord(event.extra);
-  }
-  if (event.contexts) {
-    event.contexts = scrubContexts(event.contexts);
-  }
-  if (event.tags) {
-    event.tags = scrubRecord(event.tags) as T["tags"];
-  }
-  if (event.breadcrumbs) {
-    event.breadcrumbs = event.breadcrumbs.map(scrubBreadcrumb);
-  }
+  scrubRequest(event.request);
+  scrubEventCollections(event);
   return event;
 }
