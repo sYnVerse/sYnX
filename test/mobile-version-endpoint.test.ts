@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { loader as versionLoader } from "../backend/api/v1/mobile.version";
-import { loader as downloadLoader } from "../web/app/routes/download.android";
+import {
+  headers as downloadHeaders,
+  loader as downloadLoader,
+  meta as downloadMeta,
+} from "../web/app/routes/download.android";
+import { MOBILE_APP_VERSION } from "../shared/mobile-version";
 import {
   finalizeWorkerResponse,
   maybeNativeUpgradeRequiredResponse,
@@ -131,33 +136,171 @@ describe("mobile version API and download routes", () => {
   });
 
   describe("GET /download/android", () => {
-    it("returns 503 with Cache-Control: no-store when ANDROID_DOWNLOAD_URL is not configured", async () => {
+    it("returns unavailable 503 no-store loader data when ANDROID_DOWNLOAD_URL is unset, self-referencing, or non-https", async () => {
       const request = new Request("https://synx.christran.io/download/android");
-      const response = await downloadLoader({
+
+      const unsetResult = (await downloadLoader({
         request,
         context: createMockContext(),
         params: {},
-      } as any);
+      } as any)) as { type: string; data: unknown; init: ResponseInit | null };
+      expect(unsetResult.type).toBe("DataWithResponseInit");
+      expect(unsetResult.data).toEqual({
+        available: false,
+        downloadUrl: null,
+        fileName: null,
+        version: MOBILE_APP_VERSION,
+        autoDownload: false,
+      });
+      expect(unsetResult.init?.status).toBe(503);
+      expect(new Headers(unsetResult.init?.headers).get("Cache-Control")).toBe("no-store");
 
-      expect(response.status).toBe(503);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      const selfRefResult = (await downloadLoader({
+        request,
+        context: createMockContext({
+          ANDROID_DOWNLOAD_URL: "https://synx.christran.io/download/android",
+        }),
+        params: {},
+      } as any)) as { data: { available: boolean }; init: ResponseInit | null };
+      expect(selfRefResult.data.available).toBe(false);
+      expect(selfRefResult.init?.status).toBe(503);
+      expect(new Headers(selfRefResult.init?.headers).get("Cache-Control")).toBe("no-store");
+
+      const httpResult = (await downloadLoader({
+        request,
+        context: createMockContext({
+          ANDROID_DOWNLOAD_URL: "http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk",
+        }),
+        params: {},
+      } as any)) as { data: { available: boolean }; init: ResponseInit | null };
+      expect(httpResult.data.available).toBe(false);
+      expect(httpResult.init?.status).toBe(503);
+      expect(new Headers(httpResult.init?.headers).get("Cache-Control")).toBe("no-store");
     });
 
-    it("redirects to the configured latest APK URL when ANDROID_DOWNLOAD_URL is set", async () => {
-      const request = new Request("https://synx.christran.io/download/android");
+    it("forwards loaderHeaders including Cache-Control: no-store from the headers export", () => {
+      const loaderHeaders = new Headers({ "Cache-Control": "no-store" });
+      const forwarded = downloadHeaders({ loaderHeaders } as any);
+      expect(new Headers(forwarded).get("Cache-Control")).toBe("no-store");
+    });
+
+    it("returns structured metadata for the branded download page and honors ?auto=1", async () => {
+      const targetUrl = "https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk";
+      const data = await downloadLoader({
+        request: new Request("https://synx.christran.io/download/android"),
+        context: createMockContext({ ANDROID_DOWNLOAD_URL: targetUrl }),
+        params: {},
+      } as any);
+
+      expect(data).toEqual({
+        available: true,
+        downloadUrl: targetUrl,
+        fileName: "synx-5.7.0-41e83f9d.apk",
+        version: "5.7.0",
+        autoDownload: false,
+      });
+
+      const autoFallbackData = await downloadLoader({
+        request: new Request("https://synx.christran.io/download/android?auto=1"),
+        context: createMockContext({
+          ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-latest.apk",
+        }),
+        params: {},
+      } as any);
+
+      expect(autoFallbackData).toEqual({
+        available: true,
+        downloadUrl: "https://apk.christran.io/synx/synx-latest.apk",
+        fileName: "synx-latest.apk",
+        version: MOBILE_APP_VERSION,
+        autoDownload: true,
+      });
+    });
+
+    it("returns 503 with Cache-Control: no-store on ?direct=1 when ANDROID_DOWNLOAD_URL is unavailable", async () => {
+      const request = new Request("https://synx.christran.io/download/android?direct=1");
+
+      const unsetRes = (await downloadLoader({
+        request,
+        context: createMockContext(),
+        params: {},
+      } as any)) as Response;
+      expect(unsetRes.status).toBe(503);
+      expect(unsetRes.headers.get("Cache-Control")).toBe("no-store");
+
+      const httpRes = (await downloadLoader({
+        request,
+        context: createMockContext({
+          ANDROID_DOWNLOAD_URL: "http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk",
+        }),
+        params: {},
+      } as any)) as Response;
+      expect(httpRes.status).toBe(503);
+      expect(httpRes.headers.get("Cache-Control")).toBe("no-store");
+    });
+
+    it("redirects to the configured latest APK URL on ?direct=1 when ANDROID_DOWNLOAD_URL is set", async () => {
+      const request = new Request("https://synx.christran.io/download/android?direct=1");
       const context = createMockContext({
         ANDROID_DOWNLOAD_URL: "https://apk.christran.io/synx/synx-5.1.0-latest.apk",
       });
-      const response = await downloadLoader({
+      const response = (await downloadLoader({
         request,
         context,
         params: {},
-      } as any);
+      } as any)) as Response;
 
       expect(response.status).toBe(302);
       expect(response.headers.get("Location")).toBe(
         "https://apk.christran.io/synx/synx-5.1.0-latest.apk"
       );
+      expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
+    });
+
+    it("exports Open Graph meta tags for link previews", () => {
+      const availableMeta = downloadMeta({
+        loaderData: {
+          available: true,
+          downloadUrl: "https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk",
+          fileName: "synx-5.7.0-41e83f9d.apk",
+          version: "5.7.0",
+          autoDownload: false,
+        },
+      } as any);
+
+      expect(availableMeta).toContainEqual({ title: "Download sYnX for Android (v5.7.0)" });
+      expect(availableMeta).toContainEqual({
+        property: "og:title",
+        content: "Download sYnX for Android (v5.7.0)",
+      });
+      expect(availableMeta).toContainEqual({
+        property: "og:description",
+        content:
+          "Install the latest sYnX Android APK — fast, cross-platform task and wishlist manager.",
+      });
+      expect(availableMeta).toContainEqual({
+        property: "og:image",
+        content: "https://synx.christran.io/og-image.png",
+      });
+      expect(availableMeta).toContainEqual({
+        property: "og:url",
+        content: "https://synx.christran.io/download/android",
+      });
+
+      const unavailableMeta = downloadMeta({
+        loaderData: {
+          available: false,
+          downloadUrl: null,
+          fileName: null,
+          version: MOBILE_APP_VERSION,
+          autoDownload: false,
+        },
+      } as any);
+
+      expect(unavailableMeta).toContainEqual({
+        property: "og:title",
+        content: "Download sYnX for Android",
+      });
     });
   });
 
