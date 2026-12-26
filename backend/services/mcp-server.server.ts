@@ -8,6 +8,11 @@ import {
 import { getCloudflareContext } from "./context.server";
 import { isGuestId } from "./guest-access.server";
 import {
+  isTrackedMcpMethod,
+  runWithMcpSpan,
+  type McpErrorReporter,
+} from "./mcp-sentry.server";
+import {
   MCP_TOOL_DEFINITIONS,
   MCP_TOOL_REQUIRED_SCOPES,
   callMcpTool,
@@ -482,6 +487,120 @@ function isValidJsonRpcId(id: unknown): id is JsonRpcId {
   );
 }
 
+interface McpDispatchOptions {
+  request: Request;
+  env: McpEnv | null | undefined;
+  ctx: McpExecutionCtx;
+  user: VerifiedMcpAccessToken;
+  id: JsonRpcId;
+  method: string;
+  params: Record<string, unknown>;
+  headerProtocolVersion?: string;
+}
+
+async function dispatchMcpToolCall(
+  options: McpDispatchOptions,
+  reportError: McpErrorReporter
+): Promise<Response> {
+  const { request, env, ctx, user, id, params, headerProtocolVersion } = options;
+  const toolName = params.name;
+  if (typeof toolName !== "string" || !isKnownMcpTool(toolName)) {
+    return jsonRpcError(
+      id,
+      -32602,
+      "Invalid params: unknown tool name."
+    );
+  }
+
+  // Enforce per-tool scopes when the verified JWT explicitly carries a `scope` claim.
+  // Tokens that omit `scope` remain allowed for backward compatibility with first-party tokens.
+  if (user.scopes !== null) {
+    const requiredScope = MCP_TOOL_REQUIRED_SCOPES[toolName];
+    if (requiredScope && !user.scopes.includes(requiredScope)) {
+      return buildInsufficientScopeResponse(id, requiredScope);
+    }
+  }
+
+  if (!env?.DB) {
+    return jsonRpcError(id, -32603, "Internal server error.");
+  }
+
+  try {
+    const result = await callMcpTool(toolName, params.arguments, {
+      env: {
+        DB: env.DB,
+        LIST_SYNC_DO: env.LIST_SYNC_DO,
+        FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,
+      },
+      ctx: ctx ?? null,
+      request,
+      user: {
+        userId: user.userId,
+        email: user.email,
+        clientId: user.clientId,
+        clientName: user.clientName,
+      },
+    });
+    return jsonRpcResult(id, result, headerProtocolVersion);
+  } catch (err) {
+    console.error(`[MCP] Tool "${toolName}" failed:`, err);
+    reportError(err);
+    return jsonRpcError(id, -32603, "Internal server error.");
+  }
+}
+
+async function dispatchTrackedMcpMethod(
+  options: McpDispatchOptions,
+  reportError: McpErrorReporter
+): Promise<Response> {
+  const { id, method, params, headerProtocolVersion } = options;
+
+  switch (method) {
+    case "initialize": {
+      const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
+      return jsonRpcResult(
+        id,
+        {
+          protocolVersion,
+          capabilities: {
+            tools: { listChanged: false },
+          },
+          serverInfo: MCP_SERVER_INFO,
+          instructions:
+            "Use synx_list_lists to find list IDs, then query tasks/Smart Views or create/update/complete tasks. Wishlist Surprise Mode hides claim status from list owners.",
+        },
+        protocolVersion
+      );
+    }
+
+    case "ping":
+      return jsonRpcResult(id, {}, headerProtocolVersion);
+
+    case "tools/list":
+      return jsonRpcResult(
+        id,
+        { tools: MCP_TOOL_DEFINITIONS },
+        headerProtocolVersion
+      );
+
+    default:
+      return dispatchMcpToolCall(options, reportError);
+  }
+}
+
+function resolveKnownToolName(method: string, params: Record<string, unknown>): string | undefined {
+  if (method !== "tools/call") return undefined;
+  const candidate = params.name;
+  return typeof candidate === "string" && isKnownMcpTool(candidate) ? candidate : undefined;
+}
+
+function resolveSpanProtocolVersion(options: McpDispatchOptions): string | undefined {
+  if (options.method === "initialize") {
+    return negotiateProtocolVersion(options.params.protocolVersion);
+  }
+  return options.headerProtocolVersion;
+}
+
 /**
  * Handles requests to the OAuth-protected Streamable HTTP MCP endpoint (`/mcp`).
  */
@@ -606,85 +725,28 @@ export async function handleMcpRequest(
     return new Response(null, { status: 202, headers });
   }
 
-  switch (rpc.method) {
-    case "initialize": {
-      const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
-      return jsonRpcResult(
-        id,
-        {
-          protocolVersion,
-          capabilities: {
-            tools: { listChanged: false },
-          },
-          serverInfo: MCP_SERVER_INFO,
-          instructions:
-            "Use synx_list_lists to find list IDs, then query tasks/Smart Views or create/update/complete tasks. Wishlist Surprise Mode hides claim status from list owners.",
-        },
-        protocolVersion
-      );
-    }
-
-    case "ping": {
-      return jsonRpcResult(id, {}, headerProtocolVersion);
-    }
-
-    case "tools/list": {
-      return jsonRpcResult(
-        id,
-        { tools: MCP_TOOL_DEFINITIONS },
-        headerProtocolVersion
-      );
-    }
-
-    case "tools/call": {
-      const toolName = params.name;
-      if (typeof toolName !== "string" || !isKnownMcpTool(toolName)) {
-        return jsonRpcError(
-          id,
-          -32602,
-          "Invalid params: unknown tool name."
-        );
-      }
-
-      // Enforce per-tool scopes when the verified JWT explicitly carries a `scope` claim.
-      // Tokens that omit `scope` remain allowed for backward compatibility with first-party tokens.
-      if (user.scopes !== null) {
-        const requiredScope = MCP_TOOL_REQUIRED_SCOPES[toolName];
-        if (requiredScope && !user.scopes.includes(requiredScope)) {
-          return buildInsufficientScopeResponse(id, requiredScope);
-        }
-      }
-
-      if (!env?.DB) {
-        return jsonRpcError(id, -32603, "Internal server error.");
-      }
-
-      try {
-        const result = await callMcpTool(toolName, params.arguments, {
-          env: {
-            DB: env.DB,
-            LIST_SYNC_DO: env.LIST_SYNC_DO,
-            FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,
-          },
-          ctx: ctx ?? null,
-          request,
-          user: {
-            userId: user.userId,
-            email: user.email,
-            clientId: user.clientId,
-            clientName: user.clientName,
-          },
-        });
-        return jsonRpcResult(id, result, headerProtocolVersion);
-      } catch (err) {
-        console.error(`[MCP] Tool "${toolName}" failed:`, err);
-        return jsonRpcError(id, -32603, "Internal server error.");
-      }
-    }
-
-    default:
-      return jsonRpcError(id, -32601, `Method not found: ${rpc.method}`);
+  if (!isTrackedMcpMethod(rpc.method)) {
+    return jsonRpcError(id, -32601, `Method not found: ${rpc.method}`);
   }
+
+  const dispatchOptions: McpDispatchOptions = {
+    request,
+    env,
+    ctx,
+    user,
+    id,
+    method: rpc.method,
+    params,
+    headerProtocolVersion,
+  };
+
+  return runWithMcpSpan({
+    method: dispatchOptions.method,
+    toolName: resolveKnownToolName(dispatchOptions.method, dispatchOptions.params),
+    clientId: user.clientId,
+    protocolVersion: resolveSpanProtocolVersion(dispatchOptions),
+    run: (reportError) => dispatchTrackedMcpMethod(dispatchOptions, reportError),
+  });
 }
 
 /**
