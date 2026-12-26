@@ -270,12 +270,12 @@ export async function deleteTasksById(
 ): Promise<boolean> {
   if (ids.length === 0) return false;
   if (env) {
-    await captureAndEnqueueTodoDeletes(
+    await captureAndEnqueueTodoDeletes({
       db,
-      waitUntil ? { waitUntil } : null,
-      env as GoogleTasksEnv,
-      ids
-    );
+      ctx: waitUntil ? { waitUntil } : null,
+      env: env as GoogleTasksEnv,
+      todoIds: ids,
+    });
   }
   const promoteStmts = await buildPromoteOrphanedSubtasksStatements(db, listId, ids);
   const cleanupReqStmt = db
@@ -317,7 +317,12 @@ async function performDelete(
   const gCtx = waitUntil ? { waitUntil } : null;
   if (targetType === "task") {
     if (env && targetId) {
-      await captureAndEnqueueTodoDeletes(db, gCtx, env as GoogleTasksEnv, [targetId]);
+      await captureAndEnqueueTodoDeletes({
+        db,
+        ctx: gCtx,
+        env: env as GoogleTasksEnv,
+        todoIds: [targetId],
+      });
     }
     const todoBumped = await manager.delete(targetId);
     const reqStmt = db
@@ -348,7 +353,12 @@ async function performDelete(
         .all<{ id: string }>();
       const completedIds = (completedRows.results || []).map((r) => r.id);
       if (completedIds.length > 0) {
-        await captureAndEnqueueTodoDeletes(db, gCtx, env as GoogleTasksEnv, completedIds);
+        await captureAndEnqueueTodoDeletes({
+          db,
+          ctx: gCtx,
+          env: env as GoogleTasksEnv,
+          todoIds: completedIds,
+        });
       }
     }
     const todoBumped = await manager.clearCompleted();
@@ -375,7 +385,7 @@ async function performDelete(
   }
   // list — cascades to todos and pending_delete_requests
   if (env) {
-    await captureAndEnqueueListDelete(db, gCtx, env as GoogleTasksEnv, listId);
+    await captureAndEnqueueListDelete({ db, ctx: gCtx, env: env as GoogleTasksEnv, listId });
   }
   if (approvedRequestId) {
     await runD1Batch(db, [

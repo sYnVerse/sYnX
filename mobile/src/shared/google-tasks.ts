@@ -17,6 +17,11 @@ export const GOOGLE_TASKS_MAX_IMPORT_LISTS = 50;
 
 const SYNX_META_PREFIX = "⏰ ";
 const SYNX_META_TAG = "sYnX · ";
+const PRIORITY_LABELS: Readonly<Record<string, string>> = {
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
 
 export interface GoogleTasksListSetting {
   listId: string;
@@ -73,7 +78,10 @@ export const ImportGoogleTaskListsSchema = v.object({
   googleListIds: v.pipe(
     v.array(v.pipe(v.string(), v.trim(), v.minLength(1))),
     v.minLength(1, "Select at least one list to import"),
-    v.maxLength(GOOGLE_TASKS_MAX_IMPORT_LISTS, `At most ${GOOGLE_TASKS_MAX_IMPORT_LISTS} lists can be imported at once`)
+    v.maxLength(
+      GOOGLE_TASKS_MAX_IMPORT_LISTS,
+      `At most ${GOOGLE_TASKS_MAX_IMPORT_LISTS} lists can be imported at once`
+    )
   ),
 });
 
@@ -85,10 +93,9 @@ export const SyncGoogleTasksRequestSchema = v.object({
 
 export function formatGoogleListTitle(listName: string): string {
   const trimmed = listName.trim() || "Untitled";
-  if (trimmed.startsWith(GOOGLE_TASKS_LIST_PREFIX)) {
-    return trimmed;
-  }
-  return `${GOOGLE_TASKS_LIST_PREFIX}${trimmed}`;
+  return trimmed.startsWith(GOOGLE_TASKS_LIST_PREFIX)
+    ? trimmed
+    : `${GOOGLE_TASKS_LIST_PREFIX}${trimmed}`;
 }
 
 export function stripGoogleListPrefix(title: string): string {
@@ -107,10 +114,7 @@ function resolveZone(timeZone?: string | null): string {
   return timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
 }
 
-export function formatReminderDateInZone(
-  epochMs: number,
-  timeZone?: string | null
-): string {
+export function formatReminderDateInZone(epochMs: number, timeZone?: string | null): string {
   const w = toWallClock(epochMs, resolveZone(timeZone));
   return `${w.year}-${pad2(w.month)}-${pad2(w.day)}`;
 }
@@ -125,6 +129,29 @@ export function parseGoogleDueDate(due?: string | null): string | null {
   return match ? match[1] : null;
 }
 
+function parseIsoDateParts(
+  dateStr: string
+): { year: number; month: number; day: number } | null {
+  const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const validRange = month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  return validRange ? { year, month, day } : null;
+}
+
+function resolveBaseClock(
+  existingReminderAt: number | null | undefined,
+  zone: string
+): { hour: number; minute: number; second: number } {
+  if (existingReminderAt != null && Number.isFinite(existingReminderAt)) {
+    const existing = toWallClock(existingReminderAt, zone);
+    return { hour: existing.hour, minute: existing.minute, second: existing.second };
+  }
+  return { hour: 9, minute: 0, second: 0 };
+}
+
 /**
  * Applies a date-only Google Tasks `due` string (`YYYY-MM-DD`) onto a sYnX
  * `reminderAt` epoch ms while preserving the existing local clock time in the
@@ -136,44 +163,11 @@ export function applyGoogleDueDateToReminder(
   timeZone?: string | null
 ): number | null {
   if (!newDateStr) return null;
-  const match = newDateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return existingReminderAt ?? null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return existingReminderAt ?? null;
-  }
-
+  const dateParts = parseIsoDateParts(newDateStr);
+  if (!dateParts) return existingReminderAt ?? null;
   const zone = resolveZone(timeZone);
-  if (existingReminderAt != null && Number.isFinite(existingReminderAt)) {
-    const existing = toWallClock(existingReminderAt, zone);
-    return fromWallClock(
-      {
-        year,
-        month,
-        day,
-        hour: existing.hour,
-        minute: existing.minute,
-        second: existing.second,
-        millisecond: 0,
-      },
-      zone
-    );
-  }
-
-  return fromWallClock(
-    {
-      year,
-      month,
-      day,
-      hour: 9,
-      minute: 0,
-      second: 0,
-      millisecond: 0,
-    },
-    zone
-  );
+  const clock = resolveBaseClock(existingReminderAt, zone);
+  return fromWallClock({ ...dateParts, ...clock, millisecond: 0 }, zone);
 }
 
 function formatClockTime(epochMs: number, timeZone?: string | null): string {
@@ -192,6 +186,17 @@ function formatClockTime(epochMs: number, timeZone?: string | null): string {
   }
 }
 
+function formatPriorityMeta(priority?: string | null): string | null {
+  if (!priority) return null;
+  return PRIORITY_LABELS[priority.toLowerCase()] ?? null;
+}
+
+function formatRecurrenceMeta(recurrence?: string | null): string | null {
+  if (!recurrence || recurrence === "none") return null;
+  const label = formatRecurrenceLabel(recurrence);
+  return label && label.toLowerCase() !== "none" ? label : null;
+}
+
 export interface GoogleTaskMetadataSource {
   reminderAt?: number | null;
   durationMinutes?: number | null;
@@ -205,25 +210,19 @@ export interface GoogleTaskMetadataSource {
  * as a concise single line stored in Google Tasks `notes`.
  */
 export function buildGoogleTaskNotesMetadata(todo: GoogleTaskMetadataSource): string {
-  const parts: string[] = [];
-  if (todo.reminderAt != null && Number.isFinite(todo.reminderAt)) {
-    parts.push(formatClockTime(todo.reminderAt, todo.timeZone));
-  }
-  if (todo.durationMinutes != null && Number.isFinite(todo.durationMinutes) && todo.durationMinutes > 0) {
-    parts.push(`${Math.round(todo.durationMinutes)}m`);
-  }
-  const priority = (todo.priority || "none").toLowerCase();
-  if (priority === "high" || priority === "medium" || priority === "low") {
-    parts.push(`${priority[0].toUpperCase()}${priority.slice(1)}`);
-  }
-  if (todo.recurrence && todo.recurrence !== "none") {
-    const label = formatRecurrenceLabel(todo.recurrence);
-    if (label && label.toLowerCase() !== "none") {
-      parts.push(label);
-    }
-  }
-  if (parts.length === 0) return "";
-  return `${SYNX_META_PREFIX}${parts.join(" · ")}`;
+  const hasReminder = todo.reminderAt != null && Number.isFinite(todo.reminderAt);
+  const hasDuration =
+    todo.durationMinutes != null &&
+    Number.isFinite(todo.durationMinutes) &&
+    todo.durationMinutes > 0;
+  const parts = [
+    hasReminder ? formatClockTime(todo.reminderAt!, todo.timeZone) : null,
+    hasDuration ? `${Math.round(todo.durationMinutes!)}m` : null,
+    formatPriorityMeta(todo.priority),
+    formatRecurrenceMeta(todo.recurrence),
+  ].filter((part): part is string => Boolean(part));
+
+  return parts.length > 0 ? `${SYNX_META_PREFIX}${parts.join(" · ")}` : "";
 }
 
 function isSynxMetadataLine(line: string): boolean {
@@ -239,19 +238,8 @@ export function mergeGoogleTaskNotes(
   existingNotes: string | null | undefined,
   metaLine: string
 ): string {
-  const rawLines = (existingNotes ?? "")
-    .replace(/\r\n/g, "\n")
-    .split("\n");
-  const userLines = rawLines.filter((line) => !isSynxMetadataLine(line));
-  while (userLines.length > 0 && userLines[0].trim() === "") {
-    userLines.shift();
-  }
-  while (userLines.length > 0 && userLines[userLines.length - 1].trim() === "") {
-    userLines.pop();
-  }
-  const parts: string[] = [];
-  if (metaLine.trim()) parts.push(metaLine.trim());
-  if (userLines.length > 0) parts.push(userLines.join("\n"));
+  const userNotes = extractGoogleTaskUserNotes(existingNotes);
+  const parts = [metaLine.trim(), userNotes].filter(Boolean);
   return parts.join("\n");
 }
 
@@ -308,6 +296,58 @@ export interface ConflictResolutionResult {
   googleCheckedOff: boolean;
 }
 
+interface FieldDecision<T> {
+  value: T;
+  applyRemote: boolean;
+  pushLocal: boolean;
+}
+
+function resolveScalarField<T>(input: {
+  localVal: T;
+  remoteVal: T;
+  baseVal: T;
+  localWinsTie: boolean;
+}): FieldDecision<T> {
+  const { localVal, remoteVal, baseVal, localWinsTie } = input;
+  if (localVal === remoteVal) {
+    return { value: localVal, applyRemote: false, pushLocal: false };
+  }
+  const localChanged = localVal !== baseVal;
+  const remoteChanged = remoteVal !== baseVal;
+  const takeRemote = (remoteChanged && !localChanged) || (localChanged === remoteChanged && !localWinsTie);
+  return {
+    value: takeRemote ? remoteVal : localVal,
+    applyRemote: takeRemote,
+    pushLocal: !takeRemote,
+  };
+}
+
+function resolveCompletionField(input: {
+  localDone: boolean;
+  remoteDone: boolean;
+  baseDone: boolean;
+}): { value: boolean; applyRemote: boolean; pushLocal: boolean; googleCheckedOff: boolean } {
+  const { localDone, remoteDone, baseDone } = input;
+  if (localDone === remoteDone) {
+    return { value: localDone, applyRemote: false, pushLocal: false, googleCheckedOff: false };
+  }
+  const localChanged = localDone !== baseDone;
+  const remoteChanged = remoteDone !== baseDone;
+  if (localChanged && !remoteChanged) {
+    return { value: localDone, applyRemote: false, pushLocal: true, googleCheckedOff: false };
+  }
+  if (remoteChanged && !localChanged) {
+    return { value: remoteDone, applyRemote: true, pushLocal: false, googleCheckedOff: remoteDone };
+  }
+  // Both diverged on completion: check-off wins.
+  return {
+    value: true,
+    applyRemote: !localDone,
+    pushLocal: !remoteDone,
+    googleCheckedOff: !localDone && remoteDone,
+  };
+}
+
 /**
  * Per-field conflict resolution:
  * - Last change wins per field (ties break toward sYnX).
@@ -320,111 +360,48 @@ export function resolveGoogleTaskConflict(params: {
   base: ConflictBaseState;
 }): ConflictResolutionResult {
   const { local, remote, base } = params;
-  const applyToSynx: ConflictResolutionResult["applyToSynx"] = {};
-  let pushToGoogle = false;
-
   const localWinsTie = local.updatedAt >= remote.updatedAt;
 
-  // text
-  const baseText = base.text ?? "";
-  const localTextChanged = local.text !== baseText;
-  const remoteTextChanged = remote.text !== baseText;
-  let resolvedText = local.text;
-  if (local.text !== remote.text) {
-    if (remoteTextChanged && !localTextChanged) {
-      resolvedText = remote.text;
-      applyToSynx.text = remote.text;
-    } else if (localTextChanged && !remoteTextChanged) {
-      resolvedText = local.text;
-      pushToGoogle = true;
-    } else if (localWinsTie) {
-      resolvedText = local.text;
-      pushToGoogle = true;
-    } else {
-      resolvedText = remote.text;
-      applyToSynx.text = remote.text;
-    }
-  }
+  const text = resolveScalarField({
+    localVal: local.text,
+    remoteVal: remote.text,
+    baseVal: base.text ?? "",
+    localWinsTie,
+  });
+  const due = resolveScalarField({
+    localVal: local.dueDate ?? null,
+    remoteVal: remote.dueDate ?? null,
+    baseVal: base.dueDate ?? null,
+    localWinsTie,
+  });
+  const parent = resolveScalarField({
+    localVal: local.parentId ?? null,
+    remoteVal: remote.parentId ?? null,
+    baseVal: base.parentId ?? null,
+    localWinsTie,
+  });
+  const done = resolveCompletionField({
+    localDone: local.completed,
+    remoteDone: remote.completed,
+    baseDone: Boolean(base.completed),
+  });
 
-  // dueDate
-  const baseDue = base.dueDate ?? null;
-  const localDueChanged = (local.dueDate ?? null) !== baseDue;
-  const remoteDueChanged = (remote.dueDate ?? null) !== baseDue;
-  let resolvedDue = local.dueDate ?? null;
-  if ((local.dueDate ?? null) !== (remote.dueDate ?? null)) {
-    if (remoteDueChanged && !localDueChanged) {
-      resolvedDue = remote.dueDate ?? null;
-      applyToSynx.dueDate = resolvedDue;
-    } else if (localDueChanged && !remoteDueChanged) {
-      resolvedDue = local.dueDate ?? null;
-      pushToGoogle = true;
-    } else if (localWinsTie) {
-      resolvedDue = local.dueDate ?? null;
-      pushToGoogle = true;
-    } else {
-      resolvedDue = remote.dueDate ?? null;
-      applyToSynx.dueDate = resolvedDue;
-    }
-  }
-
-  // parentId
-  const baseParent = base.parentId ?? null;
-  const localParentChanged = (local.parentId ?? null) !== baseParent;
-  const remoteParentChanged = (remote.parentId ?? null) !== baseParent;
-  let resolvedParent = local.parentId ?? null;
-  if ((local.parentId ?? null) !== (remote.parentId ?? null)) {
-    if (remoteParentChanged && !localParentChanged) {
-      resolvedParent = remote.parentId ?? null;
-      applyToSynx.parentId = resolvedParent;
-    } else if (localParentChanged && !remoteParentChanged) {
-      resolvedParent = local.parentId ?? null;
-      pushToGoogle = true;
-    } else if (localWinsTie) {
-      resolvedParent = local.parentId ?? null;
-      pushToGoogle = true;
-    } else {
-      resolvedParent = remote.parentId ?? null;
-      applyToSynx.parentId = resolvedParent;
-    }
-  }
-
-  // completed — check-off on either side wins over an edit or concurrent uncheck
-  const baseDone = Boolean(base.completed);
-  const localDoneChanged = local.completed !== baseDone;
-  const remoteDoneChanged = remote.completed !== baseDone;
-  let resolvedCompleted = local.completed;
-  let googleCheckedOff = false;
-
-  if (local.completed !== remote.completed) {
-    if (localDoneChanged && !remoteDoneChanged) {
-      resolvedCompleted = local.completed;
-      pushToGoogle = true;
-    } else if (remoteDoneChanged && !localDoneChanged) {
-      resolvedCompleted = remote.completed;
-      applyToSynx.completed = remote.completed;
-      if (remote.completed) googleCheckedOff = true;
-    } else if (local.completed || remote.completed) {
-      // Both sides diverged on completion: check-off wins.
-      resolvedCompleted = true;
-      if (!local.completed) {
-        applyToSynx.completed = true;
-        googleCheckedOff = true;
-      }
-      if (!remote.completed) {
-        pushToGoogle = true;
-      }
-    }
-  }
+  const applyToSynx: ConflictResolutionResult["applyToSynx"] = {
+    ...(text.applyRemote ? { text: text.value } : {}),
+    ...(due.applyRemote ? { dueDate: due.value } : {}),
+    ...(parent.applyRemote ? { parentId: parent.value } : {}),
+    ...(done.applyRemote ? { completed: done.value } : {}),
+  };
 
   return {
     resolved: {
-      text: resolvedText,
-      dueDate: resolvedDue,
-      completed: resolvedCompleted,
-      parentId: resolvedParent,
+      text: text.value,
+      dueDate: due.value,
+      completed: done.value,
+      parentId: parent.value,
     },
     applyToSynx,
-    pushToGoogle,
-    googleCheckedOff,
+    pushToGoogle: text.pushLocal || due.pushLocal || parent.pushLocal || done.pushLocal,
+    googleCheckedOff: done.googleCheckedOff,
   };
 }

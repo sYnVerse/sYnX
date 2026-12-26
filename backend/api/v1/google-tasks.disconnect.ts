@@ -15,7 +15,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   try {
-    await disconnectGoogleTasks(env.DB, env, user.userId);
+    await disconnectGoogleTasks({ db: env.DB, env, userId: user.userId });
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return internalServerError("google-tasks.disconnect", "Failed to disconnect Google Tasks", err);

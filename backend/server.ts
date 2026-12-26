@@ -109,7 +109,7 @@ export default {
     // Process Google Tasks retry queue and poll stale connected users in batches.
     const isTopOfHour = new Date(event.scheduledTime).getUTCMinutes() === 0;
     ctx.waitUntil(
-      processGoogleSyncCron(db, env, ctx, now, { pruneOAuthStates: isTopOfHour }).catch((e) => {
+      processGoogleSyncCron({ db, env, ctx, now, pruneOAuthStates: isTopOfHour }).catch((e) => {
         console.error("[Cron] Google Tasks sync error:", e);
       })
     );

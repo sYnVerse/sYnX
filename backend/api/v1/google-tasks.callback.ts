@@ -6,11 +6,9 @@ import {
   fetchGoogleUserInfo,
   getGoogleTasksConfig,
   resolveGoogleTasksRedirectUri,
+  type GoogleTasksConfig,
 } from "../../services/google-tasks-client.server";
-import {
-  constantTimeEqual,
-  encryptGoogleToken,
-} from "../../services/google-crypto.server";
+import { constantTimeEqual, encryptGoogleToken } from "../../services/google-crypto.server";
 import {
   getHostOnlyCookieAttributes,
   parseCookieValue,
@@ -28,22 +26,17 @@ type OAuthStateRow = {
   expires_at: number;
 };
 
-function redirectWithResult(
-  requestUrl: string,
-  returnTo: string,
-  status: "connected" | "error",
-  errorCode?: string
-): Response {
-  const origin = new URL(requestUrl).origin;
-  const target = new URL(parseSafeRedirectTo(returnTo) ?? "/?settings=google-tasks", origin);
-  target.searchParams.set("google_tasks", status);
-  if (errorCode) {
-    target.searchParams.set("google_tasks_error", errorCode);
-  }
-  const clearCookie = `${GOOGLE_TASKS_STATE_COOKIE}=; ${getHostOnlyCookieAttributes(
-    requestUrl,
-    0
-  )}`;
+function redirectWithResult(input: {
+  requestUrl: string;
+  returnTo: string;
+  status: "connected" | "error";
+  errorCode?: string;
+}): Response {
+  const origin = new URL(input.requestUrl).origin;
+  const target = new URL(parseSafeRedirectTo(input.returnTo) ?? "/?settings=google-tasks", origin);
+  target.searchParams.set("google_tasks", input.status);
+  if (input.errorCode) target.searchParams.set("google_tasks_error", input.errorCode);
+  const clearCookie = `${GOOGLE_TASKS_STATE_COOKIE}=; ${getHostOnlyCookieAttributes(input.requestUrl, 0)}`;
   return new Response(null, {
     status: 302,
     headers: {
@@ -55,143 +48,107 @@ function redirectWithResult(
   });
 }
 
+async function consumeOAuthState(db: D1Database, state: string, now: number): Promise<OAuthStateRow | null> {
+  const row = await db
+    .prepare("SELECT state, user_id, code_verifier, return_to, expires_at FROM google_oauth_states WHERE state = ?")
+    .bind(state)
+    .first<OAuthStateRow>();
+  if (row) {
+    await db.prepare("DELETE FROM google_oauth_states WHERE state = ?").bind(state).run();
+  }
+  return row && row.expires_at >= now ? row : null;
+}
+
+async function persistConnectionTokens(input: {
+  db: D1Database;
+  config: GoogleTasksConfig;
+  userId: string;
+  tokens: { access_token: string; refresh_token?: string; scope?: string };
+  now: number;
+}): Promise<boolean> {
+  const { db, config, userId, tokens, now } = input;
+  if (!tokens.refresh_token) {
+    const existing = await db
+      .prepare("SELECT encrypted_refresh_token FROM google_connections WHERE user_id = ?")
+      .bind(userId)
+      .first<{ encrypted_refresh_token: string }>();
+    if (!existing) return false;
+    await db
+      .prepare(
+        "UPDATE google_connections SET needs_reconnect = 0, sync_enabled = 1, last_error = NULL, last_error_at = NULL, updated_at = ? WHERE user_id = ?"
+      )
+      .bind(now, userId)
+      .run();
+    return true;
+  }
+
+  const userInfo = await fetchGoogleUserInfo(tokens.access_token);
+  const encrypted = await encryptGoogleToken({ value: tokens.refresh_token, secret: config.tokenKey });
+  await db
+    .prepare(
+      `INSERT INTO google_connections (
+         user_id, google_account_id, google_email, encrypted_refresh_token, scope,
+         sync_enabled, needs_reconnect, last_sync_at, last_pull_at, last_pull_changed_at,
+         last_error, last_error_at, daily_request_date, daily_request_count,
+         connected_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, NULL, NULL, NULL, 0, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         google_account_id = excluded.google_account_id,
+         google_email = excluded.google_email,
+         encrypted_refresh_token = excluded.encrypted_refresh_token,
+         scope = excluded.scope,
+         sync_enabled = 1,
+         needs_reconnect = 0,
+         last_error = NULL,
+         last_error_at = NULL,
+         updated_at = excluded.updated_at`
+    )
+    .bind(userId, userInfo.sub, userInfo.email ?? null, encrypted, tokens.scope || GOOGLE_TASKS_SCOPE, now, now)
+    .run();
+  return true;
+}
+
 export async function loader({ request, context }: ApiRouteArgs) {
   const cf = getCloudflareContext(context);
   const env = cf.env;
   const url = new URL(request.url);
+  const fallback = "/?settings=google-tasks";
+  const fail = (errorCode: string, returnTo: string = fallback) =>
+    redirectWithResult({ requestUrl: request.url, returnTo, status: "error", errorCode });
+
+  const oauthError = url.searchParams.get("error");
+  if (oauthError) return fail(oauthError);
+
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  const oauthError = url.searchParams.get("error");
-
-  if (oauthError) {
-    return redirectWithResult(request.url, "/?settings=google-tasks", "error", oauthError);
-  }
-
-  if (!code || !state) {
-    return redirectWithResult(request.url, "/?settings=google-tasks", "error", "missing_params");
-  }
+  if (!code || !state) return fail("missing_params");
 
   const cookieState = parseCookieValue(request.headers.get("Cookie"), GOOGLE_TASKS_STATE_COOKIE);
-  if (!cookieState || !constantTimeEqual(cookieState, state)) {
-    return redirectWithResult(request.url, "/?settings=google-tasks", "error", "invalid_state");
+  if (!cookieState || !constantTimeEqual({ expected: cookieState, actual: state })) {
+    return fail("invalid_state");
   }
 
   const config = getGoogleTasksConfig(env);
-  if (!config) {
-    return redirectWithResult(request.url, "/?settings=google-tasks", "error", "not_configured");
-  }
+  if (!config) return fail("not_configured");
 
   const now = Date.now();
-  const stateRow = await env.DB.prepare(
-    "SELECT state, user_id, code_verifier, return_to, expires_at FROM google_oauth_states WHERE state = ?"
-  )
-    .bind(state)
-    .first<OAuthStateRow>();
+  const stateRow = await consumeOAuthState(env.DB, state, now);
+  if (!stateRow) return fail("state_expired");
 
-  // Always consume the state row immediately to prevent replay.
-  if (stateRow) {
-    await env.DB.prepare("DELETE FROM google_oauth_states WHERE state = ?").bind(state).run();
-  }
-
-  if (!stateRow || stateRow.expires_at < now) {
-    return redirectWithResult(request.url, "/?settings=google-tasks", "error", "state_expired");
-  }
-
+  const returnTo = stateRow.return_to ?? fallback;
   const user = await getRequestApiAuth(request, context);
-  if (!user || user.userId !== stateRow.user_id) {
-    return redirectWithResult(
-      request.url,
-      stateRow.return_to ?? "/?settings=google-tasks",
-      "error",
-      "auth_mismatch"
-    );
-  }
+  if (!user || user.userId !== stateRow.user_id) return fail("auth_mismatch", returnTo);
 
   try {
     const redirectUri = resolveGoogleTasksRedirectUri(config, request.url);
-    const tokens = await exchangeGoogleAuthCode({
-      config,
-      code,
-      codeVerifier: stateRow.code_verifier,
-      redirectUri,
-    });
+    const tokens = await exchangeGoogleAuthCode({ config, code, codeVerifier: stateRow.code_verifier, redirectUri });
+    const saved = await persistConnectionTokens({ db: env.DB, config, userId: user.userId, tokens, now });
+    if (!saved) return fail("missing_refresh_token", returnTo);
 
-    if (!tokens.refresh_token) {
-      // Check if user already has a stored refresh token from an earlier consent.
-      const existing = await env.DB.prepare(
-        "SELECT encrypted_refresh_token FROM google_connections WHERE user_id = ?"
-      )
-        .bind(user.userId)
-        .first<{ encrypted_refresh_token: string }>();
-      if (!existing) {
-        return redirectWithResult(
-          request.url,
-          stateRow.return_to ?? "/?settings=google-tasks",
-          "error",
-          "missing_refresh_token"
-        );
-      }
-      await env.DB.prepare(
-        `UPDATE google_connections
-         SET needs_reconnect = 0, sync_enabled = 1, last_error = NULL,
-             last_error_at = NULL, updated_at = ?
-         WHERE user_id = ?`
-      )
-        .bind(now, user.userId)
-        .run();
-    } else {
-      const userInfo = await fetchGoogleUserInfo(tokens.access_token);
-      const encryptedRefreshToken = await encryptGoogleToken(
-        tokens.refresh_token,
-        config.tokenKey
-      );
-      const grantedScope = tokens.scope || GOOGLE_TASKS_SCOPE;
-
-      await env.DB.prepare(
-        `INSERT INTO google_connections (
-           user_id, google_account_id, google_email, encrypted_refresh_token, scope,
-           sync_enabled, needs_reconnect, last_sync_at, last_pull_at, last_pull_changed_at,
-           last_error, last_error_at, daily_request_date, daily_request_count,
-           connected_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, NULL, NULL, NULL, 0, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET
-           google_account_id = excluded.google_account_id,
-           google_email = excluded.google_email,
-           encrypted_refresh_token = excluded.encrypted_refresh_token,
-           scope = excluded.scope,
-           sync_enabled = 1,
-           needs_reconnect = 0,
-           last_error = NULL,
-           last_error_at = NULL,
-           updated_at = excluded.updated_at`
-      )
-        .bind(
-          user.userId,
-          userInfo.sub,
-          userInfo.email ?? null,
-          encryptedRefreshToken,
-          grantedScope,
-          now,
-          now
-        )
-        .run();
-    }
-
-    // Start initial background sync without blocking the redirect.
-    scheduleGoogleTasksPull(cf.ctx, env, user.userId, { force: true });
-
-    return redirectWithResult(
-      request.url,
-      stateRow.return_to ?? "/?settings=google-tasks",
-      "connected"
-    );
+    scheduleGoogleTasksPull({ ctx: cf.ctx, env, userId: user.userId, force: true });
+    return redirectWithResult({ requestUrl: request.url, returnTo, status: "connected" });
   } catch (err) {
     console.error("[GoogleTasks] OAuth callback failed:", err);
-    return redirectWithResult(
-      request.url,
-      stateRow.return_to ?? "/?settings=google-tasks",
-      "error",
-      "token_exchange_failed"
-    );
+    return fail("token_exchange_failed", returnTo);
   }
 }

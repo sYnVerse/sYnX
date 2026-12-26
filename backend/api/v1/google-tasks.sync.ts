@@ -78,7 +78,7 @@ export async function action({ request, context }: ApiRouteArgs) {
     );
   }
 
-  scheduleGoogleTasksPull(cf.ctx, env, user.userId, { force });
+  scheduleGoogleTasksPull({ ctx: cf.ctx, env, userId: user.userId, force });
   return Response.json(
     { ok: true, queued: true } satisfies GoogleTasksSyncResponse,
     { status: 202, headers: { "Cache-Control": "no-store" } }

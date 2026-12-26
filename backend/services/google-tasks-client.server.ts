@@ -14,6 +14,14 @@ const GOOGLE_TASKS_API_BASE = "https://tasks.googleapis.com/tasks/v1";
 
 export const GOOGLE_API_TIMEOUT_MS = 8_000;
 
+const RATE_LIMIT_CODES = new Set([
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+  "quotaExceeded",
+]);
+const RETRYABLE_STATUSES = new Set([0, 408, 429]);
+const NOT_FOUND_STATUSES = new Set([404, 410]);
+
 export interface GoogleTasksConfig {
   clientId: string;
   clientSecret: string;
@@ -21,55 +29,28 @@ export interface GoogleTasksConfig {
   redirectUri?: string;
 }
 
-export function getGoogleTasksConfig(env: {
+export interface GoogleTasksEnvConfig {
   GOOGLE_TASKS_CLIENT_ID?: string;
   GOOGLE_TASKS_CLIENT_SECRET?: string;
   GOOGLE_TASKS_TOKEN_KEY?: string;
   GOOGLE_TASKS_REDIRECT_URI?: string;
-} | null | undefined): GoogleTasksConfig | null {
-  const clientId = env?.GOOGLE_TASKS_CLIENT_ID?.trim();
-  const clientSecret = env?.GOOGLE_TASKS_CLIENT_SECRET?.trim();
-  const tokenKey = env?.GOOGLE_TASKS_TOKEN_KEY?.trim();
-  if (!clientId || !clientSecret || !tokenKey) return null;
-  const redirectUri = env?.GOOGLE_TASKS_REDIRECT_URI?.trim() || undefined;
-  return { clientId, clientSecret, tokenKey, redirectUri };
 }
 
-export function resolveGoogleTasksRedirectUri(
-  config: GoogleTasksConfig,
-  requestUrl: string
-): string {
-  if (config.redirectUri) return config.redirectUri;
-  return `${new URL(requestUrl).origin}/api/v1/google-tasks/callback`;
+export interface GoogleListRef {
+  accessToken: string;
+  googleListId: string;
 }
 
-export class GoogleApiError extends Error {
-  readonly status: number;
-  readonly code?: string;
-  readonly isInvalidGrant: boolean;
-  readonly isRateLimit: boolean;
-  readonly isNotFound: boolean;
-  readonly isRetryable: boolean;
+export interface GoogleTaskRef extends GoogleListRef {
+  googleTaskId: string;
+}
 
-  constructor(
-    message: string,
-    status: number,
-    options?: { code?: string; isInvalidGrant?: boolean }
-  ) {
-    super(message);
-    this.name = "GoogleApiError";
-    this.status = status;
-    this.code = options?.code;
-    this.isInvalidGrant = Boolean(options?.isInvalidGrant || options?.code === "invalid_grant");
-    this.isRateLimit =
-      status === 429 ||
-      options?.code === "rateLimitExceeded" ||
-      options?.code === "userRateLimitExceeded" ||
-      options?.code === "quotaExceeded";
-    this.isNotFound = status === 404 || status === 410;
-    this.isRetryable =
-      !this.isInvalidGrant && (status === 0 || status === 408 || status === 429 || status >= 500);
-  }
+export interface GoogleTaskPayload {
+  title?: string;
+  notes?: string | null;
+  due?: string | null;
+  status?: "needsAction" | "completed";
+  completed?: string | null;
 }
 
 export interface GoogleTaskListResource {
@@ -107,6 +88,59 @@ export interface GoogleUserInfo {
   email?: string;
 }
 
+function trimNonEmpty(value?: string): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed || undefined;
+}
+
+export function getGoogleTasksConfig(
+  env: GoogleTasksEnvConfig | null | undefined
+): GoogleTasksConfig | null {
+  const clientId = trimNonEmpty(env?.GOOGLE_TASKS_CLIENT_ID);
+  const clientSecret = trimNonEmpty(env?.GOOGLE_TASKS_CLIENT_SECRET);
+  const tokenKey = trimNonEmpty(env?.GOOGLE_TASKS_TOKEN_KEY);
+  if (!clientId || !clientSecret || !tokenKey) return null;
+  return {
+    clientId,
+    clientSecret,
+    tokenKey,
+    redirectUri: trimNonEmpty(env?.GOOGLE_TASKS_REDIRECT_URI),
+  };
+}
+
+export function resolveGoogleTasksRedirectUri(
+  config: GoogleTasksConfig,
+  requestUrl: string
+): string {
+  return config.redirectUri ?? `${new URL(requestUrl).origin}/api/v1/google-tasks/callback`;
+}
+
+export class GoogleApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly isInvalidGrant: boolean;
+  readonly isRateLimit: boolean;
+  readonly isNotFound: boolean;
+  readonly isRetryable: boolean;
+
+  constructor(
+    message: string,
+    status: number,
+    options?: { code?: string; isInvalidGrant?: boolean }
+  ) {
+    super(message);
+    this.name = "GoogleApiError";
+    const code = options?.code;
+    this.status = status;
+    this.code = code;
+    this.isInvalidGrant = Boolean(options?.isInvalidGrant || code === "invalid_grant");
+    this.isRateLimit = status === 429 || (code !== undefined && RATE_LIMIT_CODES.has(code));
+    this.isNotFound = NOT_FOUND_STATUSES.has(status);
+    this.isRetryable =
+      !this.isInvalidGrant && (RETRYABLE_STATUSES.has(status) || status >= 500);
+  }
+}
+
 function withTimeout(timeoutMs: number = GOOGLE_API_TIMEOUT_MS): AbortSignal {
   if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
     return AbortSignal.timeout(timeoutMs);
@@ -127,7 +161,7 @@ async function parseGoogleError(res: Response, fallback: string): Promise<Google
     };
     if (typeof data.error === "string") {
       code = data.error;
-      if (data.error === "invalid_grant") isInvalidGrant = true;
+      isInvalidGrant = data.error === "invalid_grant";
       message = data.error_description || data.error || fallback;
     } else if (data.error && typeof data.error === "object") {
       code = data.error.errors?.[0]?.reason;
@@ -139,16 +173,80 @@ async function parseGoogleError(res: Response, fallback: string): Promise<Google
   return new GoogleApiError(message, res.status, { code, isInvalidGrant });
 }
 
-async function googleFetch(url: string, init: RequestInit): Promise<Response> {
+interface GoogleRequestSpec {
+  url: string;
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  accessToken?: string;
+  jsonBody?: unknown;
+  formBody?: URLSearchParams;
+  errorLabel: string;
+  allowNotFound?: boolean;
+}
+
+async function sendGoogleRequest(spec: GoogleRequestSpec): Promise<Response | null> {
+  const headers: Record<string, string> = {};
+  if (spec.accessToken) headers.Authorization = `Bearer ${spec.accessToken}`;
+  let body: string | undefined;
+  if (spec.jsonBody !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(spec.jsonBody);
+  } else if (spec.formBody) {
+    headers["Content-Type"] = "application/x-www-form-urlencoded";
+    body = spec.formBody.toString();
+  }
+
+  let res: Response;
   try {
-    return await fetch(url, {
-      ...init,
-      signal: init.signal ?? withTimeout(),
+    res = await fetch(spec.url, {
+      method: spec.method ?? "GET",
+      headers,
+      body,
+      signal: withTimeout(),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Google API request failed";
     throw new GoogleApiError(msg, 0);
   }
+
+  if (spec.allowNotFound && NOT_FOUND_STATUSES.has(res.status)) return null;
+  if (!res.ok) {
+    throw await parseGoogleError(res, `${spec.errorLabel} (${res.status})`);
+  }
+  return res;
+}
+
+async function requestGoogleJson<T>(spec: GoogleRequestSpec): Promise<T> {
+  const res = await sendGoogleRequest(spec);
+  return (await res!.json()) as T;
+}
+
+async function fetchPagedItems<T>(input: {
+  baseUrl: string;
+  accessToken: string;
+  maxPages: number;
+  errorLabel: string;
+  onCall?: () => Promise<void> | void;
+}): Promise<T[]> {
+  const items: T[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < input.maxPages; page++) {
+    await input.onCall?.();
+    const url = new URL(input.baseUrl);
+    url.searchParams.set("maxResults", "100");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+
+    const data = await requestGoogleJson<{ items?: T[]; nextPageToken?: string }>({
+      url: url.toString(),
+      accessToken: input.accessToken,
+      errorLabel: input.errorLabel,
+    });
+    if (Array.isArray(data.items)) items.push(...data.items);
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
+  }
+
+  return items;
 }
 
 export function buildGoogleTasksAuthUrl(params: {
@@ -171,329 +269,208 @@ export function buildGoogleTasksAuthUrl(params: {
   return url.toString();
 }
 
-export async function exchangeGoogleAuthCode(params: {
+export function exchangeGoogleAuthCode(params: {
   config: GoogleTasksConfig;
   code: string;
   codeVerifier: string;
   redirectUri: string;
 }): Promise<GoogleTokenResponse> {
-  const body = new URLSearchParams({
-    client_id: params.config.clientId,
-    client_secret: params.config.clientSecret,
-    code: params.code,
-    code_verifier: params.codeVerifier,
-    grant_type: "authorization_code",
-    redirect_uri: params.redirectUri,
-  });
-  const res = await googleFetch(GOOGLE_TOKEN_ENDPOINT, {
+  return requestGoogleJson<GoogleTokenResponse>({
+    url: GOOGLE_TOKEN_ENDPOINT,
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
+    formBody: new URLSearchParams({
+      client_id: params.config.clientId,
+      client_secret: params.config.clientSecret,
+      code: params.code,
+      code_verifier: params.codeVerifier,
+      grant_type: "authorization_code",
+      redirect_uri: params.redirectUri,
+    }),
+    errorLabel: "Token exchange failed",
   });
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Token exchange failed (${res.status})`);
-  }
-  return (await res.json()) as GoogleTokenResponse;
 }
 
-export async function refreshGoogleAccessToken(params: {
+export function refreshGoogleAccessToken(params: {
   config: GoogleTasksConfig;
   refreshToken: string;
 }): Promise<GoogleTokenResponse> {
-  const body = new URLSearchParams({
-    client_id: params.config.clientId,
-    client_secret: params.config.clientSecret,
-    refresh_token: params.refreshToken,
-    grant_type: "refresh_token",
-  });
-  const res = await googleFetch(GOOGLE_TOKEN_ENDPOINT, {
+  return requestGoogleJson<GoogleTokenResponse>({
+    url: GOOGLE_TOKEN_ENDPOINT,
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
+    formBody: new URLSearchParams({
+      client_id: params.config.clientId,
+      client_secret: params.config.clientSecret,
+      refresh_token: params.refreshToken,
+      grant_type: "refresh_token",
+    }),
+    errorLabel: "Token refresh failed",
   });
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Token refresh failed (${res.status})`);
-  }
-  return (await res.json()) as GoogleTokenResponse;
 }
 
 export async function revokeGoogleToken(token: string): Promise<void> {
-  const body = new URLSearchParams({ token });
   try {
-    await googleFetch(GOOGLE_REVOKE_ENDPOINT, {
+    await sendGoogleRequest({
+      url: GOOGLE_REVOKE_ENDPOINT,
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+      formBody: new URLSearchParams({ token }),
+      errorLabel: "Token revoke failed",
     });
   } catch {
     // Best-effort revocation; local deletion always proceeds.
   }
 }
 
-export async function fetchGoogleUserInfo(accessToken: string): Promise<GoogleUserInfo> {
-  const res = await googleFetch(GOOGLE_USERINFO_ENDPOINT, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${accessToken}` },
+export function fetchGoogleUserInfo(accessToken: string): Promise<GoogleUserInfo> {
+  return requestGoogleJson<GoogleUserInfo>({
+    url: GOOGLE_USERINFO_ENDPOINT,
+    accessToken,
+    errorLabel: "Failed to load Google profile",
   });
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to load Google profile (${res.status})`);
-  }
-  return (await res.json()) as GoogleUserInfo;
 }
 
-function authJsonHeaders(accessToken: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${accessToken}`,
-    "Content-Type": "application/json",
-  };
-}
-
-export async function listGoogleTaskLists(
+export function listGoogleTaskLists(
   accessToken: string,
   onCall?: () => Promise<void> | void
 ): Promise<GoogleTaskListResource[]> {
-  const items: GoogleTaskListResource[] = [];
-  let pageToken: string | undefined;
-  let pages = 0;
-
-  while (pages < 10) {
-    pages += 1;
-    await onCall?.();
-    const url = new URL(`${GOOGLE_TASKS_API_BASE}/users/@me/lists`);
-    url.searchParams.set("maxResults", "100");
-    if (pageToken) url.searchParams.set("pageToken", pageToken);
-
-    const res = await googleFetch(url.toString(), {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!res.ok) {
-      throw await parseGoogleError(res, `Failed to list Google task lists (${res.status})`);
-    }
-    const data = (await res.json()) as {
-      items?: GoogleTaskListResource[];
-      nextPageToken?: string;
-    };
-    if (Array.isArray(data.items)) {
-      items.push(...data.items);
-    }
-    pageToken = data.nextPageToken;
-    if (!pageToken) break;
-  }
-
-  return items;
-}
-
-export async function createGoogleTaskList(
-  accessToken: string,
-  title: string
-): Promise<GoogleTaskListResource> {
-  const res = await googleFetch(`${GOOGLE_TASKS_API_BASE}/users/@me/lists`, {
-    method: "POST",
-    headers: authJsonHeaders(accessToken),
-    body: JSON.stringify({ title }),
+  return fetchPagedItems<GoogleTaskListResource>({
+    baseUrl: `${GOOGLE_TASKS_API_BASE}/users/@me/lists`,
+    accessToken,
+    maxPages: 10,
+    errorLabel: "Failed to list Google task lists",
+    onCall,
   });
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to create Google task list (${res.status})`);
-  }
-  return (await res.json()) as GoogleTaskListResource;
 }
 
-export async function patchGoogleTaskList(
+export function createGoogleTaskList(
   accessToken: string,
-  googleListId: string,
   title: string
 ): Promise<GoogleTaskListResource> {
-  const res = await googleFetch(
-    `${GOOGLE_TASKS_API_BASE}/users/@me/lists/${encodeURIComponent(googleListId)}`,
-    {
-      method: "PATCH",
-      headers: authJsonHeaders(accessToken),
-      body: JSON.stringify({ title }),
-    }
-  );
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to rename Google task list (${res.status})`);
-  }
-  return (await res.json()) as GoogleTaskListResource;
+  return requestGoogleJson<GoogleTaskListResource>({
+    url: `${GOOGLE_TASKS_API_BASE}/users/@me/lists`,
+    method: "POST",
+    accessToken,
+    jsonBody: { title },
+    errorLabel: "Failed to create Google task list",
+  });
 }
 
-export async function deleteGoogleTaskList(
-  accessToken: string,
-  googleListId: string
-): Promise<void> {
-  const res = await googleFetch(
-    `${GOOGLE_TASKS_API_BASE}/users/@me/lists/${encodeURIComponent(googleListId)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }
-  );
-  if (res.status === 404 || res.status === 410) return;
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to delete Google task list (${res.status})`);
-  }
+export function patchGoogleTaskList(
+  ref: GoogleListRef,
+  title: string
+): Promise<GoogleTaskListResource> {
+  return requestGoogleJson<GoogleTaskListResource>({
+    url: `${GOOGLE_TASKS_API_BASE}/users/@me/lists/${encodeURIComponent(ref.googleListId)}`,
+    method: "PATCH",
+    accessToken: ref.accessToken,
+    jsonBody: { title },
+    errorLabel: "Failed to rename Google task list",
+  });
 }
 
-export async function listGoogleTasks(
-  accessToken: string,
-  googleListId: string,
-  options?: {
-    updatedMin?: string | null;
-    showDeleted?: boolean;
-    showHidden?: boolean;
-    showCompleted?: boolean;
-    onCall?: () => Promise<void> | void;
-  }
+export async function deleteGoogleTaskList(ref: GoogleListRef): Promise<void> {
+  await sendGoogleRequest({
+    url: `${GOOGLE_TASKS_API_BASE}/users/@me/lists/${encodeURIComponent(ref.googleListId)}`,
+    method: "DELETE",
+    accessToken: ref.accessToken,
+    errorLabel: "Failed to delete Google task list",
+    allowNotFound: true,
+  });
+}
+
+export interface ListGoogleTasksOptions {
+  updatedMin?: string | null;
+  showDeleted?: boolean;
+  showHidden?: boolean;
+  showCompleted?: boolean;
+  onCall?: () => Promise<void> | void;
+}
+
+export function listGoogleTasks(
+  ref: GoogleListRef,
+  options?: ListGoogleTasksOptions
 ): Promise<GoogleTaskResource[]> {
-  const items: GoogleTaskResource[] = [];
-  let pageToken: string | undefined;
-  let pages = 0;
-
-  while (pages < 20) {
-    pages += 1;
-    await options?.onCall?.();
-    const url = new URL(
-      `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks`
-    );
-    url.searchParams.set("maxResults", "100");
-    url.searchParams.set("showCompleted", options?.showCompleted === false ? "false" : "true");
-    url.searchParams.set("showDeleted", options?.showDeleted === false ? "false" : "true");
-    url.searchParams.set("showHidden", options?.showHidden === false ? "false" : "true");
-    if (options?.updatedMin) {
-      url.searchParams.set("updatedMin", options.updatedMin);
-    }
-    if (pageToken) {
-      url.searchParams.set("pageToken", pageToken);
-    }
-
-    const res = await googleFetch(url.toString(), {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!res.ok) {
-      throw await parseGoogleError(res, `Failed to list Google tasks (${res.status})`);
-    }
-    const data = (await res.json()) as {
-      items?: GoogleTaskResource[];
-      nextPageToken?: string;
-    };
-    if (Array.isArray(data.items)) {
-      items.push(...data.items);
-    }
-    pageToken = data.nextPageToken;
-    if (!pageToken) break;
-  }
-
-  return items;
-}
-
-export interface GoogleTaskPayload {
-  title?: string;
-  notes?: string | null;
-  due?: string | null;
-  status?: "needsAction" | "completed";
-  completed?: string | null;
-}
-
-export async function insertGoogleTask(
-  accessToken: string,
-  googleListId: string,
-  payload: GoogleTaskPayload,
-  parentGoogleTaskId?: string | null
-): Promise<GoogleTaskResource> {
   const url = new URL(
-    `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks`
+    `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(ref.googleListId)}/tasks`
   );
-  if (parentGoogleTaskId) {
-    url.searchParams.set("parent", parentGoogleTaskId);
-  }
-  const res = await googleFetch(url.toString(), {
-    method: "POST",
-    headers: authJsonHeaders(accessToken),
-    body: JSON.stringify(payload),
+  url.searchParams.set("showCompleted", String(options?.showCompleted !== false));
+  url.searchParams.set("showDeleted", String(options?.showDeleted !== false));
+  url.searchParams.set("showHidden", String(options?.showHidden !== false));
+  if (options?.updatedMin) url.searchParams.set("updatedMin", options.updatedMin);
+
+  return fetchPagedItems<GoogleTaskResource>({
+    baseUrl: url.toString(),
+    accessToken: ref.accessToken,
+    maxPages: 20,
+    errorLabel: "Failed to list Google tasks",
+    onCall: options?.onCall,
   });
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to create Google task (${res.status})`);
-  }
-  return (await res.json()) as GoogleTaskResource;
 }
 
-export async function patchGoogleTask(
-  accessToken: string,
-  googleListId: string,
-  googleTaskId: string,
-  payload: GoogleTaskPayload
-): Promise<GoogleTaskResource> {
-  const res = await googleFetch(
-    `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks/${encodeURIComponent(googleTaskId)}`,
-    {
-      method: "PATCH",
-      headers: authJsonHeaders(accessToken),
-      body: JSON.stringify(payload),
-    }
+export function insertGoogleTask(input: {
+  ref: GoogleListRef;
+  payload: GoogleTaskPayload;
+  parentGoogleTaskId?: string | null;
+}): Promise<GoogleTaskResource> {
+  const url = new URL(
+    `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(input.ref.googleListId)}/tasks`
   );
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to update Google task (${res.status})`);
-  }
-  return (await res.json()) as GoogleTaskResource;
+  if (input.parentGoogleTaskId) url.searchParams.set("parent", input.parentGoogleTaskId);
+  return requestGoogleJson<GoogleTaskResource>({
+    url: url.toString(),
+    method: "POST",
+    accessToken: input.ref.accessToken,
+    jsonBody: input.payload,
+    errorLabel: "Failed to create Google task",
+  });
 }
 
-export async function moveGoogleTask(
-  accessToken: string,
-  googleListId: string,
-  googleTaskId: string,
-  parentGoogleTaskId: string | null
-): Promise<GoogleTaskResource> {
+export function patchGoogleTask(input: {
+  ref: GoogleTaskRef;
+  payload: GoogleTaskPayload;
+}): Promise<GoogleTaskResource> {
+  const { accessToken, googleListId, googleTaskId } = input.ref;
+  return requestGoogleJson<GoogleTaskResource>({
+    url: `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks/${encodeURIComponent(googleTaskId)}`,
+    method: "PATCH",
+    accessToken,
+    jsonBody: input.payload,
+    errorLabel: "Failed to update Google task",
+  });
+}
+
+export function moveGoogleTask(input: {
+  ref: GoogleTaskRef;
+  parentGoogleTaskId: string | null;
+}): Promise<GoogleTaskResource> {
+  const { accessToken, googleListId, googleTaskId } = input.ref;
   const url = new URL(
     `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks/${encodeURIComponent(googleTaskId)}/move`
   );
-  if (parentGoogleTaskId) {
-    url.searchParams.set("parent", parentGoogleTaskId);
-  }
-  const res = await googleFetch(url.toString(), {
+  if (input.parentGoogleTaskId) url.searchParams.set("parent", input.parentGoogleTaskId);
+  return requestGoogleJson<GoogleTaskResource>({
+    url: url.toString(),
     method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}` },
+    accessToken,
+    errorLabel: "Failed to move Google task",
   });
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to move Google task (${res.status})`);
-  }
-  return (await res.json()) as GoogleTaskResource;
 }
 
-export async function deleteGoogleTask(
-  accessToken: string,
-  googleListId: string,
-  googleTaskId: string
-): Promise<void> {
-  const res = await googleFetch(
-    `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks/${encodeURIComponent(googleTaskId)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }
-  );
-  if (res.status === 404 || res.status === 410) return;
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to delete Google task (${res.status})`);
-  }
+export async function deleteGoogleTask(ref: GoogleTaskRef): Promise<void> {
+  await sendGoogleRequest({
+    url: `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(ref.googleListId)}/tasks/${encodeURIComponent(ref.googleTaskId)}`,
+    method: "DELETE",
+    accessToken: ref.accessToken,
+    errorLabel: "Failed to delete Google task",
+    allowNotFound: true,
+  });
 }
 
-export async function getGoogleTask(
-  accessToken: string,
-  googleListId: string,
-  googleTaskId: string
-): Promise<GoogleTaskResource | null> {
-  const res = await googleFetch(
-    `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(googleListId)}/tasks/${encodeURIComponent(googleTaskId)}`,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }
-  );
-  if (res.status === 404 || res.status === 410) return null;
-  if (!res.ok) {
-    throw await parseGoogleError(res, `Failed to fetch Google task (${res.status})`);
-  }
-  return (await res.json()) as GoogleTaskResource;
+export async function getGoogleTask(ref: GoogleTaskRef): Promise<GoogleTaskResource | null> {
+  const res = await sendGoogleRequest({
+    url: `${GOOGLE_TASKS_API_BASE}/lists/${encodeURIComponent(ref.googleListId)}/tasks/${encodeURIComponent(ref.googleTaskId)}`,
+    accessToken: ref.accessToken,
+    errorLabel: "Failed to fetch Google task",
+    allowNotFound: true,
+  });
+  return res ? ((await res.json()) as GoogleTaskResource) : null;
 }

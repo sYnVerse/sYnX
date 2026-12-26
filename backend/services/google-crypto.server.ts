@@ -6,6 +6,16 @@
 const TOKEN_FORMAT_PREFIX = "v1";
 const IV_BYTE_LENGTH = 12;
 
+export interface TokenCipherInput {
+  value: string;
+  secret: string;
+}
+
+export interface SecretComparisonInput {
+  expected: string;
+  actual: string;
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -30,7 +40,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
     .replace(/=+$/g, "");
 }
 
-function hexToBytes(hex: string): Uint8Array | null {
+function parseHexKey(hex: string): Uint8Array | null {
   if (!/^[0-9a-fA-F]{64}$/.test(hex)) return null;
   const bytes = new Uint8Array(32);
   for (let i = 0; i < 32; i++) {
@@ -39,36 +49,30 @@ function hexToBytes(hex: string): Uint8Array | null {
   return bytes;
 }
 
+function parseBase64Key(encoded: string): Uint8Array | null {
+  try {
+    const decoded = base64ToBytes(encoded);
+    return decoded.byteLength === 32 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 async function importAesKey(secret: string): Promise<CryptoKey> {
   const trimmed = secret.trim();
   if (!trimmed) {
     throw new Error("GOOGLE_TASKS_TOKEN_KEY is empty");
   }
-
-  let rawKey: Uint8Array | null = hexToBytes(trimmed);
-  if (!rawKey) {
-    try {
-      const decoded = base64ToBytes(trimmed);
-      if (decoded.byteLength === 32) {
-        rawKey = decoded;
-      }
-    } catch {
-      rawKey = null;
-    }
-  }
-
-  if (!rawKey) {
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(trimmed)
+  const direct = parseHexKey(trimmed) ?? parseBase64Key(trimmed);
+  const rawBytes =
+    direct ??
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(trimmed))
     );
-    rawKey = new Uint8Array(digest);
-  }
-
-  const keyBytes = new Uint8Array(rawKey);
+  const keyBuffer = new Uint8Array(rawBytes).buffer;
   return crypto.subtle.importKey(
     "raw",
-    keyBytes.buffer,
+    keyBuffer,
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"]
@@ -80,9 +84,11 @@ async function importAesKey(secret: string): Promise<CryptoKey> {
  * Output format: `v1:<iv_base64>:<ciphertext_and_tag_base64>`.
  */
 export async function encryptGoogleToken(
-  plaintext: string,
-  secret: string
+  inputOrPlaintext: TokenCipherInput | string,
+  secretArg?: string
 ): Promise<string> {
+  const plaintext = typeof inputOrPlaintext === "string" ? inputOrPlaintext : inputOrPlaintext.value;
+  const secret = typeof inputOrPlaintext === "string" ? (secretArg ?? "") : inputOrPlaintext.secret;
   if (!plaintext) {
     throw new Error("Cannot encrypt empty token");
   }
@@ -102,9 +108,11 @@ export async function encryptGoogleToken(
  * Throws if format is invalid, key is wrong, or ciphertext was tampered with.
  */
 export async function decryptGoogleToken(
-  payload: string,
-  secret: string
+  inputOrPayload: TokenCipherInput | string,
+  secretArg?: string
 ): Promise<string> {
+  const payload = typeof inputOrPayload === "string" ? inputOrPayload : inputOrPayload.value;
+  const secret = typeof inputOrPayload === "string" ? (secretArg ?? "") : inputOrPayload.secret;
   const parts = payload.split(":");
   if (parts.length !== 3 || parts[0] !== TOKEN_FORMAT_PREFIX) {
     throw new Error("Unsupported encrypted token format");
@@ -139,7 +147,12 @@ export async function computePkceChallenge(verifier: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(digest));
 }
 
-export function constantTimeEqual(a: string, b: string): boolean {
+export function constantTimeEqual(
+  inputOrA: SecretComparisonInput | string,
+  bArg?: string
+): boolean {
+  const a = typeof inputOrA === "string" ? inputOrA : inputOrA.expected;
+  const b = typeof inputOrA === "string" ? (bArg ?? "") : inputOrA.actual;
   const enc = new TextEncoder();
   const aBytes = enc.encode(a);
   const bBytes = enc.encode(b);

@@ -11,7 +11,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const status = await getGoogleTasksStatus(env.DB, env, user.userId);
+    const status = await getGoogleTasksStatus({ db: env.DB, env, userId: user.userId });
     return Response.json(status, {
       headers: { "Cache-Control": "no-store" },
     });

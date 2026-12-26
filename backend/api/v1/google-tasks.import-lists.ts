@@ -17,7 +17,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
   }
 
   try {
-    const lists = await listImportableGoogleLists(env.DB, env, user.userId);
+    const lists = await listImportableGoogleLists({ db: env.DB, env, userId: user.userId });
     return Response.json({ lists }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     if (err instanceof GoogleApiError) {
@@ -42,13 +42,13 @@ export async function action({ request, context }: ApiRouteArgs) {
   if (!parsed.ok) return parsed.response;
 
   try {
-    const result = await importGoogleTaskLists(
-      env.DB,
+    const result = await importGoogleTaskLists({
+      db: env.DB,
       env,
-      cf.ctx,
-      user.userId,
-      parsed.data.googleListIds
-    );
+      ctx: cf.ctx,
+      userId: user.userId,
+      googleListIds: parsed.data.googleListIds,
+    });
     return Response.json(
       { ok: true, ...result },
       { headers: { "Cache-Control": "no-store" } }
