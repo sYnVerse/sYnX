@@ -4,7 +4,7 @@ import {
   normalizeRecurrence,
   type RecurrencePattern,
 } from "./recurrence";
-import { isAllowedUpdateDownloadUrl } from "./native-update";
+import { isAllowedIosUpdateUrl, isAllowedUpdateDownloadUrl } from "./native-update";
 import { isValidReminderSnoozeMinutes } from "./reminder-notifications";
 import { isValidTimeZone } from "./time-zone";
 
@@ -432,43 +432,56 @@ export const RegisterDeviceTokenSchema = v.object({
 
 export type RegisterDeviceTokenInput = v.InferOutput<typeof RegisterDeviceTokenSchema>;
 
-export const NotifyMobileUpdateSchema = v.object({
-  kind: v.picklist(["ota", "native_build"]),
-  platform: v.optional(v.picklist(["android", "ios"]), "android"),
-  channel: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
-  runtimeVersion: v.optional(
-    v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))
-  ),
-  updateId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))),
-  appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
-  buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
-  /**
-   * Runtimes that are receiving a separate OTA push in the same run. Native build
-   * pushes skip devices on these runtimes so a device never gets two pushes.
-   */
-  excludeRuntimeVersions: v.optional(
-    v.nullable(
-      v.pipe(
-        v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
-        v.maxLength(8)
-      )
-    )
-  ),
-  downloadUrl: v.optional(
-    v.nullable(
-      v.pipe(
-        v.string(),
-        v.trim(),
-        v.minLength(1),
-        v.maxLength(1024),
-        v.check(
-          (value) => isAllowedUpdateDownloadUrl(value),
-          "downloadUrl must be an https:// URL on an allowed download host"
+export const NotifyMobileUpdateSchema = v.pipe(
+  v.object({
+    kind: v.picklist(["ota", "native_build"]),
+    platform: v.optional(v.picklist(["android", "ios"]), "android"),
+    channel: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+    runtimeVersion: v.optional(
+      v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))
+    ),
+    updateId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128)))),
+    appVersion: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)))),
+    buildVersion: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+    /**
+     * Runtimes that are receiving a separate OTA push in the same run. Native build
+     * pushes skip devices on these runtimes so a device never gets two pushes.
+     */
+    excludeRuntimeVersions: v.optional(
+      v.nullable(
+        v.pipe(
+          v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
+          v.maxLength(8)
         )
       )
-    )
-  ),
-});
+    ),
+    downloadUrl: v.optional(
+      v.nullable(
+        v.pipe(
+          v.string(),
+          v.trim(),
+          v.minLength(1),
+          v.maxLength(1024),
+          v.check(
+            (value) => isAllowedUpdateDownloadUrl(value) || isAllowedIosUpdateUrl(value),
+            "downloadUrl must be an https:// URL on an allowed download host"
+          )
+        )
+      )
+    ),
+  }),
+  v.forward(
+    v.check(
+      (input) =>
+        !input.downloadUrl ||
+        (input.platform === "ios"
+          ? isAllowedIosUpdateUrl(input.downloadUrl)
+          : isAllowedUpdateDownloadUrl(input.downloadUrl)),
+      "downloadUrl is not allowed for the target platform"
+    ),
+    ["downloadUrl"]
+  )
+);
 
 export type NotifyMobileUpdateInput = v.InferOutput<typeof NotifyMobileUpdateSchema>;
 

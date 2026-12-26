@@ -5,6 +5,7 @@ import * as build from "virtual:react-router/server-build";
 import { getLoadContext } from "./load-context";
 
 import { sendFCMPushNotification } from "./services/fcm.server";
+import { sendApnsPushNotification } from "./services/apns.server";
 import { buildReminderEmailHtml, sanitizeEmailSubject } from "./services/html-escape.server";
 import {
   finalizeWorkerResponse,
@@ -31,6 +32,44 @@ export { ListSyncDO } from "./durable-objects/list-sync-do";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const handleRequest = createRequestHandler(build as any as ServerBuild);
+
+async function enqueueDueReminderMobilePushes(
+  db: D1Database,
+  reminder: DueReminderRow,
+  listTitle: string,
+  env: Env,
+  promises: Promise<unknown>[]
+): Promise<void> {
+  try {
+    const queryRes = await db
+      .prepare("SELECT token, platform, channel FROM device_tokens WHERE user_id = ?")
+      .bind(reminder.userId)
+      .all();
+    const tokens = (queryRes.results || []) as {
+      token: string;
+      platform?: string | null;
+      channel?: string | null;
+    }[];
+    if (tokens.length === 0) return;
+
+    const pushPayload = buildDueReminderFcmPayload(
+      reminder,
+      listTitle,
+      REMINDER_NOTIFICATION_CATEGORY
+    );
+    for (const device of tokens) {
+      promises.push(
+        device.platform === "ios"
+          ? sendApnsPushNotification(device.token, pushPayload, env, {
+              channel: device.channel,
+            })
+          : sendFCMPushNotification(device.token, pushPayload, env)
+      );
+    }
+  } catch (pushErr) {
+    console.error("[Cron] Failed to fetch or dispatch mobile device tokens:", pushErr);
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -269,28 +308,8 @@ export default {
         );
       }
 
-      // Mobile FCM Push Notifications
-      try {
-        const queryRes = await db
-          .prepare("SELECT token FROM device_tokens WHERE user_id = ?")
-          .bind(reminder.userId)
-          .all();
-        const tokens = (queryRes.results || []) as { token: string }[];
-
-        if (tokens.length > 0) {
-          for (const device of tokens) {
-            promises.push(
-              sendFCMPushNotification(
-                device.token,
-                buildDueReminderFcmPayload(reminder, listTitle, REMINDER_NOTIFICATION_CATEGORY),
-                env
-              )
-            );
-          }
-        }
-      } catch (fcmErr) {
-        console.error("[Cron] Failed to fetch or dispatch FCM device tokens:", fcmErr);
-      }
+      // Mobile Push Notifications (direct FCM for Android, direct APNs for iOS)
+      await enqueueDueReminderMobilePushes(db, reminder, listTitle, env, promises);
 
       if (promises.length > 0) {
         ctx.waitUntil(Promise.all(promises));

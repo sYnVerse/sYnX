@@ -7,6 +7,7 @@ import {
 import type { ListSyncDO } from "../durable-objects/list-sync-do";
 import {
   dispatchSilentSyncPush,
+  hasSilentSyncPushConfig,
   resolveSilentSyncUrgency,
   type SyncPushUrgencyOption,
 } from "./sync-push.server";
@@ -14,12 +15,13 @@ import {
   scheduleGoogleTasksPushForList,
   type GoogleTasksEnv,
 } from "./google-tasks-sync.server";
+import type { ApnsEnv } from "./apns.server";
 
 type WaitUntilContext = {
   waitUntil?: (promise: Promise<unknown>) => void;
 } | null | undefined;
 
-type SyncEnv = {
+type SyncEnv = (ApnsEnv & {
   DB?: D1Database;
   LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
@@ -27,7 +29,7 @@ type SyncEnv = {
   GOOGLE_TASKS_CLIENT_SECRET?: string;
   GOOGLE_TASKS_TOKEN_KEY?: string;
   GOOGLE_TASKS_REDIRECT_URI?: string;
-} | null | undefined;
+}) | null | undefined;
 
 function runInWaitUntil(ctx: WaitUntilContext, task: Promise<unknown>): void {
   const guarded = task.catch((err) => {
@@ -189,7 +191,7 @@ export function broadcastListUpdate(
   if (!env || !options.listId) return;
   if (
     !env.LIST_SYNC_DO &&
-    !env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+    !hasSilentSyncPushConfig(env) &&
     !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
   ) {
     return;
@@ -232,7 +234,7 @@ export function broadcastListUpdate(
       }
 
       const pushUrgency = resolveSilentSyncUrgency(options.reason, options.pushUrgency);
-      const shouldPush = pushUrgency !== "none" && Boolean(ownerId) && Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      const shouldPush = pushUrgency !== "none" && Boolean(ownerId) && hasSilentSyncPushConfig(env);
       const shouldUserBroadcast = !options.skipUserBroadcast && Boolean(ownerId);
       const includeCollaborators =
         options.includeCollaborators ??
@@ -278,7 +280,7 @@ export function broadcastListUpdate(
         }
       }
 
-      if (pushUrgency !== "none" && ownerId && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      if (pushUrgency !== "none" && ownerId && hasSilentSyncPushConfig(env)) {
         const pushRecipients = buildCappedUserRecipients(ownerId, collaborators);
         if (options.excludeUserId) {
           pushRecipients.delete(options.excludeUserId);
@@ -324,7 +326,7 @@ export function broadcastListShareModeChange(
   if (!env || !options.listId) return;
   if (
     !env.LIST_SYNC_DO &&
-    !env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+    !hasSilentSyncPushConfig(env) &&
     !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
   ) {
     return;
@@ -372,7 +374,7 @@ export function broadcastListShareModeChange(
         );
       }
 
-      if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      if (hasSilentSyncPushConfig(env)) {
         tasks.push(
           dispatchSilentSyncPush(env, {
             listId: options.listId,
@@ -403,7 +405,7 @@ export function broadcastListDeleted(
   if (!env || !options.listId) return;
   if (
     !env.LIST_SYNC_DO &&
-    !env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+    !hasSilentSyncPushConfig(env) &&
     !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
   ) {
     return;
@@ -436,7 +438,7 @@ export function broadcastListDeleted(
         );
       }
 
-      if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      if (hasSilentSyncPushConfig(env)) {
         tasks.push(
           dispatchSilentSyncPush(env, {
             listId: options.listId,
@@ -495,7 +497,7 @@ export function broadcastUserListArchiveChange(
       })
     );
   }
-  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  if (hasSilentSyncPushConfig(env)) {
     tasks.push(
       dispatchSilentSyncPush(env, {
         listId: options.listId,

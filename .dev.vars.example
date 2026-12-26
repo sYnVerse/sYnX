@@ -16,6 +16,14 @@ TWILIO_FROM_NUMBER=+15550000000
 # Optional: Firebase Cloud Messaging Service Account JSON (for Android push notifications)
 FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"..."}
 
+# Optional: Apple Push Notification service (direct APNs HTTP/2 ES256 for iOS)
+APNS_KEY_ID=
+APNS_TEAM_ID=
+APNS_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+APNS_BUNDLE_ID=io.christran.synx
+# Fallback for non-production/non-development channels when aps-environment is sandbox
+APNS_USE_SANDBOX=false
+
 # Sentry error & performance monitoring (synx-server)
 SENTRY_DSN=
 SENTRY_ENVIRONMENT=development

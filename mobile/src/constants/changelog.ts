@@ -21,6 +21,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Migrated mobile navigation to JS-only React Navigation (@react-navigation/native and @react-navigation/bottom-tabs) while preserving the floating tab bar and two-pane tablet/foldable layouts, and added automatic Sentry Mobile Vitals tracking (reactNavigationIntegration with time-to-initial-display).",
       },
+      {
+        type: "IMPR",
+        text: "Restricted iOS native update links and update-notification taps to verified App Store and TestFlight URLs (rejecting non-Apple hosts, binary extensions, and malformed App Store IDs) and updated iOS update fallback copy.",
+      },
     ],
   },
   {

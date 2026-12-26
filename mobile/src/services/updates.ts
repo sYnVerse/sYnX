@@ -8,6 +8,7 @@ import {
   API_ENDPOINTS,
   DEFAULT_NATIVE_UPDATE_CONFIG,
   checkNativeUpdateRequired,
+  isAllowedIosUpdateUrl,
   isNativeUpdateDismissed,
   resolveNativeUpdateOpenAction,
   NATIVE_UPDATE_DISMISSED_AT_KEY,
@@ -547,6 +548,10 @@ export function formatShortId(id: string | null | undefined, fallback = "None"):
   return id.length > 8 ? id.slice(0, 8) : id;
 }
 
+function sanitizeIosUpdateUrl(url: string | null | undefined): string | null {
+  return isAllowedIosUpdateUrl(url) ? url.trim() : null;
+}
+
 /**
  * Evaluates whether a native application update is required.
  * First evaluates against embedded/default configuration, then queries the server
@@ -597,7 +602,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
       latestRuntimeVersion: localEval.latestRuntimeVersion ?? null,
       playStoreUrl: localConfig.playStoreUrl ?? null,
       appStoreId: localConfig.appStoreId ?? null,
-      iosDownloadUrl: localConfig.iosDownloadUrl ?? null,
+      iosDownloadUrl: sanitizeIosUpdateUrl(localConfig.iosDownloadUrl),
       androidPackageId: localConfig.androidPackageId ?? null,
       isDismissed,
       fromServer: false,
@@ -644,7 +649,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
           latestRuntimeVersion: res.data.latest?.latestRuntimeVersion ?? null,
           playStoreUrl: res.data.latest?.playStoreUrl ?? null,
           appStoreId: res.data.latest?.appStoreId ?? null,
-          iosDownloadUrl: res.data.latest?.iosDownloadUrl ?? null,
+          iosDownloadUrl: sanitizeIosUpdateUrl(res.data.latest?.iosDownloadUrl),
           androidPackageId:
             res.data.latest?.androidPackageId ?? localConfig.androidPackageId ?? null,
           isDismissed,

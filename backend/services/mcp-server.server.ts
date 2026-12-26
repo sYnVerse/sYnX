@@ -68,7 +68,9 @@ export const MCP_USER_RATE_LIMIT_PER_MINUTE = 120;
 const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_FALLBACK_RATE_LIMIT_KEYS = 1000;
 
-export interface McpEnv extends AuthEnv {
+import type { ApnsEnv } from "./apns.server";
+
+export interface McpEnv extends AuthEnv, ApnsEnv {
   DB?: D1Database;
   LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
   GUEST_WRITE_LIMITER?: RateLimit;
@@ -531,6 +533,11 @@ async function dispatchMcpToolCall(
         DB: env.DB,
         LIST_SYNC_DO: env.LIST_SYNC_DO,
         FIREBASE_SERVICE_ACCOUNT_JSON: env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        APNS_KEY_ID: env.APNS_KEY_ID,
+        APNS_TEAM_ID: env.APNS_TEAM_ID,
+        APNS_PRIVATE_KEY: env.APNS_PRIVATE_KEY,
+        APNS_BUNDLE_ID: env.APNS_BUNDLE_ID,
+        APNS_USE_SANDBOX: env.APNS_USE_SANDBOX,
       },
       ctx: ctx ?? null,
       request,
