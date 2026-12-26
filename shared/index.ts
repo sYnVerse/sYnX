@@ -455,6 +455,11 @@ export const NotifyMobileUpdateSchema = v.pipe(
         )
       )
     ),
+    /**
+     * Explicit override to bypass the quiet-hours delivery window for critical
+     * security or hotfix notifications.
+     */
+    urgent: v.optional(v.boolean(), false),
     downloadUrl: v.optional(
       v.nullable(
         v.pipe(

@@ -24,6 +24,12 @@ APNS_BUNDLE_ID=io.christran.synx
 # Fallback for non-production/non-development channels when aps-environment is sandbox
 APNS_USE_SANDBOX=false
 
+# Optional: Delivery window for non-urgent automated release/OTA/native-build push notifications
+# Defaults to 09:00-18:00 America/Los_Angeles
+UPDATE_NOTIFY_TIMEZONE=America/Los_Angeles
+UPDATE_NOTIFY_WINDOW_START_HOUR=9
+UPDATE_NOTIFY_WINDOW_END_HOUR=18
+
 # Sentry error & performance monitoring (synx-server)
 SENTRY_DSN=
 SENTRY_ENVIRONMENT=development

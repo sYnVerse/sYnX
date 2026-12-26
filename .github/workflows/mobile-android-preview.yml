@@ -41,6 +41,11 @@ on:
           - auto
           - ota
           - apk
+      urgent:
+        description: Bypass quiet hours and send push notification immediately (critical/hotfix only)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -237,4 +242,5 @@ jobs:
       mode: ${{ needs.release.outputs.action }}
       build_id: ${{ needs.release.outputs.build_id }}
       update_id: ${{ needs.release.outputs.update_id }}
+      urgent: ${{ github.event_name == 'workflow_dispatch' && inputs.urgent || false }}
     secrets: inherit
