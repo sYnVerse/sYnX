@@ -5,21 +5,23 @@ import { Platform } from 'react-native';
 import { getActiveAccountId } from '../api/client';
 import { drainAndReplayPendingNotificationOps } from './notifications';
 import { drainAndReplayPendingWidgetOps, syncAllWidgets } from './widgetSync';
+import { drainPendingWatchCompletions, syncWearTodayTasks } from './wearSync';
 
 export const WIDGET_BACKGROUND_SYNC_TASK = 'synx-widget-background-sync';
 
 // Define the task outside of components (required by expo-task-manager)
 TaskManager.defineTask(WIDGET_BACKGROUND_SYNC_TASK, async () => {
   try {
-    // 1. Replay offline reminder notification actions and widget checkoffs.
+    // 1. Replay offline reminder notification actions, widget checkoffs, and watch completions.
     await drainAndReplayPendingNotificationOps();
     await drainAndReplayPendingWidgetOps();
+    await drainPendingWatchCompletions();
 
-    // 2. Refresh the active list (Current + Progress widgets) and the pinned list,
-    //    including when the pinned list is the active list. Rebuilds keep any
-    //    still-queued taps.
+    // 2. Refresh the active list (Current + Progress widgets), the pinned list,
+    //    and the Wear OS companion snapshot.
     const userId = await getActiveAccountId();
     await syncAllWidgets(undefined, undefined, userId);
+    await syncWearTodayTasks(undefined, undefined, userId);
 
     return BackgroundTaskResult.Success;
   } catch (error) {

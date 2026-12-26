@@ -11,6 +11,7 @@ import { AppAlertModal } from "./src/components/AppAlertModal";
 import { NativeUpdateGate } from "./src/components/NativeUpdateGate";
 import { AppLockGate } from "./src/components/AppLockGate";
 import { startWidgetSyncService } from "./src/services/widgetSync";
+import { startWearSyncService } from "./src/services/wearSync";
 import { startCalendarReconcileService } from "./src/services/calendarReconcile";
 import { startNotificationResponseService } from "./src/services/notifications";
 import { registerWidgetBackgroundSync } from "./src/services/widgetBackgroundTask";
@@ -55,6 +56,7 @@ function UpdatesBridge() {
 function App() {
   useEffect(() => {
     const unsubWidgets = startWidgetSyncService(queryClient);
+    const unsubWear = startWearSyncService(queryClient);
     const unsubCalendar = startCalendarReconcileService(queryClient);
     const unsubNotifications = startNotificationResponseService(queryClient);
     const unsubUpdates = startPeriodicUpdateService();
@@ -66,6 +68,7 @@ function App() {
     const unsubTimeFormat = startSystemTimeFormatListener();
     return () => {
       unsubWidgets();
+      unsubWear();
       unsubCalendar();
       unsubNotifications();
       unsubUpdates();

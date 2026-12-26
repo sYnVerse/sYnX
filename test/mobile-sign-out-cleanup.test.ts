@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => {
     },
     notifications: { releasePushTokenForSignOut: vi.fn(async () => {}) },
     widgetSync: { resetWidgetsLoggedOut: vi.fn(() => {}) },
+    wearSync: { clearWearTasksLoggedOut: vi.fn(async () => true) },
   };
 });
 vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
@@ -37,6 +38,7 @@ vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks
 vi.mock("../mobile/src/api/client", () => mocks.client);
 vi.mock("../mobile/src/services/notifications", () => mocks.notifications);
 vi.mock("../mobile/src/services/widgetSync", () => mocks.widgetSync);
+vi.mock("../mobile/src/services/wearSync", () => mocks.wearSync);
 
 import {
   QUERY_CACHE_STORAGE_KEY,
@@ -108,6 +110,7 @@ describe("mobile sign-out cleanup", () => {
     expect(mocks.storage.has(STORAGE_KEY_SNOOZE_MINUTES)).toBe(false);
     expect(mocks.storage.get("unrelated_key")).toBe("kept");
     expect(mocks.widgetSync.resetWidgetsLoggedOut).toHaveBeenCalledTimes(1);
+    expect(mocks.wearSync.clearWearTasksLoggedOut).toHaveBeenCalledTimes(1);
     expect(mocks.notifications.releasePushTokenForSignOut).toHaveBeenCalledTimes(1);
     expect(mocks.client.revokeMobileSession).toHaveBeenCalledTimes(1);
     expect(mocks.client.secureSessionStore.clearSessionTokens).toHaveBeenCalledTimes(1);

@@ -1,0 +1,318 @@
+import { AppState, Platform } from "react-native";
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  API_ENDPOINTS,
+  WEAR_SCHEMA_VERSION,
+  applyWearCompletionLocally,
+  buildWearTodaySnapshot,
+  fromWearCompleteMessage,
+  parseWearCompleteMessage,
+  serializeWearTodaySnapshot,
+  type AgendaListEntry,
+  type TodoItem,
+  type TodoList,
+  type WearTodaySnapshot,
+} from "../shared";
+import { callMobileApi } from "../api/callMobileApi";
+import { getActiveAccountId, secureSessionStore } from "../api/client";
+import {
+  addWatchCompleteListener,
+  addWatchRefreshListener,
+  clearTodayTasksOnWatch,
+  consumeWatchRefreshRequestedNative,
+  drainPendingWatchCompletionsNative,
+  isWearBridgeAvailable,
+  pushTodayTasksToWatch,
+} from "../../modules/synx-wear/src";
+import {
+  enqueueOfflineOutboxOp,
+  reconcileOutboxOutcomes,
+  replayOutboxOp,
+} from "./offlineOutbox";
+import { getAgendaIncludeSharedLists } from "./widgetPreferences";
+import { resolveListTodos, syncAllWidgets } from "./widgetSync";
+
+const WEAR_SYNC_DEBOUNCE_MS = 500;
+const WATCH_OP_DEDUPE_LIMIT = 200;
+
+let wearSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPushedSignature: string | null = null;
+const recentlyHandledOpIds = new Set<string>();
+
+export interface WearSyncOptions {
+  /** Wall-clock override (ms) for deterministic tests. */
+  now?: number;
+  /** Bypass in-memory unchanged payload deduplication and force a push. */
+  force?: boolean;
+  /** Locale override for formatted reminder labels. */
+  locale?: string;
+}
+
+function buildPayloadSignature(snapshot: WearTodaySnapshot): string {
+  // Ignore updatedAt when checking whether task state actually changed.
+  return JSON.stringify({ ...snapshot, updatedAt: 0 });
+}
+
+function rememberHandledOpId(opId: string): boolean {
+  if (recentlyHandledOpIds.has(opId)) {
+    return false;
+  }
+  recentlyHandledOpIds.add(opId);
+  if (recentlyHandledOpIds.size > WATCH_OP_DEDUPE_LIMIT) {
+    const oldest = recentlyHandledOpIds.values().next().value;
+    if (oldest !== undefined) {
+      recentlyHandledOpIds.delete(oldest);
+    }
+  }
+  return true;
+}
+
+/** Resets internal test/session deduplication state (used on logout and in tests). */
+export function resetWearSyncCache(): void {
+  lastPushedSignature = null;
+  recentlyHandledOpIds.clear();
+}
+
+/**
+ * Pushes a compact signed-out snapshot to the Wear OS watch so cached tasks
+ * are cleared immediately when the user signs out.
+ */
+export async function clearWearTasksLoggedOut(now = Date.now()): Promise<boolean> {
+  resetWearSyncCache();
+  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
+    return false;
+  }
+  const signedOutPayload = serializeWearTodaySnapshot({
+    v: WEAR_SCHEMA_VERSION,
+    isLoggedIn: false,
+    updatedAt: now,
+    overdueCount: 0,
+    todayCount: 0,
+    totalCount: 0,
+    tasks: [],
+  });
+  try {
+    return await clearTodayTasksOnWatch(signedOutPayload);
+  } catch (err) {
+    console.warn("[wearSync] Failed to clear Wear OS tasks on sign-out:", err);
+    return false;
+  }
+}
+
+/**
+ * Builds and pushes today's active tasks (<100 KB JSON) to `/tasks/today`
+ * over the Google Wearable Data Layer.
+ */
+export async function syncWearTodayTasks(
+  queryClient?: QueryClient,
+  options?: WearSyncOptions,
+  userId?: string | null
+): Promise<boolean> {
+  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
+    return false;
+  }
+
+  try {
+    const now = options?.now ?? Date.now();
+    const token = await secureSessionStore.getAccessToken();
+    if (!token) {
+      return await clearWearTasksLoggedOut(now);
+    }
+
+    const accountId = userId === undefined ? await getActiveAccountId() : userId;
+    const includeSharedLists = await getAgendaIncludeSharedLists(accountId ?? undefined);
+
+    let lists =
+      queryClient?.getQueryData<TodoList[]>(["lists", "all"]) ??
+      queryClient?.getQueryData<TodoList[]>(["lists"]);
+
+    if (!lists) {
+      try {
+        const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
+        lists = (res.data?.lists || []) as TodoList[];
+      } catch (err) {
+        console.warn("[wearSync] Failed to fetch lists for Wear OS sync:", err);
+        return false;
+      }
+    }
+
+    const activeLists = lists.filter(
+      (l) => !l.isArchived && (includeSharedLists || l.isOwner !== false)
+    );
+    const entries: AgendaListEntry[] = await Promise.all(
+      activeLists.map(async (list) => ({
+        list,
+        todos: await resolveListTodos(list.id, queryClient),
+      }))
+    );
+
+    const snapshot = buildWearTodaySnapshot(entries, {
+      includeSharedLists,
+      isLoggedIn: true,
+      now,
+      locale: options?.locale,
+    });
+    const signature = buildPayloadSignature(snapshot);
+    if (!options?.force && signature === lastPushedSignature) {
+      return false;
+    }
+
+    const serialized = serializeWearTodaySnapshot(snapshot);
+    const pushed = await pushTodayTasksToWatch(serialized);
+    if (pushed) {
+      lastPushedSignature = signature;
+    }
+    return pushed;
+  } catch (err) {
+    console.warn("[wearSync] Error pushing tasks to Wear OS:", err);
+    return false;
+  }
+}
+
+/**
+ * Processes a single `/tasks/complete` JSON payload sent from the Wear OS watch:
+ * 1. Validates and deduplicates by `opId`
+ * 2. Applies an optimistic update to the React Query cache immediately
+ * 3. Replays via the unified offline outbox (queuing for retry on network errors)
+ * 4. Reconciles caches, calendar, widgets, and pushes the refreshed watch snapshot
+ */
+export async function handleWatchCompleteMessage(
+  rawPayload: string,
+  queryClient?: QueryClient,
+  options?: WearSyncOptions
+): Promise<boolean> {
+  const msg = parseWearCompleteMessage(rawPayload);
+  if (!msg) return false;
+
+  const accountUserId = (await getActiveAccountId().catch(() => null)) ?? undefined;
+  const op = fromWearCompleteMessage(msg, accountUserId);
+  if (!rememberHandledOpId(op.opId)) {
+    return false;
+  }
+
+  if (queryClient) {
+    queryClient.setQueryData<TodoItem[]>(["todos", msg.listId], (old) =>
+      applyWearCompletionLocally(old, msg)
+    );
+    queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", msg.listId], (old) =>
+      applyWearCompletionLocally(old, msg)
+    );
+  }
+
+  const outcome = await replayOutboxOp(op);
+  if (outcome.status === "retry") {
+    await enqueueOfflineOutboxOp(op);
+    return true;
+  }
+
+  await reconcileOutboxOutcomes([outcome], {
+    queryClient,
+    syncWidgets: queryClient ? () => syncAllWidgets(queryClient) : undefined,
+  });
+
+  await syncWearTodayTasks(queryClient, { ...options, force: true }, accountUserId ?? null);
+  return true;
+}
+
+/**
+ * Drains watch completions buffered natively while the phone app was backgrounded
+ * or stopped, and pushes a fresh `/tasks/today` payload if the watch requested one.
+ */
+export async function drainPendingWatchCompletions(
+  queryClient?: QueryClient,
+  options?: WearSyncOptions
+): Promise<number> {
+  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
+    return 0;
+  }
+
+  const payloads = await drainPendingWatchCompletionsNative();
+  let processed = 0;
+  for (const raw of payloads) {
+    const handled = await handleWatchCompleteMessage(raw, queryClient, options);
+    if (handled) processed += 1;
+  }
+
+  const refreshRequested = await consumeWatchRefreshRequestedNative();
+  if (refreshRequested) {
+    await syncWearTodayTasks(queryClient, { ...options, force: true });
+  }
+
+  return processed;
+}
+
+/**
+ * Starts the phone-to-watch sync service on Android:
+ * - Drains queued watch completions and pushes an initial snapshot on launch
+ * - Pushes updated `/tasks/today` snapshots whenever React Query list/todo caches change
+ * - Listens for live `/tasks/complete` and `/tasks/refresh` messages from the watch
+ * - Re-syncs on app foreground transitions
+ */
+export function startWearSyncService(queryClient: QueryClient): () => void {
+  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
+    return () => {};
+  }
+
+  const schedulePush = (force = false) => {
+    if (wearSyncDebounceTimer) {
+      clearTimeout(wearSyncDebounceTimer);
+    }
+    wearSyncDebounceTimer = setTimeout(() => {
+      wearSyncDebounceTimer = null;
+      void syncWearTodayTasks(queryClient, { force });
+    }, WEAR_SYNC_DEBOUNCE_MS);
+  };
+
+  const drainAndSync = () => {
+    void drainPendingWatchCompletions(queryClient)
+      .then(() => syncWearTodayTasks(queryClient))
+      .catch((err) => {
+        console.warn("[wearSync] drainAndSync failed:", err);
+      });
+  };
+
+  drainAndSync();
+
+  const completeSub = addWatchCompleteListener((event) => {
+    if (event?.payload) {
+      void handleWatchCompleteMessage(event.payload, queryClient).catch((err) => {
+        console.warn("[wearSync] Failed to handle watch completion:", err);
+      });
+    }
+  });
+
+  const refreshSub = addWatchRefreshListener(() => {
+    void syncWearTodayTasks(queryClient, { force: true }).catch((err) => {
+      console.warn("[wearSync] Failed to handle watch refresh request:", err);
+    });
+  });
+
+  const appStateSub = AppState.addEventListener("change", (nextState) => {
+    if (nextState === "active") {
+      drainAndSync();
+    }
+  });
+
+  const queryCacheUnsub = queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event?.type === "updated" &&
+      Array.isArray(event.query.queryKey) &&
+      ["todos", "list_meta", "lists", "active_list_todos_preview"].includes(
+        String(event.query.queryKey[0])
+      )
+    ) {
+      schedulePush();
+    }
+  });
+
+  return () => {
+    completeSub.remove();
+    refreshSub.remove();
+    appStateSub.remove();
+    queryCacheUnsub();
+    if (wearSyncDebounceTimer) {
+      clearTimeout(wearSyncDebounceTimer);
+      wearSyncDebounceTimer = null;
+    }
+  };
+}

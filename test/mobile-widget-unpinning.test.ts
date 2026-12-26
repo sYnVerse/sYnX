@@ -18,6 +18,7 @@ vi.mock("../mobile/src/api/client", () => ({
 vi.mock("../mobile/src/services/notifications", () => ({ releasePushTokenForSignOut: vi.fn(async () => {}) }));
 vi.mock("../mobile/src/services/storage", () => ({ clearPersistedQueryCache: vi.fn(async () => {}) }));
 vi.mock("../mobile/src/services/widgetSync", () => ({ resetWidgetsLoggedOut: vi.fn() }));
+vi.mock("../mobile/src/services/wearSync", () => ({ clearWearTasksLoggedOut: vi.fn(async () => true) }));
 vi.mock("../mobile/src/services/snoozePreferences", () => ({ clearSnoozePreferences: vi.fn(async () => {}) }));
 vi.mock("../mobile/src/services/recoveredDraftStorage", () => ({ clearRecoveredDraftsForUser: vi.fn(async () => {}) }));
 
