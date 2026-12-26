@@ -456,6 +456,44 @@ export async function verifyAccessToken(
   }
 }
 
+function verifyLocalMcpTestToken(
+  request: Request,
+  env: AuthEnv | null | undefined,
+  token: string,
+): VerifiedMcpAccessToken | null {
+  if (!isLocalTestAuthAllowed(request, env)) return null;
+  const parsed = parseLocalTestToken(token);
+  if (!parsed) return null;
+  return {
+    ...parsed,
+    scopes: null,
+    clientId: null,
+    clientName: null,
+  };
+}
+
+async function safeVerifyAccessJwt(token: string, issuer: string) {
+  try {
+    return await verifyAccessJwtWithJwks(token, { issuer, subjects });
+  } catch {
+    return null;
+  }
+}
+
+async function isTokenSessionRevoked(
+  db: D1Database | undefined,
+  token: string,
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const sessionStatus = await checkAccessTokenSession(db, token);
+    return sessionStatus.status === "revoked";
+  } catch {
+    // Fail closed on session lookup errors, matching outer catch semantics.
+    return true;
+  }
+}
+
 /**
  * Dedicated verifier for the remote Streamable HTTP `/mcp` endpoint.
  * Accepts verified sYnID ES256 access tokens with `aud` matching either the
@@ -471,42 +509,27 @@ export async function verifyMcpAccessToken(
 ): Promise<VerifiedMcpAccessToken | null> {
   if (!token) return null;
   if (isLocalTestToken(token)) {
-    if (!isLocalTestAuthAllowed(request, env)) return null;
-    const parsed = parseLocalTestToken(token);
-    if (!parsed) return null;
-    return {
-      ...parsed,
-      scopes: null,
-      clientId: null,
-      clientName: null,
-    };
+    return verifyLocalMcpTestToken(request, env, token);
   }
   const { issuer } = getAuthSettings(request, env);
-  try {
-    const verified = await verifyAccessJwtWithJwks(token, { issuer, subjects });
-    if (!verified) return null;
-    const allowedAudiences = [...getAllowedClientIDs(env), mcpResourceUrl];
-    if (!isAllowedAudience(verified.aud, allowedAudiences)) {
-      console.warn("Rejected sYnID MCP access token with unexpected audience");
-      return null;
-    }
-    if (env?.DB) {
-      const sessionStatus = await checkAccessTokenSession(env.DB, token);
-      if (sessionStatus.status === "revoked") {
-        return null;
-      }
-    }
-    const properties = verified.subject.properties;
-    return {
-      userId: properties.id,
-      email: properties.email,
-      scopes: parseVerifiedScopes(verified.hasScopeClaim, verified.scope),
-      clientId: sanitizeMcpClientId(verified.azp ?? verified.clientId),
-      clientName: sanitizeMcpClientName(verified.clientName),
-    };
-  } catch {
+  const verified = await safeVerifyAccessJwt(token, issuer);
+  if (!verified) return null;
+  const allowedAudiences = [...getAllowedClientIDs(env), mcpResourceUrl];
+  if (!isAllowedAudience(verified.aud, allowedAudiences)) {
+    console.warn("Rejected sYnID MCP access token with unexpected audience");
     return null;
   }
+  if (await isTokenSessionRevoked(env?.DB, token)) {
+    return null;
+  }
+  const properties = verified.subject.properties;
+  return {
+    userId: properties.id,
+    email: properties.email,
+    scopes: parseVerifiedScopes(verified.hasScopeClaim, verified.scope),
+    clientId: sanitizeMcpClientId(verified.azp ?? verified.clientId),
+    clientName: sanitizeMcpClientName(verified.clientName),
+  };
 }
 
 const reconciledCentralLogoutRequests = new WeakSet<Request>();
