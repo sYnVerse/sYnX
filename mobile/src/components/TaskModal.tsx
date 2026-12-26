@@ -26,6 +26,7 @@ import {
   RECURRENCE_PRESETS,
   RecurrencePattern,
   ReminderSelection,
+  SUBTASK_EDITABLE_TODO_FIELDS,
   TaskCompletionStats,
   USE_LATEST_LABEL,
   areAllConflictsResolved,
@@ -109,6 +110,7 @@ interface TaskModalProps {
   currentListId?: string;
   availableLists?: { id: string; name: string }[];
   isSubtask?: boolean;
+  parentTaskTitle?: string;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -130,6 +132,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   currentListId,
   availableLists,
   isSubtask = false,
+  parentTaskTitle,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -180,14 +183,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const activeDraft =
     isEditing &&
     recoveredDraft &&
-    recoveredDraft.kind === "modal" &&
+    (recoveredDraft.kind === "modal" || recoveredDraft.kind === "subtaskModal") &&
     taskId &&
     recoveredDraft.todoId === taskId
       ? recoveredDraft
       : null;
 
   const conflictFields: EditableTodoField[] = activeDraft?.isConflict
-    ? activeDraft.conflictingFields
+    ? isSubtask
+      ? activeDraft.conflictingFields.filter(
+          (f) => f === "text" || f === "priority" || f === "durationMinutes"
+        )
+      : activeDraft.conflictingFields
     : [];
 
   const buildInitialFormState = () => {
@@ -380,6 +387,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialReminderAt: isEditing ? (openBaseValues.reminderAt ?? undefined) : initialReminderAt,
     use24Hour,
     availableLists: !isEditing && !isSubtask ? availableLists : undefined,
+    isSubtask,
   });
 
   const hasConflictUI = conflictFields.length > 0;
@@ -387,10 +395,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     !hasConflictUI || areAllConflictsResolved(conflictFields, conflictChoices);
 
   const priority = quickState.effectivePriority;
-  const recurrence = quickState.effectiveRecurrence;
+  const recurrence: RecurrencePattern = isSubtask ? "none" : quickState.effectiveRecurrence;
   const durationMinutes = quickState.effectiveDurationText;
-  const reminder = quickState.effectiveReminderSelection;
-  const effectiveReminderAt = quickState.resolveEffectiveReminderAt(now);
+  const reminder: ReminderSelection = isSubtask
+    ? { kind: "none" }
+    : quickState.effectiveReminderSelection;
+  const effectiveReminderAt = isSubtask ? null : quickState.resolveEffectiveReminderAt(now);
   const reminderPreview = formatReminderPreview(effectiveReminderAt, now, undefined, use24Hour);
   const showAnchorScope =
     isEditing &&
@@ -489,6 +499,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     ? Number(customIntervalText.trim())
     : NaN;
   const customRecurrenceInvalid =
+    !isSubtask &&
     (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
     !normalizeCustomRecurrence(parsedCustomRecurrenceInterval, customUnit);
   const saveDisabled =
@@ -643,27 +654,34 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const handleSave = (saveNow: number) => {
     if (saveDisabled) return;
     Keyboard.dismiss();
-    const reminderAt = quickState.resolveEffectiveReminderAt(saveNow);
+    const reminderAt = isSubtask ? undefined : quickState.resolveEffectiveReminderAt(saveNow);
     const cleanDur = durationMinutes.trim();
     const parsedDur = cleanDur ? parseInt(cleanDur.replace(/\D/g, ""), 10) : NaN;
 
     const resolvedDurationMinutes = isNaN(parsedDur) ? null : parsedDur;
-    const shouldAskReminder = reminderAt != null && quickState.reminderTouchedEffective;
+    const shouldAskReminder =
+      !isSubtask && reminderAt != null && quickState.reminderTouchedEffective;
 
     const resolvedText = (quickState.effectiveTitle || text).trim();
     let editMeta: TaskEditMeta | undefined;
     if (isEditing) {
-      const currentValues: TaskDraftValues = {
-        text: resolvedText,
-        priority,
-        reminderAt: reminderAt ?? null,
-        recurrence,
-        durationMinutes: resolvedDurationMinutes,
-      };
+      const currentValues: TaskDraftValues = isSubtask
+        ? {
+            text: resolvedText,
+            priority,
+            durationMinutes: resolvedDurationMinutes,
+          }
+        : {
+            text: resolvedText,
+            priority,
+            reminderAt: reminderAt ?? null,
+            recurrence,
+            durationMinutes: resolvedDurationMinutes,
+          };
       const { dirtyFields, changes, baseFields } = computeDirtyTodoFields(
         currentValues,
         openSaveBaseValues,
-        EDITABLE_TODO_FIELDS
+        isSubtask ? SUBTASK_EDITABLE_TODO_FIELDS : EDITABLE_TODO_FIELDS
       );
       const listChanged = Boolean(
         isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId
@@ -750,14 +768,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     ? listChanged ||
       text.trim() !== openSaveBaseValues.text.trim() ||
       manualPriority != null ||
-      manualRecurrence != null ||
+      (!isSubtask && manualRecurrence != null) ||
       manualDurationText != null ||
-      manualReminder != null
+      (!isSubtask && manualReminder != null)
     : text.trim() !== initialText.trim() ||
       manualPriority != null ||
-      manualRecurrence != null ||
+      (!isSubtask && manualRecurrence != null) ||
       manualDurationText != null ||
-      manualReminder != null ||
+      (!isSubtask && manualReminder != null) ||
       dismissedTokens.length > 0;
 
   const requestClose = () => {
@@ -786,9 +804,26 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       ]}
     >
           <View style={styles.modalHeaderRow}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
-              {isEditing ? "Edit Task" : "New Task"}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
+                {isSubtask
+                  ? isEditing
+                    ? "Edit Subtask"
+                    : "New Subtask"
+                  : isEditing
+                    ? "Edit Task"
+                    : "New Task"}
+              </Text>
+              {isSubtask && parentTaskTitle ? (
+                <Text
+                  style={[styles.modalSubtitle, { color: theme.textMuted }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
+                >
+                  {`Subtask of ${parentTaskTitle}`}
+                </Text>
+              ) : null}
+            </View>
             {isEditing && text.trim().length > 0 ? (
               <TouchableOpacity
                 style={[
@@ -943,7 +978,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 style={[styles.quickAddHint, { color: theme.textMuted }]}
                 maxFontSizeMultiplier={1.25}
               >
-                Tip: type a date, repeat (e.g. every 15th), #list, or priority (!high)
+                {isSubtask
+                  ? "Tip: type a duration (e.g. 15m) or priority (!high)"
+                  : "Tip: type a date, repeat (e.g. every 15th), #list, or priority (!high)"}
               </Text>
             )}
             {quickState.chips.length > 0 && (
@@ -1134,14 +1171,16 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               {renderConflictControls("priority")}
             </View>
 
-            <View
-              style={
-                conflictFields.includes("recurrence")
-                  ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
-                  : undefined
-              }
-            >
-              <Text style={[styles.label, { color: theme.textMuted }]}>Recurrence Pattern</Text>
+            {!isSubtask && (
+              <>
+                <View
+                  style={
+                    conflictFields.includes("recurrence")
+                      ? [styles.conflictFieldHighlight, { borderColor: "#F59E0B" }]
+                      : undefined
+                  }
+                >
+                  <Text style={[styles.label, { color: theme.textMuted }]}>Recurrence Pattern</Text>
             <View style={styles.row} accessibilityRole="radiogroup">
               {RECURRENCE_PRESETS.map((r) => {
                 const selected = !showCustomRecurrence && recurrence === r;
@@ -1558,6 +1597,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 onDismiss={() => setPickerStep(null)}
               />
             )}
+              </>
+            )}
           </ScrollView>
 
           <View style={styles.actions}>
@@ -1580,13 +1621,23 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               }}
               disabled={saveDisabled}
               accessibilityRole="button"
-              accessibilityLabel={isEditing ? "Save task" : "Create task"}
+              accessibilityLabel={
+                isSubtask
+                  ? isEditing
+                    ? "Save subtask"
+                    : "Create subtask"
+                  : isEditing
+                    ? "Save task"
+                    : "Create task"
+              }
               accessibilityState={{ disabled: saveDisabled, busy: saving }}
             >
               {saving ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Text style={styles.saveText}>Save Task</Text>
+                <Text style={styles.saveText}>
+                  {isSubtask ? "Save Subtask" : "Save Task"}
+                </Text>
               )}
             </TouchableOpacity>
           </View>
@@ -1604,10 +1655,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               }}
               disabled={saving}
               accessibilityRole="button"
-              accessibilityLabel="Delete task"
+              accessibilityLabel={isSubtask ? "Delete subtask" : "Delete task"}
             >
               <Trash2 size={16} color={theme.danger} />
-              <Text style={[styles.deleteButtonText, { color: theme.danger }]}>Delete Task</Text>
+              <Text style={[styles.deleteButtonText, { color: theme.danger }]}>
+                {isSubtask ? "Delete Subtask" : "Delete Task"}
+              </Text>
             </TouchableOpacity>
           ) : null}
     </MobileModal>
@@ -1642,7 +1695,11 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: typography.xl,
     fontWeight: "700",
-    flex: 1,
+  },
+  modalSubtitle: {
+    fontSize: typography.xs,
+    fontWeight: "500",
+    marginTop: 2,
   },
   copyTaskBtn: {
     minWidth: MIN_TOUCH_TARGET,

@@ -38,7 +38,7 @@ export const EDITABLE_TODO_FIELDS = [
   "durationMinutes",
 ] as const;
 
-export const SUBTASK_EDITABLE_TODO_FIELDS = ["text", "durationMinutes"] as const;
+export const SUBTASK_EDITABLE_TODO_FIELDS = ["text", "priority", "durationMinutes"] as const;
 
 export type EditableTodoField = (typeof EDITABLE_TODO_FIELDS)[number];
 export type ConflictResolutionChoice = "mine" | "latest";

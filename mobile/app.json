@@ -2,7 +2,7 @@
   "expo": {
     "name": "sYnX",
     "slug": "synx",
-    "version": "5.7.0",
+    "version": "5.8.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -321,7 +321,16 @@
           ]
         }
       ],
-      "./plugins/withWidgetProgressRing"
+      "./plugins/withWidgetProgressRing",
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "note": "Use SENTRY_AUTH_TOKEN env to authenticate with Sentry.",
+          "project": "synx-mobile",
+          "organization": "synverse"
+        }
+      ]
     ],
     "updates": {
       "url": "https://u.expo.dev/cf164c52-5a77-472a-9120-768ab5499a2d",

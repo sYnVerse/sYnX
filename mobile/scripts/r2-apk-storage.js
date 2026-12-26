@@ -83,6 +83,15 @@ function buildPublicApkUrl(objectKey, baseUrl = DEFAULT_R2_PUBLIC_BASE_URL) {
   return `${cleanBase}/${cleanKey}`;
 }
 
+function sanitizeApkFileName(objectKey) {
+  const rawBase = String(objectKey || "")
+    .trim()
+    .split("/")
+    .pop();
+  const sanitized = (rawBase || "").replace(/[^A-Za-z0-9._-]/g, "");
+  return sanitized && sanitized !== "." && sanitized !== ".." ? sanitized : "synx.apk";
+}
+
 async function uploadApkFromUrlToR2({
   sourceUrl,
   objectKey,
@@ -110,12 +119,15 @@ async function uploadApkFromUrlToR2({
     throw new Error(`Downloaded APK from ${sourceUrl} was empty`);
   }
 
+  const fileName = sanitizeApkFileName(objectKey);
   const putUrl = buildR2ObjectApiUrl(accountId, bucket, objectKey);
   const putRes = await fetchImpl(putUrl, {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${apiToken}`,
       "Content-Type": "application/vnd.android.package-archive",
+      "Content-Disposition": `attachment; filename="${fileName}"`,
+      "Cache-Control": "public, max-age=31536000, immutable",
     },
     body: Buffer.from(arrayBuffer),
   });

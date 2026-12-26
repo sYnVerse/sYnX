@@ -24,6 +24,7 @@ import {
   taskTextError,
 } from "@synx/shared/write-limits";
 import { getListAccess, serializeListRows, type ListRow } from "./api-helpers.server";
+import { sanitizeMcpClientId, sanitizeMcpClientName } from "./auth.server";
 import { isListFull } from "./guest-access.server";
 import { logListActivity } from "./list-activity.server";
 import {
@@ -54,6 +55,38 @@ import type { ListSyncDO } from "../durable-objects/list-sync-do";
 
 export const MCP_ACTOR_CLIENT_ID = "mcp";
 
+export type McpScope = "lists:read" | "lists:write" | "tasks:read" | "tasks:write";
+
+/**
+ * Required OAuth 2.1 scope for each MCP tool. Enforced whenever the verified
+ * sYnID access token carries an explicit `scope` claim.
+ */
+export const MCP_TOOL_REQUIRED_SCOPES: Readonly<Record<string, McpScope>> = {
+  synx_list_lists: "lists:read",
+  synx_create_list: "lists:write",
+  synx_list_tasks: "tasks:read",
+  synx_get_smart_view: "tasks:read",
+  synx_search_tasks: "tasks:read",
+  synx_add_task: "tasks:write",
+  synx_update_task: "tasks:write",
+  synx_complete_task: "tasks:write",
+};
+
+export function resolveMcpActorClientId(clientId: string | null | undefined): string {
+  const safe = sanitizeMcpClientId(clientId);
+  return safe ? `mcp:${safe}` : MCP_ACTOR_CLIENT_ID;
+}
+
+function resolveMcpAttribution(user: McpToolContext["user"]): {
+  actorClientId: string;
+  mcpClientName: string | null;
+} {
+  return {
+    actorClientId: resolveMcpActorClientId(user.clientId),
+    mcpClientName: sanitizeMcpClientName(user.clientName),
+  };
+}
+
 export interface McpToolAnnotations {
   title: string;
   readOnlyHint: boolean;
@@ -82,6 +115,8 @@ export interface McpToolContext {
   user: {
     userId: string;
     email: string;
+    clientId?: string | null;
+    clientName?: string | null;
   };
 }
 
@@ -802,11 +837,12 @@ async function handleCreateList(
     )?.display_name
   );
 
+  const { actorClientId } = resolveMcpAttribution(toolCtx.user);
   broadcastUserEvent(toolCtx.ctx, toolCtx.env, toolCtx.user.userId, {
     type: "lists_changed",
     listId: id,
     reason: "list_created",
-    actorClientId: MCP_ACTOR_CLIENT_ID,
+    actorClientId,
   });
 
   const owner = ownerPayload(displayName);
@@ -1128,6 +1164,7 @@ async function handleAddTask(
     );
 
     const waitUntil = toolCtx.ctx?.waitUntil?.bind(toolCtx.ctx);
+    const { actorClientId, mcpClientName } = resolveMcpAttribution(toolCtx.user);
     const logPromise = logListActivity(toolCtx.env.DB, {
       listId: parsed.output.listId,
       taskId: todo.id,
@@ -1135,6 +1172,8 @@ async function handleAddTask(
       actorId: toolCtx.user.userId,
       isOwner: access.isOwner,
       shareMode: access.list.share_mode,
+      actorClientId,
+      mcpClientName,
       request: toolCtx.request,
       summary: parsed.output.text,
     });
@@ -1146,6 +1185,8 @@ async function handleAddTask(
       listId: parsed.output.listId,
       isOwner: access.isOwner,
       shareMode: access.list.share_mode,
+      actorClientId,
+      mcpClientName,
       request: toolCtx.request,
       waitUntil,
     });
@@ -1155,7 +1196,7 @@ async function handleAddTask(
       revision: listRevision,
       ownerId: access.list.owner_id,
       shareMode: access.list.share_mode,
-      actorClientId: MCP_ACTOR_CLIENT_ID,
+      actorClientId,
       reason: "task_created",
       pushUrgency: dueResult.value != null ? "high" : "normal",
     });
@@ -1165,7 +1206,7 @@ async function handleAddTask(
         type: "list_archived",
         listId: parsed.output.listId,
         archived: false,
-        actorClientId: MCP_ACTOR_CLIENT_ID,
+        actorClientId,
       });
     }
 
@@ -1256,6 +1297,7 @@ async function handleUpdateTask(
   try {
     const manager = new TodoManager(toolCtx.env.DB, todoRow.list_id);
     const waitUntil = toolCtx.ctx?.waitUntil?.bind(toolCtx.ctx);
+    const { actorClientId, mcpClientName } = resolveMcpAttribution(toolCtx.user);
     let updatedTodo: Todo = manager.mapRawRow(todoRow);
     let rescheduled = false;
     let shouldBroadcast = false;
@@ -1292,6 +1334,8 @@ async function handleUpdateTask(
           actorId: toolCtx.user.userId,
           isOwner: access.isOwner,
           shareMode: access.list.share_mode,
+          actorClientId,
+          mcpClientName,
           request: toolCtx.request,
           summary: textChanged ? data.text : undefined,
         });
@@ -1331,6 +1375,8 @@ async function handleUpdateTask(
           actorId: toolCtx.user.userId,
           isOwner: access.isOwner,
           shareMode: access.list.share_mode,
+          actorClientId,
+          mcpClientName,
           request: toolCtx.request,
           summary: updatedTodo.text,
         });
@@ -1344,7 +1390,7 @@ async function handleUpdateTask(
         listId: todoRow.list_id,
         ownerId: access.list.owner_id,
         shareMode: access.list.share_mode,
-        actorClientId: MCP_ACTOR_CLIENT_ID,
+        actorClientId,
         reason: broadcastReason,
         pushUrgency,
       });
@@ -1411,6 +1457,7 @@ async function handleCompleteTask(
 
     if (!result.alreadyCompleted) {
       const waitUntil = toolCtx.ctx?.waitUntil?.bind(toolCtx.ctx);
+      const { actorClientId, mcpClientName } = resolveMcpAttribution(toolCtx.user);
       const logPromise = logListActivity(toolCtx.env.DB, {
         listId: todoRow.list_id,
         taskId: parsed.output.taskId,
@@ -1418,6 +1465,8 @@ async function handleCompleteTask(
         actorId: toolCtx.user.userId,
         isOwner: access.isOwner,
         shareMode: access.list.share_mode,
+        actorClientId,
+        mcpClientName,
         request: toolCtx.request,
         summary: result.todo.text,
       });
@@ -1428,7 +1477,7 @@ async function handleCompleteTask(
         listId: todoRow.list_id,
         ownerId: access.list.owner_id,
         shareMode: access.list.share_mode,
-        actorClientId: MCP_ACTOR_CLIENT_ID,
+        actorClientId,
         reason: parsed.output.completed ? "task_completed" : "task_uncompleted",
         pushUrgency: result.todo.reminderAt != null || result.rescheduled ? "high" : "normal",
       });

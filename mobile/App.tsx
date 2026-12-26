@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import * as Sentry from "@sentry/react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { queryClient, asyncStoragePersister } from "./src/services/storage";
@@ -18,18 +19,35 @@ import {
   loadTimeFormatPreference,
   startSystemTimeFormatListener,
 } from "./src/services/timeFormatPreferences";
+import { scrubBreadcrumb, scrubEvent } from "./src/shared/sentry-scrub";
 import {
   startPeriodicUpdateService,
   useUpdatesBridge,
   checkNativeAppUpdate,
 } from "./src/services/updates";
 
+const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
+
+if (sentryDsn) {
+  Sentry.init({
+    dsn: sentryDsn,
+    enabled: Boolean(sentryDsn),
+    // @sentry/react-native@8.41.0 omits `dataCollection` and uses `sendDefaultPii`.
+    sendDefaultPii: false,
+    tracesSampleRate: __DEV__ ? 1.0 : 0.1,
+    replaysSessionSampleRate: 0,
+    replaysOnErrorSampleRate: 0,
+    beforeBreadcrumb: scrubBreadcrumb,
+    beforeSend: scrubEvent,
+  });
+}
+
 function UpdatesBridge() {
   useUpdatesBridge();
   return null;
 }
 
-export default function App() {
+function App() {
   useEffect(() => {
     const unsubWidgets = startWidgetSyncService(queryClient);
     const unsubCalendar = startCalendarReconcileService(queryClient);
@@ -72,3 +90,5 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
+export default Sentry.wrap(App);

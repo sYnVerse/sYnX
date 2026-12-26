@@ -8,6 +8,7 @@ web/.wrangler/
 backend/.wrangler/
 backend/.dev.vars
 .env
+.env.local
 .dev.vars
 
 .wrangler

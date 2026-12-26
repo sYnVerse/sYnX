@@ -3,31 +3,39 @@ import { env as workerEnv } from "cloudflare:test";
 import { RouterContextProvider } from "react-router";
 import {
   MCP_MAX_REQUEST_BYTES,
+  MCP_MANIFEST_URL,
   MCP_RATE_LIMIT_PER_MINUTE,
   MCP_RESOURCE_METADATA_URL,
   MCP_RESOURCE_URL,
+  MCP_SERVER_CARD_URL,
+  MCP_USER_RATE_LIMIT_PER_MINUTE,
+  handleMcpManifest,
   handleMcpRequest,
+  handleMcpServerCard,
   handleMcpWorkerRequest,
   handleOAuthProtectedResourceMetadata,
   resetMcpRateLimitForTests,
   type McpEnv,
 } from "../backend/services/mcp-server.server";
+import { handleApiRequest } from "../backend/api/router";
 import { AUTH_SESSION_COOKIE } from "../backend/services/auth-cookies.server";
 import { shouldResolveWebAuth } from "../backend/services/auth-context.server";
 import { cloudflareContext } from "../backend/services/context.server";
 import * as authServer from "../backend/services/auth.server";
 import { resetJwksCacheForTests } from "../backend/services/jwks-verifier.server";
+import { listActivityForOwner } from "../backend/services/list-activity.server";
 import robotsTxt from "../web/public/robots.txt?raw";
 import llmsTxt from "../web/public/llms.txt?raw";
 import featuresRaw from "../web/app/routes/features.tsx?raw";
+import serverJsonRaw from "../server.json?raw";
 
 const OWNER = { userId: "mcp-owner-1", email: "owner@synx.test" };
 const OTHER = { userId: "mcp-other-2", email: "other@synx.test" };
 const CLAIMANT = { userId: "mcp-claimant-3", email: "auntmay@synx.test" };
-const TEST_TOKENS = new Map<string, { userId: string; email: string }>([
-  ["tok-owner", OWNER],
-  ["tok-other", OTHER],
-  ["tok-claimant", CLAIMANT],
+const TEST_TOKENS = new Map<string, authServer.VerifiedMcpAccessToken>([
+  ["tok-owner", { ...OWNER, scopes: null, clientId: null, clientName: null }],
+  ["tok-other", { ...OTHER, scopes: null, clientId: null, clientName: null }],
+  ["tok-claimant", { ...CLAIMANT, scopes: null, clientId: null, clientName: null }],
 ]);
 
 function makeWaitUntil() {
@@ -144,7 +152,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
     db = workerEnv.DB;
     resetMcpRateLimitForTests();
     resetJwksCacheForTests();
-    vi.spyOn(authServer, "verifyAccessToken").mockImplementation(async (_req, _env, token) => {
+    vi.spyOn(authServer, "verifyMcpAccessToken").mockImplementation(async (_req, _env, token) => {
       if (!token) return null;
       return TEST_TOKENS.get(token) ?? null;
     });
@@ -165,11 +173,105 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
     expect(shouldResolveWebAuth("/mcp")).toBe(false);
     expect(shouldResolveWebAuth("/mcp/")).toBe(false);
     expect(shouldResolveWebAuth("/.well-known/oauth-protected-resource")).toBe(false);
+    expect(shouldResolveWebAuth("/.well-known/mcp/server-card.json")).toBe(false);
+    expect(shouldResolveWebAuth("/.well-known/mcp")).toBe(false);
     expect(robotsTxt).toContain("Disallow: /mcp");
     expect(llmsTxt).toContain(MCP_RESOURCE_URL);
     expect(llmsTxt).toContain(MCP_RESOURCE_METADATA_URL);
-    expect(featuresRaw).toContain(MCP_RESOURCE_URL);
+    expect(llmsTxt).toContain(MCP_SERVER_CARD_URL);
+    expect(llmsTxt).toContain(MCP_MANIFEST_URL);
+    expect(featuresRaw).toContain("MCP_ENDPOINT_URL");
     expect(featuresRaw).toContain("Connect with MCP");
+  });
+
+  it("serves SEP-1649 Server Card at /.well-known/mcp/server-card.json and SEP-1960 Manifest at /.well-known/mcp", async () => {
+    const provider = new RouterContextProvider();
+    provider.set(cloudflareContext, {
+      env: makeEnv() as unknown as Env,
+      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+    });
+
+    // Server Card (GET, HEAD, OPTIONS, 405)
+    const cardRes = await handleMcpWorkerRequest(new Request(MCP_SERVER_CARD_URL), provider);
+    expect(cardRes?.status).toBe(200);
+    expect(cardRes?.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(cardRes?.headers.get("Access-Control-Allow-Methods")).toBe("GET, HEAD, OPTIONS");
+    expect(cardRes?.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(cardRes?.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const card = (await cardRes!.json()) as Record<string, unknown>;
+    expect(card.serverInfo).toMatchObject({ name: "synx-mcp" });
+    expect(card.endpoint).toBe(MCP_RESOURCE_URL);
+    expect(card.transport).toEqual({ type: "streamable-http", endpoint: MCP_RESOURCE_URL });
+    expect(card.authentication).toMatchObject({
+      type: "oauth2",
+      authorization_servers: ["https://auth.christran.io"],
+      protected_resource_metadata: MCP_RESOURCE_METADATA_URL,
+      scopes_supported: ["lists:read", "lists:write", "tasks:read", "tasks:write"],
+    });
+    expect(Array.isArray(card.tools)).toBe(true);
+    expect((card.tools as unknown[]).length).toBe(8);
+
+    const cardHead = handleMcpServerCard(new Request(MCP_SERVER_CARD_URL, { method: "HEAD" }), makeEnv());
+    expect(cardHead.status).toBe(200);
+    expect(cardHead.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(await cardHead.text()).toBe("");
+
+    const cardOpt = handleMcpServerCard(new Request(MCP_SERVER_CARD_URL, { method: "OPTIONS" }), makeEnv());
+    expect(cardOpt.status).toBe(204);
+    expect(cardOpt.headers.get("Access-Control-Allow-Methods")).toBe("GET, HEAD, OPTIONS");
+
+    const cardPost = handleMcpServerCard(new Request(MCP_SERVER_CARD_URL, { method: "POST" }), makeEnv());
+    expect(cardPost.status).toBe(405);
+
+    // Manifest (GET, HEAD, OPTIONS, 405)
+    const manifestRes = await handleMcpWorkerRequest(new Request(MCP_MANIFEST_URL), provider);
+    expect(manifestRes?.status).toBe(200);
+    expect(manifestRes?.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(manifestRes?.headers.get("Access-Control-Allow-Methods")).toBe("GET, HEAD, OPTIONS");
+    expect(manifestRes?.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(manifestRes?.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const manifest = (await manifestRes!.json()) as Record<string, unknown>;
+    expect(manifest).toMatchObject({
+      name: "synx-mcp",
+      endpoint: MCP_RESOURCE_URL,
+      transport: "streamable-http",
+      authorization_server: "https://auth.christran.io",
+      oauth_protected_resource: MCP_RESOURCE_METADATA_URL,
+      server_card: MCP_SERVER_CARD_URL,
+    });
+    expect(Array.isArray(manifest.servers)).toBe(true);
+
+    const manifestHead = handleMcpManifest(new Request(MCP_MANIFEST_URL, { method: "HEAD" }), makeEnv());
+    expect(manifestHead.status).toBe(200);
+    expect(await manifestHead.text()).toBe("");
+
+    const manifestOpt = handleMcpManifest(new Request(MCP_MANIFEST_URL, { method: "OPTIONS" }), makeEnv());
+    expect(manifestOpt.status).toBe(204);
+
+    const manifestPost = handleMcpManifest(new Request(MCP_MANIFEST_URL, { method: "POST" }), makeEnv());
+    expect(manifestPost.status).toBe(405);
+  });
+
+  it("validates server.json against Official MCP Registry requirements", () => {
+    const serverJson = JSON.parse(serverJsonRaw) as {
+      $schema?: string;
+      name?: string;
+      version?: string;
+      description?: string;
+      repository?: { url?: string; source?: string };
+      remotes?: Array<{ type?: string; url?: string }>;
+    };
+    expect(serverJson.$schema).toContain("modelcontextprotocol.io/schemas/");
+    expect(serverJson.name).toBe("io.christran/synx");
+    expect(serverJson.version).toBeTruthy();
+    expect(serverJson.description).toBeTruthy();
+    expect(serverJson.repository?.url).toBe("https://github.com/sYnVerse/sYnX");
+    expect(serverJson.remotes).toEqual([
+      {
+        type: "streamable-http",
+        url: MCP_RESOURCE_URL,
+      },
+    ]);
   });
 
   it("serves RFC 9728 metadata at /.well-known/oauth-protected-resource", async () => {
@@ -839,5 +941,334 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       "tok-owner"
     );
     expect(unknownTool.json.error?.code).toBe(-32602);
+  });
+});
+
+describe("MCP OAuth audience isolation, scope enforcement, attribution, and per-client rate limiting (#529)", () => {
+  const TEST_ISSUER = "https://auth.mcp-test.invalid";
+  let signingKey: CryptoKey;
+  let publicJwk: JsonWebKey & { kid: string };
+  let db: D1Database;
+
+  function b64url(input: ArrayBuffer | Uint8Array | string): string {
+    const bytes =
+      typeof input === "string"
+        ? new TextEncoder().encode(input)
+        : input instanceof Uint8Array
+          ? input
+          : new Uint8Array(input);
+    let bin = "";
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function signJwt(claims: Record<string, unknown>): Promise<string> {
+    const header = { alg: "ES256", kid: "mcp-kid-1", typ: "JWT" };
+    const payload = {
+      mode: "access",
+      type: "user",
+      iss: TEST_ISSUER,
+      exp: Math.floor(Date.now() / 1000) + 900,
+      properties: { id: OWNER.userId, email: OWNER.email },
+      ...claims,
+    };
+    const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
+    const sig = await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      signingKey,
+      new TextEncoder().encode(signingInput)
+    );
+    return `${signingInput}.${b64url(sig)}`;
+  }
+
+  beforeEach(async () => {
+    db = workerEnv.DB;
+    resetMcpRateLimitForTests();
+    resetJwksCacheForTests();
+    vi.restoreAllMocks();
+
+    const pair = (await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      true,
+      ["sign", "verify"]
+    )) as CryptoKeyPair;
+    signingKey = pair.privateKey;
+    publicJwk = {
+      ...((await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey),
+      kid: "mcp-kid-1",
+      alg: "ES256",
+      use: "sig",
+    };
+
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url === `${TEST_ISSUER}/.well-known/oauth-authorization-server`) {
+        return Response.json({
+          issuer: TEST_ISSUER,
+          jwks_uri: `${TEST_ISSUER}/.well-known/jwks.json`,
+        });
+      }
+      if (url === `${TEST_ISSUER}/.well-known/jwks.json`) {
+        return Response.json({ keys: [publicJwk] });
+      }
+      return realFetch(input as Parameters<typeof fetch>[0], init);
+    });
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    await db.exec("DELETE FROM list_activity");
+    await db.exec("DELETE FROM todos");
+    await db.exec("DELETE FROM lists");
+  });
+
+  it("accepts MCP resource-audience JWTs on /mcp while rejecting them on /api/v1/*", async () => {
+    const env = makeEnv({ OPENAUTH_ISSUER: TEST_ISSUER });
+    const mcpToken = await signJwt({
+      aud: MCP_RESOURCE_URL,
+      azp: "cursor-client",
+      client_name: "Cursor",
+      scope: "lists:read tasks:read",
+    });
+    const firstPartyToken = await signJwt({ aud: "synx" });
+    const foreignToken = await signJwt({ aud: "illusyn" });
+    const mixedAudToken = await signJwt({ aud: [MCP_RESOURCE_URL, "https://evil.example"] });
+
+    // /mcp accepts MCP resource-audience token
+    const mcpOk = await handleMcpRequest(
+      mcpPost({ jsonrpc: "2.0", id: 1, method: "ping" }, { token: mcpToken }),
+      env
+    );
+    expect(mcpOk.status).toBe(200);
+
+    // /mcp still accepts first-party `aud: "synx"` token for backward compatibility
+    const mcpCompat = await handleMcpRequest(
+      mcpPost({ jsonrpc: "2.0", id: 2, method: "ping" }, { token: firstPartyToken }),
+      env
+    );
+    expect(mcpCompat.status).toBe(200);
+
+    // /mcp rejects foreign and mixed audiences
+    const mcpForeign = await handleMcpRequest(
+      mcpPost({ jsonrpc: "2.0", id: 3, method: "ping" }, { token: foreignToken }),
+      env
+    );
+    expect(mcpForeign.status).toBe(401);
+
+    const mcpMixed = await handleMcpRequest(
+      mcpPost({ jsonrpc: "2.0", id: 4, method: "ping" }, { token: mixedAudToken }),
+      env
+    );
+    expect(mcpMixed.status).toBe(401);
+
+    // /api/v1/* MUST reject MCP resource-audience token
+    const provider = new RouterContextProvider();
+    provider.set(cloudflareContext, {
+      env: env as unknown as Env,
+      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+    });
+    const apiWithMcpToken = await handleApiRequest(
+      new Request("https://synx.christran.io/api/v1/lists", {
+        headers: { Authorization: `Bearer ${mcpToken}` },
+      }),
+      provider
+    );
+    expect(apiWithMcpToken?.status).toBe(401);
+
+    // /api/v1/* still accepts first-party token
+    const apiWithFirstParty = await handleApiRequest(
+      new Request("https://synx.christran.io/api/v1/lists", {
+        headers: { Authorization: `Bearer ${firstPartyToken}` },
+      }),
+      provider
+    );
+    expect(apiWithFirstParty?.status).toBe(200);
+  });
+
+  it("enforces per-tool OAuth scopes and preserves backward compatibility when scope is omitted", async () => {
+    const env = makeEnv({ OPENAUTH_ISSUER: TEST_ISSUER });
+    const readOnlyToken = await signJwt({
+      aud: MCP_RESOURCE_URL,
+      scope: "lists:read tasks:read",
+    });
+    const emptyScopeToken = await signJwt({
+      aud: MCP_RESOURCE_URL,
+      scope: "",
+    });
+    const omittedScopeToken = await signJwt({
+      aud: MCP_RESOURCE_URL,
+    });
+
+    // Read-only token can call synx_list_lists
+    const readOk = await rpcCall(
+      env,
+      "tools/call",
+      { name: "synx_list_lists", arguments: {} },
+      readOnlyToken
+    );
+    expect(readOk.res.status).toBe(200);
+    expect(readOk.json.error).toBeUndefined();
+
+    // Read-only token gets 403 insufficient_scope on write tools
+    const writeDenied = await rpcCall(
+      env,
+      "tools/call",
+      { name: "synx_create_list", arguments: { name: "Blocked List" } },
+      readOnlyToken
+    );
+    expect(writeDenied.res.status).toBe(403);
+    expect(writeDenied.res.headers.get("WWW-Authenticate")).toBe(
+      `Bearer error="insufficient_scope", scope="lists:write", resource_metadata="${MCP_RESOURCE_METADATA_URL}"`
+    );
+
+    const addTaskDenied = await rpcCall(
+      env,
+      "tools/call",
+      { name: "synx_add_task", arguments: { listId: "any", text: "Blocked Task" } },
+      readOnlyToken
+    );
+    expect(addTaskDenied.res.status).toBe(403);
+    expect(addTaskDenied.res.headers.get("WWW-Authenticate")).toContain(
+      'scope="tasks:write"'
+    );
+
+    // Explicit empty scope denies scoped tools
+    const emptyDenied = await rpcCall(
+      env,
+      "tools/call",
+      { name: "synx_list_lists", arguments: {} },
+      emptyScopeToken
+    );
+    expect(emptyDenied.res.status).toBe(403);
+    expect(emptyDenied.res.headers.get("WWW-Authenticate")).toContain(
+      'scope="lists:read"'
+    );
+
+    // Omitted scope stays backward-compatible
+    const compatWrite = await rpcCall(
+      env,
+      "tools/call",
+      { name: "synx_create_list", arguments: { name: "Compat List" } },
+      omittedScopeToken
+    );
+    expect(compatWrite.res.status).toBe(200);
+    expect(compatWrite.json.error).toBeUndefined();
+  });
+
+  it("records verified azp/client_name attribution in list_activity and ignores spoofed headers", async () => {
+    const syncDo = makeFakeListSyncDO();
+    const wait = makeWaitUntil();
+    const env = makeEnv({ OPENAUTH_ISSUER: TEST_ISSUER, LIST_SYNC_DO: syncDo.ns });
+
+    const listId = "attr-list-1";
+    await db
+      .prepare(
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')"
+      )
+      .bind(listId, "Private MCP List", OWNER.userId, Date.now())
+      .run();
+
+    const verifiedToken = await signJwt({
+      aud: MCP_RESOURCE_URL,
+      azp: "cursor-desktop",
+      client_name: "Cursor\r\nDesktop",
+      scope: "lists:read tasks:read tasks:write",
+    });
+
+    const addRes = await handleMcpRequest(
+      mcpPost(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "synx_add_task",
+            arguments: { listId, text: "Buy coffee beans" },
+          },
+        },
+        {
+          token: verifiedToken,
+          headers: {
+            "X-sYnX-Client-Id": "spoofed-client",
+            "User-Agent": "FakeClient/9.9",
+          },
+        }
+      ),
+      env,
+      wait.ctx
+    );
+    expect(addRes.status).toBe(200);
+    await wait.flush();
+
+    expect(syncDo.broadcastList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        listId,
+        actorClientId: "mcp:cursor-desktop",
+      })
+    );
+
+    const activity = await listActivityForOwner(db, listId, OWNER.userId);
+    expect(activity.kind).toBe("ok");
+    if (activity.kind !== "ok") return;
+    expect(activity.entries).toHaveLength(1);
+    expect(activity.entries[0].actorClientId).toBe("mcp:cursor-desktop");
+    expect(activity.entries[0].summary).toBe("Buy coffee beans (via MCP: Cursor Desktop)");
+    // Private lists continue omitting IP/UA
+    expect(activity.entries[0].clientIp).toBeNull();
+    expect(activity.entries[0].userAgent).toBeNull();
+  });
+
+  it("isolates per-client rate limits while enforcing the user-wide cap", async () => {
+    const counts = new Map<string, number>();
+    const keyedLimiter = {
+      limit: vi.fn(async ({ key }: { key: string }) => {
+        const next = (counts.get(key) ?? 0) + 1;
+        counts.set(key, next);
+        return { success: next <= MCP_RATE_LIMIT_PER_MINUTE };
+      }),
+    } as unknown as RateLimit;
+
+    const env = makeEnv({ OPENAUTH_ISSUER: TEST_ISSUER, GUEST_WRITE_LIMITER: keyedLimiter });
+    const clientAToken = await signJwt({ aud: MCP_RESOURCE_URL, azp: "client-a" });
+    const clientBToken = await signJwt({ aud: MCP_RESOURCE_URL, azp: "client-b" });
+    const clientCToken = await signJwt({ aud: MCP_RESOURCE_URL, azp: "client-c" });
+
+    // Exhaust client A (60 allowed, 61st blocked)
+    for (let i = 0; i < MCP_RATE_LIMIT_PER_MINUTE; i++) {
+      const ok = await handleMcpRequest(
+        mcpPost({ jsonrpc: "2.0", id: i, method: "ping" }, { token: clientAToken }),
+        env
+      );
+      expect(ok.status).toBe(200);
+    }
+    const clientABlocked = await handleMcpRequest(
+      mcpPost({ jsonrpc: "2.0", id: 999, method: "ping" }, { token: clientAToken }),
+      env
+    );
+    expect(clientABlocked.status).toBe(429);
+    expect(counts.get(`mcp:${OWNER.userId}:client-a`)).toBe(MCP_RATE_LIMIT_PER_MINUTE + 1);
+
+    // Client B is unaffected by noisy Client A (up to user-wide cap of 120)
+    for (let i = 0; i < MCP_USER_RATE_LIMIT_PER_MINUTE - MCP_RATE_LIMIT_PER_MINUTE; i++) {
+      const ok = await handleMcpRequest(
+        mcpPost({ jsonrpc: "2.0", id: i, method: "ping" }, { token: clientBToken }),
+        env
+      );
+      expect(ok.status).toBe(200);
+    }
+
+    // Client C is now blocked by the user-wide cap (120 aggregate requests reached)
+    const clientCBlocked = await handleMcpRequest(
+      mcpPost({ jsonrpc: "2.0", id: 1000, method: "ping" }, { token: clientCToken }),
+      env
+    );
+    expect(clientCBlocked.status).toBe(429);
   });
 });

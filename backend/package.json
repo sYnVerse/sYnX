@@ -15,6 +15,7 @@
   "dependencies": {
     "@openauthjs/openauth": "^0.4.3",
     "@react-router/cloudflare": "^8.5.1",
+    "@sentry/cloudflare": "^11.29.0",
     "@synx/shared": "*",
     "jose": "^6.0.0",
     "react-router": "^8.5.1",

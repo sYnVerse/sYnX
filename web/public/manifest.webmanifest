@@ -1,11 +1,11 @@
 {
-  "name": "sYnX — Collaborative Tasks & Wishlists",
+  "name": "sYnX",
   "short_name": "sYnX",
   "description": "Sync your tasks. Execute your day. Real-time collaborative to-do lists and spoiler-free wishlists.",
   "start_url": "/",
+  "theme_color": "#0B1021",
+  "background_color": "#0F172A",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#0f172a",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -16,6 +16,12 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png"
+    },
+    {
+      "src": "/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

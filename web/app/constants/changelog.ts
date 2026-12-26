@@ -1,6 +1,6 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.6.0";
+export const WEB_VERSION = "v7.7.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
@@ -8,6 +8,37 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     date: "2026-12-24",
     title: "What's new?",
     changes: [
+      {
+        type: "NEW",
+        text: "Added a branded /download/android page with Open Graph link previews, version badge, direct APK download button, and sideload instructions.",
+      },
+      {
+        type: "NEW",
+        text: "Added MCP discovery endpoints (/.well-known/mcp/server-card.json and /.well-known/mcp), Official MCP Registry metadata (server.json), a one-click VS Code install link, and copyable setup snippets for Claude Code, VS Code, Cursor, and Gemini CLI on /features#mcp and in Web Settings.",
+      },
+      {
+        type: "IMPR",
+        text: "Hardened MCP OAuth 2.1 with resource-scoped audience isolation (/mcp only), per-tool scope enforcement, verified client attribution in List History, and per-client rate limiting.",
+      },
+      {
+        type: "IMPR",
+        text: "Unified in-list search query highlighting in task and subtask titles to use the shared match-range highlighter for consistent, regex-safe highlighting.",
+      },
+      {
+        type: "IMPR",
+        text: "Refreshed the sYnX brand icon, multi-size favicons, full-bleed Apple touch icon, maskable icon, and PWA manifest bundle.",
+      },
+    ],
+  },
+  {
+    version: "v7.6.0",
+    date: "2026-12-24",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added an OAuth-protected remote Streamable HTTP MCP server at https://synx.christran.io/mcp (with RFC 9728 discovery) so AI clients can securely read, search, create, update, and complete lists and tasks with live sync and Wishlist Surprise Mode privacy.",
+      },
       {
         type: "NEW",
         text: "Enhanced natural-language quick-add parsing with specific day-of-month recurrence (such as 'every 15th') and #list routing to automatically save new tasks into matching lists.",

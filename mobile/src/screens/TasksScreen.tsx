@@ -32,6 +32,7 @@ import {
   canDragTaskForPriority,
   canDragTaskToReorder,
   applyOptimisticTaskPriority,
+  buildInlineTaskRows,
   describeListActivityAction,
   getEditableOverdueTasks,
   getLocalTimeZone,
@@ -43,7 +44,7 @@ import {
   resolveTaskSortMode,
   shouldSuggestArchivingList,
   sortTasks,
-  splitCompletedTasks,
+  type InlineTaskListRow,
   type ListAccessDenialCode,
   type ListActivityEntry,
   type OverdueRescheduleTarget,
@@ -59,7 +60,6 @@ import { TaskModal } from "../components/TaskModal";
 import { TaskRow } from "../components/TaskRow";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { CompletedSectionHeader } from "../components/CompletedSectionHeader";
-import { TaskBreakdownModal } from "../components/TaskBreakdownModal";
 import { TaskCardSkeleton } from "../components/SkeletonLoader";
 import { ListPermissionBanner } from "../components/ListPermissionBanner";
 import { ListAccessErrorState, type ListAccessErrorKind } from "../components/ListAccessErrorState";
@@ -117,10 +117,8 @@ export interface TasksScreenProps {
   hasActiveTimer?: boolean;
 }
 
-/** A row in the task list: a task, or the header of the collapsible Completed section. */
-type TaskListRow =
-  | { kind: "task"; task: TodoItem }
-  | { kind: "completed-header"; count: number };
+/** A row in the task list: a parent task, an indented subtask, or a collapsible section header. */
+type TaskListRow = InlineTaskListRow<TodoItem>;
 
 function classifyListMetaError(error: unknown): {
   kind: ListAccessErrorKind;
@@ -170,11 +168,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [searchVisible, setSearchVisible] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingTask, setEditingTask] = useState<TodoItem | null>(null);
-  const [selectedTaskForBreakdown, setSelectedTaskForBreakdown] = useState<TodoItem | null>(null);
-  const [reopenSubtaskRequest, setReopenSubtaskRequest] = useState<{
-    subtask: TodoItem;
-    seq: number;
-  } | null>(null);
+  const [creatingSubtaskForParent, setCreatingSubtaskForParent] = useState<TodoItem | null>(null);
+  const [expandedParentIdsByList, setExpandedParentIdsByList] = useState<
+    Record<string, ReadonlySet<string>>
+  >({});
+  const [expandedCompletedSubtasksByList, setExpandedCompletedSubtasksByList] = useState<
+    Record<string, ReadonlySet<string>>
+  >({});
+  const expandedParentIds = useMemo(
+    () => expandedParentIdsByList[listId] ?? new Set<string>(),
+    [expandedParentIdsByList, listId]
+  );
+  const expandedCompletedSubtaskParentIds = useMemo(
+    () => expandedCompletedSubtasksByList[listId] ?? new Set<string>(),
+    [expandedCompletedSubtasksByList, listId]
+  );
   const [showListOptionsModal, setShowListOptionsModal] = useState(false);
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
@@ -323,6 +331,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     setHandledNewTaskId(newTaskRequestId);
     if (listMeta && canEdit) {
       setEditingTask(null);
+      setCreatingSubtaskForParent(null);
       setActiveNewTaskPrefill(newTaskPrefill ?? null);
       setModalVisible(true);
     }
@@ -700,7 +709,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     [toggleStartTodo]
   );
   const {
-    recoveredDraft,
     recoveredDrafts,
     clearDraft: clearModalDraft,
     notifyReopenedModalClosed,
@@ -714,25 +722,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       setEditingTask(task);
     },
     onReopenSubtask: (subtask) => {
-      const parent =
-        (subtask.parentId
-          ? rawTodos?.find((t) => t.id === subtask.parentId)
-          : undefined) ?? {
-          id: subtask.parentId ?? subtask.id,
-          listId: subtask.listId,
-          text: "",
-          completed: false,
-          priority: "none",
-          recurrence: "none",
-          reminderSent: false,
-          createdAt: subtask.createdAt,
-          subtasks: [subtask],
-        };
-      setSelectedTaskForBreakdown(parent);
-      setReopenSubtaskRequest((prev) => ({
-        subtask,
-        seq: (prev?.seq ?? 0) + 1,
-      }));
+      setEditingTask(subtask);
     },
   });
   const {
@@ -750,6 +740,60 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const activeTopLevelTasks = useMemo(
     () => structuredTodos.filter((t) => !t.completed),
     [structuredTodos]
+  );
+
+  const getReorderSiblings = React.useCallback(
+    (task: TodoItem): TodoItem[] => {
+      if (!task.parentId) return activeTopLevelTasks;
+      const parent = structuredTodos.find((p) => p.id === task.parentId);
+      return (parent?.subtasks ?? []).filter((st) => !st.completed);
+    },
+    [activeTopLevelTasks, structuredTodos]
+  );
+
+  const toggleSubtasksExpanded = React.useCallback(
+    (parentId: string) => {
+      setExpandedParentIdsByList((prev) => {
+        const current = prev[listId] ?? new Set<string>();
+        const next = new Set(current);
+        if (next.has(parentId)) {
+          next.delete(parentId);
+        } else {
+          next.add(parentId);
+        }
+        return { ...prev, [listId]: next };
+      });
+    },
+    [listId]
+  );
+
+  const expandParentForSubtask = React.useCallback(
+    (parentId: string) => {
+      setExpandedParentIdsByList((prev) => {
+        const current = prev[listId] ?? new Set<string>();
+        if (current.has(parentId)) return prev;
+        const next = new Set(current);
+        next.add(parentId);
+        return { ...prev, [listId]: next };
+      });
+    },
+    [listId]
+  );
+
+  const toggleCompletedSubtasksExpanded = React.useCallback(
+    (parentId: string) => {
+      setExpandedCompletedSubtasksByList((prev) => {
+        const current = prev[listId] ?? new Set<string>();
+        const next = new Set(current);
+        if (next.has(parentId)) {
+          next.delete(parentId);
+        } else {
+          next.add(parentId);
+        }
+        return { ...prev, [listId]: next };
+      });
+    },
+    [listId]
   );
 
   const commitPriorityChange = React.useCallback(
@@ -779,8 +823,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const handleReorderDragStart = React.useCallback(
     (task: TodoItem) => {
       triggerImpactHaptic();
-      lastPreviewPriorityRef.current =
-        taskSortMode === "priority" ? ((task.priority || "none") as PriorityLevel) : null;
+      const allowPriorityChange = !task.parentId && taskSortMode === "priority";
+      lastPreviewPriorityRef.current = allowPriorityChange
+        ? ((task.priority || "none") as PriorityLevel)
+        : null;
       lastReorderTargetRef.current = null;
       setDraggingTask(task);
       setDragPreviewPriority(null);
@@ -791,8 +837,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const handleReorderDragMove = React.useCallback(
     (task: TodoItem, dy: number) => {
-      if (taskSortMode === "priority") {
-        const outcome = resolvePriorityModeDragOutcome(activeTopLevelTasks, task.id, dy);
+      const siblings = getReorderSiblings(task);
+      if (taskSortMode === "priority" && !task.parentId) {
+        const outcome = resolvePriorityModeDragOutcome(siblings, task.id, dy);
         if (outcome.kind === "priority") {
           if (lastPreviewPriorityRef.current !== outcome.nextPriority) {
             lastPreviewPriorityRef.current = outcome.nextPriority;
@@ -819,10 +866,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
 
       const outcome = resolveListReorderDragOutcome(
-        activeTopLevelTasks,
+        siblings,
         task.id,
         dy,
-        taskSortMode
+        taskSortMode,
+        task.parentId ? 56 : 64
       );
       if (outcome.kind === "reorder") {
         if (lastReorderTargetRef.current !== outcome.targetIndex) {
@@ -835,7 +883,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         setDragPreviewLabel(null);
       }
     },
-    [activeTopLevelTasks, taskSortMode, triggerImpactHaptic]
+    [getReorderSiblings, taskSortMode, triggerImpactHaptic]
   );
 
   const handleReorderDragEnd = React.useCallback(
@@ -847,8 +895,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       setDragPreviewLabel(null);
       if (isTempTodoId(task.id)) return;
 
-      if (taskSortMode === "priority") {
-        const outcome = resolvePriorityModeDragOutcome(activeTopLevelTasks, task.id, dy);
+      const siblings = getReorderSiblings(task);
+      const targetParentId = task.parentId ?? null;
+
+      if (taskSortMode === "priority" && !task.parentId) {
+        const outcome = resolvePriorityModeDragOutcome(siblings, task.id, dy);
         if (outcome.kind === "priority") {
           commitPriorityChange(task, outcome.nextPriority);
         } else if (outcome.kind === "reorder") {
@@ -858,16 +909,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
 
       const outcome = resolveListReorderDragOutcome(
-        activeTopLevelTasks,
+        siblings,
         task.id,
         dy,
-        taskSortMode
+        taskSortMode,
+        task.parentId ? 56 : 64
       );
       if (outcome.kind === "reorder") {
-        reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: null });
+        reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
       }
     },
-    [activeTopLevelTasks, commitPriorityChange, reorderMutation, taskSortMode]
+    [commitPriorityChange, getReorderSiblings, reorderMutation, taskSortMode]
   );
 
   const handleReorderDragCancel = React.useCallback(() => {
@@ -955,24 +1007,29 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pendingDeleteController] = useState(() => createPendingBulkDeleteController());
 
-  const filteredTodos = structuredTodos.filter((parent) => {
-    if (pendingHiddenDeleteIds.has(parent.id)) return false;
-    if (!search.trim()) return true;
-    const q = search.toLowerCase().trim();
-    const parentMatches = parent.text.toLowerCase().includes(q);
-    const subtaskMatches = parent.subtasks?.some((st) => st.text.toLowerCase().includes(q));
-    return parentMatches || subtaskMatches;
-  });
-
-  // Completed tasks go in a collapsible section at the bottom, in the same sort order.
-  const { active: activeTodos, completed: completedTodos } = splitCompletedTasks(filteredTodos);
-  const taskRows: TaskListRow[] = activeTodos.map((task) => ({ kind: "task", task }));
-  if (completedTodos.length > 0) {
-    taskRows.push({ kind: "completed-header", count: completedTodos.length });
-    if (completedOpen) {
-      completedTodos.forEach((task) => taskRows.push({ kind: "task", task }));
-    }
-  }
+  // Build flat rows with inline indented subtasks, collapsible completed sections,
+  // and auto-expanded parent context when a subtask matches the active search query.
+  const taskRows: TaskListRow[] = useMemo(
+    () =>
+      buildInlineTaskRows<TodoItem>({
+        structuredTodos,
+        searchQuery: search,
+        sortMode: taskSortMode,
+        expandedParentIds,
+        expandedCompletedSubtaskParentIds,
+        completedOpen,
+        hiddenIds: pendingHiddenDeleteIds,
+      }),
+    [
+      completedOpen,
+      expandedCompletedSubtaskParentIds,
+      expandedParentIds,
+      pendingHiddenDeleteIds,
+      search,
+      structuredTodos,
+      taskSortMode,
+    ]
+  );
 
   const isListArchived = Boolean(listMeta?.isArchived);
   const canSelectInList = canEdit && !isListArchived;
@@ -1451,7 +1508,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       showToast("You're offline. Connect to run bulk actions.", "error");
       return;
     }
-    const selectedTasks = filteredTodos.filter((t) => selectedIds.has(t.id));
+    const selectedTasks = taskRows
+      .filter(
+        (r): r is Extract<TaskListRow, { kind: "task" }> =>
+          r.kind === "task" && selectedIds.has(r.task.id)
+      )
+      .map((r) => r.task);
     const summary = summarizeBulkDeleteTargets(selectedTasks, {
       isOwner,
       currentUserId: user?.userId,
@@ -1469,12 +1531,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     ]);
   }, [
     bulkBusy,
-    filteredTodos,
     isOwner,
     scheduleBulkDelete,
     selectedIdList,
     selectedIds,
     showToast,
+    taskRows,
     user?.userId,
   ]);
 
@@ -1938,10 +2000,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             { backgroundColor: theme.cardBg, borderColor: theme.accent },
           ]}
           accessibilityLabel={
-            taskSortMode === "priority" ? "Priority drop targets" : "Task reorder status"
+            taskSortMode === "priority" && !draggingTask.parentId
+              ? "Priority drop targets"
+              : "Task reorder status"
           }
         >
-          {taskSortMode === "priority" ? (
+          {taskSortMode === "priority" && !draggingTask.parentId ? (
             <>
               <Text style={[styles.priorityDropLabel, { color: theme.textSecondary }]}>
                 Release to set priority for &ldquo;{draggingTask.text}&rdquo;:
@@ -1982,14 +2046,19 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           ) : (
             <Text style={[styles.priorityDropLabel, { color: theme.textSecondary }]}>
               {taskSortMode === "manual"
-                ? `Release to place "${draggingTask.text}" in your custom order.`
+                ? draggingTask.parentId
+                  ? `Release to reorder "${draggingTask.text}" under its parent task.`
+                  : `Release to place "${draggingTask.text}" in your custom order.`
                 : isTaskOrderFixedBySort({
                       sortMode: taskSortMode,
                       taskId: draggingTask.id,
-                      activeSiblings: activeTopLevelTasks,
+                      activeSiblings: getReorderSiblings(draggingTask),
+                      allowPriorityChange: !draggingTask.parentId,
                     })
                   ? `"${draggingTask.text}" can't move in this sort order — switch to Manual in List Details to order freely.`
-                  : `Moving "${draggingTask.text}" among tied tasks — switch to Manual in List Details to order freely.`}
+                  : draggingTask.parentId
+                    ? `Moving "${draggingTask.text}" among tied sibling subtasks — switch to Manual in List Details to order freely.`
+                    : `Moving "${draggingTask.text}" among tied tasks — switch to Manual in List Details to order freely.`}
             </Text>
           )}
         </View>
@@ -2007,7 +2076,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           scrollEnabled={!draggingTask}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          keyExtractor={(row) => (row.kind === "task" ? row.task.id : "completed-header")}
+          keyExtractor={(row) => {
+            if (row.kind === "completed-header") return "completed-header";
+            if (row.kind === "subtask-completed-header") {
+              return `subtask-completed-header-${row.parentId}`;
+            }
+            return row.task.id;
+          }}
           contentContainerStyle={{
             paddingBottom:
               getListBottomPadding(insets.bottom) +
@@ -2053,35 +2128,112 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               )}
             </View>
           }
-          renderItem={({ item: row }) =>
-            row.kind === "completed-header" ? (
-              <CompletedSectionHeader
-                count={row.count}
-                expanded={completedOpen}
-                onToggle={() => {
-                  triggerImpactHaptic();
-                  setCompletedOpenListId(completedOpen ? null : listId);
-                }}
-              />
-            ) : isWishlist ? (
-              <WishlistItemCard
-                item={row.task}
-                isOwner={isOwner}
-                canEdit={canEdit && !isListArchived}
-                isWishlistSurpriseMode={hideClaimsFromOwner}
-                onEdit={(item) => {
-                  setEditingWishlistItem(item);
-                  setWishlistModalVisible(true);
-                }}
-                onDelete={(item) => {
-                  void handleDeleteWishlistItem(item);
-                }}
-                onClaim={handleClaimWishlistItem}
-                onUnclaim={handleUnclaimWishlistItem}
-              />
-            ) : (
+          renderItem={({ item: row }) => {
+            const isSearching = search.trim().length > 0;
+            if (row.kind === "completed-header") {
+              return (
+                <CompletedSectionHeader
+                  count={row.count}
+                  expanded={isSearching ? true : completedOpen}
+                  disabled={isSearching}
+                  onToggle={() => {
+                    triggerImpactHaptic();
+                    setCompletedOpenListId(completedOpen ? null : listId);
+                  }}
+                />
+              );
+            }
+            if (row.kind === "subtask-completed-header") {
+              return (
+                <View style={styles.subtaskCompletedHeaderWrap}>
+                  <CompletedSectionHeader
+                    count={row.count}
+                    expanded={row.expanded}
+                    itemLabel="subtasks"
+                    disabled={isSearching}
+                    onToggle={() => {
+                      triggerImpactHaptic();
+                      toggleCompletedSubtasksExpanded(row.parentId);
+                    }}
+                  />
+                </View>
+              );
+            }
+            if (row.kind === "subtask") {
+              return (
+                <TaskRow
+                  item={row.task}
+                  isSubtask
+                  parentTitle={row.parentTitle}
+                  parentCompleted={row.parentCompleted}
+                  searchQuery={search}
+                  canEdit={canEdit}
+                  isOwner={isOwner}
+                  hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, row.task.id)}
+                  isPending={isPendingId(row.task.id) || isStartPendingId(row.task.id)}
+                  isSlowPending={
+                    isSlowPendingId(row.task.id) ||
+                    isSlowTaskUpdateId(row.task.id) ||
+                    isSlowStartPendingId(row.task.id)
+                  }
+                  canDragPriority={false}
+                  canDragReorder={canDragTaskToReorder({
+                    canEdit,
+                    sortMode: taskSortMode,
+                    task: row.task,
+                    activeSiblings: row.activeSiblings,
+                  })}
+                  isDraggingReorder={draggingTask?.id === row.task.id}
+                  dragPreviewLabel={
+                    draggingTask?.id === row.task.id ? dragPreviewLabel : null
+                  }
+                  onReorderDragStart={handleReorderDragStart}
+                  onReorderDragMove={handleReorderDragMove}
+                  onReorderDragEnd={handleReorderDragEnd}
+                  onReorderDragCancel={handleReorderDragCancel}
+                  onToggleCompleted={(task) => setCompleted(task)}
+                  onToggleStart={canEdit ? handleToggleStart : undefined}
+                  now={timerNow}
+                  timeZone={localTimeZone}
+                  onEdit={(task) => {
+                    if (isTempTodoId(task.id)) return;
+                    setEditingTask(task);
+                  }}
+                />
+              );
+            }
+            if (isWishlist) {
+              return (
+                <WishlistItemCard
+                  item={row.task}
+                  isOwner={isOwner}
+                  canEdit={canEdit && !isListArchived}
+                  isWishlistSurpriseMode={hideClaimsFromOwner}
+                  onEdit={(item) => {
+                    setEditingWishlistItem(item);
+                    setWishlistModalVisible(true);
+                  }}
+                  onDelete={(item) => {
+                    void handleDeleteWishlistItem(item);
+                  }}
+                  onClaim={handleClaimWishlistItem}
+                  onUnclaim={handleUnclaimWishlistItem}
+                />
+              );
+            }
+            const hasMatchingSubtask = isSearching
+              ? (row.task.subtasks ?? []).some((st) =>
+                  st.text.toLowerCase().includes(search.trim().toLowerCase())
+                )
+              : false;
+            const parentSubtasksExpanded = isSearching
+              ? hasMatchingSubtask
+              : expandedParentIds.has(row.task.id);
+            return (
               <TaskRow
                 item={row.task}
+                searchQuery={search}
+                subtasksExpanded={parentSubtasksExpanded}
                 canEdit={canEdit}
                 isOwner={isOwner}
                 hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, row.task.id)}
@@ -2126,9 +2278,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   if (isTempTodoId(task.id)) return;
                   setEditingTask(task);
                 }}
-                onOpenSubtasks={(task) => {
-                  if (isTempTodoId(task.id)) return;
-                  setSelectedTaskForBreakdown(task);
+                onToggleSubtasksExpanded={
+                  isSearching
+                    ? undefined
+                    : (task) => {
+                        if (isTempTodoId(task.id)) return;
+                        triggerImpactHaptic();
+                        toggleSubtasksExpanded(task.id);
+                      }
+                }
+                onAddSubtask={(task) => {
+                  if (isTempTodoId(task.id) || !canEdit || task.completed) return;
+                  triggerImpactHaptic();
+                  setEditingTask(null);
+                  setCreatingSubtaskForParent(task);
+                  setModalVisible(true);
                 }}
                 selectionMode={isSelectionMode}
                 isSelected={selectedIds.has(row.task.id)}
@@ -2139,8 +2303,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   enterSelectionMode(task.id);
                 }}
               />
-            )
-          }
+            );
+          }}
         />
       )}
 
@@ -2154,6 +2318,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               setWishlistModalVisible(true);
             } else {
               setEditingTask(null);
+              setCreatingSubtaskForParent(null);
               setModalVisible(true);
             }
           }}
@@ -2182,6 +2347,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
       <TaskModal
         visible={modalVisible}
+        isSubtask={Boolean(creatingSubtaskForParent)}
+        parentTaskTitle={creatingSubtaskForParent?.text}
         currentListId={listId}
         availableLists={allLists
           .filter(
@@ -2190,19 +2357,34 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               (l.ownerId === user?.userId || l.shareMode === "public_edit")
           )
           .map((l) => ({ id: l.id, name: l.name }))}
-        initialText={activeNewTaskPrefill?.text}
-        initialPriority={activeNewTaskPrefill?.priority}
+        initialText={creatingSubtaskForParent ? undefined : activeNewTaskPrefill?.text}
+        initialPriority={creatingSubtaskForParent ? undefined : activeNewTaskPrefill?.priority}
         initialReminderAt={
-          activeNewTaskPrefill?.dueDate
-            ? new Date(`${activeNewTaskPrefill.dueDate}T09:00:00`).getTime()
-            : undefined
+          creatingSubtaskForParent
+            ? undefined
+            : activeNewTaskPrefill?.dueDate
+              ? new Date(`${activeNewTaskPrefill.dueDate}T09:00:00`).getTime()
+              : undefined
         }
         onClose={() => {
           setModalVisible(false);
+          setCreatingSubtaskForParent(null);
           setActiveNewTaskPrefill(null);
         }}
         onSave={(task) => {
           if (!canEdit) return;
+          if (creatingSubtaskForParent) {
+            expandParentForSubtask(creatingSubtaskForParent.id);
+            createMutation.mutate({
+              text: task.text,
+              priority: task.priority,
+              durationMinutes: task.durationMinutes ?? null,
+              recurrence: "none",
+              parentId: creatingSubtaskForParent.id,
+              listId,
+            });
+            return;
+          }
           createMutation.mutate(task);
         }}
       />
@@ -2211,6 +2393,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         visible={!!editingTask}
         isEditing
         isSubtask={Boolean(editingTask?.parentId)}
+        parentTaskTitle={
+          editingTask?.parentId
+            ? rawTodos?.find((t) => t.id === editingTask.parentId)?.text
+            : undefined
+        }
         taskId={editingTask?.id}
         currentListId={listId}
         availableLists={allLists
@@ -2236,7 +2423,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
             if (editMeta) {
               const hasListMove = Boolean(
-                editMeta.payload.listId && editMeta.payload.listId !== listId
+                !editingTask.parentId &&
+                  editMeta.payload.listId &&
+                  editMeta.payload.listId !== listId
               );
               if (editMeta.dirtyFields.length === 0 && !hasListMove) {
                 if (recoveredDrafts[editingTask.id]) {
@@ -2248,7 +2437,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 id: editingTask.id,
                 payload: editMeta.payload,
                 modalDraft: {
-                  kind: "task",
+                  kind: editingTask.parentId ? "subtask" : "task",
                   todoId: editingTask.id,
                   listId,
                   dirtyFields: editMeta.dirtyFields,
@@ -2266,24 +2455,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           if (editingTask) {
             handleDeleteTask(editingTask);
           }
-        }}
-      />
-
-      <TaskBreakdownModal
-        visible={!!selectedTaskForBreakdown}
-        task={selectedTaskForBreakdown}
-        canEdit={canEdit}
-        sortMode={taskSortMode}
-        recoveredDraft={recoveredDraft}
-        recoveredDrafts={recoveredDrafts}
-        reopenSubtaskRequest={reopenSubtaskRequest}
-        onModalSaveSuccess={handleModalSaveSuccess}
-        onModalSaveError={handleModalSaveError}
-        onDiscardDraft={clearModalDraft}
-        onSubtaskModalClose={notifyReopenedModalClosed}
-        onClose={() => {
-          setSelectedTaskForBreakdown(null);
-          notifyReopenedModalClosed();
         }}
       />
 
@@ -2483,6 +2654,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     fontSize: typography.sm,
     fontWeight: "500",
+  },
+  subtaskCompletedHeaderWrap: {
+    marginLeft: 24,
+    paddingLeft: 10,
   },
   searchRow: {
     flexDirection: "row",

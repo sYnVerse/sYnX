@@ -1,9 +1,15 @@
 import type { RouterContextProvider } from "react-router";
-import { verifyAccessToken, type AuthEnv } from "./auth.server";
+import {
+  sanitizeMcpClientId,
+  verifyMcpAccessToken,
+  type AuthEnv,
+  type VerifiedMcpAccessToken,
+} from "./auth.server";
 import { getCloudflareContext } from "./context.server";
 import { isGuestId } from "./guest-access.server";
 import {
   MCP_TOOL_DEFINITIONS,
+  MCP_TOOL_REQUIRED_SCOPES,
   callMcpTool,
   isKnownMcpTool,
 } from "./mcp-tools.server";
@@ -13,11 +19,18 @@ import type { ListSyncDO } from "../durable-objects/list-sync-do";
 
 export const MCP_ENDPOINT_PATH = "/mcp";
 export const OAUTH_PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
+export const MCP_SERVER_CARD_PATH = "/.well-known/mcp/server-card.json";
+export const MCP_MANIFEST_PATH = "/.well-known/mcp";
 
 export const MCP_RESOURCE_URL = "https://synx.christran.io/mcp";
 export const MCP_RESOURCE_METADATA_URL =
   "https://synx.christran.io/.well-known/oauth-protected-resource";
+export const MCP_SERVER_CARD_URL =
+  "https://synx.christran.io/.well-known/mcp/server-card.json";
+export const MCP_MANIFEST_URL = "https://synx.christran.io/.well-known/mcp";
 export const MCP_DEFAULT_ISSUER = "https://auth.christran.io";
+export const MCP_DOCS_URL = "https://synx.christran.io/features#mcp";
+export const MCP_REPOSITORY_URL = "https://github.com/sYnVerse/sYnX";
 
 export const MCP_SCOPES_SUPPORTED = [
   "lists:read",
@@ -43,8 +56,10 @@ export const MCP_LATEST_PROTOCOL_VERSION = MCP_SUPPORTED_PROTOCOL_VERSIONS[0];
 /** Maximum allowed JSON-RPC POST payload size (64 KiB). */
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
-/** Maximum requests per minute per authenticated user on `/mcp`. */
+/** Maximum requests per minute per authenticated user+client pair on `/mcp`. */
 export const MCP_RATE_LIMIT_PER_MINUTE = 60;
+/** Maximum aggregate requests per minute per authenticated user across all MCP clients. */
+export const MCP_USER_RATE_LIMIT_PER_MINUTE = 120;
 const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_FALLBACK_RATE_LIMIT_KEYS = 1000;
 
@@ -66,7 +81,23 @@ export function resetMcpRateLimitForTests(): void {
   fallbackRateBuckets.clear();
 }
 
-function checkFallbackRateLimit(key: string, now = Date.now()): boolean {
+function peekFallbackRateLimit(
+  key: string,
+  limit: number,
+  now = Date.now()
+): boolean {
+  const existing = fallbackRateBuckets.get(key);
+  if (!existing || existing.resetAt <= now) {
+    return true;
+  }
+  return existing.count < limit;
+}
+
+function checkFallbackRateLimit(
+  key: string,
+  limit = MCP_RATE_LIMIT_PER_MINUTE,
+  now = Date.now()
+): boolean {
   const existing = fallbackRateBuckets.get(key);
   if (!existing || existing.resetAt <= now) {
     if (fallbackRateBuckets.size >= MAX_FALLBACK_RATE_LIMIT_KEYS) {
@@ -84,7 +115,7 @@ function checkFallbackRateLimit(key: string, now = Date.now()): boolean {
     });
     return true;
   }
-  if (existing.count >= MCP_RATE_LIMIT_PER_MINUTE) {
+  if (existing.count >= limit) {
     return false;
   }
   existing.count += 1;
@@ -92,27 +123,50 @@ function checkFallbackRateLimit(key: string, now = Date.now()): boolean {
 }
 
 /**
- * Checks per-user rate limit on `/mcp`. Reuses the existing Workers Rate Limiting
- * binding (`GUEST_WRITE_LIMITER`) under an isolated `mcp:<userId>` key prefix so no
- * new KV or limiter binding is required, with a bounded per-isolate fallback when
- * the binding is absent or errors.
+ * Checks per-client and user-wide rate limits on `/mcp`.
+ * - Per-client cap (`mcp:<userId>:<clientId>`, 60 req/min) uses the existing
+ *   Workers Rate Limiting binding (`GUEST_WRITE_LIMITER`) with a bounded
+ *   per-isolate fallback, so no new KV or limiter binding is required.
+ * - User-wide cap (`mcp:<userId>`, 120 req/min) uses a bounded per-isolate
+ *   bucket (because `GUEST_WRITE_LIMITER` is fixed at 60/min per key in
+ *   `wrangler.jsonc`), ensuring one noisy client cannot starve another
+ *   connected MCP client while still bounding total aggregate traffic.
  */
 export async function checkMcpRateLimit(
   env: McpEnv | null | undefined,
-  userId: string
+  userId: string,
+  clientId?: string | null
 ): Promise<boolean> {
-  const key = `mcp:${userId}`;
+  const safeClientId = sanitizeMcpClientId(clientId) ?? "default";
+  const clientKey = `mcp:${userId}:${safeClientId}`;
+  const userBucketKey = `mcp:user:${userId}`;
+  const now = Date.now();
+
+  // Fail fast if user-wide cap is already exhausted without consuming a client slot.
+  if (!peekFallbackRateLimit(userBucketKey, MCP_USER_RATE_LIMIT_PER_MINUTE, now)) {
+    return false;
+  }
+
+  let clientAllowed: boolean;
   const limiter = env?.GUEST_WRITE_LIMITER;
   if (limiter && typeof limiter.limit === "function") {
     try {
-      const result = await limiter.limit({ key });
-      return Boolean(result?.success);
+      const result = await limiter.limit({ key: clientKey });
+      clientAllowed = Boolean(result?.success);
     } catch (err) {
       console.error("[MCP] Rate limit binding failed, falling back to isolate limiter:", err);
-      return checkFallbackRateLimit(key);
+      clientAllowed = checkFallbackRateLimit(clientKey, MCP_RATE_LIMIT_PER_MINUTE, now);
     }
+  } else {
+    clientAllowed = checkFallbackRateLimit(clientKey, MCP_RATE_LIMIT_PER_MINUTE, now);
   }
-  return checkFallbackRateLimit(key);
+
+  if (!clientAllowed) {
+    return false;
+  }
+
+  // Only charge the user-wide budget for requests allowed by the per-client limiter.
+  return checkFallbackRateLimit(userBucketKey, MCP_USER_RATE_LIMIT_PER_MINUTE, now);
 }
 
 function applyMcpCorsHeaders(headers: Headers): Headers {
@@ -207,6 +261,21 @@ function buildUnauthorizedResponse(): Response {
   );
 }
 
+function buildInsufficientScopeResponse(
+  id: JsonRpcId,
+  requiredScope: string
+): Response {
+  return jsonRpcError(
+    id,
+    -32001,
+    `Insufficient scope: requires "${requiredScope}".`,
+    403,
+    {
+      "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${requiredScope}", resource_metadata="${MCP_RESOURCE_METADATA_URL}"`,
+    }
+  );
+}
+
 /**
  * Extracts strictly an `Authorization: Bearer <token>` header value.
  * Never inspects session cookies.
@@ -221,16 +290,23 @@ export function extractStrictBearerToken(request: Request): string | null {
 
 /**
  * Authenticates an MCP request strictly via sYnID Bearer access token validation
- * (`verifyAccessToken`). Session cookies are never accepted or refreshed.
+ * (`verifyMcpAccessToken`). Accepts `aud: "https://synx.christran.io/mcp"` in
+ * addition to `SYNX_ALLOWED_CLIENT_IDS` (backward compatibility). Session cookies
+ * are never accepted or refreshed.
  */
 export async function authenticateMcpBearerRequest(
   request: Request,
   env: McpEnv | null | undefined
-): Promise<{ userId: string; email: string } | null> {
+): Promise<VerifiedMcpAccessToken | null> {
   const token = extractStrictBearerToken(request);
   if (!token) return null;
 
-  const verified = await verifyAccessToken(request, env, token);
+  const verified = await verifyMcpAccessToken(
+    request,
+    env,
+    token,
+    MCP_RESOURCE_URL
+  );
   if (!verified || !verified.userId || isGuestId(verified.userId)) {
     return null;
   }
@@ -243,13 +319,10 @@ function resolveIssuer(env: McpEnv | null | undefined): string {
   return base.replace(/\/+$/, "");
 }
 
-/**
- * Serves RFC 9728 OAuth 2.0 Protected Resource Metadata at
- * `/.well-known/oauth-protected-resource`.
- */
-export function handleOAuthProtectedResourceMetadata(
+function handleMetadataEndpoint(
   request: Request,
-  env: McpEnv | null | undefined
+  payload: unknown,
+  cacheControl: string
 ): Response {
   const method = request.method.toUpperCase();
   if (method === "OPTIONS") {
@@ -265,26 +338,128 @@ export function handleOAuthProtectedResourceMetadata(
     );
   }
 
-  const metadata = {
-    resource: MCP_RESOURCE_URL,
-    authorization_servers: [resolveIssuer(env)],
-    bearer_methods_supported: ["header"],
-    scopes_supported: [...MCP_SCOPES_SUPPORTED],
-    resource_documentation: "https://synx.christran.io/features#mcp",
-  };
-
   if (method === "HEAD") {
     const headers = applyMetadataCorsHeaders(applySecurityHeaders(new Headers()));
     headers.set("Content-Type", "application/json; charset=utf-8");
-    headers.set("Cache-Control", "public, max-age=3600");
+    headers.set("Cache-Control", cacheControl);
     return new Response(null, { status: 200, headers });
   }
 
   return buildJsonResponse(
-    metadata,
+    payload,
     200,
-    { "Cache-Control": "public, max-age=3600" },
+    { "Cache-Control": cacheControl },
     "metadata"
+  );
+}
+
+/**
+ * Serves RFC 9728 OAuth 2.0 Protected Resource Metadata at
+ * `/.well-known/oauth-protected-resource`.
+ */
+export function handleOAuthProtectedResourceMetadata(
+  request: Request,
+  env: McpEnv | null | undefined
+): Response {
+  return handleMetadataEndpoint(
+    request,
+    {
+      resource: MCP_RESOURCE_URL,
+      authorization_servers: [resolveIssuer(env)],
+      bearer_methods_supported: ["header"],
+      scopes_supported: [...MCP_SCOPES_SUPPORTED],
+      resource_documentation: MCP_DOCS_URL,
+    },
+    "public, max-age=3600"
+  );
+}
+
+/**
+ * Serves the MCP Server Card (SEP-1649) at `/.well-known/mcp/server-card.json`.
+ */
+export function handleMcpServerCard(
+  request: Request,
+  env: McpEnv | null | undefined
+): Response {
+  const issuer = resolveIssuer(env);
+  return handleMetadataEndpoint(
+    request,
+    {
+      serverInfo: MCP_SERVER_INFO,
+      protocolVersion: MCP_LATEST_PROTOCOL_VERSION,
+      supportedProtocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+      endpoint: MCP_RESOURCE_URL,
+      transport: {
+        type: "streamable-http",
+        endpoint: MCP_RESOURCE_URL,
+      },
+      authentication: {
+        type: "oauth2",
+        authorization_servers: [issuer],
+        protected_resource_metadata: MCP_RESOURCE_METADATA_URL,
+        bearer_methods_supported: ["header"],
+        scopes_supported: [...MCP_SCOPES_SUPPORTED],
+      },
+      capabilities: {
+        tools: { listChanged: false },
+      },
+      tools: MCP_TOOL_DEFINITIONS.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations,
+      })),
+      documentation: MCP_DOCS_URL,
+      repository: MCP_REPOSITORY_URL,
+    },
+    "public, max-age=300"
+  );
+}
+
+/**
+ * Serves the MCP Manifest (SEP-1960) at `/.well-known/mcp`.
+ */
+export function handleMcpManifest(
+  request: Request,
+  env: McpEnv | null | undefined
+): Response {
+  const issuer = resolveIssuer(env);
+  return handleMetadataEndpoint(
+    request,
+    {
+      name: MCP_SERVER_INFO.name,
+      title: MCP_SERVER_INFO.title,
+      version: MCP_SERVER_INFO.version,
+      protocolVersion: MCP_LATEST_PROTOCOL_VERSION,
+      supportedProtocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+      endpoint: MCP_RESOURCE_URL,
+      transport: "streamable-http",
+      capabilities: {
+        tools: { listChanged: false },
+      },
+      authorization_server: issuer,
+      oauth_protected_resource: MCP_RESOURCE_METADATA_URL,
+      server_card: MCP_SERVER_CARD_URL,
+      scopes_supported: [...MCP_SCOPES_SUPPORTED],
+      documentation: MCP_DOCS_URL,
+      servers: [
+        {
+          name: MCP_SERVER_INFO.name,
+          url: MCP_RESOURCE_URL,
+          transport: "streamable-http",
+          capabilities: {
+            tools: { listChanged: false },
+          },
+          authentication: {
+            type: "oauth2",
+            authorization_server: issuer,
+            protected_resource_metadata: MCP_RESOURCE_METADATA_URL,
+            scopes_supported: [...MCP_SCOPES_SUPPORTED],
+          },
+        },
+      ],
+    },
+    "public, max-age=300"
   );
 }
 
@@ -345,7 +520,7 @@ export async function handleMcpRequest(
     );
   }
 
-  const allowed = await checkMcpRateLimit(env, user.userId);
+  const allowed = await checkMcpRateLimit(env, user.userId, user.clientId);
   if (!allowed) {
     return jsonRpcError(
       null,
@@ -471,6 +646,15 @@ export async function handleMcpRequest(
         );
       }
 
+      // Enforce per-tool scopes when the verified JWT explicitly carries a `scope` claim.
+      // Tokens that omit `scope` remain allowed for backward compatibility with first-party tokens.
+      if (user.scopes !== null) {
+        const requiredScope = MCP_TOOL_REQUIRED_SCOPES[toolName];
+        if (requiredScope && !user.scopes.includes(requiredScope)) {
+          return buildInsufficientScopeResponse(id, requiredScope);
+        }
+      }
+
       if (!env?.DB) {
         return jsonRpcError(id, -32603, "Internal server error.");
       }
@@ -484,7 +668,12 @@ export async function handleMcpRequest(
           },
           ctx: ctx ?? null,
           request,
-          user,
+          user: {
+            userId: user.userId,
+            email: user.email,
+            clientId: user.clientId,
+            clientName: user.clientName,
+          },
         });
         return jsonRpcResult(id, result, headerProtocolVersion);
       } catch (err) {
@@ -499,8 +688,9 @@ export async function handleMcpRequest(
 }
 
 /**
- * Worker-level fast path for `/mcp` and `/.well-known/oauth-protected-resource`
- * so CORS preflight (`OPTIONS`) and Bearer-only auth run before React Router.
+ * Worker-level fast path for `/mcp`, `/.well-known/oauth-protected-resource`,
+ * `/.well-known/mcp/server-card.json`, and `/.well-known/mcp` so CORS preflight
+ * (`OPTIONS`), discovery metadata, and Bearer-only auth run before React Router.
  * Returns `null` for all other paths.
  */
 export async function handleMcpWorkerRequest(
@@ -516,6 +706,16 @@ export async function handleMcpWorkerRequest(
   if (pathname === OAUTH_PROTECTED_RESOURCE_PATH) {
     const { env } = getCloudflareContext(context);
     return handleOAuthProtectedResourceMetadata(request, env);
+  }
+
+  if (pathname === MCP_SERVER_CARD_PATH) {
+    const { env } = getCloudflareContext(context);
+    return handleMcpServerCard(request, env);
+  }
+
+  if (pathname === MCP_MANIFEST_PATH) {
+    const { env } = getCloudflareContext(context);
+    return handleMcpManifest(request, env);
   }
 
   if (pathname === MCP_ENDPOINT_PATH) {

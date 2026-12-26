@@ -342,11 +342,84 @@ export function isAllowedAudience(aud: unknown, allowed: readonly string[]): boo
 
 export type VerifiedAccessToken = { userId: string; email: string };
 
+export type VerifiedMcpAccessToken = {
+  userId: string;
+  email: string;
+  /** Parsed OAuth scopes when the signed JWT carried a `scope` claim, or `null` when omitted. */
+  scopes: string[] | null;
+  /** Sanitized verified client ID from `azp` (preferred) or `client_id`. */
+  clientId: string | null;
+  /** Sanitized verified client display name from `client_name`. */
+  clientName: string | null;
+};
+
+const MAX_MCP_CLIENT_ID_LENGTH = 64;
+const MAX_MCP_CLIENT_NAME_LENGTH = 64;
+
 /**
- * Single entry point for validating a sYnID access token in sYnX.
+ * Strips ASCII control characters and collapses whitespace without regex control ranges.
+ */
+function stripControlCharsAndCollapse(raw: string): string {
+  let out = "";
+  let prevSpace = false;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    const isControlOrSpace = code <= 0x20 || code === 0x7f;
+    if (isControlOrSpace) {
+      if (out.length > 0 && !prevSpace) {
+        out += " ";
+        prevSpace = true;
+      }
+    } else {
+      out += raw[i];
+      prevSpace = false;
+    }
+  }
+  return prevSpace ? out.slice(0, -1) : out;
+}
+
+/**
+ * Sanitizes and bounds a verified OAuth client ID (from `azp` / `client_id`).
+ */
+export function sanitizeMcpClientId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed
+    .replace(/[^a-zA-Z0-9._:-]/g, "_")
+    .slice(0, MAX_MCP_CLIENT_ID_LENGTH);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * Sanitizes and bounds a verified OAuth client display name (from `client_name`).
+ */
+export function sanitizeMcpClientName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = stripControlCharsAndCollapse(raw).slice(0, MAX_MCP_CLIENT_NAME_LENGTH);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function parseVerifiedScopes(
+  hasScopeClaim: boolean | undefined,
+  rawScope: string | undefined,
+): string[] | null {
+  if (!hasScopeClaim) return null;
+  if (typeof rawScope !== "string") {
+    // Non-string scope claim fails closed to empty scope set.
+    return [];
+  }
+  const trimmed = rawScope.trim();
+  if (!trimmed) return [];
+  return [...new Set(trimmed.split(/\s+/).filter((s) => s.length > 0))];
+}
+
+/**
+ * Single entry point for validating a sYnID access token in sYnX first-party
+ * web and mobile (`/api/v1/*`) paths.
  * Verifies the ES256 signature, issuer, expiry, access mode, subject schema,
- * allowed audience (`aud`), and server-side revocation state in `auth_sessions`.
- * Returns null for any invalid, foreign, or revoked token; never throws.
+ * allowed first-party audience (`aud`), and server-side revocation state in
+ * `auth_sessions`. MCP resource-audience tokens are strictly rejected here.
  */
 export async function verifyAccessToken(
   request: Request,
@@ -381,6 +454,82 @@ export async function verifyAccessToken(
     // Verification error (e.g. expired, malformed, JWKS unavailable)
     return null;
   }
+}
+
+function verifyLocalMcpTestToken(
+  request: Request,
+  env: AuthEnv | null | undefined,
+  token: string,
+): VerifiedMcpAccessToken | null {
+  if (!isLocalTestAuthAllowed(request, env)) return null;
+  const parsed = parseLocalTestToken(token);
+  if (!parsed) return null;
+  return {
+    ...parsed,
+    scopes: null,
+    clientId: null,
+    clientName: null,
+  };
+}
+
+async function safeVerifyAccessJwt(token: string, issuer: string) {
+  try {
+    return await verifyAccessJwtWithJwks(token, { issuer, subjects });
+  } catch {
+    return null;
+  }
+}
+
+async function isTokenSessionRevoked(
+  db: D1Database | undefined,
+  token: string,
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const sessionStatus = await checkAccessTokenSession(db, token);
+    return sessionStatus.status === "revoked";
+  } catch {
+    // Fail closed on session lookup errors, matching outer catch semantics.
+    return true;
+  }
+}
+
+/**
+ * Dedicated verifier for the remote Streamable HTTP `/mcp` endpoint.
+ * Accepts verified sYnID ES256 access tokens with `aud` matching either the
+ * MCP resource URL (`mcpResourceUrl`) or `SYNX_ALLOWED_CLIENT_IDS` (for
+ * backward compatibility), and returns verified `scope`, `azp`/`client_id`,
+ * and `client_name` claims. Never called by web/mobile/API auth paths.
+ */
+export async function verifyMcpAccessToken(
+  request: Request,
+  env: AuthEnv | null | undefined,
+  token: string | null | undefined,
+  mcpResourceUrl: string,
+): Promise<VerifiedMcpAccessToken | null> {
+  if (!token) return null;
+  if (isLocalTestToken(token)) {
+    return verifyLocalMcpTestToken(request, env, token);
+  }
+  const { issuer } = getAuthSettings(request, env);
+  const verified = await safeVerifyAccessJwt(token, issuer);
+  if (!verified) return null;
+  const allowedAudiences = [...getAllowedClientIDs(env), mcpResourceUrl];
+  if (!isAllowedAudience(verified.aud, allowedAudiences)) {
+    console.warn("Rejected sYnID MCP access token with unexpected audience");
+    return null;
+  }
+  if (await isTokenSessionRevoked(env?.DB, token)) {
+    return null;
+  }
+  const properties = verified.subject.properties;
+  return {
+    userId: properties.id,
+    email: properties.email,
+    scopes: parseVerifiedScopes(verified.hasScopeClaim, verified.scope),
+    clientId: sanitizeMcpClientId(verified.azp ?? verified.clientId),
+    clientName: sanitizeMcpClientName(verified.clientName),
+  };
 }
 
 const reconciledCentralLogoutRequests = new WeakSet<Request>();

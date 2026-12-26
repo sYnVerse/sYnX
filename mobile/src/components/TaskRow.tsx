@@ -8,15 +8,17 @@ import {
   PanResponder,
   ActivityIndicator,
 } from "react-native";
-import { Check, Clock, ListTree, Play, Repeat, Bell, Plus, GripVertical } from "lucide-react-native";
+import { Check, ChevronDown, ChevronRight, Clock, ListTree, Play, Repeat, Bell, Plus, GripVertical } from "lucide-react-native";
 import {
   PRIORITY_DROP_LABELS,
   UNSAVED_EDIT_BADGE_LABEL,
+  findCaseInsensitiveMatches,
   formatElapsedTimerLabel,
   formatRecurrenceLabel,
   getSmartViewBounds,
   isReminderTimePassedToday,
   resolvePriorityFromVerticalOffset,
+  splitHighlightSegments,
   type PriorityLevel,
   type TodoItem,
 } from "../shared";
@@ -55,7 +57,15 @@ export interface TaskRowProps {
   now?: number;
   timeZone?: string;
   onEdit: (item: TodoItem) => void;
-  onOpenSubtasks: (item: TodoItem) => void;
+  onOpenSubtasks?: (item: TodoItem) => void;
+  /** Inline subtask row props (#295). */
+  isSubtask?: boolean;
+  parentTitle?: string;
+  parentCompleted?: boolean;
+  searchQuery?: string;
+  subtasksExpanded?: boolean;
+  onToggleSubtasksExpanded?: (item: TodoItem) => void;
+  onAddSubtask?: (item: TodoItem) => void;
   hasUnsavedDraft?: boolean;
   selectionMode?: boolean;
   isSelected?: boolean;
@@ -64,7 +74,7 @@ export interface TaskRowProps {
   onEnterSelectionMode?: (item: TodoItem) => void;
 }
 
-/** One top-level task card in a list: checkbox, text, badges, priority edge stripe, and '+' subtask action. */
+/** One task or indented subtask card in a list: checkbox, highlighted title, badges, priority edge stripe, timer, and '+' subtask action. */
 export const TaskRow: React.FC<TaskRowProps> = ({
   item,
   canEdit,
@@ -90,6 +100,13 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   timeZone,
   onEdit,
   onOpenSubtasks,
+  isSubtask = false,
+  parentTitle,
+  parentCompleted = false,
+  searchQuery = "",
+  subtasksExpanded = false,
+  onToggleSubtasksExpanded,
+  onAddSubtask,
   hasUnsavedDraft = false,
   selectionMode = false,
   isSelected = false,
@@ -102,9 +119,23 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   const [translateY] = useState(() => new Animated.Value(0));
   const [sparkleSeq, setSparkleSeq] = useState(0);
   const isOptimisticPending = isTempTodoId(item.id);
+  const effectiveCanDragPriority = !isSubtask && canDragPriority;
   const isDragEnabled =
-    !selectionMode && !isOptimisticPending && (canDragReorder || canDragPriority);
-  const activeDragging = !selectionMode && (isDraggingReorder || isDraggingPriority);
+    !selectionMode && !isOptimisticPending && (canDragReorder || effectiveCanDragPriority);
+  const activeDragging =
+    !selectionMode && (isDraggingReorder || (!isSubtask && isDraggingPriority));
+  const cannotReopenUnderCompletedParent = Boolean(
+    isSubtask && parentCompleted && item.completed
+  );
+  const effectiveCanToggleSubtasks = Boolean(onToggleSubtasksExpanded || onOpenSubtasks);
+  const effectiveCanAddSubtask = Boolean(
+    !isSubtask && !item.completed && (onAddSubtask || onOpenSubtasks)
+  );
+  const highlightRanges = searchQuery.trim()
+    ? findCaseInsensitiveMatches(item.text, searchQuery)
+    : [];
+  const titleSegments =
+    highlightRanges.length > 0 ? splitHighlightSegments(item.text, highlightRanges) : null;
 
   // The drag handle reads the latest handlers from the gesture object, so the PanResponder is
   // created once and never swapped out mid-drag when the row re-renders as the drag starts.
@@ -194,11 +225,20 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
   return (
     <Animated.View
-      style={{
-        transform: [{ translateY }],
-        zIndex: activeDragging ? 10 : 0,
-      }}
+      style={[
+        isSubtask && styles.subtaskIndentWrapper,
+        {
+          transform: [{ translateY }],
+          zIndex: activeDragging ? 10 : 0,
+        },
+      ]}
     >
+      {isSubtask ? (
+        <View
+          style={[styles.subtaskConnector, { backgroundColor: theme.cardBorder }]}
+          pointerEvents="none"
+        />
+      ) : null}
       <TouchableOpacity
         testID={`task-row-${item.id}`}
         activeOpacity={0.8}
@@ -209,6 +249,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         }
         style={[
           styles.todoCard,
+          isSubtask && styles.subtaskCard,
           {
             backgroundColor: selectionMode && isSelected ? theme.cardActiveBg : theme.cardBg,
             borderColor:
@@ -231,7 +272,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           onEdit(item);
         }}
         onLongPress={() => {
-          if (selectionMode || !isSelectable || isOptimisticPending) return;
+          if (isSubtask || selectionMode || !isSelectable || isOptimisticPending) return;
           onEnterSelectionMode?.(item);
         }}
         accessibilityRole={selectionMode ? "checkbox" : "button"}
@@ -243,7 +284,11 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         accessibilityLabel={
           selectionMode
             ? `${isSelected ? "Deselect" : "Select"} task ${item.text}`
-            : `Edit task ${item.text}`
+            : isSubtask
+              ? parentTitle
+                ? `Subtask of ${parentTitle}: ${item.text}`
+                : `Edit subtask ${item.text}`
+              : `Edit task ${item.text}`
         }
       >
       {selectionMode ? (
@@ -277,14 +322,16 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         </TouchableOpacity>
       ) : (
         <TouchableOpacity
-          disabled={!canEdit || isOptimisticPending}
+          disabled={!canEdit || isOptimisticPending || cannotReopenUnderCompletedParent}
           style={[
             styles.checkboxHit,
-            (!canEdit || isPending || isOptimisticPending) && { opacity: canEdit ? 0.85 : 0.7 },
+            (!canEdit || isPending || isOptimisticPending || cannotReopenUnderCompletedParent) && {
+              opacity: canEdit && !cannotReopenUnderCompletedParent ? 0.85 : 0.6,
+            },
           ]}
           onPress={() => {
-            if (!canEdit || isOptimisticPending) return;
-            const hasOpenSubtasks = (item.subtasks ?? []).some((s) => !s.completed);
+            if (!canEdit || isOptimisticPending || cannotReopenUnderCompletedParent) return;
+            const hasOpenSubtasks = !isSubtask && (item.subtasks ?? []).some((s) => !s.completed);
             if (!item.completed && !hasOpenSubtasks && festiveAnimationsActive) {
               setSparkleSeq((s) => s + 1);
             }
@@ -293,14 +340,23 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           accessibilityRole="checkbox"
           accessibilityState={{
             checked: item.completed,
-            disabled: !canEdit || isOptimisticPending,
+            disabled: !canEdit || isOptimisticPending || cannotReopenUnderCompletedParent,
           }}
-          accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
+          accessibilityLabel={
+            cannotReopenUnderCompletedParent
+              ? "Reopen parent task first to reopen this subtask"
+              : isSubtask
+                ? parentTitle
+                  ? `Mark subtask ${item.text} of ${parentTitle} ${item.completed ? "incomplete" : "complete"}`
+                  : `Mark subtask ${item.text} ${item.completed ? "incomplete" : "complete"}`
+                : `Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`
+          }
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <View
             style={[
               styles.checkbox,
+              isSubtask && styles.subtaskCheckbox,
               {
                 borderColor:
                   item.completed && isChristmasTheme ? theme.success : theme.accent,
@@ -310,7 +366,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               },
             ]}
           >
-            {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+            {item.completed && (
+              <Check size={isSubtask ? 11 : 12} color="#FFFFFF" strokeWidth={3} />
+            )}
             <ChristmasSparkleBurst
               triggerSeq={sparkleSeq}
               enabled={Boolean(festiveAnimationsActive)}
@@ -323,12 +381,31 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         <Text
           style={[
             styles.todoText,
+            isSubtask && styles.subtaskText,
             { color: theme.textPrimary },
             item.completed && [styles.todoTextCompleted, { color: theme.textMuted }],
           ]}
           maxFontSizeMultiplier={1.45}
         >
-          {item.text}
+          {titleSegments
+            ? titleSegments.map((seg, idx) =>
+                seg.matched ? (
+                  <Text
+                    key={idx}
+                    testID="task-row-title-highlight"
+                    style={{
+                      backgroundColor: theme.accentLight,
+                      color: theme.accent,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {seg.text}
+                  </Text>
+                ) : (
+                  seg.text
+                )
+              )
+            : item.text}
         </Text>
 
         <View style={styles.badgeRow}>
@@ -354,7 +431,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             )
           ) : null}
 
-          {item.reminderAt ? (
+          {!isSubtask && item.reminderAt ? (
             <View style={[styles.pillBadge, { backgroundColor: reminderPillBg }]}>
               <Bell size={11} color={reminderPillColor} />
               <Text style={[styles.pillBadgeText, { color: reminderPillColor }]}>
@@ -412,7 +489,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             </View>
           ) : null}
 
-          {item.recurrence !== "none" && (
+          {!isSubtask && item.recurrence !== "none" && (
             <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
               <Repeat size={11} color={theme.accent} />
               <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
@@ -421,26 +498,53 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             </View>
           )}
 
-          {subtaskCount > 0 && (
-            <TouchableOpacity
-              disabled={selectionMode || isOptimisticPending}
-              style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
-              onPress={() => {
-                if (isOptimisticPending) return;
-                onOpenSubtasks(item);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={`Manage ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <ListTree size={11} color={theme.accent} />
-              <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                {completedSubtasks}/{subtaskCount} subtasks
-              </Text>
-            </TouchableOpacity>
+          {!isSubtask && subtaskCount > 0 && (
+            effectiveCanToggleSubtasks ? (
+              <TouchableOpacity
+                testID={`task-subtask-toggle-${item.id}`}
+                disabled={selectionMode || isOptimisticPending}
+                style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
+                onPress={() => {
+                  if (isOptimisticPending) return;
+                  if (onToggleSubtasksExpanded) {
+                    onToggleSubtasksExpanded(item);
+                  } else {
+                    onOpenSubtasks?.(item);
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: subtasksExpanded }}
+                accessibilityLabel={`${subtasksExpanded ? "Collapse" : "Expand"} ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <ListTree size={11} color={theme.accent} />
+                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                  {completedSubtasks}/{subtaskCount} subtasks
+                </Text>
+                {subtasksExpanded ? (
+                  <ChevronDown size={11} color={theme.accent} />
+                ) : (
+                  <ChevronRight size={11} color={theme.accent} />
+                )}
+              </TouchableOpacity>
+            ) : (
+              <View
+                testID={`task-subtask-toggle-${item.id}`}
+                style={[
+                  styles.pillBadge,
+                  { backgroundColor: theme.accentLight, opacity: 0.72 },
+                ]}
+                accessibilityLabel={`${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+              >
+                <ListTree size={11} color={theme.accent} />
+                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                  {completedSubtasks}/{subtaskCount} subtasks
+                </Text>
+              </View>
+            )
           )}
 
-          {isDraggingPriority && dragPreviewPriority ? (
+          {!isSubtask && isDraggingPriority && dragPreviewPriority ? (
             <View
               style={[
                 styles.pillBadge,
@@ -494,16 +598,21 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         </TouchableOpacity>
       ) : null}
 
-      {!selectionMode && canEdit && (
+      {!selectionMode && canEdit && effectiveCanAddSubtask && (
         <TouchableOpacity
+          testID={`task-add-subtask-${item.id}`}
           disabled={isOptimisticPending}
           style={styles.actionBtn}
           onPress={() => {
             if (isOptimisticPending) return;
-            onOpenSubtasks(item);
+            if (onAddSubtask) {
+              onAddSubtask(item);
+            } else {
+              onOpenSubtasks?.(item);
+            }
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Add or manage subtasks for ${item.text}`}
+          accessibilityLabel={`Add subtask for ${item.text}`}
           hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
         >
           <Plus size={18} color={theme.textMuted} />
@@ -517,7 +626,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           accessibilityRole="adjustable"
           accessibilityLabel={
             canDragReorder
-              ? `Drag to reorder ${item.text}`
+              ? isSubtask
+                ? `Drag to reorder subtask ${item.text}`
+                : `Drag to reorder ${item.text}`
               : `Drag to change priority for ${item.text}`
           }
         >
@@ -533,6 +644,19 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 };
 
 const styles = StyleSheet.create({
+  subtaskIndentWrapper: {
+    marginLeft: 24,
+    paddingLeft: 10,
+    position: "relative",
+  },
+  subtaskConnector: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 8,
+    width: 2,
+    borderRadius: 1,
+  },
   todoCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -546,6 +670,13 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 6,
+  },
+  subtaskCard: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    elevation: 1,
+    shadowOpacity: 0.04,
   },
   checkboxHit: {
     width: MIN_TOUCH_TARGET,
@@ -563,6 +694,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  subtaskCheckbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+  },
   selectionCheckbox: {
     width: 22,
     height: 22,
@@ -578,6 +714,10 @@ const styles = StyleSheet.create({
   todoText: {
     fontSize: typography.md,
     fontWeight: "600",
+  },
+  subtaskText: {
+    fontSize: typography.sm,
+    fontWeight: "500",
   },
   todoTextCompleted: {
     textDecorationLine: "line-through",

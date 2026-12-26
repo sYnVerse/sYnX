@@ -833,9 +833,6 @@ vi.mock("../mobile/src/components/ScreenContainer", () => ({
 vi.mock("../mobile/src/components/ChangelogModal", () => ({
   ChangelogModal: () => null,
 }));
-vi.mock("../mobile/src/components/TaskBreakdownModal", () => ({
-  TaskBreakdownModal: () => null,
-}));
 vi.mock("../mobile/src/components/ListOptionsModal", () => ({
   ListOptionsModal: () => null,
 }));

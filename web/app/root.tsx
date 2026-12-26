@@ -21,9 +21,13 @@ export const middleware: Route.MiddlewareFunction[] = [authMiddleware];
 export const meta: Route.MetaFunction = () => buildDefaultMeta();
 
 export const links: Route.LinksFunction = () => [
+  { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+  { rel: "icon", href: "/favicon.ico", sizes: "any" },
+  { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
+  { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },
+  { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
+  { rel: "mask-icon", href: "/safari-pinned-tab.svg", color: "#10B981" },
   { rel: "manifest", href: "/manifest.webmanifest" },
-  { rel: "icon", type: "image/png", href: "/favicon.png" },
-  { rel: "apple-touch-icon", href: "/icon-192.png" },
 ];
 
 const THEME_INIT_SCRIPT =
@@ -37,7 +41,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#0f172a" />
+        <meta name="theme-color" content="#0B1021" />
         <script
           data-default-theme={DEFAULT_WEB_THEME}
           dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}

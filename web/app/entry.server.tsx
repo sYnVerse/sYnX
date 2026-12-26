@@ -1,17 +1,26 @@
-import type { EntryContext, RouterContextProvider } from "react-router";
+import * as Sentry from "@sentry/react-router/cloudflare";
+import type {
+  EntryContext,
+  HandleErrorFunction,
+  RouterContextProvider,
+} from "react-router";
 import { ServerRouter } from "react-router";
-import { isbot } from "isbot";
 import { renderToReadableStream } from "react-dom/server";
 
 export const streamTimeout = 5_000;
 
-export default async function handleRequest(
+const sentryHandleRequest = Sentry.createSentryHandleRequest({
+  ServerRouter,
+  renderToReadableStream,
+  streamTimeout,
+});
+
+export default function handleRequest(
   request: Request,
   responseStatusCode: number,
   responseHeaders: Headers,
   routerContext: EntryContext,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _loadContext: RouterContextProvider,
+  loadContext: RouterContextProvider,
 ) {
   if (request.method.toUpperCase() === "HEAD") {
     return new Response(null, {
@@ -20,30 +29,19 @@ export default async function handleRequest(
     });
   }
 
-  let shellRendered = false;
-  const userAgent = request.headers.get("user-agent");
-
-  const body = await renderToReadableStream(
-    <ServerRouter context={routerContext} url={request.url} />,
-    {
-      signal: AbortSignal.timeout(streamTimeout + 1000),
-      onError(error: unknown) {
-        responseStatusCode = 500;
-        if (shellRendered) {
-          console.error(error);
-        }
-      },
-    },
+  return sentryHandleRequest(
+    request,
+    responseStatusCode,
+    responseHeaders,
+    routerContext,
+    loadContext,
   );
-  shellRendered = true;
-
-  if ((userAgent && isbot(userAgent)) || routerContext.isSpaMode) {
-    await body.allReady;
-  }
-
-  responseHeaders.set("Content-Type", "text/html");
-  return new Response(body, {
-    headers: responseHeaders,
-    status: responseStatusCode,
-  });
 }
+
+// Always log SSR errors because SENTRY_DSN lives on the Workers `env` binding
+// (not reliably populated on `process.env` at module load time).
+export const handleError: HandleErrorFunction = Sentry.createSentryHandleError({
+  logErrors: true,
+});
+
+export const instrumentations = [Sentry.createSentryServerInstrumentation()];

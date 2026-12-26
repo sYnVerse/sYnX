@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.christran/synx",
+  "title": "sYnX",
+  "description": "Remote Streamable HTTP MCP server for sYnX collaborative to-do lists, Smart Views, and spoiler-free wishlists with OAuth 2.1 via sYnID.",
+  "repository": {
+    "url": "https://github.com/sYnVerse/sYnX",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "websiteUrl": "https://synx.christran.io/features#mcp",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://synx.christran.io/mcp"
+    }
+  ]
+}

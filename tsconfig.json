@@ -48,6 +48,7 @@
     "test/mobile-task-modal-recurrence-anchor.test.ts",
     "test/mobile-drag-handle-gesture.test.ts",
     "test/mobile-complete-subtasks-prompt.test.ts",
+    "test/mobile-inline-subtasks.test.ts",
     "test/mobile-quick-add.test.ts",
     "test/mobile-voice-quick-add.test.ts",
     "test/mobile-timer-and-widget-ops.test.ts",
@@ -93,7 +94,7 @@
       "@react-router/cloudflare",
       "@cloudflare/workers-types",
       "vite/client",
-      "@cloudflare/vitest-pool-workers",
+      "@cloudflare/vitest-plugin",
       "node"
     ],
     "rootDirs": [".", "./web", "./web/.react-router/types"],

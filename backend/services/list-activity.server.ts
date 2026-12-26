@@ -4,6 +4,7 @@ import {
   type ListActivityActorType,
   type ListActivityEntry,
 } from "@synx/shared";
+import { sanitizeMcpClientId, sanitizeMcpClientName } from "./auth.server";
 import { isGuestId } from "./guest-access.server";
 import { resolveDisplayName } from "./user-profile.server";
 
@@ -13,6 +14,11 @@ export const LIST_ACTIVITY_MAX_LIMIT = 100;
 
 const SUMMARY_MAX = 240;
 const USER_AGENT_MAX = 200;
+const ACTOR_CLIENT_ID_MAX = 128;
+
+export type ListActivityEntryWithClient = ListActivityEntry & {
+  actorClientId: string | null;
+};
 
 export type LogListActivityInput = {
   listId: string;
@@ -24,6 +30,10 @@ export type LogListActivityInput = {
   shareMode?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
+  /** Verified OAuth client identifier (e.g. `mcp:<clientId>`). Never sourced from request headers. */
+  actorClientId?: string | null;
+  /** Verified MCP client display name (e.g. `Cursor`, `Claude Code`) from signed JWT claims. */
+  mcpClientName?: string | null;
   summary?: string | null;
   request?: Request | null;
 };
@@ -52,6 +62,54 @@ export function trimActivitySummary(raw: string | null | undefined): string | nu
   const trimmed = String(raw).trim().replace(/\s+/g, " ");
   if (!trimmed) return null;
   return trimmed.length > SUMMARY_MAX ? `${trimmed.slice(0, SUMMARY_MAX - 1)}…` : trimmed;
+}
+
+function sanitizeActorClientId(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9._:-]/g, "_").slice(0, ACTOR_CLIENT_ID_MAX);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * Appends verified MCP client attribution (e.g. `(via MCP: Cursor)`) to an
+ * activity summary while keeping the final string bounded and never truncating
+ * the attribution suffix.
+ */
+export function formatActivitySummaryWithAttribution(
+  rawSummary: string | null | undefined,
+  actorClientId: string | null | undefined,
+  mcpClientName: string | null | undefined
+): string | null {
+  const safeClientName = sanitizeMcpClientName(mcpClientName);
+  const safeActorClientId = sanitizeActorClientId(actorClientId);
+
+  let suffix = "";
+  if (safeClientName) {
+    suffix = `(via MCP: ${safeClientName})`;
+  } else if (safeActorClientId && safeActorClientId.startsWith("mcp:")) {
+    const idLabel = sanitizeMcpClientId(safeActorClientId.slice(4));
+    suffix = idLabel ? `(via MCP: ${idLabel})` : "(via MCP)";
+  } else if (safeActorClientId === "mcp") {
+    suffix = "(via MCP)";
+  }
+
+  if (!suffix) {
+    return trimActivitySummary(rawSummary);
+  }
+
+  const base = rawSummary == null ? "" : String(rawSummary).trim().replace(/\s+/g, " ");
+  if (!base) {
+    return suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
+  }
+
+  const separatorAndSuffix = ` ${suffix}`;
+  const maxBase = SUMMARY_MAX - separatorAndSuffix.length;
+  if (maxBase <= 0) {
+    return suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
+  }
+  const boundedBase =
+    base.length > maxBase ? `${base.slice(0, Math.max(0, maxBase - 1))}…` : base;
+  return `${boundedBase}${separatorAndSuffix}`;
 }
 
 export function guestActorShortId(actorId: string): string {
@@ -103,11 +161,18 @@ export async function logListActivity(
         ? clientMetaFromRequest(input.request)
         : { clientIp: input.clientIp ?? null, userAgent: input.userAgent ?? null };
 
+    const safeActorClientId = sanitizeActorClientId(input.actorClientId);
+    const formattedSummary = formatActivitySummaryWithAttribution(
+      input.summary,
+      safeActorClientId,
+      input.mcpClientName
+    );
+
     await db
       .prepare(
         `INSERT INTO list_activity
-           (id, list_id, task_id, action, actor_type, actor_id, client_ip, user_agent, summary, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         crypto.randomUUID(),
@@ -116,9 +181,10 @@ export async function logListActivity(
         input.action,
         resolveActorType(input.actorId, input.isOwner),
         input.actorId,
+        safeActorClientId,
         meta.clientIp,
         meta.userAgent,
-        trimActivitySummary(input.summary),
+        formattedSummary,
         Date.now()
       )
       .run();
@@ -146,7 +212,7 @@ export async function listActivityForOwner(
   ownerId: string,
   options: { limit?: number; before?: number | null } = {}
 ): Promise<
-  | { kind: "ok"; entries: ListActivityEntry[]; listName: string }
+  | { kind: "ok"; entries: ListActivityEntryWithClient[]; listName: string }
   | { kind: "forbidden"; error: string }
   | { kind: "not_found"; error: string }
 > {
@@ -172,7 +238,7 @@ export async function listActivityForOwner(
     before != null
       ? await db
           .prepare(
-            `SELECT id, list_id, task_id, action, actor_type, actor_id, client_ip, user_agent, summary, created_at
+            `SELECT id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at
              FROM list_activity
              WHERE list_id = ? AND created_at < ?
              ORDER BY created_at DESC
@@ -182,7 +248,7 @@ export async function listActivityForOwner(
           .all<ActivityRow>()
       : await db
           .prepare(
-            `SELECT id, list_id, task_id, action, actor_type, actor_id, client_ip, user_agent, summary, created_at
+            `SELECT id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at
              FROM list_activity
              WHERE list_id = ?
              ORDER BY created_at DESC
@@ -201,13 +267,14 @@ export async function listActivityForOwner(
   ];
   const labels = await resolveActorLabels(db, signedInIds);
 
-  const entries: ListActivityEntry[] = rows.map((r) => ({
+  const entries: ListActivityEntryWithClient[] = rows.map((r) => ({
     id: r.id,
     listId: r.list_id,
     taskId: r.task_id,
     action: r.action as ListActivityAction,
     actorType: r.actor_type as ListActivityActorType,
     actorId: r.actor_id,
+    actorClientId: r.actor_client_id ?? null,
     actorLabel:
       r.actor_type === "guest"
         ? `Guest · ${guestActorShortId(r.actor_id)}`
@@ -228,6 +295,7 @@ type ActivityRow = {
   action: string;
   actor_type: string;
   actor_id: string;
+  actor_client_id: string | null;
   client_ip: string | null;
   user_agent: string | null;
   summary: string | null;

@@ -88,6 +88,20 @@ test.describe("Lighthouse & SEO Phase 1", () => {
     );
     const jsonLd = await page.locator('script[type="application/ld+json"]').textContent();
     expect(jsonLd).toContain('"@type":"SoftwareApplication"');
+
+    // Brand icons, manifest, and theme-color rendered by web/app/root.tsx
+    for (const selector of [
+      'link[rel="icon"][type="image/svg+xml"][href="/favicon.svg"]',
+      'link[rel="icon"][href="/favicon.ico"][sizes="any"]',
+      'link[rel="icon"][sizes="32x32"][href="/favicon-32x32.png"]',
+      'link[rel="icon"][sizes="16x16"][href="/favicon-16x16.png"]',
+      'link[rel="apple-touch-icon"][sizes="180x180"][href="/apple-touch-icon.png"]',
+      'link[rel="mask-icon"][href="/safari-pinned-tab.svg"][color="#10B981"]',
+      'link[rel="manifest"][href="/manifest.webmanifest"]',
+      'meta[name="theme-color"][content="#0B1021"]',
+    ]) {
+      await expect(page.locator(selector), selector).toHaveCount(1);
+    }
   });
 
   test("guest and shared list routes emit noindex, nofollow", async ({ page }) => {
@@ -106,6 +120,15 @@ test.describe("Lighthouse & SEO Phase 1", () => {
       { path: "/sitemap.xml", contentType: /(application|text)\/xml/i, contains: "https://synx.christran.io/features" },
       { path: "/llms.txt", contentType: /text\/plain/i, contains: "# sYnX" },
       { path: "/manifest.webmanifest", contentType: /(manifest\+json|json)/i, contains: '"short_name": "sYnX"' },
+      { path: "/favicon.svg", contentType: /image\/svg\+xml/i, contains: "<svg" },
+      { path: "/favicon.ico", contentType: /image\/(x-icon|vnd\.microsoft\.icon)/i },
+      { path: "/favicon-16x16.png", contentType: /image\/png/i },
+      { path: "/favicon-32x32.png", contentType: /image\/png/i },
+      { path: "/apple-touch-icon.png", contentType: /image\/png/i },
+      { path: "/icon-192.png", contentType: /image\/png/i },
+      { path: "/icon-512.png", contentType: /image\/png/i },
+      { path: "/icon-512-maskable.png", contentType: /image\/png/i },
+      { path: "/safari-pinned-tab.svg", contentType: /image\/svg\+xml/i, contains: 'fill="#000000"' },
       { path: "/og-image.png", contentType: /image\/png/i },
       { path: "/fonts/inter-latin.woff2", contentType: /font\/woff2|octet-stream/i },
       { path: "/fonts/outfit-latin.woff2", contentType: /font\/woff2|octet-stream/i },

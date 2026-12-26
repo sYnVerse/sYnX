@@ -11,6 +11,37 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
+        text: "Subtasks now appear as indented rows directly under their parent task on the Tasks screen with full task controls (priority, duration, start/stop timer, and sibling-only drag-to-reorder). Tap a parent's subtask count pill to expand or collapse its subtasks, with completed subtasks kept in a collapsible section underneath.",
+      },
+      {
+        type: "NEW",
+        text: "Added a prompt when checking off the last open subtask of an incomplete parent task asking whether to complete the parent too, with undo support.",
+      },
+      {
+        type: "IMPR",
+        text: "Unified task and subtask editing into a single task sheet (keeping Reminder and Repeat hidden for subtasks while preserving draft recovery and conflict resolution) and retired the separate breakdown and subtask sheets.",
+      },
+      {
+        type: "IMPR",
+        text: "In-list search now auto-expands parents to show matching subtasks indented underneath and highlights matching query text in both parent and subtask titles.",
+      },
+      {
+        type: "IMPR",
+        text: "Refreshed the sYnX app icon, Android adaptive icon, splash screen, and monochrome notification icon.",
+      },
+    ],
+  },
+  {
+    version: "v5.7.0",
+    date: "2026-12-24",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added an optional \"Use 24-hour time picker\" toggle in Settings → Appearance & Haptics so users displaying 12-hour AM/PM reminder labels can pick times with the 24-hour clock without an extra AM/PM tap.",
+      },
+      {
+        type: "NEW",
         text: "Added 1-tap Android voice task capture in quick-add, plus natural-language day-of-month recurrence (such as 'every 15th') and #list routing to save directly into matching lists.",
       },
       {
