@@ -9,6 +9,14 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: "NEW",
+        text: "Added two-way Google Tasks sync alongside device calendar sync, with one Google task list per sYnX list, non-blocking background sync on app open, per-list opt-out, encrypted refresh tokens, opt-in import for existing Google lists, and an 'Updated from Google Tasks' toast when background pulls update the visible list.",
+      },
+      {
+        type: "NEW",
+        text: "Added a /privacy page covering sYnX data handling and Google API Services User Data Policy Limited Use disclosures.",
+      },
+      {
         type: "IMPR",
         text: "Added manual Sentry mcp.server instrumentation spans and /mcp trace sampling (1.0 on /mcp, 0.1 elsewhere in production) with tightened mcp.* argument and output scrubbing.",
       },

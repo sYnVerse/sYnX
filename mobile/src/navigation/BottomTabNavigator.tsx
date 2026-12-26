@@ -38,10 +38,7 @@ import {
   shouldShowWelcomeTutorial,
 } from "../services/welcomeTutorial";
 import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
-import {
-  useMobileRealtimeSync,
-  verifyMobileSessionAfterRevoke,
-} from "../services/realtimeSync";
+import { useMainAppRealtimeSync } from "../hooks/useGoogleTasksMobileIntegration";
 import { showAppAlert } from "../utils/appAlert";
 import {
   API_ENDPOINTS,
@@ -443,20 +440,19 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     },
   });
 
-  const { syncStatusText } = useMobileRealtimeSync({
-    enabled: Boolean(token) && !isLoading,
-    userId: user?.userId ?? null,
+  const { syncStatusText } = useMainAppRealtimeSync({
+    token,
+    isLoading,
+    user,
     activeListId,
     queryClient,
+    showToast,
     onListRemoved: (removedListId, reasonCode) => {
       void recoverFromRemovedList(removedListId, {
         reasonCode,
         notifyUser: true,
         clearMatchingDeepLink: true,
       });
-    },
-    onSessionRevoked: () => {
-      void verifyMobileSessionAfterRevoke();
     },
   });
 
