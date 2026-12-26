@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="sYnX">
+  <defs>
+    <linearGradient id="synx-grad" x1="128" y1="92" x2="384" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="#0F172A"/>
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="8"/>
+  <!-- Rounded clipboard frame -->
+  <rect x="132" y="122" width="248" height="292" rx="30" fill="url(#synx-grad)" fill-opacity="0.08" stroke="url(#synx-grad)" stroke-width="26"/>
+  <!-- Top clip clasp with eyelet -->
+  <rect x="196" y="100" width="120" height="44" rx="18" fill="url(#synx-grad)"/>
+  <circle cx="256" cy="96" r="22" fill="url(#synx-grad)"/>
+  <circle cx="256" cy="96" r="9" fill="#0F172A"/>
+  <!-- Subtle bottom-right folded page corner -->
+  <path d="M 316 401 L 367 350 L 367 386 C 367 394 360 401 352 401 Z" fill="url(#synx-grad)"/>
+  <path d="M 316 401 L 316 364 C 316 356 322 350 330 350 L 367 350 Z" fill="url(#synx-grad)" fill-opacity="0.45"/>
+  <!-- Bold centered checkmark -->
+  <path d="M 196 270 L 238 312 L 320 226" fill="none" stroke="url(#synx-grad)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
