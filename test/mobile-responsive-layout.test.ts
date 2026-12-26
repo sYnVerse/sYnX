@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import tabShellSource from "../mobile/src/navigation/TabShellScreens.tsx?raw";
 import tasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 
 const mocks = vi.hoisted(() => {
@@ -548,10 +548,10 @@ describe("ScreenContainer", () => {
 
 describe("two-pane TasksScreen Switch lists header button", () => {
   it("omits onSwitchLists in BottomTabNavigator during two-pane mode and keeps it on single-pane phones", () => {
-    expect(navigatorSource).toMatch(
-      /onSwitchLists=\{isTwoPane\s*\?\s*undefined\s*:\s*\(\)\s*=>\s*handleTabSwitch\("lists"\)\}/,
+    expect(tabShellSource).toMatch(
+      /onSwitchLists=\{shell\.isTwoPane\s*\?\s*undefined\s*:\s*\(\)\s*=>\s*shell\.handleTabSwitch\("lists"\)\}/,
     );
-    expect(navigatorSource).not.toMatch(/onSwitchLists=\{\(\)\s*=>\s*handleTabSwitch\("lists"\)\}/);
+    expect(tabShellSource).not.toMatch(/onSwitchLists=\{\(\)\s*=>\s*shell\.handleTabSwitch\("lists"\)\}/);
   });
 
   it("conditionally renders the Switch lists button in TasksScreen only when onSwitchLists is provided", () => {

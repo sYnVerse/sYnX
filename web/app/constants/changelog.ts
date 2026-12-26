@@ -1,10 +1,21 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.7.0";
+export const WEB_VERSION = "v7.8.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-26",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Added manual Sentry mcp.server instrumentation spans and /mcp trace sampling (1.0 on /mcp, 0.1 elsewhere in production) with tightened mcp.* argument and output scrubbing.",
+      },
+    ],
+  },
+  {
+    version: "v7.7.0",
     date: "2026-12-24",
     title: "What's new?",
     changes: [

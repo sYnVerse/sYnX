@@ -1,12 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@react-navigation/native", () => ({
+  createNavigationContainerRef: () => ({
+    isReady: () => false,
+    navigate: () => {},
+    resetRoot: () => {},
+    getCurrentRoute: () => undefined,
+    goBack: () => {},
+    canGoBack: () => false,
+  }),
+}));
 import {
-  DEFAULT_MAX_TAB_HISTORY,
-  popTabHistory,
-  pushTabHistory,
-  resolveHardwareBack,
-  resolveTabSwitch,
-} from "../mobile/src/utils/tabHistory";
-import type { TabType } from "../mobile/src/components/FloatingTabBar";
+  TAB_ROUTES,
+  buildTabResetState,
+  isTabRouteName,
+  mapDeepLinkSettingsSection,
+  resolveDeepLinkTabTarget,
+} from "../mobile/src/navigation/navigationRoutes";
+import { parseDeepLinkUrl } from "../shared/deep-link";
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -329,56 +339,42 @@ vi.mock("../mobile/src/components/WidgetPinModal", () => ({
 import { TimeInsightsPane } from "../mobile/src/components/TimeInsightsPane";
 import { ListsScreen } from "../mobile/src/screens/ListsScreen";
 import bottomTabNavigatorRaw from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import deepLinkRoutingRaw from "../mobile/src/navigation/useDeepLinkRouting.ts?raw";
 
-describe("tabHistory helpers", () => {
-  it("pushes and pops multi-step tab history in LIFO order", () => {
-    let history: TabType[] = [];
-    history = pushTabHistory(history, "tasks", "settings");
-    history = pushTabHistory(history, "settings", "calendar");
-    history = pushTabHistory(history, "calendar", "lists");
-    expect(history).toEqual(["tasks", "settings", "calendar"]);
+describe("navigationRoutes typed tab routing helpers", () => {
+  it("validates supported tab route names and builds clean reset states", () => {
+    expect(TAB_ROUTES).toEqual(["tasks", "calendar", "lists", "settings"]);
+    expect(isTabRouteName("tasks")).toBe(true);
+    expect(isTabRouteName("calendar")).toBe(true);
+    expect(isTabRouteName("lists")).toBe(true);
+    expect(isTabRouteName("settings")).toBe(true);
+    expect(isTabRouteName("unknown")).toBe(false);
+    expect(isTabRouteName(null)).toBe(false);
 
-    const step1 = popTabHistory(history);
-    expect(step1.previousTab).toBe("calendar");
-    expect(step1.nextHistory).toEqual(["tasks", "settings"]);
-
-    const step2 = popTabHistory(step1.nextHistory);
-    expect(step2.previousTab).toBe("settings");
-    expect(step2.nextHistory).toEqual(["tasks"]);
-
-    const step3 = popTabHistory(step2.nextHistory);
-    expect(step3.previousTab).toBe("tasks");
-    expect(step3.nextHistory).toEqual([]);
-
-    const step4 = popTabHistory(step3.nextHistory);
-    expect(step4.previousTab).toBeNull();
-    expect(step4.nextHistory).toEqual([]);
+    expect(buildTabResetState("calendar")).toEqual({
+      index: 0,
+      routes: [{ name: "calendar" }],
+    });
   });
 
-  it("no-ops when pushing the same tab and suppresses consecutive duplicates", () => {
-    expect(pushTabHistory([], "tasks", "tasks")).toEqual([]);
-    expect(pushTabHistory(["tasks"], "tasks", "lists")).toEqual(["tasks"]);
-    expect(pushTabHistory(["tasks", "settings"], "settings", "calendar")).toEqual([
-      "tasks",
-      "settings",
-    ]);
-  });
-
-  it("enforces the max history entry cap by dropping oldest entries", () => {
-    let history: TabType[] = [];
-    const tabs: TabType[] = ["tasks", "settings", "calendar", "lists"];
-    for (let i = 0; i < DEFAULT_MAX_TAB_HISTORY + 5; i++) {
-      history = pushTabHistory(history, tabs[i % tabs.length], tabs[(i + 1) % tabs.length]);
-    }
-    expect(history).toHaveLength(DEFAULT_MAX_TAB_HISTORY);
-    expect(history[history.length - 1]).toBe(tabs[(DEFAULT_MAX_TAB_HISTORY + 4) % tabs.length]);
-
-    const capped = pushTabHistory(["tasks", "settings"], "calendar", "lists", 2);
-    expect(capped).toEqual(["settings", "calendar"]);
-  });
-
-  it("handles popping an empty stack safely", () => {
-    expect(popTabHistory([])).toEqual({ previousTab: null, nextHistory: [] });
+  it("maps deep-link settings sections and tab targets cleanly", () => {
+    expect(mapDeepLinkSettingsSection("themes")).toBe("appearance");
+    expect(mapDeepLinkSettingsSection("widgets")).toBe("integrations");
+    expect(mapDeepLinkSettingsSection("changelog")).toBe("about");
+    expect(resolveDeepLinkTabTarget(parseDeepLinkUrl("synx://settings/themes"))).toEqual({
+      tab: "settings",
+      settingsSection: "appearance",
+    });
+    expect(resolveDeepLinkTabTarget(parseDeepLinkUrl("synx://calendar?date=2026-12-27"))).toEqual({
+      tab: "calendar",
+    });
+    expect(resolveDeepLinkTabTarget(parseDeepLinkUrl("synx://search?q=milk"))).toEqual({
+      tab: "lists",
+    });
+    expect(resolveDeepLinkTabTarget(parseDeepLinkUrl("synx://notifications"))).toEqual({
+      tab: "settings",
+      settingsSection: "notifications",
+    });
   });
 });
 
@@ -516,90 +512,32 @@ describe("ListsScreen search hardware back button", () => {
   });
 });
 
-describe("BottomTabNavigator BackHandler & warm deep-link/notification history", () => {
-  it("routes warm deep links and notification taps through switchTabWithRefresh and keeps cold-start stack empty", () => {
-    const src = bottomTabNavigatorRaw.replace(/\r\n/g, "\n");
-    expect(src).toContain(
+describe("BottomTabNavigator React Navigation history & warm deep-link/notification routing", () => {
+  it("routes warm deep links and notification taps via navigate and resets root on cold starts", () => {
+    const navSrc = bottomTabNavigatorRaw.replace(/\r\n/g, "\n");
+    const routingSrc = deepLinkRoutingRaw.replace(/\r\n/g, "\n");
+
+    expect(navSrc).toContain('backBehavior="history"');
+    expect(navSrc).toContain("navigationRef");
+    expect(navSrc).toContain("tabBar={renderTabBar}");
+    expect(navSrc).toContain("useUnsavedSettingsBackGuard");
+    expect(navSrc).toContain(
+      "switchToTabRef.current(\"tasks\", { resetHistory: Boolean(options?.isColdStart) });"
+    );
+    expect(routingSrc).toContain(
       "Linking.getInitialURL().then((url) => {\n      handleDeepLink(url, { isColdStart: true });\n    });"
     );
-    expect(src).toContain(
+    expect(routingSrc).toContain(
       'Linking.addEventListener("url", (event) => {\n      handleDeepLink(event.url, { isColdStart: false });\n    });'
     );
-    expect(src).toContain(
-      'switchTabWithRefreshRef.current("lists", { recordHistory });'
-    );
-    expect(src).toContain(
-      'switchTabWithRefreshRef.current("calendar", { recordHistory });'
-    );
-    expect(src).toContain(
-      'switchTabWithRefreshRef.current("tasks", { recordHistory: !options?.isColdStart });'
-    );
-    expect(src).toContain(
-      'switchTabWithRefreshRef.current("settings", { recordHistory: true });'
-    );
-    expect(src).toContain(
+    expect(routingSrc).toContain('deps.switchToTab("lists", { resetHistory });');
+    expect(routingSrc).toContain('deps.switchToTab("calendar", { resetHistory });');
+    expect(routingSrc).toContain('deps.switchToTab("settings", { resetHistory });');
+    expect(routingSrc).toContain(
       "subscribeToTaskCompleteRequests((url) => handleDeepLink(url, { isColdStart: false }))"
     );
-    expect(src).toContain(
+    expect(routingSrc).toContain(
       "applyDeepLinkedList(target.listId, { isColdStart: false });"
     );
-    expect(src).toContain(
-      "useLayoutEffect(() => {\n    switchTabWithRefreshRef.current = switchTabWithRefresh;\n  });"
-    );
-    expect(src).toContain(
-      "if (!parsed.listId) {\n          switchTabWithRefreshRef.current(\"tasks\", { recordHistory });\n        }"
-    );
-  });
-
-  it("pops warm tab history on hardware Back and returns false when history is empty", () => {
-    let activeTab: TabType = "tasks";
-    let tabHistory: TabType[] = [];
-    let isAuthenticated = true;
-
-    const applySwitch = (targetTab: TabType, options?: { recordHistory?: boolean }) => {
-      const { nextTab, nextHistory } = resolveTabSwitch(
-        { activeTab, tabHistory },
-        targetTab,
-        options
-      );
-      activeTab = nextTab;
-      tabHistory = nextHistory;
-    };
-
-    const applyBack = (): boolean => {
-      const decision = resolveHardwareBack({ isAuthenticated, tabHistory });
-      if (!decision.handled) {
-        return false;
-      }
-      tabHistory = decision.nextHistory;
-      if (decision.targetTab) {
-        applySwitch(decision.targetTab, { recordHistory: false });
-      }
-      return true;
-    };
-
-    // Cold-start deep link lands on calendar with an empty stack -> Back returns false
-    applySwitch("calendar", { recordHistory: false });
-    expect(activeTab).toBe("calendar");
-    expect(tabHistory).toEqual([]);
-    expect(applyBack()).toBe(false);
-
-    // Warm deep link to lists and notification tap to settings push to history
-    applySwitch("lists", { recordHistory: true });
-    applySwitch("settings", { recordHistory: true });
-    expect(activeTab).toBe("settings");
-    expect(tabHistory).toEqual(["calendar", "lists"]);
-
-    // Back steps settings -> lists -> calendar -> exit (false)
-    expect(applyBack()).toBe(true);
-    expect(activeTab).toBe("lists");
-    expect(applyBack()).toBe(true);
-    expect(activeTab).toBe("calendar");
-    expect(applyBack()).toBe(false);
-
-    // Signed-out Back always returns false even if stale history existed
-    tabHistory = ["tasks"];
-    isAuthenticated = false;
-    expect(applyBack()).toBe(false);
   });
 });
