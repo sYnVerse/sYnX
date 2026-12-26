@@ -148,33 +148,33 @@ function tryDispatchListsDirect(ctx: RouteContext, deps: DeepLinkDispatchDeps): 
   return false;
 }
 
-function tryDispatchSettingsOrCalendar(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
+function tryDispatchCalendarTarget(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
   const { parsed, requestId, resetHistory } = ctx;
-  if (parsed.action === "openCalendar" || parsed.tab === "calendar") {
-    deps.switchToTab("calendar", { resetHistory });
-    if (parsed.date) deps.setCalendarDateRequest({ id: requestId, date: parsed.date });
-    return true;
-  }
-  if (parsed.feature === "notifications" || parsed.feature === "reminders") {
-    deps.switchToTab("settings", { resetHistory });
-    deps.setSettingsSectionRequest({ id: requestId, section: "notifications" });
-    return true;
-  }
-  if (parsed.tab === "settings") {
-    deps.switchToTab("settings", { resetHistory });
-    if (parsed.settingsSection) {
-      deps.setSettingsSectionRequest({
-        id: requestId,
-        section: mapDeepLinkSettingsSection(parsed.settingsSection),
-      });
-    }
-    return true;
-  }
-  return false;
+  if (parsed.action !== "openCalendar" && parsed.tab !== "calendar") return false;
+  deps.switchToTab("calendar", { resetHistory });
+  if (parsed.date) deps.setCalendarDateRequest({ id: requestId, date: parsed.date });
+  return true;
 }
 
-function tryDispatchDirectTab(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
-  return tryDispatchListsDirect(ctx, deps) || tryDispatchSettingsOrCalendar(ctx, deps);
+function tryDispatchNotificationsTarget(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
+  const { parsed, requestId, resetHistory } = ctx;
+  if (parsed.feature !== "notifications" && parsed.feature !== "reminders") return false;
+  deps.switchToTab("settings", { resetHistory });
+  deps.setSettingsSectionRequest({ id: requestId, section: "notifications" });
+  return true;
+}
+
+function tryDispatchSettingsTarget(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
+  const { parsed, requestId, resetHistory } = ctx;
+  if (parsed.tab !== "settings") return false;
+  deps.switchToTab("settings", { resetHistory });
+  if (parsed.settingsSection) {
+    deps.setSettingsSectionRequest({
+      id: requestId,
+      section: mapDeepLinkSettingsSection(parsed.settingsSection),
+    });
+  }
+  return true;
 }
 
 function dispatchTimerLink(ctx: RouteContext, deps: DeepLinkDispatchDeps): void {
@@ -275,6 +275,49 @@ function isReservedDeepLink(parsed: ParsedDeepLink): boolean {
   return Boolean(parsed.feature === "plan" || parsed.feature === "voice" || parsed.inviteToken);
 }
 
+type DeepLinkHandler = (ctx: RouteContext, deps: DeepLinkDispatchDeps) => boolean;
+
+function tryDispatchReservedLink(ctx: RouteContext): boolean {
+  return isReservedDeepLink(ctx.parsed);
+}
+
+function tryDispatchTimerRoute(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
+  const { parsed } = ctx;
+  if (parsed.feature !== "timer" && !(parsed.taskId && isTimerAction(parsed.action))) {
+    return false;
+  }
+  dispatchTimerLink(ctx, deps);
+  return true;
+}
+
+function tryDispatchListsTabRoute(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
+  const { parsed, requestId, resetHistory } = ctx;
+  if (parsed.tab !== "lists") return false;
+  clearListsSubViews(deps);
+  deps.switchToTab("lists", { resetHistory });
+  if (parsed.action === "newList") deps.setNewListRequestId(requestId);
+  if (parsed.archived) deps.setShowArchivedRequestId(requestId);
+  return true;
+}
+
+function tryDispatchStandaloneViewRoute(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
+  const { parsed } = ctx;
+  if (!parsed.view || parsed.listId || parsed.taskId) return false;
+  dispatchViewLink(ctx, deps);
+  return true;
+}
+
+const DEEP_LINK_HANDLERS: readonly DeepLinkHandler[] = [
+  tryDispatchListsDirect,
+  tryDispatchCalendarTarget,
+  tryDispatchSettingsTarget,
+  tryDispatchNotificationsTarget,
+  tryDispatchReservedLink,
+  tryDispatchTimerRoute,
+  tryDispatchListsTabRoute,
+  tryDispatchStandaloneViewRoute,
+];
+
 function dispatchDeepLinkTarget(
   url: string | null,
   deps: DeepLinkDispatchDeps,
@@ -282,31 +325,14 @@ function dispatchDeepLinkTarget(
 ): void {
   if (!url) return;
   const isColdStart = Boolean(opts?.isColdStart);
-  const parsed = parseDeepLinkUrl(url);
   const ctx: RouteContext = {
-    parsed,
+    parsed: parseDeepLinkUrl(url),
     requestId: Date.now(),
     isColdStart,
     resetHistory: isColdStart,
   };
-  if (tryDispatchDirectTab(ctx, deps)) return;
-  if (isReservedDeepLink(parsed)) return;
-  if (parsed.feature === "timer" || (parsed.taskId && isTimerAction(parsed.action))) {
-    dispatchTimerLink(ctx, deps);
-    return;
-  }
-  if (parsed.tab === "lists") {
-    clearListsSubViews(deps);
-    deps.switchToTab("lists", { resetHistory: ctx.resetHistory });
-    if (parsed.action === "newList") deps.setNewListRequestId(ctx.requestId);
-    if (parsed.archived) deps.setShowArchivedRequestId(ctx.requestId);
-    return;
-  }
-  if (parsed.view && !parsed.listId && !parsed.taskId) {
-    dispatchViewLink(ctx, deps);
-    return;
-  }
-  dispatchListOrTaskLink(ctx, deps);
+  const handled = DEEP_LINK_HANDLERS.some((handler) => handler(ctx, deps));
+  if (!handled) dispatchListOrTaskLink(ctx, deps);
 }
 
 interface PendingResolutionOptions {

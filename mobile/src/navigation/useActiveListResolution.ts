@@ -153,28 +153,42 @@ interface RecoveryContext {
   showToast: (message: string, tone?: "info" | "success" | "error") => void;
 }
 
-async function runListRecovery(ctx: RecoveryContext): Promise<void> {
-  const { listIdToReplace, opts } = ctx;
-  if (opts?.clearMatchingDeepLink && ctx.pendingDeepLinkRef.current === listIdToReplace) {
-    ctx.setPendingDeepLinkListId(null);
-  }
-  await setLastActiveListId(null);
-  clearListQueries(ctx.queryClient, listIdToReplace);
+function clearMatchingPendingDeepLink(ctx: RecoveryContext): void {
+  if (!ctx.opts?.clearMatchingDeepLink) return;
+  if (ctx.pendingDeepLinkRef.current !== ctx.listIdToReplace) return;
+  ctx.setPendingDeepLinkListId(null);
+}
 
-  if (ctx.pendingDeepLinkRef.current || ctx.activeListIdRef.current !== listIdToReplace) {
-    return;
+function shouldReplaceActiveList(ctx: RecoveryContext): boolean {
+  if (ctx.pendingDeepLinkRef.current) return false;
+  return ctx.activeListIdRef.current === ctx.listIdToReplace;
+}
+
+function applyRecoveredFallbackList(ctx: RecoveryContext, fallbackId: string): void {
+  if (!shouldReplaceActiveList(ctx)) return;
+  ctx.commitActiveListId(fallbackId);
+  if (ctx.opts?.notifyUser) {
+    ctx.showToast(removedListToastMessage(ctx.opts.reasonCode), "info");
   }
+}
+
+function handleRecoveryError(ctx: RecoveryContext, err: unknown): void {
+  if (ctx.activeListIdRef.current !== ctx.listIdToReplace) return;
+  ctx.commitActiveListId(null);
+  ctx.setListError(extractErrorMessage(err, "Failed to load your lists."));
+}
+
+async function runListRecovery(ctx: RecoveryContext): Promise<void> {
+  clearMatchingPendingDeepLink(ctx);
+  await setLastActiveListId(null);
+  clearListQueries(ctx.queryClient, ctx.listIdToReplace);
+  if (!shouldReplaceActiveList(ctx)) return;
+
   try {
     const fallbackId = await fetchOrCreateActiveListId();
-    if (ctx.pendingDeepLinkRef.current || ctx.activeListIdRef.current !== listIdToReplace) {
-      return;
-    }
-    ctx.commitActiveListId(fallbackId);
-    if (opts?.notifyUser) ctx.showToast(removedListToastMessage(opts.reasonCode), "info");
+    applyRecoveredFallbackList(ctx, fallbackId);
   } catch (err: unknown) {
-    if (ctx.activeListIdRef.current !== listIdToReplace) return;
-    ctx.commitActiveListId(null);
-    ctx.setListError(extractErrorMessage(err, "Failed to load your lists."));
+    handleRecoveryError(ctx, err);
   }
 }
 
