@@ -163,7 +163,7 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
       handleClearTodayTasks(loggedOutPayloadJson, promise)
     }
     AsyncFunction("drainPendingWatchCompletions") {
-      getContext()?.let { WearBridgeStorage.drainCompletions(it) } ?: emptyList()
+      getContext()?.let { WearBridgeStorage.drainCompletions(it) } ?: emptyList<String>()
     }
     AsyncFunction("consumeRefreshRequested") {
       getContext()?.let { WearBridgeStorage.consumeRefreshRequested(it) } ?: false

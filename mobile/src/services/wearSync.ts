@@ -134,6 +134,37 @@ export async function clearWearTasksLoggedOut(now = Date.now()): Promise<boolean
   }
 }
 
+async function buildSignedInWearSnapshot(
+  queryClient: QueryClient | undefined,
+  options: WearSyncOptions | undefined,
+  userId: string | null | undefined,
+  now: number
+): Promise<WearTodaySnapshot | null> {
+  const accountId = userId === undefined ? await getActiveAccountId() : userId;
+  const includeSharedLists = await getAgendaIncludeSharedLists(accountId ?? undefined);
+  const activeLists = await resolveListsForWear(queryClient, includeSharedLists);
+  if (!activeLists) return null;
+
+  const entries = await loadEntriesForWear(activeLists, queryClient);
+  return buildWearTodaySnapshot(entries, {
+    includeSharedLists,
+    isLoggedIn: true,
+    now,
+    locale: options?.locale,
+  });
+}
+
+async function pushIfChanged(
+  snapshot: WearTodaySnapshot,
+  force?: boolean
+): Promise<boolean> {
+  const signature = buildPayloadSignature(snapshot);
+  if (!force && signature === lastPushedSignature) return false;
+  const pushed = await pushTodayTasksToWatch(serializeWearTodaySnapshot(snapshot));
+  if (pushed) lastPushedSignature = signature;
+  return pushed;
+}
+
 /**
  * Builds and pushes today's active tasks (<100 KB JSON) to `/tasks/today`
  * over the Google Wearable Data Layer.
@@ -150,24 +181,9 @@ export async function syncWearTodayTasks(
     const token = await secureSessionStore.getAccessToken();
     if (!token) return await clearWearTasksLoggedOut(now);
 
-    const accountId = userId === undefined ? await getActiveAccountId() : userId;
-    const includeSharedLists = await getAgendaIncludeSharedLists(accountId ?? undefined);
-    const activeLists = await resolveListsForWear(queryClient, includeSharedLists);
-    if (!activeLists) return false;
-
-    const entries = await loadEntriesForWear(activeLists, queryClient);
-    const snapshot = buildWearTodaySnapshot(entries, {
-      includeSharedLists,
-      isLoggedIn: true,
-      now,
-      locale: options?.locale,
-    });
-    const signature = buildPayloadSignature(snapshot);
-    if (!options?.force && signature === lastPushedSignature) return false;
-
-    const pushed = await pushTodayTasksToWatch(serializeWearTodaySnapshot(snapshot));
-    if (pushed) lastPushedSignature = signature;
-    return pushed;
+    const snapshot = await buildSignedInWearSnapshot(queryClient, options, userId, now);
+    if (!snapshot) return false;
+    return await pushIfChanged(snapshot, options?.force);
   } catch (err) {
     console.warn("[wearSync] Error pushing tasks to Wear OS:", err);
     return false;
