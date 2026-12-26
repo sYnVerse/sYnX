@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import settingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
 import useAccountSettingsSource from "../mobile/src/hooks/settings/useAccountSettings.ts?raw";
-import bottomTabNavigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import authGatesSource from "../mobile/src/navigation/AuthGates.tsx?raw";
 import { findFirst, collectText } from "./helpers/jsxTree";
 
 const harness = vi.hoisted(() => {
@@ -1176,8 +1176,8 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(settingsScreenSource).toContain('keyboardShouldPersistTaps="handled"');
     expect(useAccountSettingsSource).toContain("await switchAccount(userId)");
     expect(useAccountSettingsSource).toContain("showError(result.message)");
-    expect(bottomTabNavigatorSource).toContain("await switchAccount(acc.userId)");
-    expect(bottomTabNavigatorSource).toContain("showError(result.message)");
+    expect(authGatesSource).toContain("await onSwitchAccount(userId)");
+    expect(authGatesSource).toContain("onError(result.message)");
 
     const tree = AccountSettingsSection({
       initialAccount: {

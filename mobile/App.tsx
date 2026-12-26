@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect } from "react";
 import * as Sentry from "@sentry/react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
@@ -6,7 +6,7 @@ import { queryClient, asyncStoragePersister } from "./src/services/storage";
 import { AuthProvider } from "./src/context/AuthContext";
 import { ThemeProvider } from "./src/context/ThemeContext";
 import { ToastProvider } from "./src/context/ToastContext";
-import { BottomTabNavigator } from "./src/navigation/BottomTabNavigator";
+import { BottomTabNavigator, navigationRef } from "./src/navigation/BottomTabNavigator";
 import { AppAlertModal } from "./src/components/AppAlertModal";
 import { NativeUpdateGate } from "./src/components/NativeUpdateGate";
 import { AppLockGate } from "./src/components/AppLockGate";
@@ -28,6 +28,10 @@ import {
 
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
+export const navigationIntegration = Sentry.reactNavigationIntegration({
+  enableTimeToInitialDisplay: true,
+});
+
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
@@ -37,6 +41,7 @@ if (sentryDsn) {
     tracesSampleRate: __DEV__ ? 1.0 : 0.1,
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 0,
+    integrations: [navigationIntegration],
     beforeBreadcrumb: scrubBreadcrumb,
     beforeSend: scrubEvent,
   });
@@ -69,6 +74,12 @@ function App() {
     };
   }, []);
 
+  const handleNavigationReady = useCallback(() => {
+    if (sentryDsn) {
+      navigationIntegration.registerNavigationContainer(navigationRef);
+    }
+  }, []);
+
   return (
     <SafeAreaProvider>
       <UpdatesBridge />
@@ -81,7 +92,7 @@ function App() {
             <AuthProvider>
               <NativeUpdateGate />
               <AppLockGate />
-              <BottomTabNavigator />
+              <BottomTabNavigator onNavigationReady={handleNavigationReady} />
               <AppAlertModal />
             </AuthProvider>
           </ToastProvider>
