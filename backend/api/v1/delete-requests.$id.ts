@@ -77,7 +77,13 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         pendingMeta?.target_type === "list" && pendingMeta.owner_id === user.userId
           ? await getListCollaboratorUserIds(db, pendingMeta.list_id, pendingMeta.share_mode)
           : [];
-      const result = await approvePendingDelete(db, requestId, user.userId);
+      const result = await approvePendingDelete(
+        db,
+        requestId,
+        user.userId,
+        env,
+        waitUntil
+      );
       if (result.kind === "not_found") {
         return Response.json({ error: result.error }, { status: 404 });
       }

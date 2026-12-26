@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { Await, href } from "react-router";
 import { ProfileAvatar } from "~/components/profile-avatar";
+import { GoogleTasksSettingsCard } from "./GoogleTasksSettingsCard";
 import { getProfileLabel } from "~/profile-label";
 import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
 import { WebModal } from "~/components/WebModal";
@@ -708,6 +709,12 @@ export function ProfileModal({
             </a>
           </div>
         </div>
+
+        <GoogleTasksSettingsCard
+          isOpen={isProfileOpen}
+          isLoggedIn={isLoggedIn}
+          showToast={showToast}
+        />
 
         {/* Controls */}
         <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Options</h4>

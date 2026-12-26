@@ -7,6 +7,8 @@ import { WEB_VERSION } from "~/constants/changelog";
 import { callWebApi } from "~/lib/api-client";
 import {
   API_ENDPOINTS,
+  GOOGLE_TASKS_SYNC_REASON,
+  GOOGLE_TASKS_TOAST_UPDATED,
   ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY,
   DEFAULT_TASK_SORT_MODE,
   QUICK_PICK_DURATION_MINUTES,
@@ -597,6 +599,45 @@ function TodoPageContent({
     const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
     window.history.replaceState(window.history.state, "", nextUrl);
   }, [isIndexRedirecting, location.search]);
+
+  // Handle return from Google Tasks OAuth connect/reconnect flow.
+  useEffect(() => {
+    if (isIndexRedirecting || typeof window === "undefined") return;
+    const params = new URLSearchParams(location.search);
+    const gtStatus = params.get("google_tasks");
+    const openSettings = params.get("settings") === "google-tasks";
+    if (!gtStatus && !openSettings) return;
+
+    if (openSettings) {
+      queueMicrotask(() => setIsProfileOpen(true));
+    }
+    if (gtStatus === "connected") {
+      showToastRef.current("✓ Google Tasks connected! Syncing in background…", { durationMs: 4000 });
+    } else if (gtStatus === "error") {
+      const errCode = params.get("google_tasks_error") || "unknown";
+      showToastRef.current(`Couldn't connect Google Tasks (${errCode})`, { durationMs: 5000 });
+    }
+    params.delete("google_tasks");
+    params.delete("google_tasks_error");
+    params.delete("settings");
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+  }, [isIndexRedirecting, location.search]);
+
+  // Non-blocking Google Tasks sync trigger on web open (never blocks rendering).
+  const googleTasksOpenSyncUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hydrated || isIndexRedirecting || !isLoggedIn || !userId) return;
+    if (googleTasksOpenSyncUserRef.current === userId) return;
+    googleTasksOpenSyncUserRef.current = userId;
+    const ep = API_ENDPOINTS.googleTasks.sync();
+    void callWebApi(ep, {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: false }),
+      credentials: "same-origin",
+    }).catch(() => {});
+  }, [hydrated, isIndexRedirecting, isLoggedIn, userId]);
 
   useEffect(() => {
     const isBusy = guestImportFetcher.state !== "idle";
@@ -1812,6 +1853,19 @@ function TodoPageContent({
     onGuestAction: handleGuestAction,
   });
 
+  const lastGoogleSyncToastAtRef = useRef(0);
+  const handleExternalSyncReason = useCallback(
+    (reason: string, listId?: string) => {
+      if (reason !== GOOGLE_TASKS_SYNC_REASON) return;
+      if (listId && effectiveActiveListId && listId !== effectiveActiveListId) return;
+      const now = Date.now();
+      if (now - lastGoogleSyncToastAtRef.current < 4000) return;
+      lastGoogleSyncToastAtRef.current = now;
+      showToastRef.current(GOOGLE_TASKS_TOAST_UPDATED, { durationMs: 3500 });
+    },
+    [effectiveActiveListId]
+  );
+
   const { syncStatusText } = useRealtimeSync({
     enabled: hydrated && !isIndexRedirecting,
     isLoggedIn,
@@ -1821,6 +1875,7 @@ function TodoPageContent({
     isSharedServerList,
     hasQueuedSaves:
       pendingSubmissions.length > 0 || Object.keys(recoveredDrafts).length > 0,
+    onExternalSyncReason: handleExternalSyncReason,
   });
 
   const handleInlineRenameSettledOrCanceled = useCallback(

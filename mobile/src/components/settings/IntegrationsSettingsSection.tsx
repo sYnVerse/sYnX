@@ -7,6 +7,7 @@ import {
   type CompletedEventBehavior,
 } from "../../services/calendar";
 import { CalendarPickerModal } from "../CalendarPickerModal";
+import { GoogleTasksSettingsCard } from "./GoogleTasksSettingsCard";
 import { useIntegrationsSettings } from "../../hooks/settings/useIntegrationsSettings";
 import { settingsStyles as styles } from "./settingsStyles";
 
@@ -226,6 +227,8 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
         onSelectCalendar={handleSelectCalendar}
         onCreateDedicatedCalendar={handleCreateDedicatedCalendar}
       />
+
+      <GoogleTasksSettingsCard triggerImpact={triggerImpact} />
     </>
   );
 };

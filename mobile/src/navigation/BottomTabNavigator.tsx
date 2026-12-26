@@ -45,6 +45,8 @@ import {
 import { showAppAlert } from "../utils/appAlert";
 import {
   API_ENDPOINTS,
+  GOOGLE_TASKS_SYNC_REASON,
+  GOOGLE_TASKS_TOAST_UPDATED,
   shouldShowSettingsUpdateBadge,
   type SmartViewKind,
   type SmartViewTask,
@@ -443,6 +445,31 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     },
   });
 
+  // Non-blocking Google Tasks sync trigger on signed-in app open.
+  const googleTasksOpenSyncUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    const uid = user?.userId ?? null;
+    if (!token || isLoading || !uid) return;
+    if (googleTasksOpenSyncUserRef.current === uid) return;
+    googleTasksOpenSyncUserRef.current = uid;
+    void Promise.resolve()
+      .then(() => callMobileApi(API_ENDPOINTS.googleTasks.sync(), { force: false }))
+      .catch(() => {});
+  }, [isLoading, token, user?.userId]);
+
+  const lastGoogleSyncToastAtRef = useRef(0);
+  const handleExternalSyncReason = useCallback(
+    (reason: string, eventListId?: string) => {
+      if (reason !== GOOGLE_TASKS_SYNC_REASON) return;
+      if (eventListId && activeListId && eventListId !== activeListId) return;
+      const now = Date.now();
+      if (now - lastGoogleSyncToastAtRef.current < 4000) return;
+      lastGoogleSyncToastAtRef.current = now;
+      showToast(GOOGLE_TASKS_TOAST_UPDATED, "info");
+    },
+    [activeListId, showToast]
+  );
+
   const { syncStatusText } = useMobileRealtimeSync({
     enabled: Boolean(token) && !isLoading,
     userId: user?.userId ?? null,
@@ -458,6 +485,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     onSessionRevoked: () => {
       void verifyMobileSessionAfterRevoke();
     },
+    onExternalSyncReason: handleExternalSyncReason,
   });
 
   const selectOwnedOrOtherList = useCallback(
