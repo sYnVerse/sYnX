@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 // eslint-disable-next-line import/no-duplicates
-import navigatorSource from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
+import updatePromptsSource from "../mobile/src/navigation/useUpdatePrompts.ts?raw";
 import notificationsSource from "../mobile/src/services/notifications.ts?raw";
 import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
 import apiClientSource from "../mobile/src/api/client.ts?raw";
@@ -144,6 +144,7 @@ const harness = vi.hoisted(() => {
 
   const reactMock: any = {
     Fragment,
+    forwardRef: (fn: any) => fn,
     createContext,
     useContext,
     useState,
@@ -396,6 +397,55 @@ const mocks = vi.hoisted(() => {
 vi.mock("react", () => harness.reactMock);
 vi.mock("../node_modules/react", () => harness.reactMock);
 vi.mock("../node_modules/react/index.js", () => harness.reactMock);
+vi.mock("@react-navigation/native", () => {
+  const navRef = {
+    current: null as any,
+    isReady: () => true,
+    getCurrentRoute: () => ({ name: "tasks" }),
+    navigate: () => {},
+    resetRoot: () => {},
+    goBack: () => {},
+    canGoBack: () => false,
+  };
+  return {
+    createNavigationContainerRef: () => navRef,
+    NavigationContainer: ({ children, onReady }: { children?: any; onReady?: () => void }) => {
+      harness.reactMock.useEffect(() => {
+        onReady?.();
+      }, []);
+      return children ?? null;
+    },
+  };
+});
+vi.mock("@react-navigation/bottom-tabs", () => ({
+  createBottomTabNavigator: () => ({
+    Navigator: ({
+      children,
+      initialRouteName = "tasks",
+      tabBar,
+    }: {
+      children?: any;
+      initialRouteName?: string;
+      tabBar?: (props: any) => any;
+    }) => {
+      const screens = (Array.isArray(children) ? children : [children]).filter(Boolean);
+      const index = Math.max(0, screens.findIndex((s: any) => s?.props?.name === initialRouteName));
+      const activeScreen = screens[index] ?? screens[0];
+      const Comp = activeScreen?.props?.component;
+      const state = {
+        index,
+        routes: screens.map((s: any) => ({ key: s?.props?.name, name: s?.props?.name })),
+      };
+      return harness.reactMock.createElement(
+        harness.reactMock.Fragment,
+        null,
+        Comp ? harness.reactMock.createElement(Comp, null) : null,
+        tabBar ? tabBar({ state, navigation: { navigate: () => {} }, descriptors: {} }) : null
+      );
+    },
+    Screen: () => null,
+  }),
+}));
 vi.mock("react/jsx-runtime", () => harness.jsxRuntimeMock);
 vi.mock("../node_modules/react/jsx-runtime", () => harness.jsxRuntimeMock);
 vi.mock("../node_modules/react/jsx-runtime.js", () => harness.jsxRuntimeMock);
@@ -783,9 +833,9 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
   it("registers app_updates channel and cold-launch update notification tap check in source", () => {
     expect(notificationsSource).toContain("ensureAndroidAppUpdatesChannel");
     expect(notificationsSource).toContain("extractMobileUpdateNotificationTap");
-    expect(navigatorSource).toContain("subscribeToUpdateNotificationRequests");
+    expect(updatePromptsSource).toContain("subscribeToUpdateNotificationRequests");
     // Direct download links from a notification tap are checked against the central host allowlist
-    expect(navigatorSource).toContain("isAllowedUpdateDownloadUrl(directUrl)");
+    expect(updatePromptsSource).toContain("isAllowedUpdateDownloadUrl(directUrl)");
   });
 
   it("re-sends device channel, runtime and build metadata on every launch registration so existing tokens fill in", () => {
