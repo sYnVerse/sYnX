@@ -237,6 +237,40 @@ describe("sentry-scrub", () => {
     });
   });
 
+  it("preserves allowlisted MCP span metadata while stripping MCP payload attributes", () => {
+    const mcpSpan = scrubSpan({
+      name: "tools/call synx_add_task",
+      attributes: {
+        "mcp.method.name": "tools/call",
+        "mcp.tool.name": "synx_add_task",
+        "mcp.transport": "http",
+        "network.transport": "tcp",
+        "mcp.client.id": "claude-desktop",
+        "mcp.protocol.version": "2025-06-18",
+        "mcp.request.argument.title": "Secret task",
+        "mcp.request.arguments": "{\"title\":\"secret\"}",
+        "mcp.tool.result.content": "Secret wishlist item",
+        "mcp.tool.output": "{\"items\":[\"ring\"]}",
+        "mcp.prompt.result.message_content": "Private prompt output",
+        "mcp.resource.uri": "synx://private/list-1",
+        "mcp.logging.message": "Bearer tok-secret",
+        authorization: "Bearer tok-secret",
+      },
+    });
+
+    expect(mcpSpan).toEqual({
+      name: "tools/call synx_add_task",
+      attributes: {
+        "mcp.method.name": "tools/call",
+        "mcp.tool.name": "synx_add_task",
+        "mcp.transport": "http",
+        "network.transport": "tcp",
+        "mcp.client.id": "claude-desktop",
+        "mcp.protocol.version": "2025-06-18",
+      },
+    });
+  });
+
   it("scrubs full error events end-to-end", () => {
     const event = scrubEvent({
       user: { id: "u1", email: "user@example.com" },
