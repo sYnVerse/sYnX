@@ -25,6 +25,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "In-list search now auto-expands parents to show matching subtasks indented underneath and highlights matching query text in both parent and subtask titles.",
       },
+      {
+        type: "IMPR",
+        text: "Refreshed the sYnX app icon, Android adaptive icon, splash screen, and monochrome notification icon.",
+      },
     ],
   },
   {

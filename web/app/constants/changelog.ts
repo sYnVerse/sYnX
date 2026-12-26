@@ -24,6 +24,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Unified in-list search query highlighting in task and subtask titles to use the shared match-range highlighter for consistent, regex-safe highlighting.",
       },
+      {
+        type: "IMPR",
+        text: "Refreshed the sYnX brand icon, multi-size favicons, full-bleed Apple touch icon, maskable icon, and PWA manifest bundle.",
+      },
     ],
   },
   {
