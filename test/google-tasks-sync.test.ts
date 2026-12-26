@@ -113,6 +113,101 @@ async function seedConnection(
     .run();
 }
 
+function createPushMockFetch(
+  createdLists: string[],
+  createdTasks: Array<{ title: string; notes?: string | null }>
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
+    if (url.endsWith("/users/@me/lists") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { title: string };
+      createdLists.push(body.title);
+      return Response.json({ id: `gl-${createdLists.length}`, title: body.title });
+    }
+    if (url.includes("/lists/gl-1/tasks") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { title: string; notes?: string | null };
+      createdTasks.push(body);
+      return Response.json({ id: "gt-1", title: body.title, etag: "e1" });
+    }
+    throw new Error(`Unexpected fetch: ${init?.method} ${url}`);
+  }) as typeof fetch;
+}
+
+function createDeletePullMockFetch(now: number) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
+    if (url.includes("/lists/gl-del/tasks")) {
+      return Response.json({ items: [{ id: "gt-del", deleted: true, updated: new Date(now + 1000).toISOString() }] });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }) as typeof fetch;
+}
+
+function createImportMockFetch() {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
+    if (url.includes("/users/@me/lists")) {
+      return Response.json({ items: [{ id: "gl-groc", title: "Groceries" }, { id: "gl-skip", title: "Other" }] });
+    }
+    if (url.includes("/lists/gl-groc/tasks")) {
+      return Response.json({
+        items: [
+          { id: "gt-sub", title: "Buy oat milk", parent: "gt-parent", status: "needsAction" },
+          { id: "gt-parent", title: "Dairy aisle", status: "needsAction" },
+        ],
+      });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }) as typeof fetch;
+}
+
+function createInvalidGrantMockFetch(calls: string[]) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("oauth2.googleapis.com/token")) {
+      return Response.json({ error: "invalid_grant", error_description: "Token revoked" }, { status: 400 });
+    }
+    if (url.includes("oauth2.googleapis.com/revoke")) return new Response(null, { status: 200 });
+    throw new Error(`Unexpected fetch: ${url}`);
+  }) as typeof fetch;
+}
+
+function createCronDeleteMockFetch(deletedUrls: string[]) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
+    if (init?.method === "DELETE") {
+      deletedUrls.push(url);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ items: [] });
+  }) as typeof fetch;
+}
+
+async function seedPushLists(now: number) {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-work', 'Work', ?, ?, 'private', 0)").bind(TEST_USER, now),
+    env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-wish', 'Gifts', ?, ?, 'public_read', 1)").bind(TEST_USER, now),
+    env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-arch', 'Old', ?, ?, 'private', 0)").bind(TEST_USER, now),
+    env.DB.prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, 'l-arch', ?)").bind(TEST_USER, now),
+    env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-other', 'Shared', ?, ?, 'public_edit', 0)").bind(OTHER_USER, now),
+    env.DB.prepare("INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, priority, recurrence) VALUES ('t-1', 'l-work', 'Ship PR', 0, ?, ?, 'high', 'none')").bind(now, now),
+  ]);
+}
+
+async function seedSyncedTask(opts: { listId: string; listName: string; googleListId: string; todoId: string; googleTaskId: string; text: string; now: number }) {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES (?, ?, ?, ?, 'private', 0)").bind(opts.listId, opts.listName, TEST_USER, opts.now),
+    env.DB.prepare("INSERT INTO google_list_links (list_id, user_id, google_list_id, google_list_title, sync_enabled, is_imported) VALUES (?, ?, ?, ?, 1, 0)").bind(opts.listId, TEST_USER, opts.googleListId, `sYnX · ${opts.listName}`),
+    env.DB.prepare("INSERT INTO todos (id, list_id, text, completed, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)").bind(opts.todoId, opts.listId, opts.text, opts.now, opts.now),
+    env.DB.prepare("INSERT INTO google_task_links (todo_id, user_id, list_id, google_list_id, google_task_id, synced_text, synced_completed, last_synced_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)").bind(opts.todoId, TEST_USER, opts.listId, opts.googleListId, opts.googleTaskId, opts.text, opts.now),
+  ]);
+}
+
 describe("Google Tasks sync engine and API", () => {
   const originalFetch = globalThis.fetch;
 
@@ -174,33 +269,11 @@ describe("Google Tasks sync engine and API", () => {
 
   it("pushes owned non-Wishlist non-archived lists and skips Wishlist, archived, and non-owned lists", async () => {
     await seedConnection();
-    const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-work', 'Work', ?, ?, 'private', 0)").bind(TEST_USER, now),
-      env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-wish', 'Gifts', ?, ?, 'public_read', 1)").bind(TEST_USER, now),
-      env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-arch', 'Old', ?, ?, 'private', 0)").bind(TEST_USER, now),
-      env.DB.prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, 'l-arch', ?)").bind(TEST_USER, now),
-      env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-other', 'Shared', ?, ?, 'public_edit', 0)").bind(OTHER_USER, now),
-      env.DB.prepare("INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, priority, recurrence) VALUES ('t-1', 'l-work', 'Ship PR', 0, ?, ?, 'high', 'none')").bind(now, now),
-    ]);
+    await seedPushLists(Date.now());
 
     const createdLists: string[] = [];
     const createdTasks: Array<{ title: string; notes?: string | null }> = [];
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
-      if (url.endsWith("/users/@me/lists") && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { title: string };
-        createdLists.push(body.title);
-        return Response.json({ id: `gl-${createdLists.length}`, title: body.title });
-      }
-      if (url.includes("/lists/gl-1/tasks") && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { title: string; notes?: string | null };
-        createdTasks.push(body);
-        return Response.json({ id: "gt-1", title: body.title, etag: "e1" });
-      }
-      throw new Error(`Unexpected fetch: ${init?.method} ${url}`);
-    }) as typeof fetch;
+    globalThis.fetch = createPushMockFetch(createdLists, createdTasks);
 
     const gEnv = makeGoogleEnv();
     await pushListToGoogle(env.DB, gEnv, TEST_USER, "l-work");
@@ -246,21 +319,8 @@ describe("Google Tasks sync engine and API", () => {
   it("deletes a synced task in sYnX when deleted in Google Tasks", async () => {
     await seedConnection();
     const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-del', 'Inbox', ?, ?, 'private', 0)").bind(TEST_USER, now),
-      env.DB.prepare("INSERT INTO google_list_links (list_id, user_id, google_list_id, google_list_title, sync_enabled, is_imported) VALUES ('l-del', ?, 'gl-del', 'sYnX · Inbox', 1, 0)").bind(TEST_USER),
-      env.DB.prepare("INSERT INTO todos (id, list_id, text, completed, created_at, updated_at) VALUES ('t-del', 'l-del', 'Old item', 0, ?, ?)").bind(now, now),
-      env.DB.prepare("INSERT INTO google_task_links (todo_id, user_id, list_id, google_list_id, google_task_id, synced_text, synced_completed, last_synced_at) VALUES ('t-del', ?, 'l-del', 'gl-del', 'gt-del', 'Old item', 0, ?)").bind(TEST_USER, now),
-    ]);
-
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
-      if (url.includes("/lists/gl-del/tasks")) {
-        return Response.json({ items: [{ id: "gt-del", deleted: true, updated: new Date(now + 1000).toISOString() }] });
-      }
-      throw new Error(`Unexpected fetch: ${url}`);
-    }) as typeof fetch;
+    await seedSyncedTask({ listId: "l-del", listName: "Inbox", googleListId: "gl-del", todoId: "t-del", googleTaskId: "gt-del", text: "Old item", now });
+    globalThis.fetch = createDeletePullMockFetch(now);
 
     const { ctx, flush } = makeCtx();
     await pullUserFromGoogle({ db: env.DB, env: makeGoogleEnv(), ctx, userId: TEST_USER, force: true, now: now + 5000 });
@@ -271,22 +331,7 @@ describe("Google Tasks sync engine and API", () => {
   it("imports selected Google task lists with subtasks and marks is_imported = 1", async () => {
     await seedConnection();
     const now = Date.now();
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
-      if (url.includes("/users/@me/lists")) {
-        return Response.json({ items: [{ id: "gl-groc", title: "Groceries" }, { id: "gl-skip", title: "Other" }] });
-      }
-      if (url.includes("/lists/gl-groc/tasks")) {
-        return Response.json({
-          items: [
-            { id: "gt-sub", title: "Buy oat milk", parent: "gt-parent", status: "needsAction" },
-            { id: "gt-parent", title: "Dairy aisle", status: "needsAction" },
-          ],
-        });
-      }
-      throw new Error(`Unexpected fetch: ${url}`);
-    }) as typeof fetch;
+    globalThis.fetch = createImportMockFetch();
 
     const { ctx, flush } = makeCtx();
     const result = await importGoogleTaskLists({ db: env.DB, env: makeGoogleEnv(), ctx, userId: TEST_USER, googleListIds: ["gl-groc"], now });
@@ -317,15 +362,7 @@ describe("Google Tasks sync engine and API", () => {
     ]);
 
     const calls: string[] = [];
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      calls.push(url);
-      if (url.includes("oauth2.googleapis.com/token")) {
-        return Response.json({ error: "invalid_grant", error_description: "Token revoked" }, { status: 400 });
-      }
-      if (url.includes("oauth2.googleapis.com/revoke")) return new Response(null, { status: 200 });
-      throw new Error(`Unexpected fetch: ${url}`);
-    }) as typeof fetch;
+    globalThis.fetch = createInvalidGrantMockFetch(calls);
 
     const { ctx } = makeCtx();
     await pullUserFromGoogle({ db: env.DB, env: makeGoogleEnv(), ctx, userId: TEST_USER, force: true, now });
@@ -353,23 +390,10 @@ describe("Google Tasks sync engine and API", () => {
     expect(quotaRes.skippedReason).toBe("error");
 
     await env.DB.prepare("UPDATE google_connections SET daily_request_count = 0 WHERE user_id = ?").bind(TEST_USER).run();
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at) VALUES ('l-c', 'Cron', ?, ?)").bind(TEST_USER, now),
-      env.DB.prepare("INSERT INTO google_list_links (list_id, user_id, google_list_id, google_list_title) VALUES ('l-c', ?, 'gl-c', 'sYnX · Cron')").bind(TEST_USER),
-      env.DB.prepare("INSERT INTO todos (id, list_id, text, completed, created_at, updated_at) VALUES ('t-c', 'l-c', 'Gone', 0, ?, ?)").bind(now, now),
-      env.DB.prepare("INSERT INTO google_task_links (todo_id, user_id, list_id, google_list_id, google_task_id, synced_text, synced_completed, last_synced_at) VALUES ('t-c', ?, 'l-c', 'gl-c', 'gt-c', 'Gone', 0, ?)").bind(TEST_USER, now),
-    ]);
+    await seedSyncedTask({ listId: "l-c", listName: "Cron", googleListId: "gl-c", todoId: "t-c", googleTaskId: "gt-c", text: "Gone", now });
 
     const deletedUrls: string[] = [];
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "acc-1" });
-      if (init?.method === "DELETE") {
-        deletedUrls.push(url);
-        return new Response(null, { status: 204 });
-      }
-      return Response.json({ items: [] });
-    }) as typeof fetch;
+    globalThis.fetch = createCronDeleteMockFetch(deletedUrls);
 
     await captureAndEnqueueTodoDeletes({ db: env.DB, ctx: null, env: makeGoogleEnv(), todoIds: ["t-c"], now });
     await captureAndEnqueueListDelete({ db: env.DB, ctx: null, env: makeGoogleEnv(), listId: "l-c", now });

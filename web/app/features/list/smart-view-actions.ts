@@ -22,6 +22,62 @@ export interface CompleteSmartViewTaskCallbacks {
   ) => void;
 }
 
+function buildCompleteTaskBody(
+  task: SmartViewTask,
+  subtaskAction?: SubtaskCompletionAction
+): Record<string, unknown> {
+  const isRecurringTask = Boolean(task.recurrence && task.recurrence !== "none");
+  return {
+    completed: !task.completed,
+    ...(isRecurringTask ? { expectedReminderAt: task.reminderAt ?? null } : {}),
+    ...(subtaskAction ? { subtaskAction } : {}),
+    source: "web",
+  };
+}
+
+async function handleCompleteConflict(
+  res: Response,
+  task: SmartViewTask,
+  callbacks: CompleteSmartViewTaskCallbacks
+): Promise<void> {
+  const errData = (await res.json().catch(() => null)) as {
+    code?: string;
+    openSubtaskCount?: number;
+    pendingDeleteCount?: number;
+  } | null;
+  if (errData?.code === "open_subtasks" && callbacks.onOpenSubtasksError) {
+    const openCount =
+      typeof errData.openSubtaskCount === "number" ? errData.openSubtaskCount : 1;
+    const pendingDeleteCount =
+      typeof errData.pendingDeleteCount === "number"
+        ? errData.pendingDeleteCount
+        : undefined;
+    callbacks.onOpenSubtasksError(task, openCount, pendingDeleteCount);
+    return;
+  }
+  callbacks.onError("Couldn't update task");
+}
+
+function maybeNotifyForgottenTimer(
+  task: SmartViewTask,
+  data: { completion?: CompletionSummary | null } | null,
+  onForgottenTimer?: (details: ForgottenTimerDetails) => void
+): void {
+  const completion = data?.completion;
+  if (task.completed || !completion?.id || completion.durationSeconds == null) {
+    return;
+  }
+  if (!isForgottenTimer(completion.durationSeconds, task.durationMinutes)) {
+    return;
+  }
+  onForgottenTimer?.({
+    completionId: completion.id,
+    taskText: task.text,
+    elapsedSeconds: completion.durationSeconds,
+    estimatedMinutes: task.durationMinutes ?? null,
+  });
+}
+
 /**
  * Toggle completion of a Smart View task for a signed-in Web user.
  */
@@ -34,34 +90,13 @@ export async function completeSmartViewTask(
 
   try {
     const res = await callWebApi(API_ENDPOINTS.todos.setCompleted(task.id), {
-      body: {
-        completed: !task.completed,
-        ...(task.recurrence && task.recurrence !== "none"
-          ? { expectedReminderAt: task.reminderAt ?? null }
-          : {}),
-        ...(subtaskAction ? { subtaskAction } : {}),
-        source: "web",
-      },
+      body: buildCompleteTaskBody(task, subtaskAction),
     });
 
     if (res.status === 409) {
-      const errData = (await res.json().catch(() => null)) as {
-        code?: string;
-        openSubtaskCount?: number;
-        pendingDeleteCount?: number;
-      } | null;
-      if (errData?.code === "open_subtasks" && callbacks.onOpenSubtasksError) {
-        callbacks.onOpenSubtasksError(
-          task,
-          typeof errData.openSubtaskCount === "number" ? errData.openSubtaskCount : 1,
-          typeof errData.pendingDeleteCount === "number" ? errData.pendingDeleteCount : undefined
-        );
-        return;
-      }
-      callbacks.onError("Couldn't update task");
+      await handleCompleteConflict(res, task, callbacks);
       return;
     }
-
     if (!res.ok) {
       callbacks.onError("Couldn't update task");
       return;
@@ -70,21 +105,7 @@ export async function completeSmartViewTask(
     const data = (await res.json().catch(() => null)) as {
       completion?: CompletionSummary | null;
     } | null;
-
-    if (
-      !task.completed &&
-      data?.completion?.id &&
-      data.completion.durationSeconds != null &&
-      isForgottenTimer(data.completion.durationSeconds, task.durationMinutes)
-    ) {
-      callbacks.onForgottenTimer?.({
-        completionId: data.completion.id,
-        taskText: task.text,
-        elapsedSeconds: data.completion.durationSeconds,
-        estimatedMinutes: task.durationMinutes ?? null,
-      });
-    }
-
+    maybeNotifyForgottenTimer(task, data, callbacks.onForgottenTimer);
     callbacks.onSuccess();
   } catch {
     callbacks.onError("Couldn't update task");

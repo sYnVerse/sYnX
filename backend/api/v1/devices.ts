@@ -30,46 +30,46 @@ type ReadPushDeleteResult =
   | { ok: true; data: PushDeleteRequest | null }
   | { ok: false; response: Response };
 
+function parseBoolQueryParam(params: URLSearchParams, name: string): boolean | undefined {
+  const val = params.get(name);
+  if (val === "true" || val === "1") return true;
+  return undefined;
+}
+
+function readOptionalTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 /** Reads push token + optional account scope from query params or JSON body. */
 async function readPushDeleteRequest(request: Request): Promise<ReadPushDeleteResult> {
   const params = new URL(request.url).searchParams;
   let tokenCandidate: unknown = params.get("token");
   let userIdCandidate: unknown = params.get("userId");
-  let allAccountsCandidate: unknown =
-    params.get("allAccounts") === "true" || params.get("allAccounts") === "1"
-      ? true
-      : undefined;
+  let allAccountsCandidate: boolean | undefined = parseBoolQueryParam(params, "allAccounts");
 
-  let body: { token?: string | null; userId?: string | null; allAccounts?: boolean | null } | null =
-    null;
-  if (!tokenCandidate || !userIdCandidate || allAccountsCandidate === undefined) {
+  const needsBody = !tokenCandidate || !userIdCandidate || allAccountsCandidate === undefined;
+  if (needsBody) {
     const parsedBody = await parseJsonBody(request, UnregisterDeviceTokenSchema, {
       allowEmpty: true,
     });
     if (!parsedBody.ok) {
       return parsedBody;
     }
-    body = parsedBody.data;
+    const body = parsedBody.data;
+    if (body) {
+      tokenCandidate = tokenCandidate || body.token;
+      userIdCandidate = userIdCandidate || body.userId;
+      if (allAccountsCandidate === undefined && typeof body.allAccounts === "boolean") {
+        allAccountsCandidate = body.allAccounts;
+      }
+    }
   }
 
-  if (!tokenCandidate && body) {
-    tokenCandidate = body.token;
-  }
-  if (!userIdCandidate && body) {
-    userIdCandidate = body.userId;
-  }
-  if (allAccountsCandidate === undefined && body && typeof body.allAccounts === "boolean") {
-    allAccountsCandidate = body.allAccounts;
-  }
-
-  if (typeof tokenCandidate !== "string") return { ok: true, data: null };
-  const token = tokenCandidate.trim();
+  const token = readOptionalTrimmedString(tokenCandidate);
   if (!token || token.length > MAX_PUSH_TOKEN_LENGTH) return { ok: true, data: null };
-
-  const userId =
-    typeof userIdCandidate === "string" && userIdCandidate.trim().length > 0
-      ? userIdCandidate.trim()
-      : undefined;
+  const userId = readOptionalTrimmedString(userIdCandidate);
 
   return {
     ok: true,
@@ -81,42 +81,119 @@ async function readPushDeleteRequest(request: Request): Promise<ReadPushDeleteRe
   };
 }
 
+async function deletePushToken(
+  db: D1Database,
+  parsed: PushDeleteRequest,
+  request: Request,
+  context: ApiRouteArgs["context"]
+): Promise<void> {
+  try {
+    if (parsed.allAccounts) {
+      await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(parsed.token).run();
+      return;
+    }
+    const user = await getRequestApiAuth(request, context).catch(() => null);
+    const targetUserId = user?.userId ?? parsed.userId;
+    if (targetUserId) {
+      await db
+        .prepare("DELETE FROM device_tokens WHERE token = ? AND user_id = ?")
+        .bind(parsed.token, targetUserId)
+        .run();
+      return;
+    }
+    await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(parsed.token).run();
+  } catch (err) {
+    console.error("[devices] Failed to unregister push token:", err);
+  }
+}
+
+async function handleDeleteDevice(
+  db: D1Database,
+  request: Request,
+  context: ApiRouteArgs["context"]
+): Promise<Response> {
+  // Unregistering must work after the session has expired (sign-out, forced
+  // sign-out), so the device's push token is enough on its own. With a valid
+  // session (or explicit userId for an expired multi-account slot), delete is
+  // scoped to that user unless allAccounts is true. Malformed JSON or invalid
+  // body field types return 400; empty or missing-token requests return 204.
+  const deleteResult = await readPushDeleteRequest(request);
+  if (!deleteResult.ok) {
+    return deleteResult.response;
+  }
+  if (deleteResult.data) {
+    await deletePushToken(db, deleteResult.data, request, context);
+  }
+  return new Response(null, { status: 204 });
+}
+
+function readBuildVersion(headers: Headers, explicit: number | null | undefined): number | null {
+  return (
+    explicit ??
+    parseBuildNumber(
+      headers.get("X-App-Build") ||
+        headers.get("X-sYnX-Build-Number") ||
+        headers.get("X-sYnX-Binary-Version")
+    )
+  );
+}
+
+async function handleRegisterDevice(
+  db: D1Database,
+  request: Request,
+  userId: string
+): Promise<Response> {
+  const bodyResult = await parseJsonBody(request, RegisterDeviceTokenSchema);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const parsed = bodyResult.data;
+  const headers = request.headers;
+  const rawChannel =
+    trimNonEmpty(parsed.channel, 64) ?? trimNonEmpty(headers.get("X-sYnX-Channel"), 64);
+
+  try {
+    await db
+      .prepare(
+        `INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version, device_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, token) DO UPDATE SET
+           platform = excluded.platform,
+           updated_at = excluded.updated_at,
+           channel = COALESCE(excluded.channel, device_tokens.channel),
+           runtime_version = COALESCE(excluded.runtime_version, device_tokens.runtime_version),
+           app_version = COALESCE(excluded.app_version, device_tokens.app_version),
+           build_version = COALESCE(excluded.build_version, device_tokens.build_version),
+           device_id = COALESCE(excluded.device_id, device_tokens.device_id)`
+      )
+      .bind(
+        crypto.randomUUID(),
+        userId,
+        parsed.token,
+        parsed.platform,
+        Date.now(),
+        rawChannel ? rawChannel.toLowerCase() : null,
+        trimNonEmpty(parsed.runtimeVersion, 128) ??
+          trimNonEmpty(headers.get("X-sYnX-Runtime-Version"), 128),
+        trimNonEmpty(parsed.appVersion, 64) ??
+          trimNonEmpty(headers.get("X-sYnX-Client-Version"), 64),
+        readBuildVersion(headers, parsed.buildVersion),
+        trimNonEmpty(parsed.deviceId) ?? trimNonEmpty(headers.get(X_SYNX_DEVICE_ID_HEADER))
+      )
+      .run();
+
+    return Response.json({ success: true }, { status: 201 });
+  } catch (err: unknown) {
+    return internalServerError("devices", "Failed to register push token", err);
+  }
+}
+
 export async function action({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
   const db = env.DB as D1Database;
 
   if (request.method === "DELETE") {
-    // Unregistering must work after the session has expired (sign-out, forced
-    // sign-out), so the device's push token is enough on its own. With a valid
-    // session (or explicit userId for an expired multi-account slot), delete is
-    // scoped to that user unless allAccounts is true. Malformed JSON or invalid
-    // body field types return 400; empty or missing-token requests return 204.
-    const deleteResult = await readPushDeleteRequest(request);
-    if (!deleteResult.ok) {
-      return deleteResult.response;
-    }
-    const parsed = deleteResult.data;
-    if (parsed) {
-      try {
-        if (parsed.allAccounts) {
-          await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(parsed.token).run();
-        } else {
-          const user = await getRequestApiAuth(request, context).catch(() => null);
-          const targetUserId = user?.userId ?? parsed.userId;
-          if (targetUserId) {
-            await db
-              .prepare("DELETE FROM device_tokens WHERE token = ? AND user_id = ?")
-              .bind(parsed.token, targetUserId)
-              .run();
-          } else {
-            await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(parsed.token).run();
-          }
-        }
-      } catch (err) {
-        console.error("[devices] Failed to unregister push token:", err);
-      }
-    }
-    return new Response(null, { status: 204 });
+    return handleDeleteDevice(db, request, context);
   }
 
   const user = await getRequestApiAuth(request, context);
@@ -125,67 +202,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   if (request.method === "POST") {
-    const bodyResult = await parseJsonBody(request, RegisterDeviceTokenSchema);
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const parsed = bodyResult.data;
-
-    const id = crypto.randomUUID();
-    const updatedAt = Date.now();
-    const rawChannel =
-      trimNonEmpty(parsed.channel, 64) ??
-      trimNonEmpty(request.headers.get("X-sYnX-Channel"), 64);
-    const channel = rawChannel ? rawChannel.toLowerCase() : null;
-    const runtimeVersion =
-      trimNonEmpty(parsed.runtimeVersion, 128) ??
-      trimNonEmpty(request.headers.get("X-sYnX-Runtime-Version"), 128);
-    const appVersion =
-      trimNonEmpty(parsed.appVersion, 64) ??
-      trimNonEmpty(request.headers.get("X-sYnX-Client-Version"), 64);
-    const buildVersion =
-      parsed.buildVersion ??
-      parseBuildNumber(
-        request.headers.get("X-App-Build") ||
-          request.headers.get("X-sYnX-Build-Number") ||
-          request.headers.get("X-sYnX-Binary-Version")
-      );
-    const deviceId =
-      trimNonEmpty(parsed.deviceId) ??
-      trimNonEmpty(request.headers.get(X_SYNX_DEVICE_ID_HEADER));
-
-    try {
-      await db
-        .prepare(
-          `INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, runtime_version, app_version, build_version, device_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(user_id, token) DO UPDATE SET
-             platform = excluded.platform,
-             updated_at = excluded.updated_at,
-             channel = COALESCE(excluded.channel, device_tokens.channel),
-             runtime_version = COALESCE(excluded.runtime_version, device_tokens.runtime_version),
-             app_version = COALESCE(excluded.app_version, device_tokens.app_version),
-             build_version = COALESCE(excluded.build_version, device_tokens.build_version),
-             device_id = COALESCE(excluded.device_id, device_tokens.device_id)`
-        )
-        .bind(
-          id,
-          user.userId,
-          parsed.token,
-          parsed.platform,
-          updatedAt,
-          channel,
-          runtimeVersion,
-          appVersion,
-          buildVersion,
-          deviceId
-        )
-        .run();
-
-      return Response.json({ success: true }, { status: 201 });
-    } catch (err: unknown) {
-      return internalServerError("devices", "Failed to register push token", err);
-    }
+    return handleRegisterDevice(db, request, user.userId);
   }
 
   return Response.json({ error: "Method not allowed" }, { status: 405 });
