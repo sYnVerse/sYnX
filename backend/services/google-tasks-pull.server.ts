@@ -328,17 +328,14 @@ async function reconcileExistingLink(
   return changed;
 }
 
-async function pullSingleList(input: {
+async function fetchRemoteTasksForList(input: {
   runtime: SyncRuntime;
   session: SessionTokenCache;
   listLink: GoogleListLinkRow;
-  todosToPushBack: Set<string>;
-}): Promise<boolean> {
-  const { runtime, session, listLink, todosToPushBack } = input;
-  const pullStartedIso = new Date(runtime.now).toISOString();
-  let remoteTasks: GoogleTaskResource[];
+}): Promise<GoogleTaskResource[] | null> {
+  const { runtime, session, listLink } = input;
   try {
-    remoteTasks = await listGoogleTasks(
+    return await listGoogleTasks(
       { accessToken: session.accessToken, googleListId: listLink.google_list_id },
       {
         updatedMin: listLink.last_updated_min,
@@ -354,14 +351,32 @@ async function pullSingleList(input: {
         runtime.db.prepare("DELETE FROM google_list_links WHERE list_id = ?").bind(listLink.list_id),
         runtime.db.prepare("DELETE FROM google_task_links WHERE list_id = ?").bind(listLink.list_id),
       ]);
-      return false;
+      return null;
     }
-    await runtime.db
-      .prepare("UPDATE google_list_links SET last_error = ? WHERE list_id = ?")
-      .bind((err instanceof Error ? err.message : String(err)).slice(0, 300), listLink.list_id)
-      .run();
+    const msg = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    await runtime.db.prepare("UPDATE google_list_links SET last_error = ? WHERE list_id = ?").bind(msg, listLink.list_id).run();
     throw err;
   }
+}
+
+function applyRemoteTaskItem(ctx: PullListState, remote: GoogleTaskResource): Promise<boolean> {
+  if (!remote.id) return Promise.resolve(false);
+  const existing = ctx.linkByGoogleId.get(remote.id);
+  if (remote.deleted) return handleRemoteDeletedTask(ctx, remote.id, existing);
+  if (!existing) return createLocalFromRemoteTask(ctx, remote);
+  return reconcileExistingLink(ctx, existing, remote);
+}
+
+async function pullSingleList(input: {
+  runtime: SyncRuntime;
+  session: SessionTokenCache;
+  listLink: GoogleListLinkRow;
+  todosToPushBack: Set<string>;
+}): Promise<boolean> {
+  const { runtime, session, listLink, todosToPushBack } = input;
+  const pullStartedIso = new Date(runtime.now).toISOString();
+  const remoteTasks = await fetchRemoteTasksForList({ runtime, session, listLink });
+  if (!remoteTasks) return false;
 
   const maps = await loadListMaps({
     db: runtime.db,
@@ -381,15 +396,8 @@ async function pullSingleList(input: {
 
   let changed = false;
   for (const remote of sortParentsFirst(remoteTasks)) {
-    if (!remote.id) continue;
-    const existing = ctx.linkByGoogleId.get(remote.id);
-    if (remote.deleted) {
-      if (await handleRemoteDeletedTask(ctx, remote.id, existing)) changed = true;
-    } else if (!existing) {
-      if (await createLocalFromRemoteTask(ctx, remote)) changed = true;
-    } else if (await reconcileExistingLink(ctx, existing, remote)) {
-      changed = true;
-    }
+    const itemChanged = await applyRemoteTaskItem(ctx, remote);
+    if (itemChanged) changed = true;
   }
 
   await runtime.db
@@ -508,7 +516,10 @@ export async function listImportableGoogleLists(input: {
   if (!session) throw new GoogleApiError("Google Tasks is not connected", 400);
 
   const [remoteLists, linkedRes] = await Promise.all([
-    listGoogleTaskLists(session.accessToken, () => ensureQuota(runtime, input.userId)),
+    listGoogleTaskLists({
+      accessToken: session.accessToken,
+      onCall: () => ensureQuota(runtime, input.userId),
+    }),
     input.db
       .prepare("SELECT google_list_id FROM google_list_links WHERE user_id = ?")
       .bind(input.userId)
@@ -596,7 +607,10 @@ export async function importGoogleTaskLists(input: {
   if (!session) throw new GoogleApiError("Google Tasks is not connected", 400);
 
   const [remoteLists, existingLinks] = await Promise.all([
-    listGoogleTaskLists(session.accessToken, () => ensureQuota(runtime, input.userId)),
+    listGoogleTaskLists({
+      accessToken: session.accessToken,
+      onCall: () => ensureQuota(runtime, input.userId),
+    }),
     input.db
       .prepare("SELECT google_list_id FROM google_list_links WHERE user_id = ?")
       .bind(input.userId)

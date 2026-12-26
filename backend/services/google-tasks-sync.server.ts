@@ -164,7 +164,7 @@ export async function disconnectGoogleTasks(input: {
         value: conn.encrypted_refresh_token,
         secret: config.tokenKey,
       });
-      await revokeGoogleToken(refreshToken);
+      await revokeGoogleToken({ token: refreshToken });
     } catch {
       // Best-effort revocation; always remove local credentials & links.
     }

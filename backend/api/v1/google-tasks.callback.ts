@@ -82,7 +82,7 @@ async function persistConnectionTokens(input: {
     return true;
   }
 
-  const userInfo = await fetchGoogleUserInfo(tokens.access_token);
+  const userInfo = await fetchGoogleUserInfo({ accessToken: tokens.access_token });
   const encrypted = await encryptGoogleToken({ value: tokens.refresh_token, secret: config.tokenKey });
   await db
     .prepare(
@@ -108,9 +108,49 @@ async function persistConnectionTokens(input: {
   return true;
 }
 
+async function completeOAuthExchange(input: {
+  db: D1Database;
+  config: GoogleTasksConfig;
+  userId: string;
+  code: string;
+  codeVerifier: string;
+  requestUrl: string;
+  now: number;
+}): Promise<boolean> {
+  const redirectUri = resolveGoogleTasksRedirectUri({ config: input.config, requestUrl: input.requestUrl });
+  const tokens = await exchangeGoogleAuthCode({
+    config: input.config,
+    code: input.code,
+    codeVerifier: input.codeVerifier,
+    redirectUri,
+  });
+  return persistConnectionTokens({
+    db: input.db,
+    config: input.config,
+    userId: input.userId,
+    tokens,
+    now: input.now,
+  });
+}
+
+async function resolveCallbackSession(input: {
+  request: Request;
+  context: ApiRouteArgs["context"];
+  db: D1Database;
+  state: string;
+  now: number;
+}): Promise<{ ok: true; stateRow: OAuthStateRow; userId: string } | { ok: false; code: string; returnTo?: string }> {
+  const stateRow = await consumeOAuthState(input.db, input.state, input.now);
+  if (!stateRow) return { ok: false, code: "state_expired" };
+  const user = await getRequestApiAuth(input.request, input.context);
+  if (!user || user.userId !== stateRow.user_id) {
+    return { ok: false, code: "auth_mismatch", returnTo: stateRow.return_to ?? undefined };
+  }
+  return { ok: true, stateRow, userId: user.userId };
+}
+
 export async function loader({ request, context }: ApiRouteArgs) {
   const cf = getCloudflareContext(context);
-  const env = cf.env;
   const url = new URL(request.url);
   const fallback = "/?settings=google-tasks";
   const fail = (errorCode: string, returnTo: string = fallback) =>
@@ -121,31 +161,31 @@ export async function loader({ request, context }: ApiRouteArgs) {
 
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  if (!code || !state) return fail("missing_params");
-
   const cookieState = parseCookieValue(request.headers.get("Cookie"), GOOGLE_TASKS_STATE_COOKIE);
-  if (!cookieState || !constantTimeEqual({ expected: cookieState, actual: state })) {
-    return fail("invalid_state");
+  if (!code || !state || !cookieState || !constantTimeEqual({ expected: cookieState, actual: state })) {
+    return fail(!code || !state ? "missing_params" : "invalid_state");
   }
 
-  const config = getGoogleTasksConfig(env);
+  const config = getGoogleTasksConfig(cf.env);
   if (!config) return fail("not_configured");
 
   const now = Date.now();
-  const stateRow = await consumeOAuthState(env.DB, state, now);
-  if (!stateRow) return fail("state_expired");
+  const session = await resolveCallbackSession({ request, context, db: cf.env.DB, state, now });
+  if (!session.ok) return fail(session.code, session.returnTo);
 
-  const returnTo = stateRow.return_to ?? fallback;
-  const user = await getRequestApiAuth(request, context);
-  if (!user || user.userId !== stateRow.user_id) return fail("auth_mismatch", returnTo);
-
+  const returnTo = session.stateRow.return_to ?? fallback;
   try {
-    const redirectUri = resolveGoogleTasksRedirectUri(config, request.url);
-    const tokens = await exchangeGoogleAuthCode({ config, code, codeVerifier: stateRow.code_verifier, redirectUri });
-    const saved = await persistConnectionTokens({ db: env.DB, config, userId: user.userId, tokens, now });
+    const saved = await completeOAuthExchange({
+      db: cf.env.DB,
+      config,
+      userId: session.userId,
+      code,
+      codeVerifier: session.stateRow.code_verifier,
+      requestUrl: request.url,
+      now,
+    });
     if (!saved) return fail("missing_refresh_token", returnTo);
-
-    scheduleGoogleTasksPull({ ctx: cf.ctx, env, userId: user.userId, force: true });
+    scheduleGoogleTasksPull({ ctx: cf.ctx, env: cf.env, userId: session.userId, force: true });
     return redirectWithResult({ requestUrl: request.url, returnTo, status: "connected" });
   } catch (err) {
     console.error("[GoogleTasks] OAuth callback failed:", err);

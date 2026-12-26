@@ -108,11 +108,11 @@ export function getGoogleTasksConfig(
   };
 }
 
-export function resolveGoogleTasksRedirectUri(
-  config: GoogleTasksConfig,
-  requestUrl: string
-): string {
-  return config.redirectUri ?? `${new URL(requestUrl).origin}/api/v1/google-tasks/callback`;
+export function resolveGoogleTasksRedirectUri(input: {
+  config: GoogleTasksConfig;
+  requestUrl: string;
+}): string {
+  return input.config.redirectUri ?? `${new URL(input.requestUrl).origin}/api/v1/google-tasks/callback`;
 }
 
 export class GoogleApiError extends Error {
@@ -307,12 +307,12 @@ export function refreshGoogleAccessToken(params: {
   });
 }
 
-export async function revokeGoogleToken(token: string): Promise<void> {
+export async function revokeGoogleToken(input: { token: string }): Promise<void> {
   try {
     await sendGoogleRequest({
       url: GOOGLE_REVOKE_ENDPOINT,
       method: "POST",
-      formBody: new URLSearchParams({ token }),
+      formBody: new URLSearchParams({ token: input.token }),
       errorLabel: "Token revoke failed",
     });
   } catch {
@@ -320,49 +320,49 @@ export async function revokeGoogleToken(token: string): Promise<void> {
   }
 }
 
-export function fetchGoogleUserInfo(accessToken: string): Promise<GoogleUserInfo> {
+export function fetchGoogleUserInfo(input: { accessToken: string }): Promise<GoogleUserInfo> {
   return requestGoogleJson<GoogleUserInfo>({
     url: GOOGLE_USERINFO_ENDPOINT,
-    accessToken,
+    accessToken: input.accessToken,
     errorLabel: "Failed to load Google profile",
   });
 }
 
-export function listGoogleTaskLists(
-  accessToken: string,
-  onCall?: () => Promise<void> | void
-): Promise<GoogleTaskListResource[]> {
+export function listGoogleTaskLists(input: {
+  accessToken: string;
+  onCall?: () => Promise<void> | void;
+}): Promise<GoogleTaskListResource[]> {
   return fetchPagedItems<GoogleTaskListResource>({
     baseUrl: `${GOOGLE_TASKS_API_BASE}/users/@me/lists`,
-    accessToken,
+    accessToken: input.accessToken,
     maxPages: 10,
     errorLabel: "Failed to list Google task lists",
-    onCall,
+    onCall: input.onCall,
   });
 }
 
-export function createGoogleTaskList(
-  accessToken: string,
-  title: string
-): Promise<GoogleTaskListResource> {
+export function createGoogleTaskList(input: {
+  accessToken: string;
+  title: string;
+}): Promise<GoogleTaskListResource> {
   return requestGoogleJson<GoogleTaskListResource>({
     url: `${GOOGLE_TASKS_API_BASE}/users/@me/lists`,
     method: "POST",
-    accessToken,
-    jsonBody: { title },
+    accessToken: input.accessToken,
+    jsonBody: { title: input.title },
     errorLabel: "Failed to create Google task list",
   });
 }
 
-export function patchGoogleTaskList(
-  ref: GoogleListRef,
-  title: string
-): Promise<GoogleTaskListResource> {
+export function patchGoogleTaskList(input: {
+  ref: GoogleListRef;
+  title: string;
+}): Promise<GoogleTaskListResource> {
   return requestGoogleJson<GoogleTaskListResource>({
-    url: `${GOOGLE_TASKS_API_BASE}/users/@me/lists/${encodeURIComponent(ref.googleListId)}`,
+    url: `${GOOGLE_TASKS_API_BASE}/users/@me/lists/${encodeURIComponent(input.ref.googleListId)}`,
     method: "PATCH",
-    accessToken: ref.accessToken,
-    jsonBody: { title },
+    accessToken: input.ref.accessToken,
+    jsonBody: { title: input.title },
     errorLabel: "Failed to rename Google task list",
   });
 }

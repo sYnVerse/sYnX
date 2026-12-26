@@ -56,7 +56,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
     .bind(state, user.userId, codeVerifier, returnTo, expiresAt, now)
     .run();
 
-  const redirectUri = resolveGoogleTasksRedirectUri(config, request.url);
+  const redirectUri = resolveGoogleTasksRedirectUri({ config, requestUrl: request.url });
   const authUrl = buildGoogleTasksAuthUrl({
     clientId: config.clientId,
     redirectUri,

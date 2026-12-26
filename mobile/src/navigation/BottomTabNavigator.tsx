@@ -447,7 +447,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
   const handleExternalSyncReason = useGoogleTasksMobileIntegration({
     token,
     isLoading,
-    userId: user?.userId ?? null,
+    user,
     activeListId,
     showToast,
   });

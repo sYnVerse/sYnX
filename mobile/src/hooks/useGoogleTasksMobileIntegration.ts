@@ -9,7 +9,7 @@ import {
 interface UseGoogleTasksMobileIntegrationOptions {
   token: string | null;
   isLoading: boolean;
-  userId: string | null;
+  user: { userId?: string | null } | null;
   activeListId: string | null;
   showToast: (message: string, variant?: "success" | "error" | "info") => void;
 }
@@ -19,7 +19,8 @@ interface UseGoogleTasksMobileIntegrationOptions {
  * returns a callback for "Updated from Google Tasks" WebSocket toast notices.
  */
 export function useGoogleTasksMobileIntegration(options: UseGoogleTasksMobileIntegrationOptions) {
-  const { token, isLoading, userId, activeListId, showToast } = options;
+  const { token, isLoading, user, activeListId, showToast } = options;
+  const userId = user?.userId ?? null;
   const syncedUserRef = useRef<string | null>(null);
 
   useEffect(() => {

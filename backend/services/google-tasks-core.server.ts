@@ -367,7 +367,7 @@ async function createAndStoreListLink(input: {
 }): Promise<GoogleListLinkRow> {
   const { runtime, session, listId, title } = input;
   await ensureQuota(runtime, session.userId);
-  const created = await createGoogleTaskList(session.accessToken, title);
+  const created = await createGoogleTaskList({ accessToken: session.accessToken, title });
   await runtime.db
     .prepare(
       `INSERT INTO google_list_links (
@@ -404,10 +404,10 @@ async function renameExistingListLink(input: {
   const { runtime, session, existing, title } = input;
   await ensureQuota(runtime, session.userId);
   try {
-    await patchGoogleTaskList(
-      { accessToken: session.accessToken, googleListId: existing.google_list_id },
-      title
-    );
+    await patchGoogleTaskList({
+      ref: { accessToken: session.accessToken, googleListId: existing.google_list_id },
+      title,
+    });
   } catch (err) {
     if (err instanceof GoogleApiError && err.isNotFound) {
       await runtime.db.prepare("DELETE FROM google_task_links WHERE list_id = ?").bind(existing.list_id).run();

@@ -13,23 +13,23 @@ describe("Google Tasks WebCrypto helpers", () => {
 
   it("encrypts and decrypts refresh tokens with AES-GCM and unique IVs", async () => {
     const token = "1//0gFakeRefreshTokenForTesting";
-    const c1 = await encryptGoogleToken(token, secret);
-    const c2 = await encryptGoogleToken(token, secret);
+    const c1 = await encryptGoogleToken({ value: token, secret });
+    const c2 = await encryptGoogleToken({ value: token, secret });
 
     expect(c1.startsWith("v1:")).toBe(true);
     expect(c1).not.toBe(c2);
     expect(c1).not.toContain(token);
-    expect(await decryptGoogleToken(c1, secret)).toBe(token);
-    expect(await decryptGoogleToken(c2, secret)).toBe(token);
+    expect(await decryptGoogleToken({ value: c1, secret })).toBe(token);
+    expect(await decryptGoogleToken({ value: c2, secret })).toBe(token);
   });
 
   it("rejects tampered ciphertext and wrong encryption keys", async () => {
-    const encrypted = await encryptGoogleToken("secret-token", secret);
+    const encrypted = await encryptGoogleToken({ value: "secret-token", secret });
     const parts = encrypted.split(":");
     const tampered = `${parts[0]}:${parts[1]}:AAAA${parts[2].slice(4)}`;
-    await expect(decryptGoogleToken(tampered, secret)).rejects.toThrow();
-    await expect(decryptGoogleToken(encrypted, "wrong-key")).rejects.toThrow();
-    await expect(decryptGoogleToken("plaintext", secret)).rejects.toThrow();
+    await expect(decryptGoogleToken({ value: tampered, secret })).rejects.toThrow();
+    await expect(decryptGoogleToken({ value: encrypted, secret: "wrong-key" })).rejects.toThrow();
+    await expect(decryptGoogleToken({ value: "plaintext", secret })).rejects.toThrow();
   });
 
   it("generates OAuth state, PKCE S256 challenge, and constant-time equality", async () => {
@@ -40,7 +40,7 @@ describe("Google Tasks WebCrypto helpers", () => {
     expect(verifier.length).toBeGreaterThanOrEqual(43);
     expect(challenge).not.toBe(verifier);
     expect(challenge).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(constantTimeEqual(state, state)).toBe(true);
-    expect(constantTimeEqual(state, `${state}x`)).toBe(false);
+    expect(constantTimeEqual({ expected: state, actual: state })).toBe(true);
+    expect(constantTimeEqual({ expected: state, actual: `${state}x` })).toBe(false);
   });
 });

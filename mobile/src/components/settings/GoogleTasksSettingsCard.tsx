@@ -196,8 +196,7 @@ export interface GoogleTasksSettingsCardProps {
   triggerImpact: () => void;
 }
 
-export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = ({ triggerImpact }) => {
-  const { theme } = useTheme();
+function useGoogleTasksMobileState(triggerImpact: () => void) {
   const { showToast } = useToast();
   const [status, setStatus] = useState<GoogleTasksStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -205,8 +204,7 @@ export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = (
 
   const loadStatus = useCallback(async () => {
     try {
-      const res = await callMobileApi<GoogleTasksStatus>(API_ENDPOINTS.googleTasks.status());
-      setStatus(res.data);
+      setStatus((await callMobileApi<GoogleTasksStatus>(API_ENDPOINTS.googleTasks.status())).data);
     } catch {
       setStatus(null);
     } finally {
@@ -243,9 +241,7 @@ export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = (
   const openWebUrl = useCallback(
     (path: string, errorText?: string) => {
       const url = `${API_BASE_URL.replace(/\/$/, "")}${path}`;
-      void Linking.openURL(url).catch(() => {
-        if (errorText) showToast(errorText, "error");
-      });
+      void Linking.openURL(url).catch(() => { if (errorText) showToast(errorText, "error"); });
     },
     [showToast]
   );
@@ -269,34 +265,76 @@ export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = (
     }
   }, [loadStatus, showToast, triggerImpact]);
 
+  const runDisconnect = useCallback(async () => {
+    setBusy(true);
+    try {
+      await callMobileApi(API_ENDPOINTS.googleTasks.disconnect());
+      showToast("Disconnected Google Tasks", "info");
+      await loadStatus();
+    } catch {
+      showToast("Couldn't disconnect Google Tasks", "error");
+    } finally {
+      setBusy(false);
+    }
+  }, [loadStatus, showToast]);
+
   const handleDisconnect = useCallback(() => {
     showAppAlert(
       "Disconnect Google Tasks?",
       "This revokes access and removes stored link records from sYnX. Your Google task lists stay in Google Tasks.",
       [
         { text: "Cancel", style: "cancel" },
-        {
-          text: "Disconnect",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              setBusy(true);
-              try {
-                await callMobileApi(API_ENDPOINTS.googleTasks.disconnect());
-                showToast("Disconnected Google Tasks", "info");
-                await loadStatus();
-              } catch {
-                showToast("Couldn't disconnect Google Tasks", "error");
-              } finally {
-                setBusy(false);
-              }
-            })();
-          },
-        },
+        { text: "Disconnect", style: "destructive", onPress: () => void runDisconnect() },
       ]
     );
-  }, [loadStatus, showToast]);
+  }, [runDisconnect]);
 
+  return { status, loading, busy, patchSettings, openWebUrl, handleOpenConnect, handleSyncNow, handleDisconnect };
+}
+
+function GoogleTasksCardBody(state: ReturnType<typeof useGoogleTasksMobileState>) {
+  const { theme } = useTheme();
+  const { status, loading, busy } = state;
+  if (loading) {
+    return (
+      <View style={{ paddingVertical: 12, alignItems: "center" }}>
+        <ActivityIndicator size="small" color={theme.accent} />
+      </View>
+    );
+  }
+  if (!status) {
+    return <Text style={[styles.hint, { color: theme.textMuted }]}>Sign in to connect Google Tasks alongside device calendar sync.</Text>;
+  }
+  if (!status.configured) {
+    return <Text style={[styles.hint, { color: theme.textMuted }]}>Google Tasks sync is not yet configured on this server.</Text>;
+  }
+  if (!status.connected) {
+    return (
+      <GoogleTasksDisconnectedSection
+        onOpenConnect={state.handleOpenConnect}
+        onOpenPrivacy={() => state.openWebUrl("/privacy#google-tasks")}
+      />
+    );
+  }
+  return (
+    <GoogleTasksConnectedSection
+      status={status}
+      busy={busy}
+      onToggleGlobal={(val) =>
+        void state.patchSettings({ syncEnabled: val }, val ? "Google Tasks sync enabled" : "Google Tasks sync paused")
+      }
+      onToggleList={(listId, enabled) => void state.patchSettings({ listSync: { listId, enabled } })}
+      onSyncNow={() => void state.handleSyncNow()}
+      onOpenConnect={state.handleOpenConnect}
+      onOpenPrivacy={() => state.openWebUrl("/privacy#google-tasks")}
+      onDisconnect={state.handleDisconnect}
+    />
+  );
+}
+
+export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = ({ triggerImpact }) => {
+  const { theme } = useTheme();
+  const state = useGoogleTasksMobileState(triggerImpact);
   return (
     <>
       <View style={[styles.sectionHeader, { marginTop: 20 }]}>
@@ -304,37 +342,7 @@ export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = (
         <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Google Tasks Sync</Text>
       </View>
       <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
-        {loading ? (
-          <View style={{ paddingVertical: 12, alignItems: "center" }}>
-            <ActivityIndicator size="small" color={theme.accent} />
-          </View>
-        ) : !status ? (
-          <Text style={[styles.hint, { color: theme.textMuted }]}>
-            Sign in to connect Google Tasks alongside device calendar sync.
-          </Text>
-        ) : !status.configured ? (
-          <Text style={[styles.hint, { color: theme.textMuted }]}>
-            Google Tasks sync is not yet configured on this server.
-          </Text>
-        ) : !status.connected ? (
-          <GoogleTasksDisconnectedSection
-            onOpenConnect={handleOpenConnect}
-            onOpenPrivacy={() => openWebUrl("/privacy#google-tasks")}
-          />
-        ) : (
-          <GoogleTasksConnectedSection
-            status={status}
-            busy={busy}
-            onToggleGlobal={(val) =>
-              void patchSettings({ syncEnabled: val }, val ? "Google Tasks sync enabled" : "Google Tasks sync paused")
-            }
-            onToggleList={(listId, enabled) => void patchSettings({ listSync: { listId, enabled } })}
-            onSyncNow={() => void handleSyncNow()}
-            onOpenConnect={handleOpenConnect}
-            onOpenPrivacy={() => openWebUrl("/privacy#google-tasks")}
-            onDisconnect={handleDisconnect}
-          />
-        )}
+        <GoogleTasksCardBody {...state} />
       </View>
     </>
   );

@@ -83,18 +83,11 @@ async function importAesKey(secret: string): Promise<CryptoKey> {
  * Encrypts a refresh token using AES-256-GCM with a fresh random 12-byte IV.
  * Output format: `v1:<iv_base64>:<ciphertext_and_tag_base64>`.
  */
-export async function encryptGoogleToken(
-  inputOrPlaintext: TokenCipherInput | string,
-  secretArg?: string
-): Promise<string> {
-  const plaintext = typeof inputOrPlaintext === "string" ? inputOrPlaintext : inputOrPlaintext.value;
-  const secret = typeof inputOrPlaintext === "string" ? (secretArg ?? "") : inputOrPlaintext.secret;
-  if (!plaintext) {
-    throw new Error("Cannot encrypt empty token");
-  }
-  const key = await importAesKey(secret);
+export async function encryptGoogleToken(input: TokenCipherInput): Promise<string> {
+  if (!input.value) throw new Error("Cannot encrypt empty token");
+  const key = await importAesKey(input.secret);
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTE_LENGTH));
-  const encoded = new TextEncoder().encode(plaintext);
+  const encoded = new TextEncoder().encode(input.value);
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv: iv.buffer },
     key,
@@ -107,13 +100,8 @@ export async function encryptGoogleToken(
  * Decrypts a token encrypted with `encryptGoogleToken`.
  * Throws if format is invalid, key is wrong, or ciphertext was tampered with.
  */
-export async function decryptGoogleToken(
-  inputOrPayload: TokenCipherInput | string,
-  secretArg?: string
-): Promise<string> {
-  const payload = typeof inputOrPayload === "string" ? inputOrPayload : inputOrPayload.value;
-  const secret = typeof inputOrPayload === "string" ? (secretArg ?? "") : inputOrPayload.secret;
-  const parts = payload.split(":");
+export async function decryptGoogleToken(input: TokenCipherInput): Promise<string> {
+  const parts = input.value.split(":");
   if (parts.length !== 3 || parts[0] !== TOKEN_FORMAT_PREFIX) {
     throw new Error("Unsupported encrypted token format");
   }
@@ -122,7 +110,7 @@ export async function decryptGoogleToken(
   if (iv.byteLength !== IV_BYTE_LENGTH || ciphertext.byteLength < 16) {
     throw new Error("Malformed encrypted token payload");
   }
-  const key = await importAesKey(secret);
+  const key = await importAesKey(input.secret);
   const decrypted = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: iv.buffer },
     key,
@@ -147,15 +135,10 @@ export async function computePkceChallenge(verifier: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(digest));
 }
 
-export function constantTimeEqual(
-  inputOrA: SecretComparisonInput | string,
-  bArg?: string
-): boolean {
-  const a = typeof inputOrA === "string" ? inputOrA : inputOrA.expected;
-  const b = typeof inputOrA === "string" ? (bArg ?? "") : inputOrA.actual;
+export function constantTimeEqual(input: SecretComparisonInput): boolean {
   const enc = new TextEncoder();
-  const aBytes = enc.encode(a);
-  const bBytes = enc.encode(b);
+  const aBytes = enc.encode(input.expected);
+  const bBytes = enc.encode(input.actual);
   const maxLen = Math.max(aBytes.length, bBytes.length);
   let diff = aBytes.length ^ bBytes.length;
   for (let i = 0; i < maxLen; i++) {
