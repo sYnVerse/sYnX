@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@react-router/cloudflare": "^8.5.1",
+    "@sentry/cloudflare": "^11.29.0",
+    "@sentry/react-router": "^11.29.0",
     "@synx/backend": "*",
     "@synx/shared": "*",
     "chrono-node": "2.10.3",

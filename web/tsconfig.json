@@ -6,6 +6,7 @@
     "app/**/*.ts",
     "app/**/*.tsx",
     "vite.config.ts",
+    "react-router.config.ts",
     "tailwind.config.ts"
   ],
   "exclude": [
