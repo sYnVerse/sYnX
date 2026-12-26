@@ -744,6 +744,8 @@ export * from "./time-tracking";
 
 export * from "./todo-completed";
 
+export * from "./wear-snapshot";
+
 export * from "./widget-snapshot";
 
 export * from "./native-update";

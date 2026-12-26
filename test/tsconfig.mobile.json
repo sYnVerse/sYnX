@@ -49,6 +49,7 @@
     "mobile-timer-and-widget-ops.test.ts",
     "mobile-unsaved-drafts-ui.test.ts",
     "mobile-ux-components.test.ts",
+    "mobile-wear-companion.test.ts",
     "mobile-widget-background-task.test.ts",
     "mobile-widget-sync-replay.test.ts",
     "mobile-list-archives.test.ts",

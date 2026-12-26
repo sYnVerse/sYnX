@@ -14,6 +14,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         text: "Added Google Tasks two-way sync alongside Device Calendar Integration in Settings → Integrations, with non-blocking sync on app open, browser-based connect/reconnect, per-list pause/resume toggles, and an 'Updated from Google Tasks' toast when background pulls update the visible list.",
       },
       {
+        type: "NEW",
+        text: "Added a phone-tethered Wear OS companion module (`io.christran.synx`) with a Jetpack Compose `ScalingLazyColumn` task view, tap-to-complete sync over the Google Wearable Data Layer, a Wear OS Tile (`sYnX Today`), Expo config plugin integration, and dedicated EAS Wear build profiles.",
+      },
+      {
         type: "IMPR",
         text: "Migrated mobile navigation to JS-only React Navigation (@react-navigation/native and @react-navigation/bottom-tabs) while preserving the floating tab bar and two-pane tablet/foldable layouts, and added automatic Sentry Mobile Vitals tracking (reactNavigationIntegration with time-to-initial-display).",
       },
