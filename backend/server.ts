@@ -23,6 +23,10 @@ import { pruneOldListActivity } from "./services/list-activity.server";
 import { pruneVoidedTaskCompletions } from "./services/to-do-manager";
 import { pruneExpiredAuthSessions } from "./services/auth-sessions.server";
 import { processGoogleSyncCron } from "./services/google-tasks-sync.server";
+import {
+  processScheduledUpdateNotifications,
+  type UpdateNotifyEnv,
+} from "./services/update-notify-queue.server";
 import { phoneCarrierGatewayDomain } from "@synx/shared/phone-carriers";
 import { REMINDER_NOTIFICATION_CATEGORY } from "@synx/shared";
 import { handleApiRequest } from "./api/router";
@@ -69,6 +73,34 @@ async function enqueueDueReminderMobilePushes(
   } catch (pushErr) {
     console.error("[Cron] Failed to fetch or dispatch mobile device tokens:", pushErr);
   }
+}
+
+function scheduleBackgroundMaintenance(options: {
+  event: ScheduledController;
+  db: D1Database;
+  env: Env;
+  ctx: ExecutionContext;
+  now: number;
+}): void {
+  const { event, db, env, ctx, now } = options;
+  // Process Google Tasks retry queue and poll stale connected users in batches.
+  const isTopOfHour = new Date(event.scheduledTime).getUTCMinutes() === 0;
+  ctx.waitUntil(
+    processGoogleSyncCron({ db, env, ctx, now, pruneOAuthStates: isTopOfHour }).catch((e) => {
+      console.error("[Cron] Google Tasks sync error:", e);
+    })
+  );
+
+  // Dispatch deferred release/OTA/native-build push notifications whose delivery window has opened.
+  ctx.waitUntil(
+    processScheduledUpdateNotifications({
+      db,
+      env: env as unknown as UpdateNotifyEnv,
+      now,
+    }).catch((e) => {
+      console.error("[Cron] Scheduled update notifications error:", e);
+    })
+  );
 }
 
 export default {
@@ -145,13 +177,7 @@ export default {
       }
     }
 
-    // Process Google Tasks retry queue and poll stale connected users in batches.
-    const isTopOfHour = new Date(event.scheduledTime).getUTCMinutes() === 0;
-    ctx.waitUntil(
-      processGoogleSyncCron({ db, env, ctx, now, pruneOAuthStates: isTopOfHour }).catch((e) => {
-        console.error("[Cron] Google Tasks sync error:", e);
-      })
-    );
+    scheduleBackgroundMaintenance({ event, db, env, ctx, now });
 
     // Suppress due reminders whose recipient archived that list so they aren't sent late after unarchive
     try {

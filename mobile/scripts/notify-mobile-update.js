@@ -9,6 +9,7 @@
  *
  * Optional:
  *   - MOBILE_UPDATE_NOTIFY_URL (default: https://synx.christran.io/api/v1/mobile/update-notify)
+ *   - UPDATE_NOTIFY_URGENT ("true" or "1" to bypass quiet hours for critical/hotfix alerts)
  *   - R2_APK_PUBLIC_BASE_URL (default: https://apk.christran.io)
  *   - R2_APK_PREFIX (default: synx/)
  *   - BUILD_ARTIFACT_URL / R2_DOWNLOAD_URL (override derived per-build R2 URL)
@@ -51,6 +52,60 @@ function parsePositiveInt(value) {
   return null;
 }
 
+function parseBooleanEnv(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return normalized === "true" || normalized === "1";
+}
+
+function resolveOtaNotifyPayload(env, channel, urgent) {
+  const updateId = (env.UPDATE_ID || "").trim();
+  if (!updateId) return null;
+  const runtimeVersion =
+    parseUpdateRuntimeVersion(env.UPDATES_JSON) ||
+    (env.MATCHED_RUNTIME_VERSION || env.FINGERPRINT_HASH || env.RUNTIME_VERSION || "").trim() ||
+    null;
+  if (!runtimeVersion) return null;
+
+  return {
+    kind: "ota",
+    platform: "android",
+    channel,
+    runtimeVersion,
+    updateId,
+    ...(urgent ? { urgent: true } : {}),
+  };
+}
+
+function resolveNativeBuildNotifyPayload(env, channel, otaRuntimeVersion, urgent) {
+  const buildId = (env.BUILD_ID || "").trim();
+  const isSuccess = (env.BUILD_STATUS || "").trim() === "success";
+  if (!isSuccess || !buildId) return null;
+  const runtimeVersion = (env.RUNTIME_VERSION || env.FINGERPRINT_HASH || "").trim() || null;
+  const appVersion = (env.APP_VERSION || "").trim() || null;
+  const buildVersion = parsePositiveInt(env.APP_BUILD_VERSION);
+  if (buildVersion == null && !runtimeVersion) return null;
+
+  const explicitUrl = (env.BUILD_ARTIFACT_URL || env.R2_DOWNLOAD_URL || "").trim();
+  const downloadUrl = isValidHttpUrl(explicitUrl)
+    ? explicitUrl
+    : buildPublicApkUrl(
+        buildApkObjectKey({ appVersion, buildId, prefix: env.R2_APK_PREFIX }),
+        env.R2_APK_PUBLIC_BASE_URL
+      );
+
+  return {
+    kind: "native_build",
+    platform: "android",
+    channel,
+    ...(runtimeVersion ? { runtimeVersion } : {}),
+    ...(appVersion ? { appVersion } : {}),
+    ...(buildVersion != null ? { buildVersion } : {}),
+    ...(otaRuntimeVersion ? { excludeRuntimeVersions: [otaRuntimeVersion] } : {}),
+    ...(urgent ? { urgent: true } : {}),
+    downloadUrl,
+  };
+}
+
 /**
  * Builds every notify payload this run needs, OTA first.
  *
@@ -58,62 +113,21 @@ function parsePositiveInt(value) {
  * payload. When both exist, the APK payload excludes the OTA runtime so a device
  * that can simply apply the OTA update is not also sent the APK push.
  */
-async function buildNotifyRequestPayloads(env = process.env, fetchImpl = globalThis.fetch) {
+async function buildNotifyRequestPayloads(env = process.env) {
   const channel = (env.UPDATE_CHANNEL || "preview").trim().toLowerCase() || "preview";
-  const updateId = (env.UPDATE_ID || "").trim();
-  const buildId = (env.BUILD_ID || "").trim();
-  const buildStatus = (env.BUILD_STATUS || "").trim();
-
+  const urgent = parseBooleanEnv(env.UPDATE_NOTIFY_URGENT);
   const payloads = [];
-  let otaRuntimeVersion = null;
 
-  if (updateId) {
-    const runtimeVersion =
-      parseUpdateRuntimeVersion(env.UPDATES_JSON) ||
-      (env.MATCHED_RUNTIME_VERSION || env.FINGERPRINT_HASH || env.RUNTIME_VERSION || "").trim() ||
-      null;
-    if (runtimeVersion) {
-      otaRuntimeVersion = runtimeVersion;
-      payloads.push({
-        kind: "ota",
-        platform: "android",
-        channel,
-        runtimeVersion,
-        updateId,
-      });
-    }
-  }
+  const otaPayload = resolveOtaNotifyPayload(env, channel, urgent);
+  if (otaPayload) payloads.push(otaPayload);
 
-  if (buildStatus === "success" && buildId) {
-    const runtimeVersion =
-      (env.RUNTIME_VERSION || env.FINGERPRINT_HASH || "").trim() || null;
-    const appVersion = (env.APP_VERSION || "").trim() || null;
-    const buildVersion = parsePositiveInt(env.APP_BUILD_VERSION);
-    if (buildVersion != null || runtimeVersion) {
-      const explicitUrl = (env.BUILD_ARTIFACT_URL || env.R2_DOWNLOAD_URL || "").trim();
-      const downloadUrl = isValidHttpUrl(explicitUrl)
-        ? explicitUrl
-        : buildPublicApkUrl(
-            buildApkObjectKey({
-              appVersion,
-              buildId,
-              prefix: env.R2_APK_PREFIX,
-            }),
-            env.R2_APK_PUBLIC_BASE_URL
-          );
-
-      payloads.push({
-        kind: "native_build",
-        platform: "android",
-        channel,
-        ...(runtimeVersion ? { runtimeVersion } : {}),
-        ...(appVersion ? { appVersion } : {}),
-        ...(buildVersion != null ? { buildVersion } : {}),
-        ...(otaRuntimeVersion ? { excludeRuntimeVersions: [otaRuntimeVersion] } : {}),
-        downloadUrl,
-      });
-    }
-  }
+  const nativePayload = resolveNativeBuildNotifyPayload(
+    env,
+    channel,
+    otaPayload ? otaPayload.runtimeVersion : null,
+    urgent
+  );
+  if (nativePayload) payloads.push(nativePayload);
 
   return payloads;
 }
@@ -133,6 +147,19 @@ async function postNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
     },
     body: JSON.stringify(payload),
   });
+}
+
+function logNotifyResult(kindLabel, result) {
+  if (result.duplicate) {
+    console.log(`Skipped duplicate ${kindLabel} notification (status=${result.status || "unknown"}).`);
+    return;
+  }
+  if (result.deferred) {
+    const when = result.scheduledFor ? new Date(result.scheduledFor).toISOString() : "next delivery window";
+    console.log(`Deferred ${kindLabel} notification until ${when}.`);
+    return;
+  }
+  console.log(`Notified ${result.sent ?? 0}/${result.targeted ?? 0} device(s) for ${kindLabel}.`);
 }
 
 async function sendNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
@@ -159,8 +186,7 @@ async function sendNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
   }
 
   const result = await res.json();
-  const kindLabel = sentPayload.kind === "ota" ? "ota" : "native_build";
-  console.log(`Notified ${result.sent ?? 0}/${result.targeted ?? 0} device(s) for ${kindLabel}.`);
+  logNotifyResult(sentPayload.kind === "ota" ? "ota" : "native_build", result);
   return { payload: sentPayload, result };
 }
 

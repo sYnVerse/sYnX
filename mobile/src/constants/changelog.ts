@@ -25,6 +25,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: "IMPR",
         text: "Restricted iOS native update links and update-notification taps to verified App Store and TestFlight URLs (rejecting non-Apple hosts, binary extensions, and malformed App Store IDs) and updated iOS update fallback copy.",
       },
+      {
+        type: "IMPR",
+        text: "Queued non-urgent automated release, OTA, and native-build push notifications outside 09:00-18:00 America/Los_Angeles (configurable via Worker env) to deliver at the next window open, with idempotency and an explicit urgent override for critical hotfixes.",
+      },
     ],
   },
   {

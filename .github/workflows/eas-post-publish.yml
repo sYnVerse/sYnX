@@ -38,6 +38,11 @@ on:
         required: false
         default: ""
         type: string
+      urgent:
+        description: Bypass quiet hours and send push notification immediately (critical/hotfix only)
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -64,6 +69,11 @@ on:
         required: false
         default: ""
         type: string
+      urgent:
+        description: Bypass quiet hours and send push notification immediately (critical/hotfix only)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -157,6 +167,7 @@ jobs:
           UPDATE_ID: ${{ steps.resolve.outputs.update_id }}
           UPDATES_JSON: ${{ steps.resolve.outputs.updates_json }}
           UPDATE_CHANNEL: preview
+          UPDATE_NOTIFY_URGENT: ${{ github.event_name != 'status' && inputs.urgent && 'true' || 'false' }}
         run: node mobile/scripts/notify-mobile-update.js
 
       - name: Post build or update link to GitHub
