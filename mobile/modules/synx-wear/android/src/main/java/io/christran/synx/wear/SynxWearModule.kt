@@ -45,10 +45,14 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
     }
   }
 
+  private fun availableContext(): Context? {
+    val context = getContext() ?: return null
+    return if (isPlayServicesAvailable(context)) context else null
+  }
+
   private fun registerMessageListener() {
     if (isMessageListenerRegistered) return
-    val context = getContext() ?: return
-    if (!isPlayServicesAvailable(context)) return
+    val context = availableContext() ?: return
     try {
       Wearable.getMessageClient(context).addListener(this)
       isMessageListenerRegistered = true
@@ -67,6 +71,60 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
     } catch (_: Exception) {
       // Ignore cleanup failures
     }
+  }
+
+  private fun buildTodayRequest(payloadJson: String) =
+    PutDataMapRequest.create(PATH_TASKS_TODAY).apply {
+      dataMap.putString(DATA_KEY_PAYLOAD, payloadJson)
+      dataMap.putLong(DATA_KEY_UPDATED_AT, System.currentTimeMillis())
+    }.asPutDataRequest().setUrgent()
+
+  private fun handleGetConnectedNodeCount(promise: Promise) {
+    val context = availableContext() ?: run {
+      promise.resolve(0)
+      return
+    }
+    Wearable.getNodeClient(context).connectedNodes
+      .addOnSuccessListener { nodes -> promise.resolve(nodes.size) }
+      .addOnFailureListener { promise.resolve(0) }
+  }
+
+  private fun handlePushTodayTasks(payloadJson: String, promise: Promise) {
+    val context = availableContext() ?: run {
+      promise.resolve(false)
+      return
+    }
+    val payloadBytes = payloadJson.toByteArray(StandardCharsets.UTF_8)
+    if (payloadBytes.size > MAX_PAYLOAD_BYTES) {
+      promise.reject(
+        "WEAR_PAYLOAD_TOO_LARGE",
+        "Wear OS task payload (${payloadBytes.size} bytes) exceeds ${MAX_PAYLOAD_BYTES} byte limit.",
+        null
+      )
+      return
+    }
+    Wearable.getDataClient(context).putDataItem(buildTodayRequest(payloadJson))
+      .addOnSuccessListener { promise.resolve(true) }
+      .addOnFailureListener { err ->
+        promise.reject("WEAR_PUSH_FAILED", err.message ?: "Failed to push Wear OS data", err)
+      }
+  }
+
+  private fun handleClearTodayTasks(loggedOutPayloadJson: String?, promise: Promise) {
+    val context = availableContext() ?: run {
+      promise.resolve(false)
+      return
+    }
+    if (!loggedOutPayloadJson.isNullOrBlank()) {
+      Wearable.getDataClient(context).putDataItem(buildTodayRequest(loggedOutPayloadJson))
+        .addOnSuccessListener { promise.resolve(true) }
+        .addOnFailureListener { promise.resolve(false) }
+      return
+    }
+    val uri = Uri.Builder().scheme("wear").path(PATH_TASKS_TODAY).build()
+    Wearable.getDataClient(context).deleteDataItems(uri)
+      .addOnSuccessListener { promise.resolve(true) }
+      .addOnFailureListener { promise.resolve(false) }
   }
 
   override fun onMessageReceived(messageEvent: MessageEvent) {
@@ -92,122 +150,38 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
 
   override fun definition() = ModuleDefinition {
     Name("SynxWear")
-
     Events(EVENT_WATCH_COMPLETE, EVENT_WATCH_REFRESH)
 
-    Function("isAvailable") {
-      val context = getContext() ?: return@Function false
-      isPlayServicesAvailable(context)
-    }
-
+    Function("isAvailable") { availableContext() != null }
     AsyncFunction("getConnectedNodeCount") { promise: Promise ->
-      val context = getContext()
-      if (context == null || !isPlayServicesAvailable(context)) {
-        promise.resolve(0)
-        return@AsyncFunction
-      }
-      Wearable.getNodeClient(context).connectedNodes
-        .addOnSuccessListener { nodes ->
-          promise.resolve(nodes.size)
-        }
-        .addOnFailureListener {
-          promise.resolve(0)
-        }
+      handleGetConnectedNodeCount(promise)
     }
-
     AsyncFunction("pushTodayTasks") { payloadJson: String, promise: Promise ->
-      val context = getContext()
-      if (context == null || !isPlayServicesAvailable(context)) {
-        promise.resolve(false)
-        return@AsyncFunction
-      }
-      val payloadBytes = payloadJson.toByteArray(StandardCharsets.UTF_8)
-      if (payloadBytes.size > MAX_PAYLOAD_BYTES) {
-        promise.reject(
-          "WEAR_PAYLOAD_TOO_LARGE",
-          "Wear OS task payload (${payloadBytes.size} bytes) exceeds ${MAX_PAYLOAD_BYTES} byte limit.",
-          null
-        )
-        return@AsyncFunction
-      }
-      val request = PutDataMapRequest.create(PATH_TASKS_TODAY).apply {
-        dataMap.putString(DATA_KEY_PAYLOAD, payloadJson)
-        dataMap.putLong(DATA_KEY_UPDATED_AT, System.currentTimeMillis())
-      }.asPutDataRequest().setUrgent()
-
-      Wearable.getDataClient(context).putDataItem(request)
-        .addOnSuccessListener {
-          promise.resolve(true)
-        }
-        .addOnFailureListener { err ->
-          promise.reject("WEAR_PUSH_FAILED", err.message ?: "Failed to push Wear OS data", err)
-        }
+      handlePushTodayTasks(payloadJson, promise)
     }
-
     AsyncFunction("clearTodayTasks") { loggedOutPayloadJson: String?, promise: Promise ->
-      val context = getContext()
-      if (context == null || !isPlayServicesAvailable(context)) {
-        promise.resolve(false)
-        return@AsyncFunction
-      }
-      if (!loggedOutPayloadJson.isNullOrBlank()) {
-        val request = PutDataMapRequest.create(PATH_TASKS_TODAY).apply {
-          dataMap.putString(DATA_KEY_PAYLOAD, loggedOutPayloadJson)
-          dataMap.putLong(DATA_KEY_UPDATED_AT, System.currentTimeMillis())
-        }.asPutDataRequest().setUrgent()
-        Wearable.getDataClient(context).putDataItem(request)
-          .addOnSuccessListener { promise.resolve(true) }
-          .addOnFailureListener { promise.resolve(false) }
-      } else {
-        val uri = Uri.Builder().scheme("wear").path(PATH_TASKS_TODAY).build()
-        Wearable.getDataClient(context).deleteDataItems(uri)
-          .addOnSuccessListener { promise.resolve(true) }
-          .addOnFailureListener { promise.resolve(false) }
-      }
+      handleClearTodayTasks(loggedOutPayloadJson, promise)
     }
-
     AsyncFunction("drainPendingWatchCompletions") {
-      val context = getContext() ?: return@AsyncFunction emptyList<String>()
-      WearBridgeStorage.drainCompletions(context)
+      getContext()?.let { WearBridgeStorage.drainCompletions(it) } ?: emptyList()
     }
-
     AsyncFunction("consumeRefreshRequested") {
-      val context = getContext() ?: return@AsyncFunction false
-      WearBridgeStorage.consumeRefreshRequested(context)
+      getContext()?.let { WearBridgeStorage.consumeRefreshRequested(it) } ?: false
     }
 
-    OnCreate {
-      registerMessageListener()
-    }
-
-    OnActivityEntersForeground {
-      registerMessageListener()
-    }
-
-    OnActivityEntersBackground {
-      unregisterMessageListener()
-    }
-
-    OnDestroy {
-      unregisterMessageListener()
-    }
-
+    OnCreate { registerMessageListener() }
+    OnActivityEntersForeground { registerMessageListener() }
+    OnActivityEntersBackground { unregisterMessageListener() }
+    OnDestroy { unregisterMessageListener() }
     OnStartObserving(EVENT_WATCH_COMPLETE) {
       hasCompleteListeners = true
       registerMessageListener()
     }
-
-    OnStopObserving(EVENT_WATCH_COMPLETE) {
-      hasCompleteListeners = false
-    }
-
+    OnStopObserving(EVENT_WATCH_COMPLETE) { hasCompleteListeners = false }
     OnStartObserving(EVENT_WATCH_REFRESH) {
       hasRefreshListeners = true
       registerMessageListener()
     }
-
-    OnStopObserving(EVENT_WATCH_REFRESH) {
-      hasRefreshListeners = false
-    }
+    OnStopObserving(EVENT_WATCH_REFRESH) { hasRefreshListeners = false }
   }
 }

@@ -71,6 +71,19 @@ export interface BuildWearTodaySnapshotOptions {
   isLoggedIn?: boolean;
 }
 
+interface WearCandidate {
+  item: WearTaskItem;
+  createdAt: number;
+}
+
+interface CollectListWearTasksInput {
+  entry: AgendaListEntry;
+  now: number;
+  endOfTodayMs: number;
+  includeSharedLists: boolean;
+  locale?: string;
+}
+
 const WEAR_PRIORITY_RANK: Record<WearTaskPriority, number> = {
   high: 3,
   medium: 2,
@@ -83,81 +96,125 @@ function hasOpenSubtasksForTodo(
   flatSubtasks: readonly TodoItem[]
 ): true | undefined {
   const isOpen = (s: TodoItem) => !s.completed;
-  return flatSubtasks.some(isOpen) || (task.subtasks ?? []).some(isOpen)
-    ? true
-    : undefined;
+  if (flatSubtasks.some(isOpen)) return true;
+  return (task.subtasks ?? []).some(isOpen) ? true : undefined;
 }
 
-function collectListWearTasks(
-  entry: AgendaListEntry,
-  now: number,
-  endOfTodayMs: number,
-  includeSharedLists: boolean,
-  locale?: string
-): Array<{ item: WearTaskItem; createdAt: number }> {
-  const list = entry?.list;
-  if (!list || list.isArchived) return [];
-  if (!includeSharedLists && list.isOwner === false) return [];
+function isValidFinitePositive(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
 
-  const listEmoji = getCategoryEmoji(list.category);
-  const listTitle = stripLeadingCategoryEmoji(list.name, listEmoji) || list.name;
-  const canEdit = list.canEdit !== false;
-  const allTodos = entry.todos || [];
+function isEligibleWearTodo(todo: TodoItem, endOfTodayMs: number): boolean {
+  if (todo.completed) return false;
+  return isValidFinitePositive(todo.reminderAt) && todo.reminderAt < endOfTodayMs;
+}
 
+function partitionTodosByParent(allTodos: readonly TodoItem[]): {
+  topLevel: TodoItem[];
+  subtasksByParent: Map<string, TodoItem[]>;
+} {
   const subtasksByParent = new Map<string, TodoItem[]>();
   const topLevel: TodoItem[] = [];
   for (const todo of allTodos) {
-    if (todo.parentId) {
-      const bucket = subtasksByParent.get(todo.parentId);
-      if (bucket) {
-        bucket.push(todo);
-      } else {
-        subtasksByParent.set(todo.parentId, [todo]);
-      }
-    } else {
+    if (!todo.parentId) {
       topLevel.push(todo);
-    }
-  }
-
-  const out: Array<{ item: WearTaskItem; createdAt: number }> = [];
-  for (const todo of topLevel) {
-    if (todo.completed) continue;
-    if (
-      typeof todo.reminderAt !== "number" ||
-      !Number.isFinite(todo.reminderAt) ||
-      todo.reminderAt <= 0 ||
-      todo.reminderAt >= endOfTodayMs
-    ) {
       continue;
     }
-
-    const subtasks = subtasksByParent.get(todo.id) ?? [];
-    const hasOpenSubtasks = hasOpenSubtasksForTodo(todo, subtasks);
-    const isOverdue = todo.reminderAt < now;
-    const item: WearTaskItem = {
-      id: todo.id,
-      listId: list.id,
-      text: todo.text,
-      priority: todo.priority || "none",
-      recurrence: todo.recurrence || "none",
-      reminderAt: todo.reminderAt,
-      reminderLabel: formatWidgetReminderLabel(todo.reminderAt, now, locale),
-      isOverdue,
-      listTitle,
-      ...(listEmoji ? { listEmoji } : {}),
-      canEdit,
-      ...(hasOpenSubtasks ? { hasOpenSubtasks: true } : {}),
-    };
-
-    out.push({
-      item,
-      createdAt:
-        typeof todo.createdAt === "number" && Number.isFinite(todo.createdAt)
-          ? todo.createdAt
-          : 0,
-    });
+    const bucket = subtasksByParent.get(todo.parentId) ?? [];
+    bucket.push(todo);
+    subtasksByParent.set(todo.parentId, bucket);
   }
-  return out;
+  return { topLevel, subtasksByParent };
+}
+
+function toWearCandidate(
+  todo: TodoItem,
+  meta: {
+    listId: string;
+    listTitle: string;
+    listEmoji?: string;
+    canEdit: boolean;
+    now: number;
+    locale?: string;
+  },
+  subtasks: readonly TodoItem[]
+): WearCandidate {
+  const reminderAt = todo.reminderAt as number;
+  const hasOpenSubtasks = hasOpenSubtasksForTodo(todo, subtasks);
+  const item: WearTaskItem = {
+    id: todo.id,
+    listId: meta.listId,
+    text: todo.text,
+    priority: todo.priority || "none",
+    recurrence: todo.recurrence || "none",
+    reminderAt,
+    reminderLabel: formatWidgetReminderLabel(reminderAt, meta.now, meta.locale),
+    isOverdue: reminderAt < meta.now,
+    listTitle: meta.listTitle,
+    ...(meta.listEmoji ? { listEmoji: meta.listEmoji } : {}),
+    canEdit: meta.canEdit,
+    ...(hasOpenSubtasks ? { hasOpenSubtasks: true } : {}),
+  };
+  return {
+    item,
+    createdAt: isValidFinitePositive(todo.createdAt) ? todo.createdAt : 0,
+  };
+}
+
+function collectListWearTasks(input: CollectListWearTasksInput): WearCandidate[] {
+  const list = input.entry?.list;
+  if (!list || list.isArchived) return [];
+  if (!input.includeSharedLists && list.isOwner === false) return [];
+
+  const listEmoji = getCategoryEmoji(list.category);
+  const listTitle = stripLeadingCategoryEmoji(list.name, listEmoji) || list.name;
+  const meta = {
+    listId: list.id,
+    listTitle,
+    listEmoji,
+    canEdit: list.canEdit !== false,
+    now: input.now,
+    locale: input.locale,
+  };
+  const { topLevel, subtasksByParent } = partitionTodosByParent(input.entry.todos || []);
+  return topLevel
+    .filter((todo) => isEligibleWearTodo(todo, input.endOfTodayMs))
+    .map((todo) => toWearCandidate(todo, meta, subtasksByParent.get(todo.id) ?? []));
+}
+
+function compareWearCandidates(a: WearCandidate, b: WearCandidate): number {
+  const overdueDiff = (b.item.isOverdue ? 1 : 0) - (a.item.isOverdue ? 1 : 0);
+  if (overdueDiff !== 0) return overdueDiff;
+  const reminderDiff = (a.item.reminderAt ?? 0) - (b.item.reminderAt ?? 0);
+  if (reminderDiff !== 0) return reminderDiff;
+  const priorityDiff =
+    WEAR_PRIORITY_RANK[b.item.priority] - WEAR_PRIORITY_RANK[a.item.priority];
+  if (priorityDiff !== 0) return priorityDiff;
+  if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+  return a.item.id.localeCompare(b.item.id);
+}
+
+function buildSignedOutWearSnapshot(now: number): WearTodaySnapshot {
+  return {
+    v: WEAR_SCHEMA_VERSION,
+    isLoggedIn: false,
+    updatedAt: now,
+    overdueCount: 0,
+    todayCount: 0,
+    totalCount: 0,
+    tasks: [],
+  };
+}
+
+function countOverdueAndToday(candidates: readonly WearCandidate[]): {
+  overdueCount: number;
+  todayCount: number;
+} {
+  let overdueCount = 0;
+  for (const c of candidates) {
+    if (c.item.isOverdue) overdueCount += 1;
+  }
+  return { overdueCount, todayCount: candidates.length - overdueCount };
 }
 
 /**
@@ -170,49 +227,27 @@ export function buildWearTodaySnapshot(
   options?: BuildWearTodaySnapshotOptions
 ): WearTodaySnapshot {
   const now = options?.now ?? Date.now();
-  const maxTasks = options?.maxTasks ?? WEAR_MAX_TASKS;
+  if (options?.isLoggedIn === false) {
+    return buildSignedOutWearSnapshot(now);
+  }
+
+  const maxTasks = Math.max(0, options?.maxTasks ?? WEAR_MAX_TASKS);
+  const endOfTodayMs = getLocalEndOfDayMs(now);
   const includeSharedLists = options?.includeSharedLists ?? true;
 
-  if (options?.isLoggedIn === false) {
-    return {
-      v: WEAR_SCHEMA_VERSION,
-      isLoggedIn: false,
-      updatedAt: now,
-      overdueCount: 0,
-      todayCount: 0,
-      totalCount: 0,
-      tasks: [],
-    };
-  }
+  const candidates = (entries || []).flatMap((entry) =>
+    collectListWearTasks({
+      entry,
+      now,
+      endOfTodayMs,
+      includeSharedLists,
+      locale: options?.locale,
+    })
+  );
+  candidates.sort(compareWearCandidates);
 
-  const endOfTodayMs = getLocalEndOfDayMs(now);
-  const candidates: Array<{ item: WearTaskItem; createdAt: number }> = [];
-  for (const entry of entries || []) {
-    candidates.push(
-      ...collectListWearTasks(entry, now, endOfTodayMs, includeSharedLists, options?.locale)
-    );
-  }
-
-  candidates.sort((a, b) => {
-    const overdueDiff = (b.item.isOverdue ? 1 : 0) - (a.item.isOverdue ? 1 : 0);
-    if (overdueDiff !== 0) return overdueDiff;
-    const reminderDiff = (a.item.reminderAt ?? 0) - (b.item.reminderAt ?? 0);
-    if (reminderDiff !== 0) return reminderDiff;
-    const priorityDiff =
-      WEAR_PRIORITY_RANK[b.item.priority] - WEAR_PRIORITY_RANK[a.item.priority];
-    if (priorityDiff !== 0) return priorityDiff;
-    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-    return a.item.id.localeCompare(b.item.id);
-  });
-
-  let overdueCount = 0;
-  let todayCount = 0;
-  for (const c of candidates) {
-    if (c.item.isOverdue) overdueCount += 1;
-    else todayCount += 1;
-  }
-
-  const tasks = candidates.slice(0, Math.max(0, maxTasks)).map((c) => c.item);
+  const { overdueCount, todayCount } = countOverdueAndToday(candidates);
+  const tasks = candidates.slice(0, maxTasks).map((c) => c.item);
   const truncated = candidates.length > tasks.length;
 
   return {
@@ -227,73 +262,32 @@ export function buildWearTodaySnapshot(
   };
 }
 
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function codeUnitUtf8Step(text: string, index: number): { bytes: number; advance: number } {
+  const code = text.charCodeAt(index);
+  if (code < 0x80) return { bytes: 1, advance: 1 };
+  if (code < 0x800) return { bytes: 2, advance: 1 };
+  const isHighSurrogate = code >= 0xd800 && code <= 0xdbff;
+  const hasPair = isHighSurrogate && index + 1 < text.length && isLowSurrogate(text.charCodeAt(index + 1));
+  return hasPair ? { bytes: 4, advance: 2 } : { bytes: 3, advance: 1 };
+}
+
 /** Pure JS UTF-8 byte length calculation (works across Hermes, Node, and browsers). */
 export function utf8ByteLength(text: string): number {
   let bytes = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
-      const next = text.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i += 1;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
+  let i = 0;
+  while (i < text.length) {
+    const step = codeUnitUtf8Step(text, i);
+    bytes += step.bytes;
+    i += step.advance;
   }
   return bytes;
 }
 
-/**
- * Serializes a Wear OS snapshot strictly within `maxBytes` (default 90 KB) so
- * Wearable Data Layer `DataClient` updates never exceed the 100 KB limit.
- */
-export function serializeWearTodaySnapshot(
-  snapshot: WearTodaySnapshot,
-  maxBytes = WEAR_MAX_PAYLOAD_BYTES
-): string {
-  const full = JSON.stringify(snapshot);
-  if (utf8ByteLength(full) <= maxBytes) {
-    return full;
-  }
-
-  // Binary search the largest task prefix that fits inside the byte budget.
-  let low = 0;
-  let high = snapshot.tasks.length;
-  let best = JSON.stringify({
-    ...snapshot,
-    truncated: snapshot.tasks.length > 0 || snapshot.truncated ? true : undefined,
-    tasks: [],
-  });
-
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const candidate: WearTodaySnapshot = {
-      ...snapshot,
-      ...(mid < snapshot.tasks.length || snapshot.truncated ? { truncated: true } : {}),
-      tasks: snapshot.tasks.slice(0, mid),
-    };
-    const serialized = JSON.stringify(candidate);
-    if (utf8ByteLength(serialized) <= maxBytes) {
-      best = serialized;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  if (utf8ByteLength(best) <= maxBytes) {
-    return best;
-  }
-
-  // Last-resort safeguard if an extreme non-task field exceeded maxBytes.
+function emptyTruncatedSnapshot(snapshot: WearTodaySnapshot): string {
   return JSON.stringify({
     v: snapshot.v,
     isLoggedIn: snapshot.isLoggedIn,
@@ -306,49 +300,89 @@ export function serializeWearTodaySnapshot(
   });
 }
 
+function serializePrefix(snapshot: WearTodaySnapshot, count: number): string {
+  const isTruncated = count < snapshot.tasks.length || Boolean(snapshot.truncated);
+  return JSON.stringify({
+    ...snapshot,
+    ...(isTruncated ? { truncated: true } : {}),
+    tasks: snapshot.tasks.slice(0, count),
+  });
+}
+
+/**
+ * Serializes a Wear OS snapshot strictly within `maxBytes` (default 90 KB) so
+ * Wearable Data Layer `DataClient` updates never exceed the 100 KB limit.
+ */
+export function serializeWearTodaySnapshot(
+  snapshot: WearTodaySnapshot,
+  maxBytes = WEAR_MAX_PAYLOAD_BYTES
+): string {
+  const full = JSON.stringify(snapshot);
+  if (utf8ByteLength(full) <= maxBytes) return full;
+
+  let low = 0;
+  let high = snapshot.tasks.length;
+  let best = emptyTruncatedSnapshot(snapshot);
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const serialized = serializePrefix(snapshot, mid);
+    if (utf8ByteLength(serialized) <= maxBytes) {
+      best = serialized;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  return utf8ByteLength(best) <= maxBytes ? best : emptyTruncatedSnapshot(snapshot);
+}
+
 function asNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/**
- * Validates and parses an incoming JSON message received on `/tasks/complete`.
- */
-export function parseWearCompleteMessage(raw: unknown): WearCompleteMessage | null {
-  let obj: unknown = raw;
+function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
+  let parsed: unknown = raw;
   if (typeof raw === "string") {
     if (!raw.trim()) return null;
     try {
-      obj = JSON.parse(raw);
+      parsed = JSON.parse(raw);
     } catch {
       return null;
     }
   }
-  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
-  const rec = obj as Record<string, unknown>;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  return parsed as Record<string, unknown>;
+}
+
+function parseOptionalReminderAt(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return undefined;
+}
+
+/**
+ * Validates and parses an incoming JSON message received on `/tasks/complete`.
+ */
+export function parseWearCompleteMessage(raw: unknown): WearCompleteMessage | null {
+  const rec = parseJsonRecord(raw);
+  if (!rec) return null;
+
   const todoId = asNonEmptyString(rec.todoId);
   const listId = asNonEmptyString(rec.listId);
   if (!todoId || !listId) return null;
 
-  const completed = typeof rec.completed === "boolean" ? rec.completed : true;
-  const at =
-    typeof rec.at === "number" && Number.isFinite(rec.at) && rec.at > 0
-      ? rec.at
-      : Date.now();
   const opId = asNonEmptyString(rec.opId) ?? undefined;
-  const expectedReminderAt =
-    (typeof rec.expectedReminderAt === "number" &&
-      Number.isFinite(rec.expectedReminderAt)) ||
-    rec.expectedReminderAt === null
-      ? rec.expectedReminderAt
-      : undefined;
+  const expectedReminderAt = parseOptionalReminderAt(rec.expectedReminderAt);
 
   return {
     todoId,
     listId,
-    completed,
-    at,
+    completed: typeof rec.completed === "boolean" ? rec.completed : true,
+    at: isValidFinitePositive(rec.at) ? rec.at : Date.now(),
     ...(opId ? { opId } : {}),
     ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
   };
@@ -379,6 +413,19 @@ export function fromWearCompleteMessage(
   };
 }
 
+function patchSubtasksForWear(
+  subtasks: TodoItem[],
+  msg: WearCompleteMessage
+): { changed: boolean; next: TodoItem[] } {
+  let changed = false;
+  const next = subtasks.map((sub) => {
+    if (sub.id !== msg.todoId) return sub;
+    changed = true;
+    return applySetCompletedLocal(sub, msg.completed, undefined, msg.at).todo;
+  });
+  return { changed, next };
+}
+
 /**
  * Optimistically applies a watch completion message to a cached list of todos.
  */
@@ -393,18 +440,11 @@ export function applyWearCompletionLocally(
       changed = true;
       return applySetCompletedLocal(item, msg.completed, undefined, msg.at).todo;
     }
-    if (item.subtasks?.some((sub) => sub.id === msg.todoId)) {
-      changed = true;
-      return {
-        ...item,
-        subtasks: item.subtasks.map((sub) =>
-          sub.id === msg.todoId
-            ? applySetCompletedLocal(sub, msg.completed, undefined, msg.at).todo
-            : sub
-        ),
-      };
-    }
-    return item;
+    if (!item.subtasks?.length) return item;
+    const subResult = patchSubtasksForWear(item.subtasks, msg);
+    if (!subResult.changed) return item;
+    changed = true;
+    return { ...item, subtasks: subResult.next };
   });
   return changed ? next : todos;
 }

@@ -15,6 +15,7 @@ import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import io.christran.synx.wearapp.ui.WearTasksScreen
+import io.christran.synx.wearapp.ui.WearTasksUiState
 
 private val SynxWearColors = Colors(
   primary = Color(0xFF6366F1),
@@ -45,10 +46,12 @@ class MainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
     setContent {
       MaterialTheme(colors = SynxWearColors) {
         WearTasksScreen(
-          snapshot = snapshot,
-          isPhoneConnected = isPhoneConnected,
-          isRefreshing = isRefreshing,
-          statusMessage = statusMessage,
+          uiState = WearTasksUiState(
+            snapshot = snapshot,
+            isPhoneConnected = isPhoneConnected,
+            isRefreshing = isRefreshing,
+            statusMessage = statusMessage,
+          ),
           onToggleComplete = { task -> handleTaskComplete(task) },
           onRefresh = { handleRefresh() },
         )

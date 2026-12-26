@@ -59,46 +59,50 @@ data class WearCompletePayload(
 }
 
 object WearSnapshotParser {
+  private fun optNullableLong(obj: JSONObject, key: String): Long? {
+    return if (obj.has(key) && !obj.isNull(key)) obj.optLong(key) else null
+  }
+
+  private fun optNonEmptyString(obj: JSONObject, key: String): String? {
+    return obj.optString(key, "").trim().ifEmpty { null }
+  }
+
+  private fun parseTaskItem(obj: JSONObject?): WearTaskItem? {
+    if (obj == null) return null
+    val id = optNonEmptyString(obj, "id") ?: return null
+    val listId = optNonEmptyString(obj, "listId") ?: return null
+    val text = optNonEmptyString(obj, "text") ?: return null
+
+    return WearTaskItem(
+      id = id,
+      listId = listId,
+      text = text,
+      priority = optNonEmptyString(obj, "priority") ?: "none",
+      recurrence = optNonEmptyString(obj, "recurrence") ?: "none",
+      reminderAt = optNullableLong(obj, "reminderAt"),
+      reminderLabel = optNonEmptyString(obj, "reminderLabel"),
+      isOverdue = obj.optBoolean("isOverdue", false),
+      listTitle = obj.optString("listTitle", ""),
+      listEmoji = optNonEmptyString(obj, "listEmoji"),
+      canEdit = obj.optBoolean("canEdit", true),
+      hasOpenSubtasks = obj.optBoolean("hasOpenSubtasks", false),
+    )
+  }
+
+  private fun parseTaskList(arr: JSONArray?): List<WearTaskItem> {
+    if (arr == null) return emptyList()
+    return buildList(arr.length()) {
+      for (i in 0 until arr.length()) {
+        parseTaskItem(arr.optJSONObject(i))?.let(::add)
+      }
+    }
+  }
+
   fun parse(rawJson: String?): WearTodaySnapshot? {
     if (rawJson.isNullOrBlank()) return null
     return try {
       val root = JSONObject(rawJson)
-      val arr = root.optJSONArray("tasks") ?: JSONArray()
-      val tasks = buildList(arr.length()) {
-        for (i in 0 until arr.length()) {
-          val obj = arr.optJSONObject(i) ?: continue
-          val id = obj.optString("id", "").trim()
-          val listId = obj.optString("listId", "").trim()
-          val text = obj.optString("text", "").trim()
-          if (id.isEmpty() || listId.isEmpty() || text.isEmpty()) continue
-
-          val reminderAt = if (obj.has("reminderAt") && !obj.isNull("reminderAt")) {
-            obj.optLong("reminderAt")
-          } else {
-            null
-          }
-          val reminderLabel = obj.optString("reminderLabel", "").trim().ifEmpty { null }
-          val listEmoji = obj.optString("listEmoji", "").trim().ifEmpty { null }
-
-          add(
-            WearTaskItem(
-              id = id,
-              listId = listId,
-              text = text,
-              priority = obj.optString("priority", "none").ifBlank { "none" },
-              recurrence = obj.optString("recurrence", "none").ifBlank { "none" },
-              reminderAt = reminderAt,
-              reminderLabel = reminderLabel,
-              isOverdue = obj.optBoolean("isOverdue", false),
-              listTitle = obj.optString("listTitle", ""),
-              listEmoji = listEmoji,
-              canEdit = obj.optBoolean("canEdit", true),
-              hasOpenSubtasks = obj.optBoolean("hasOpenSubtasks", false),
-            )
-          )
-        }
-      }
-
+      val tasks = parseTaskList(root.optJSONArray("tasks"))
       WearTodaySnapshot(
         version = root.optInt("v", 1),
         isLoggedIn = root.optBoolean("isLoggedIn", false),

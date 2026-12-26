@@ -1,4 +1,5 @@
 import java.io.File
+import com.android.build.api.dsl.ApplicationExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -120,26 +121,30 @@ kotlin {
 }
 
 // Mirror the phone app's :app release signing config when EAS injects it into android/app/build.gradle.
-rootProject.subprojects.firstOrNull { it.name == "app" }?.afterEvaluate {
-  val appAndroid = extensions.findByName("android")
-  val appSigning = appAndroid?.javaClass?.methods?.firstOrNull { it.name == "getSigningConfigs" }?.invoke(appAndroid)
-  val releaseMethod = appSigning?.javaClass?.methods?.firstOrNull { it.name == "findByName" && it.parameterCount == 1 }
-  val appReleaseSigning = releaseMethod?.invoke(appSigning, "release")
-  if (appReleaseSigning != null && android.signingConfigs.findByName("release") == null) {
-    val storeFileGetter = appReleaseSigning.javaClass.methods.firstOrNull { it.name == "getStoreFile" }?.invoke(appReleaseSigning)
-    if (storeFileGetter != null) {
-      val storePasswordGetter = appReleaseSigning.javaClass.methods.firstOrNull { it.name == "getStorePassword" }?.invoke(appReleaseSigning) as? String
-      val keyAliasGetter = appReleaseSigning.javaClass.methods.firstOrNull { it.name == "getKeyAlias" }?.invoke(appReleaseSigning) as? String
-      val keyPasswordGetter = appReleaseSigning.javaClass.methods.firstOrNull { it.name == "getKeyPassword" }?.invoke(appReleaseSigning) as? String
-      if (storePasswordGetter != null && keyAliasGetter != null && keyPasswordGetter != null) {
-        val releaseSigning = android.signingConfigs.create("release") {
-          storeFile = storeFileGetter as File
-          storePassword = storePasswordGetter
-          keyAlias = keyAliasGetter
-          keyPassword = keyPasswordGetter
-        }
-        android.buildTypes.getByName("release").signingConfig = releaseSigning
-      }
+fun mirrorReleaseSigningFromApp(appProject: org.gradle.api.Project) {
+  val wearAndroid = extensions.findByType(ApplicationExtension::class.java) ?: return
+  if (wearAndroid.signingConfigs.findByName("release") != null) return
+  val appAndroid = appProject.extensions.findByType(ApplicationExtension::class.java) ?: return
+  val appRelease = appAndroid.signingConfigs.findByName("release") ?: return
+  val appStoreFile = appRelease.storeFile ?: return
+  val appStorePassword = appRelease.storePassword ?: return
+  val appKeyAlias = appRelease.keyAlias ?: return
+  val appKeyPassword = appRelease.keyPassword ?: return
+  val releaseSigning = wearAndroid.signingConfigs.create("release") {
+    storeFile = appStoreFile
+    storePassword = appStorePassword
+    keyAlias = appKeyAlias
+    keyPassword = appKeyPassword
+  }
+  wearAndroid.buildTypes.getByName("release").signingConfig = releaseSigning
+}
+
+rootProject.subprojects.firstOrNull { it.name == "app" }?.let { appProject ->
+  if (appProject.state.executed) {
+    mirrorReleaseSigningFromApp(appProject)
+  } else {
+    appProject.afterEvaluate {
+      mirrorReleaseSigningFromApp(appProject)
     }
   }
 }

@@ -34,6 +34,7 @@ import { resolveListTodos, syncAllWidgets } from "./widgetSync";
 
 const WEAR_SYNC_DEBOUNCE_MS = 500;
 const WATCH_OP_DEDUPE_LIMIT = 200;
+const WEAR_QUERY_KEYS = new Set(["todos", "list_meta", "lists", "active_list_todos_preview"]);
 
 let wearSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPushedSignature: string | null = null;
@@ -48,23 +49,58 @@ export interface WearSyncOptions {
   locale?: string;
 }
 
+function isAndroidWearAvailable(): boolean {
+  return Platform.OS === "android" && isWearBridgeAvailable();
+}
+
 function buildPayloadSignature(snapshot: WearTodaySnapshot): string {
-  // Ignore updatedAt when checking whether task state actually changed.
   return JSON.stringify({ ...snapshot, updatedAt: 0 });
 }
 
 function rememberHandledOpId(opId: string): boolean {
-  if (recentlyHandledOpIds.has(opId)) {
-    return false;
-  }
+  if (recentlyHandledOpIds.has(opId)) return false;
   recentlyHandledOpIds.add(opId);
   if (recentlyHandledOpIds.size > WATCH_OP_DEDUPE_LIMIT) {
     const oldest = recentlyHandledOpIds.values().next().value;
-    if (oldest !== undefined) {
-      recentlyHandledOpIds.delete(oldest);
-    }
+    if (oldest !== undefined) recentlyHandledOpIds.delete(oldest);
   }
   return true;
+}
+
+function isWearRelevantQueryEvent(event: {
+  type?: string;
+  query?: { queryKey?: unknown };
+}): boolean {
+  if (event?.type !== "updated") return false;
+  const key = event.query?.queryKey;
+  return Array.isArray(key) && WEAR_QUERY_KEYS.has(String(key[0]));
+}
+
+async function resolveListsForWear(
+  queryClient: QueryClient | undefined,
+  includeSharedLists: boolean
+): Promise<TodoList[] | null> {
+  const cached =
+    queryClient?.getQueryData<TodoList[]>(["lists", "all"]) ??
+    queryClient?.getQueryData<TodoList[]>(["lists"]);
+  let lists = cached;
+  if (!lists) {
+    const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
+    lists = (res.data?.lists || []) as TodoList[];
+  }
+  return lists.filter((l) => !l.isArchived && (includeSharedLists || l.isOwner !== false));
+}
+
+async function loadEntriesForWear(
+  activeLists: readonly TodoList[],
+  queryClient?: QueryClient
+): Promise<AgendaListEntry[]> {
+  return await Promise.all(
+    activeLists.map(async (list) => ({
+      list,
+      todos: await resolveListTodos(list.id, queryClient),
+    }))
+  );
 }
 
 /** Resets internal test/session deduplication state (used on logout and in tests). */
@@ -79,9 +115,8 @@ export function resetWearSyncCache(): void {
  */
 export async function clearWearTasksLoggedOut(now = Date.now()): Promise<boolean> {
   resetWearSyncCache();
-  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
-    return false;
-  }
+  if (!isAndroidWearAvailable()) return false;
+
   const signedOutPayload = serializeWearTodaySnapshot({
     v: WEAR_SCHEMA_VERSION,
     isLoggedIn: false,
@@ -108,44 +143,19 @@ export async function syncWearTodayTasks(
   options?: WearSyncOptions,
   userId?: string | null
 ): Promise<boolean> {
-  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
-    return false;
-  }
+  if (!isAndroidWearAvailable()) return false;
 
   try {
     const now = options?.now ?? Date.now();
     const token = await secureSessionStore.getAccessToken();
-    if (!token) {
-      return await clearWearTasksLoggedOut(now);
-    }
+    if (!token) return await clearWearTasksLoggedOut(now);
 
     const accountId = userId === undefined ? await getActiveAccountId() : userId;
     const includeSharedLists = await getAgendaIncludeSharedLists(accountId ?? undefined);
+    const activeLists = await resolveListsForWear(queryClient, includeSharedLists);
+    if (!activeLists) return false;
 
-    let lists =
-      queryClient?.getQueryData<TodoList[]>(["lists", "all"]) ??
-      queryClient?.getQueryData<TodoList[]>(["lists"]);
-
-    if (!lists) {
-      try {
-        const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
-        lists = (res.data?.lists || []) as TodoList[];
-      } catch (err) {
-        console.warn("[wearSync] Failed to fetch lists for Wear OS sync:", err);
-        return false;
-      }
-    }
-
-    const activeLists = lists.filter(
-      (l) => !l.isArchived && (includeSharedLists || l.isOwner !== false)
-    );
-    const entries: AgendaListEntry[] = await Promise.all(
-      activeLists.map(async (list) => ({
-        list,
-        todos: await resolveListTodos(list.id, queryClient),
-      }))
-    );
-
+    const entries = await loadEntriesForWear(activeLists, queryClient);
     const snapshot = buildWearTodaySnapshot(entries, {
       includeSharedLists,
       isLoggedIn: true,
@@ -153,15 +163,10 @@ export async function syncWearTodayTasks(
       locale: options?.locale,
     });
     const signature = buildPayloadSignature(snapshot);
-    if (!options?.force && signature === lastPushedSignature) {
-      return false;
-    }
+    if (!options?.force && signature === lastPushedSignature) return false;
 
-    const serialized = serializeWearTodaySnapshot(snapshot);
-    const pushed = await pushTodayTasksToWatch(serialized);
-    if (pushed) {
-      lastPushedSignature = signature;
-    }
+    const pushed = await pushTodayTasksToWatch(serializeWearTodaySnapshot(snapshot));
+    if (pushed) lastPushedSignature = signature;
     return pushed;
   } catch (err) {
     console.warn("[wearSync] Error pushing tasks to Wear OS:", err);
@@ -186,9 +191,7 @@ export async function handleWatchCompleteMessage(
 
   const accountUserId = (await getActiveAccountId().catch(() => null)) ?? undefined;
   const op = fromWearCompleteMessage(msg, accountUserId);
-  if (!rememberHandledOpId(op.opId)) {
-    return false;
-  }
+  if (!rememberHandledOpId(op.opId)) return false;
 
   if (queryClient) {
     queryClient.setQueryData<TodoItem[]>(["todos", msg.listId], (old) =>
@@ -222,23 +225,42 @@ export async function drainPendingWatchCompletions(
   queryClient?: QueryClient,
   options?: WearSyncOptions
 ): Promise<number> {
-  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
-    return 0;
-  }
+  if (!isAndroidWearAvailable()) return 0;
 
   const payloads = await drainPendingWatchCompletionsNative();
   let processed = 0;
   for (const raw of payloads) {
-    const handled = await handleWatchCompleteMessage(raw, queryClient, options);
-    if (handled) processed += 1;
+    if (await handleWatchCompleteMessage(raw, queryClient, options)) {
+      processed += 1;
+    }
   }
 
-  const refreshRequested = await consumeWatchRefreshRequestedNative();
-  if (refreshRequested) {
+  if (await consumeWatchRefreshRequestedNative()) {
     await syncWearTodayTasks(queryClient, { ...options, force: true });
   }
-
   return processed;
+}
+
+function scheduleDebouncedWearPush(queryClient: QueryClient, force = false): void {
+  if (wearSyncDebounceTimer) clearTimeout(wearSyncDebounceTimer);
+  wearSyncDebounceTimer = setTimeout(() => {
+    wearSyncDebounceTimer = null;
+    void syncWearTodayTasks(queryClient, { force });
+  }, WEAR_SYNC_DEBOUNCE_MS);
+}
+
+function runDrainAndSync(queryClient: QueryClient): void {
+  void drainPendingWatchCompletions(queryClient)
+    .then(() => syncWearTodayTasks(queryClient))
+    .catch((err) => {
+      console.warn("[wearSync] drainAndSync failed:", err);
+    });
+}
+
+function clearDebounceTimer(): void {
+  if (!wearSyncDebounceTimer) return;
+  clearTimeout(wearSyncDebounceTimer);
+  wearSyncDebounceTimer = null;
 }
 
 /**
@@ -249,36 +271,15 @@ export async function drainPendingWatchCompletions(
  * - Re-syncs on app foreground transitions
  */
 export function startWearSyncService(queryClient: QueryClient): () => void {
-  if (Platform.OS !== "android" || !isWearBridgeAvailable()) {
-    return () => {};
-  }
+  if (!isAndroidWearAvailable()) return () => {};
 
-  const schedulePush = (force = false) => {
-    if (wearSyncDebounceTimer) {
-      clearTimeout(wearSyncDebounceTimer);
-    }
-    wearSyncDebounceTimer = setTimeout(() => {
-      wearSyncDebounceTimer = null;
-      void syncWearTodayTasks(queryClient, { force });
-    }, WEAR_SYNC_DEBOUNCE_MS);
-  };
-
-  const drainAndSync = () => {
-    void drainPendingWatchCompletions(queryClient)
-      .then(() => syncWearTodayTasks(queryClient))
-      .catch((err) => {
-        console.warn("[wearSync] drainAndSync failed:", err);
-      });
-  };
-
-  drainAndSync();
+  runDrainAndSync(queryClient);
 
   const completeSub = addWatchCompleteListener((event) => {
-    if (event?.payload) {
-      void handleWatchCompleteMessage(event.payload, queryClient).catch((err) => {
-        console.warn("[wearSync] Failed to handle watch completion:", err);
-      });
-    }
+    if (!event?.payload) return;
+    void handleWatchCompleteMessage(event.payload, queryClient).catch((err) => {
+      console.warn("[wearSync] Failed to handle watch completion:", err);
+    });
   });
 
   const refreshSub = addWatchRefreshListener(() => {
@@ -288,21 +289,11 @@ export function startWearSyncService(queryClient: QueryClient): () => void {
   });
 
   const appStateSub = AppState.addEventListener("change", (nextState) => {
-    if (nextState === "active") {
-      drainAndSync();
-    }
+    if (nextState === "active") runDrainAndSync(queryClient);
   });
 
   const queryCacheUnsub = queryClient.getQueryCache().subscribe((event) => {
-    if (
-      event?.type === "updated" &&
-      Array.isArray(event.query.queryKey) &&
-      ["todos", "list_meta", "lists", "active_list_todos_preview"].includes(
-        String(event.query.queryKey[0])
-      )
-    ) {
-      schedulePush();
-    }
+    if (isWearRelevantQueryEvent(event)) scheduleDebouncedWearPush(queryClient);
   });
 
   return () => {
@@ -310,9 +301,6 @@ export function startWearSyncService(queryClient: QueryClient): () => void {
     refreshSub.remove();
     appStateSub.remove();
     queryCacheUnsub();
-    if (wearSyncDebounceTimer) {
-      clearTimeout(wearSyncDebounceTimer);
-      wearSyncDebounceTimer = null;
-    }
+    clearDebounceTimer();
   };
 }
