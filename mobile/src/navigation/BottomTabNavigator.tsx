@@ -38,11 +38,7 @@ import {
   shouldShowWelcomeTutorial,
 } from "../services/welcomeTutorial";
 import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
-import {
-  useMobileRealtimeSync,
-  verifyMobileSessionAfterRevoke,
-} from "../services/realtimeSync";
-import { useGoogleTasksMobileIntegration } from "../hooks/useGoogleTasksMobileIntegration";
+import { useMainAppRealtimeSync } from "../hooks/useGoogleTasksMobileIntegration";
 import { showAppAlert } from "../utils/appAlert";
 import {
   API_ENDPOINTS,
@@ -444,19 +440,13 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     },
   });
 
-  const handleExternalSyncReason = useGoogleTasksMobileIntegration({
+  const { syncStatusText } = useMainAppRealtimeSync({
     token,
     isLoading,
     user,
     activeListId,
-    showToast,
-  });
-
-  const { syncStatusText } = useMobileRealtimeSync({
-    enabled: Boolean(token) && !isLoading,
-    userId: user?.userId ?? null,
-    activeListId,
     queryClient,
+    showToast,
     onListRemoved: (removedListId, reasonCode) => {
       void recoverFromRemovedList(removedListId, {
         reasonCode,
@@ -464,10 +454,6 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
         clearMatchingDeepLink: true,
       });
     },
-    onSessionRevoked: () => {
-      void verifyMobileSessionAfterRevoke();
-    },
-    onExternalSyncReason: handleExternalSyncReason,
   });
 
   const selectOwnedOrOtherList = useCallback(

@@ -51,6 +51,18 @@ function triggerBackgroundOpenSync(): void {
   }).catch(() => {});
 }
 
+function shouldDisplayWebGoogleToast(input: {
+  reason: string;
+  eventListId?: string;
+  activeListId?: string;
+  lastToastAt: number;
+  now: number;
+}): boolean {
+  if (input.reason !== GOOGLE_TASKS_SYNC_REASON) return false;
+  if (input.eventListId && input.activeListId && input.eventListId !== input.activeListId) return false;
+  return input.now - input.lastToastAt >= 4000;
+}
+
 export function useGoogleTasksWebIntegration(options: UseGoogleTasksWebIntegrationOptions) {
   const { hydrated, isIndexRedirecting, isLoggedIn, userId, search, activeListId, setIsProfileOpen, showToastRef } = options;
 
@@ -61,7 +73,7 @@ export function useGoogleTasksWebIntegration(options: UseGoogleTasksWebIntegrati
 
   const syncedUserRef = useRef<string | null>(null);
   useEffect(() => {
-    const ready = hydrated && !isIndexRedirecting && isLoggedIn && Boolean(userId);
+    const ready = hydrated && !isIndexRedirecting && Boolean(isLoggedIn && userId);
     if (!ready || syncedUserRef.current === userId) return;
     syncedUserRef.current = userId!;
     triggerBackgroundOpenSync();
@@ -69,11 +81,9 @@ export function useGoogleTasksWebIntegration(options: UseGoogleTasksWebIntegrati
 
   const lastToastAtRef = useRef(0);
   return useCallback(
-    (reason: string, listId?: string) => {
-      const matchesList = !listId || !activeListId || listId === activeListId;
-      if (reason !== GOOGLE_TASKS_SYNC_REASON || !matchesList) return;
+    (reason: string, eventListId?: string) => {
       const now = Date.now();
-      if (now - lastToastAtRef.current < 4000) return;
+      if (!shouldDisplayWebGoogleToast({ reason, eventListId, activeListId, lastToastAt: lastToastAtRef.current, now })) return;
       lastToastAtRef.current = now;
       showToastRef.current(GOOGLE_TASKS_TOAST_UPDATED, { durationMs: 3500 });
     },

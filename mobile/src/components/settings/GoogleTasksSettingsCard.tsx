@@ -64,6 +64,60 @@ function GoogleTasksListToggles(props: {
   );
 }
 
+function GoogleTasksActionButtons(props: {
+  status: GoogleTasksStatus;
+  busy: boolean;
+  onSyncNow: () => void;
+  onOpenConnect: () => void;
+  onDisconnect: () => void;
+}) {
+  const { theme } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+      {props.status.needsReconnect ? (
+        <TouchableOpacity
+          style={[styles.openCalendarBtn, { backgroundColor: theme.accent }]}
+          onPress={props.onOpenConnect}
+          accessibilityRole="button"
+          accessibilityLabel="Reconnect Google Tasks"
+        >
+          <ExternalLink size={14} color="#FFFFFF" />
+          <Text style={styles.openCalendarBtnText}>Reconnect</Text>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
+          disabled={props.busy || !props.status.syncEnabled}
+          onPress={props.onSyncNow}
+          accessibilityRole="button"
+          accessibilityLabel="Sync Google Tasks now"
+        >
+          <RefreshCw size={14} color={theme.accent} />
+          <Text style={[styles.linkBtnText, { color: theme.accent }]}>Sync now</Text>
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity
+        style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
+        onPress={props.onOpenConnect}
+        accessibilityRole="button"
+        accessibilityLabel="Manage Google Tasks import on web"
+      >
+        <ExternalLink size={14} color={theme.textSecondary} />
+        <Text style={[styles.linkBtnText, { color: theme.textSecondary }]}>Web Settings</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
+        disabled={props.busy}
+        onPress={props.onDisconnect}
+        accessibilityRole="button"
+        accessibilityLabel="Disconnect Google Tasks"
+      >
+        <Text style={[styles.linkBtnText, { color: "#EF4444" }]}>Disconnect</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 function GoogleTasksConnectedSection(props: {
   status: GoogleTasksStatus;
   busy: boolean;
@@ -76,13 +130,14 @@ function GoogleTasksConnectedSection(props: {
 }) {
   const { theme } = useTheme();
   const { status, busy } = props;
+  const heading = status.needsReconnect
+    ? "Reconnect Google Tasks"
+    : status.googleEmail || "Google Tasks connected";
   return (
     <>
       <View style={styles.switchRow}>
         <View style={{ flex: 1, paddingRight: 8 }}>
-          <Text style={[styles.label, { color: theme.textPrimary }]} numberOfLines={1}>
-            {status.needsReconnect ? "Reconnect Google Tasks" : status.googleEmail || "Google Tasks connected"}
-          </Text>
+          <Text style={[styles.label, { color: theme.textPrimary }]} numberOfLines={1}>{heading}</Text>
           <Text style={[styles.hint, { color: theme.textMuted }]}>
             Last sync: {formatSyncTime(status.lastSyncAt)} · {status.quotaUsed}/{status.quotaLimit} today
           </Text>
@@ -98,7 +153,6 @@ function GoogleTasksConnectedSection(props: {
           />
         )}
       </View>
-
       {status.lastError ? (
         <View style={[styles.calendarWarningCard, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, marginTop: 8 }]}>
           <View style={styles.guidanceHeader}>
@@ -108,50 +162,13 @@ function GoogleTasksConnectedSection(props: {
           <Text style={[styles.hint, { color: theme.textMuted }]}>{status.lastError}</Text>
         </View>
       ) : null}
-
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-        {status.needsReconnect ? (
-          <TouchableOpacity
-            style={[styles.openCalendarBtn, { backgroundColor: theme.accent }]}
-            onPress={props.onOpenConnect}
-            accessibilityRole="button"
-            accessibilityLabel="Reconnect Google Tasks"
-          >
-            <ExternalLink size={14} color="#FFFFFF" />
-            <Text style={styles.openCalendarBtnText}>Reconnect</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
-            disabled={busy || !status.syncEnabled}
-            onPress={props.onSyncNow}
-            accessibilityRole="button"
-            accessibilityLabel="Sync Google Tasks now"
-          >
-            <RefreshCw size={14} color={theme.accent} />
-            <Text style={[styles.linkBtnText, { color: theme.accent }]}>Sync now</Text>
-          </TouchableOpacity>
-        )}
-        <TouchableOpacity
-          style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
-          onPress={props.onOpenConnect}
-          accessibilityRole="button"
-          accessibilityLabel="Manage Google Tasks import on web"
-        >
-          <ExternalLink size={14} color={theme.textSecondary} />
-          <Text style={[styles.linkBtnText, { color: theme.textSecondary }]}>Web Settings</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
-          disabled={busy}
-          onPress={props.onDisconnect}
-          accessibilityRole="button"
-          accessibilityLabel="Disconnect Google Tasks"
-        >
-          <Text style={[styles.linkBtnText, { color: "#EF4444" }]}>Disconnect</Text>
-        </TouchableOpacity>
-      </View>
-
+      <GoogleTasksActionButtons
+        status={status}
+        busy={busy}
+        onSyncNow={props.onSyncNow}
+        onOpenConnect={props.onOpenConnect}
+        onDisconnect={props.onDisconnect}
+      />
       <GoogleTasksListToggles lists={status.lists} busy={busy} onToggleList={props.onToggleList} />
       <TouchableOpacity onPress={props.onOpenPrivacy} style={{ marginTop: 10 }}>
         <Text style={[styles.hint, { color: theme.textMuted, textDecorationLine: "underline" }]}>

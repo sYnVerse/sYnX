@@ -211,31 +211,56 @@ async function createLocalFromRemoteTask(
   return true;
 }
 
+async function applyTextAndDueUpdate(input: {
+  ctx: PullListState;
+  local: TodoSyncRow;
+  text?: string;
+  dueDate?: string | null;
+}): Promise<boolean> {
+  if (input.text === undefined && input.dueDate === undefined) return false;
+  const nextReminderAt =
+    input.dueDate !== undefined
+      ? applyGoogleDueDateToReminder(input.dueDate, input.local.reminder_at, input.ctx.session.timeZone)
+      : undefined;
+  await input.ctx.manager.updateFields(input.local.id, {
+    ...(input.text !== undefined ? { text: input.text } : {}),
+    ...(nextReminderAt !== undefined ? { reminderAt: nextReminderAt } : {}),
+  });
+  return true;
+}
+
+async function applyCompletionUpdate(input: {
+  ctx: PullListState;
+  local: TodoSyncRow;
+  completed: boolean;
+  googleCheckedOff: boolean;
+  snapshot: { text: string; due: string | null; completed: boolean; parent: string | null };
+}): Promise<void> {
+  const { ctx, local, completed, googleCheckedOff, snapshot } = input;
+  const outcome = await ctx.manager.setCompleted(local.id, completed, {
+    source: "api",
+    userId: ctx.session.userId,
+    timeZone: ctx.session.timeZone ?? "UTC",
+  });
+  const isRepeating = Boolean(local.recurrence && local.recurrence !== "none");
+  if (!googleCheckedOff || !isRepeating) return;
+  snapshot.completed = Boolean(outcome.todo.completed);
+  snapshot.due = outcome.todo.reminderAt != null
+    ? formatReminderDateInZone(outcome.todo.reminderAt, ctx.session.timeZone)
+    : null;
+  snapshot.text = outcome.todo.text;
+  snapshot.parent = outcome.todo.parentId ?? null;
+  ctx.todosToPushBack.add(local.id);
+}
+
 async function applyConflictUpdates(
   ctx: PullListState,
   local: TodoSyncRow,
   conflict: ReturnType<typeof resolveGoogleTaskConflict>
 ): Promise<{ changed: boolean; snapshot: { text: string; due: string | null; completed: boolean; parent: string | null } }> {
   const { applyToSynx, resolved, googleCheckedOff } = conflict;
-  let changed = false;
-  const snapshot = {
-    text: resolved.text,
-    due: resolved.dueDate,
-    completed: resolved.completed,
-    parent: resolved.parentId,
-  };
-
-  if (applyToSynx.text !== undefined || applyToSynx.dueDate !== undefined) {
-    const nextReminderAt =
-      applyToSynx.dueDate !== undefined
-        ? applyGoogleDueDateToReminder(applyToSynx.dueDate, local.reminder_at, ctx.session.timeZone)
-        : undefined;
-    await ctx.manager.updateFields(local.id, {
-      ...(applyToSynx.text !== undefined ? { text: applyToSynx.text } : {}),
-      ...(nextReminderAt !== undefined ? { reminderAt: nextReminderAt } : {}),
-    });
-    changed = true;
-  }
+  const snapshot = { text: resolved.text, due: resolved.dueDate, completed: resolved.completed, parent: resolved.parentId };
+  let changed = await applyTextAndDueUpdate({ ctx, local, text: applyToSynx.text, dueDate: applyToSynx.dueDate });
 
   if (applyToSynx.parentId !== undefined) {
     await ctx.runtime.db
@@ -246,24 +271,9 @@ async function applyConflictUpdates(
   }
 
   if (applyToSynx.completed !== undefined) {
-    const outcome = await ctx.manager.setCompleted(local.id, applyToSynx.completed, {
-      source: "api",
-      userId: ctx.session.userId,
-      timeZone: ctx.session.timeZone ?? "UTC",
-    });
+    await applyCompletionUpdate({ ctx, local, completed: applyToSynx.completed, googleCheckedOff, snapshot });
     changed = true;
-    const isRepeating = Boolean(local.recurrence && local.recurrence !== "none");
-    if (googleCheckedOff && isRepeating) {
-      snapshot.completed = Boolean(outcome.todo.completed);
-      snapshot.due = outcome.todo.reminderAt != null
-        ? formatReminderDateInZone(outcome.todo.reminderAt, ctx.session.timeZone)
-        : null;
-      snapshot.text = outcome.todo.text;
-      snapshot.parent = outcome.todo.parentId ?? null;
-      ctx.todosToPushBack.add(local.id);
-    }
   }
-
   return { changed, snapshot };
 }
 

@@ -149,28 +149,36 @@ async function resolveCallbackSession(input: {
   return { ok: true, stateRow, userId: user.userId };
 }
 
+function validateCallbackParams(request: Request):
+  | { ok: true; code: string; state: string }
+  | { ok: false; errorCode: string } {
+  const url = new URL(request.url);
+  const oauthError = url.searchParams.get("error");
+  if (oauthError) return { ok: false, errorCode: oauthError };
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (!code || !state) return { ok: false, errorCode: "missing_params" };
+  const cookieState = parseCookieValue(request.headers.get("Cookie"), GOOGLE_TASKS_STATE_COOKIE);
+  if (!cookieState || !constantTimeEqual({ expected: cookieState, actual: state })) {
+    return { ok: false, errorCode: "invalid_state" };
+  }
+  return { ok: true, code, state };
+}
+
 export async function loader({ request, context }: ApiRouteArgs) {
   const cf = getCloudflareContext(context);
-  const url = new URL(request.url);
   const fallback = "/?settings=google-tasks";
   const fail = (errorCode: string, returnTo: string = fallback) =>
     redirectWithResult({ requestUrl: request.url, returnTo, status: "error", errorCode });
 
-  const oauthError = url.searchParams.get("error");
-  if (oauthError) return fail(oauthError);
-
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  const cookieState = parseCookieValue(request.headers.get("Cookie"), GOOGLE_TASKS_STATE_COOKIE);
-  if (!code || !state || !cookieState || !constantTimeEqual({ expected: cookieState, actual: state })) {
-    return fail(!code || !state ? "missing_params" : "invalid_state");
-  }
+  const params = validateCallbackParams(request);
+  if (!params.ok) return fail(params.errorCode);
 
   const config = getGoogleTasksConfig(cf.env);
   if (!config) return fail("not_configured");
 
   const now = Date.now();
-  const session = await resolveCallbackSession({ request, context, db: cf.env.DB, state, now });
+  const session = await resolveCallbackSession({ request, context, db: cf.env.DB, state: params.state, now });
   if (!session.ok) return fail(session.code, session.returnTo);
 
   const returnTo = session.stateRow.return_to ?? fallback;
@@ -179,7 +187,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
       db: cf.env.DB,
       config,
       userId: session.userId,
-      code,
+      code: params.code,
       codeVerifier: session.stateRow.code_verifier,
       requestUrl: request.url,
       now,
