@@ -50,6 +50,7 @@
     "test/mobile-complete-subtasks-prompt.test.ts",
     "test/mobile-inline-subtasks.test.ts",
     "test/mobile-quick-add.test.ts",
+    "test/mobile-react-navigation-sentry.test.ts",
     "test/mobile-voice-quick-add.test.ts",
     "test/mobile-timer-and-widget-ops.test.ts",
     "test/mobile-unsaved-drafts-ui.test.ts",

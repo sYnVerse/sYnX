@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-26",
+    title: "What's new?",
+    changes: [
+      {
+        type: "IMPR",
+        text: "Migrated mobile navigation to JS-only React Navigation (@react-navigation/native and @react-navigation/bottom-tabs) while preserving the floating tab bar and two-pane tablet/foldable layouts, and added automatic Sentry Mobile Vitals tracking (reactNavigationIntegration with time-to-initial-display).",
+      },
+    ],
+  },
+  {
+    version: "v5.8.0",
     date: "2026-12-24",
     title: "What's new?",
     changes: [
