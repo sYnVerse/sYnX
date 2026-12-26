@@ -26,6 +26,7 @@ export interface UseRealtimeSyncOptions {
   activeListRevision?: number;
   isSharedServerList: boolean;
   hasQueuedSaves?: boolean;
+  onExternalSyncReason?: (reason: string, listId?: string) => void;
 }
 
 export interface UseRealtimeSyncResult {
@@ -233,9 +234,14 @@ export function useRealtimeSync({
   activeListRevision,
   isSharedServerList,
   hasQueuedSaves = false,
+  onExternalSyncReason,
 }: UseRealtimeSyncOptions): UseRealtimeSyncResult {
   const revalidator = useRevalidator();
   const revalidatorRef = useRef(revalidator);
+  const onExternalSyncReasonRef = useRef(onExternalSyncReason);
+  useEffect(() => {
+    onExternalSyncReasonRef.current = onExternalSyncReason;
+  }, [onExternalSyncReason]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? navigator.onLine !== false : true
   );
@@ -490,6 +496,9 @@ export function useRealtimeSync({
           if (parsed.actorClientId && parsed.actorClientId === clientId) {
             return;
           }
+          if (parsed.type === "lists_changed" && parsed.reason) {
+            onExternalSyncReasonRef.current?.(parsed.reason, parsed.listId);
+          }
           scheduleRevalidate();
           return;
         }
@@ -712,6 +721,9 @@ export function useRealtimeSync({
               listId: parsed.listId,
               revision: parsed.revision,
             };
+          }
+          if (parsed.reason) {
+            onExternalSyncReasonRef.current?.(parsed.reason, parsed.listId);
           }
           scheduleRevalidate();
           return;

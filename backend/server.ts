@@ -21,6 +21,7 @@ import { deleteExpiredGuestLists } from "./services/guest-access.server";
 import { pruneOldListActivity } from "./services/list-activity.server";
 import { pruneVoidedTaskCompletions } from "./services/to-do-manager";
 import { pruneExpiredAuthSessions } from "./services/auth-sessions.server";
+import { processGoogleSyncCron } from "./services/google-tasks-sync.server";
 import { phoneCarrierGatewayDomain } from "@synx/shared/phone-carriers";
 import { REMINDER_NOTIFICATION_CATEGORY } from "@synx/shared";
 import { handleApiRequest } from "./api/router";
@@ -104,6 +105,14 @@ export default {
         console.error("[Cron] Failed to prune auth sessions:", e);
       }
     }
+
+    // Process Google Tasks retry queue and poll stale connected users in batches.
+    const isTopOfHour = new Date(event.scheduledTime).getUTCMinutes() === 0;
+    ctx.waitUntil(
+      processGoogleSyncCron({ db, env, ctx, now, pruneOAuthStates: isTopOfHour }).catch((e) => {
+        console.error("[Cron] Google Tasks sync error:", e);
+      })
+    );
 
     // Suppress due reminders whose recipient archived that list so they aren't sent late after unarchive
     try {

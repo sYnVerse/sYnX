@@ -19,3 +19,11 @@ FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"..."}
 # Sentry error & performance monitoring (synx-server)
 SENTRY_DSN=
 SENTRY_ENVIRONMENT=development
+
+# Optional: Google Tasks Sync (separate Google Cloud project from sYnID login)
+GOOGLE_TASKS_CLIENT_ID=
+GOOGLE_TASKS_CLIENT_SECRET=
+# 32-byte base64 key (e.g. `openssl rand -base64 32`) for AES-GCM refresh token encryption
+GOOGLE_TASKS_TOKEN_KEY=
+# Optional override; defaults to `<origin>/api/v1/google-tasks/callback`
+GOOGLE_TASKS_REDIRECT_URI=

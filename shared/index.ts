@@ -701,6 +701,7 @@ export * from "./categories";
 
 export * from "./changelog";
 export * from "./global-search";
+export * from "./google-tasks";
 export * from "./smart-views";
 
 export * from "./deep-link";
@@ -742,6 +743,8 @@ export * from "./time-stats";
 export * from "./time-tracking";
 
 export * from "./todo-completed";
+
+export * from "./wear-snapshot";
 
 export * from "./widget-snapshot";
 

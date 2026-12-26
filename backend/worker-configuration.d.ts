@@ -4,6 +4,10 @@ interface __BaseEnv_Env {
 	DB: D1Database;
 	GUEST_WRITE_LIMITER: RateLimit;
 	LIST_SYNC_DO: DurableObjectNamespace<import("./server").ListSyncDO>;
+	GOOGLE_TASKS_CLIENT_ID?: string;
+	GOOGLE_TASKS_CLIENT_SECRET?: string;
+	GOOGLE_TASKS_TOKEN_KEY?: string;
+	GOOGLE_TASKS_REDIRECT_URI?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

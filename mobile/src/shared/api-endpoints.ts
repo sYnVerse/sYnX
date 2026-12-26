@@ -235,4 +235,35 @@ export const API_ENDPOINTS = {
       path: "/api/v1/mobile/version",
     }),
   },
+
+  googleTasks: {
+    status: (): ApiEndpoint => ({
+      method: "GET",
+      path: "/api/v1/google-tasks/status",
+    }),
+    connect: (query?: string | URLSearchParams): ApiEndpoint => ({
+      method: "GET",
+      path: `/api/v1/google-tasks/connect${formatQuery(query)}`,
+    }),
+    sync: (): ApiEndpoint => ({
+      method: "POST",
+      path: "/api/v1/google-tasks/sync",
+    }),
+    settings: (): ApiEndpoint => ({
+      method: "PUT",
+      path: "/api/v1/google-tasks/settings",
+    }),
+    importLists: (): ApiEndpoint => ({
+      method: "GET",
+      path: "/api/v1/google-tasks/import-lists",
+    }),
+    runImport: (): ApiEndpoint => ({
+      method: "POST",
+      path: "/api/v1/google-tasks/import-lists",
+    }),
+    disconnect: (): ApiEndpoint => ({
+      method: "DELETE",
+      path: "/api/v1/google-tasks/disconnect",
+    }),
+  },
 } as const;

@@ -10,6 +10,10 @@ import {
   resolveSilentSyncUrgency,
   type SyncPushUrgencyOption,
 } from "./sync-push.server";
+import {
+  scheduleGoogleTasksPushForList,
+  type GoogleTasksEnv,
+} from "./google-tasks-sync.server";
 
 type WaitUntilContext = {
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -19,6 +23,10 @@ type SyncEnv = {
   DB?: D1Database;
   LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+  GOOGLE_TASKS_CLIENT_ID?: string;
+  GOOGLE_TASKS_CLIENT_SECRET?: string;
+  GOOGLE_TASKS_TOKEN_KEY?: string;
+  GOOGLE_TASKS_REDIRECT_URI?: string;
 } | null | undefined;
 
 function runInWaitUntil(ctx: WaitUntilContext, task: Promise<unknown>): void {
@@ -179,7 +187,13 @@ export function broadcastListUpdate(
   options: BroadcastListUpdateOptions
 ): void {
   if (!env || !options.listId) return;
-  if (!env.LIST_SYNC_DO && !env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
+  if (
+    !env.LIST_SYNC_DO &&
+    !env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+    !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
+  ) {
+    return;
+  }
 
   runInWaitUntil(
     ctx,
@@ -283,6 +297,14 @@ export function broadcastListUpdate(
       }
 
       await Promise.allSettled(tasks);
+
+      if (ownerId && env.DB) {
+        scheduleGoogleTasksPushForList(ctx, env as GoogleTasksEnv, {
+          listId: options.listId,
+          ownerId,
+          reason: options.reason,
+        });
+      }
     })()
   );
 }
@@ -300,7 +322,13 @@ export function broadcastListShareModeChange(
   }
 ): void {
   if (!env || !options.listId) return;
-  if (!env.LIST_SYNC_DO && !env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
+  if (
+    !env.LIST_SYNC_DO &&
+    !env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+    !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
+  ) {
+    return;
+  }
 
   runInWaitUntil(
     ctx,
@@ -373,7 +401,13 @@ export function broadcastListDeleted(
   }
 ): void {
   if (!env || !options.listId) return;
-  if (!env.LIST_SYNC_DO && !env.FIREBASE_SERVICE_ACCOUNT_JSON) return;
+  if (
+    !env.LIST_SYNC_DO &&
+    !env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+    !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
+  ) {
+    return;
+  }
 
   runInWaitUntil(
     ctx,

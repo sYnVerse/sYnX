@@ -70,6 +70,7 @@ import { useBrowserReminders } from "./hooks/useBrowserReminders";
 import { useWebMcpTools } from "./hooks/useWebMcpTools";
 import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
 import { useRealtimeSync } from "./hooks/useRealtimeSync";
+import { useGoogleTasksWebIntegration } from "./hooks/useGoogleTasksWebIntegration";
 
 import { shouldAutoOpenChangelog } from "./changelog-visibility";
 import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
@@ -1812,6 +1813,17 @@ function TodoPageContent({
     onGuestAction: handleGuestAction,
   });
 
+  const handleExternalSyncReason = useGoogleTasksWebIntegration({
+    hydrated,
+    isIndexRedirecting,
+    isLoggedIn,
+    userId,
+    search: location.search,
+    activeListId: effectiveActiveListId,
+    setIsProfileOpen,
+    showToastRef,
+  });
+
   const { syncStatusText } = useRealtimeSync({
     enabled: hydrated && !isIndexRedirecting,
     isLoggedIn,
@@ -1821,6 +1833,7 @@ function TodoPageContent({
     isSharedServerList,
     hasQueuedSaves:
       pendingSubmissions.length > 0 || Object.keys(recoveredDrafts).length > 0,
+    onExternalSyncReason: handleExternalSyncReason,
   });
 
   const handleInlineRenameSettledOrCanceled = useCallback(

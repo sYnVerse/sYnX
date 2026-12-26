@@ -371,7 +371,7 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
       ? await getListCollaboratorUserIds(db, pendingMeta.list_id, pendingMeta.share_mode)
       : [];
 
-  const result = await approvePendingDelete(db, requestId, userId);
+  const result = await approvePendingDelete(db, requestId, userId, env, waitUntil);
   if (result.kind === "not_found") {
     return Response.json({ error: result.error }, { status: 404 });
   }

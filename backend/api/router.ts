@@ -8,6 +8,13 @@ import * as deleteRequests from "./v1/delete-requests";
 import * as deleteRequestById from "./v1/delete-requests.$id";
 import * as devTestLogin from "./v1/dev.test-login";
 import * as devices from "./v1/devices";
+import * as googleTasksCallback from "./v1/google-tasks.callback";
+import * as googleTasksConnect from "./v1/google-tasks.connect";
+import * as googleTasksDisconnect from "./v1/google-tasks.disconnect";
+import * as googleTasksImportLists from "./v1/google-tasks.import-lists";
+import * as googleTasksSettings from "./v1/google-tasks.settings";
+import * as googleTasksStatus from "./v1/google-tasks.status";
+import * as googleTasksSync from "./v1/google-tasks.sync";
 import * as lists from "./v1/lists";
 import * as listById from "./v1/lists.$id";
 import * as listArchive from "./v1/lists.$id.archive";
@@ -154,6 +161,14 @@ const API_ROUTES: RegisteredApiRoute[] = [
   staticRoute("/api/v1/wishlist/unfurl", wishlistUnfurl),
 
   staticRoute("/api/v1/sync/ws", syncWs),
+
+  staticRoute("/api/v1/google-tasks/status", googleTasksStatus),
+  staticRoute("/api/v1/google-tasks/connect", googleTasksConnect),
+  staticRoute("/api/v1/google-tasks/callback", googleTasksCallback),
+  staticRoute("/api/v1/google-tasks/sync", googleTasksSync),
+  staticRoute("/api/v1/google-tasks/settings", googleTasksSettings),
+  staticRoute("/api/v1/google-tasks/import-lists", googleTasksImportLists),
+  staticRoute("/api/v1/google-tasks/disconnect", googleTasksDisconnect),
 
   staticRoute("/api/v1/devices", devices),
   staticRoute("/api/v1/mobile/update-notify", mobileUpdateNotify),
