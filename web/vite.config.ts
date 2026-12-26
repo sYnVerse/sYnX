@@ -7,6 +7,12 @@ import { defineConfig, type PluginOption } from "vite";
 
 export default defineConfig(async (configEnv) => {
   const hasSentryAuthToken = Boolean(process.env.SENTRY_AUTH_TOKEN?.trim());
+  const sentryProjects = Array.from(
+    new Set([
+      process.env.SENTRY_PROJECT?.trim() || "synx-web",
+      process.env.SENTRY_SERVER_PROJECT?.trim() || "synx-server",
+    ]),
+  );
 
   return {
     plugins: [
@@ -33,7 +39,7 @@ export default defineConfig(async (configEnv) => {
         ? await sentryReactRouter(
             {
               org: process.env.SENTRY_ORG || "synverse",
-              project: process.env.SENTRY_PROJECT || "synx-web",
+              project: sentryProjects,
               authToken: process.env.SENTRY_AUTH_TOKEN,
               sourcemaps: {
                 // Remove client maps after upload so they are never served publicly,
