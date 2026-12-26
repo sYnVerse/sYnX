@@ -9,6 +9,7 @@ import {
   clearWidgetPreferences,
 } from "./widgetPreferences";
 import { resetWidgetsLoggedOut } from "./widgetSync";
+import { clearWearTasksLoggedOut } from "./wearSync";
 import { clearSnoozePreferences } from "./snoozePreferences";
 import { clearRecoveredDraftsForUser } from "./recoveredDraftStorage";
 
@@ -55,4 +56,5 @@ export async function clearSignedOutDeviceData(
     options?.allAccountsPush ? undefined : options?.signedOutUserId
   );
   resetWidgetsLoggedOut();
+  await clearWearTasksLoggedOut();
 }

@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   drainAndReplayPendingNotificationOps: vi.fn(),
   drainAndReplayPendingWidgetOps: vi.fn(),
   syncAllWidgets: vi.fn(),
+  drainPendingWatchCompletions: vi.fn(),
+  syncWearTodayTasks: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({
@@ -39,6 +41,11 @@ vi.mock("../mobile/src/services/notifications", () => ({
 vi.mock("../mobile/src/services/widgetSync", () => ({
   drainAndReplayPendingWidgetOps: mocks.drainAndReplayPendingWidgetOps,
   syncAllWidgets: mocks.syncAllWidgets,
+}));
+
+vi.mock("../mobile/src/services/wearSync", () => ({
+  drainPendingWatchCompletions: mocks.drainPendingWatchCompletions,
+  syncWearTodayTasks: mocks.syncWearTodayTasks,
 }));
 
 import {
