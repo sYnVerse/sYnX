@@ -530,9 +530,9 @@ describe("BottomTabNavigator React Navigation history & warm deep-link/notificat
     expect(routingSrc).toContain(
       'Linking.addEventListener("url", (event) => {\n      handleDeepLink(event.url, { isColdStart: false });\n    });'
     );
-    expect(routingSrc).toContain('switchToTab("lists", { resetHistory: ctx.resetHistory });');
-    expect(routingSrc).toContain('switchToTab("calendar", { resetHistory: ctx.resetHistory });');
-    expect(routingSrc).toContain('switchToTab("settings", { resetHistory: ctx.resetHistory });');
+    expect(routingSrc).toContain('deps.switchToTab("lists", { resetHistory });');
+    expect(routingSrc).toContain('deps.switchToTab("calendar", { resetHistory });');
+    expect(routingSrc).toContain('deps.switchToTab("settings", { resetHistory });');
     expect(routingSrc).toContain(
       "subscribeToTaskCompleteRequests((url) => handleDeepLink(url, { isColdStart: false }))"
     );

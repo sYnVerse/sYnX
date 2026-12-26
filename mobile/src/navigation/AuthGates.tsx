@@ -116,6 +116,87 @@ const AccountCard: React.FC<AccountCardProps> = ({
   );
 };
 
+interface AddAccountActionsProps {
+  canAddMore: boolean;
+  onAddAccount: () => void;
+  onAddTestAccount: () => Promise<void>;
+}
+
+const AddAccountActions: React.FC<AddAccountActionsProps> = ({
+  canAddMore,
+  onAddAccount,
+  onAddTestAccount,
+}) => {
+  const { theme } = useTheme();
+  if (!canAddMore) return null;
+
+  return (
+    <>
+      <TouchableOpacity
+        testID="select-add-account-btn"
+        style={[
+          styles.testLoginBtn,
+          styles.fullWidthBtn,
+          { borderColor: theme.cardBorder, backgroundColor: theme.surface },
+        ]}
+        onPress={onAddAccount}
+        accessibilityRole="button"
+      >
+        <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
+          Add Another Account
+        </Text>
+      </TouchableOpacity>
+      {DEV_TEST_AUTH_ENABLED ? (
+        <TouchableOpacity
+          testID="select-add-test-account-btn"
+          style={[
+            styles.testLoginBtn,
+            styles.fullWidthBtn,
+            { borderColor: theme.cardBorder, backgroundColor: theme.surface },
+          ]}
+          onPress={() => void onAddTestAccount()}
+          accessibilityRole="button"
+        >
+          <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
+            Add Test Account
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+    </>
+  );
+};
+
+const SignOutAllButton: React.FC<{ onLogoutAll: () => void }> = ({ onLogoutAll }) => {
+  const { theme } = useTheme();
+  const handlePress = () => {
+    void confirmSignOutWithDraftWarning({
+      all: true,
+      onConfirm: onLogoutAll,
+      onNoDrafts: onLogoutAll,
+    });
+  };
+  return (
+    <TouchableOpacity
+      testID="select-sign-out-all-btn"
+      style={[
+        styles.testLoginBtn,
+        styles.fullWidthBtn,
+        { borderColor: theme.danger, backgroundColor: "transparent", marginTop: 16 },
+      ]}
+      onPress={handlePress}
+      accessibilityRole="button"
+    >
+      <Text style={[styles.testLoginBtnText, { color: theme.danger }]}>
+        Sign Out of All Accounts
+      </Text>
+    </TouchableOpacity>
+  );
+};
+
+function formatAccountSwitchError(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : "Failed to switch accounts.";
+}
+
 export const AccountSelectionGate: React.FC<AccountSelectionGateProps> = ({
   accounts,
   onSwitchAccount,
@@ -134,14 +215,11 @@ export const AccountSelectionGate: React.FC<AccountSelectionGateProps> = ({
       const result = await onSwitchAccount(userId);
       if (!result.ok) onError(result.message);
     } catch (e: unknown) {
-      const msg = e instanceof Error && e.message ? e.message : "Failed to switch accounts.";
-      onError(msg);
+      onError(formatAccountSwitchError(e));
     } finally {
       setSwitchingAccountId(null);
     }
   };
-
-  const canAddMore = accounts.length < MAX_MOBILE_ACCOUNTS;
 
   return (
     <SafeAreaView
@@ -163,60 +241,12 @@ export const AccountSelectionGate: React.FC<AccountSelectionGateProps> = ({
           />
         ))}
       </View>
-      {canAddMore ? (
-        <>
-          <TouchableOpacity
-            testID="select-add-account-btn"
-            style={[
-              styles.testLoginBtn,
-              styles.fullWidthBtn,
-              { borderColor: theme.cardBorder, backgroundColor: theme.surface },
-            ]}
-            onPress={onAddAccount}
-            accessibilityRole="button"
-          >
-            <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
-              Add Another Account
-            </Text>
-          </TouchableOpacity>
-          {DEV_TEST_AUTH_ENABLED ? (
-            <TouchableOpacity
-              testID="select-add-test-account-btn"
-              style={[
-                styles.testLoginBtn,
-                styles.fullWidthBtn,
-                { borderColor: theme.cardBorder, backgroundColor: theme.surface },
-              ]}
-              onPress={() => void onAddTestAccount()}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
-                Add Test Account
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </>
-      ) : null}
-      <TouchableOpacity
-        testID="select-sign-out-all-btn"
-        style={[
-          styles.testLoginBtn,
-          styles.fullWidthBtn,
-          { borderColor: theme.danger, backgroundColor: "transparent", marginTop: 16 },
-        ]}
-        onPress={() => {
-          void confirmSignOutWithDraftWarning({
-            all: true,
-            onConfirm: onLogoutAll,
-            onNoDrafts: onLogoutAll,
-          });
-        }}
-        accessibilityRole="button"
-      >
-        <Text style={[styles.testLoginBtnText, { color: theme.danger }]}>
-          Sign Out of All Accounts
-        </Text>
-      </TouchableOpacity>
+      <AddAccountActions
+        canAddMore={accounts.length < MAX_MOBILE_ACCOUNTS}
+        onAddAccount={onAddAccount}
+        onAddTestAccount={onAddTestAccount}
+      />
+      <SignOutAllButton onLogoutAll={onLogoutAll} />
     </SafeAreaView>
   );
 };
@@ -229,6 +259,38 @@ export interface SignedOutGateProps {
   showWelcome: boolean;
   onCompleteWelcome: () => Promise<void>;
 }
+
+const DevTestLoginSection: React.FC<{
+  onTestLogin: () => Promise<void>;
+  testLoginError: string | null;
+}> = ({ onTestLogin, testLoginError }) => {
+  const { theme } = useTheme();
+  if (!DEV_TEST_AUTH_ENABLED) return null;
+
+  return (
+    <>
+      <TouchableOpacity
+        testID="dev-test-login-button"
+        style={[
+          styles.testLoginBtn,
+          { borderColor: theme.cardBorder, backgroundColor: theme.surface },
+        ]}
+        onPress={() => void onTestLogin()}
+        accessibilityRole="button"
+        accessibilityLabel="Test Sign In"
+      >
+        <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
+          Test Sign In
+        </Text>
+      </TouchableOpacity>
+      {testLoginError ? (
+        <Text style={[styles.testLoginError, { color: theme.danger }]}>
+          {testLoginError}
+        </Text>
+      ) : null}
+    </>
+  );
+};
 
 export const SignedOutGate: React.FC<SignedOutGateProps> = ({
   hasPendingSharedLink,
@@ -253,29 +315,7 @@ export const SignedOutGate: React.FC<SignedOutGateProps> = ({
       >
         <Text style={styles.loginBtnText}>Sign In with sYnID</Text>
       </TouchableOpacity>
-      {DEV_TEST_AUTH_ENABLED ? (
-        <>
-          <TouchableOpacity
-            testID="dev-test-login-button"
-            style={[
-              styles.testLoginBtn,
-              { borderColor: theme.cardBorder, backgroundColor: theme.surface },
-            ]}
-            onPress={() => void onTestLogin()}
-            accessibilityRole="button"
-            accessibilityLabel="Test Sign In"
-          >
-            <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
-              Test Sign In
-            </Text>
-          </TouchableOpacity>
-          {testLoginError ? (
-            <Text style={[styles.testLoginError, { color: theme.danger }]}>
-              {testLoginError}
-            </Text>
-          ) : null}
-        </>
-      ) : null}
+      <DevTestLoginSection onTestLogin={onTestLogin} testLoginError={testLoginError} />
       <WelcomeTutorialModal visible={showWelcome} onComplete={onCompleteWelcome} />
     </SafeAreaView>
   );

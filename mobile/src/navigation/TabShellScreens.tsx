@@ -18,10 +18,7 @@ import type {
   SmartViewKind,
   SmartViewTask,
 } from "../shared";
-import {
-  isTabRouteName,
-  type TabRouteName,
-} from "./navigationRoutes";
+import { isTabRouteName, type TabRouteName } from "./navigationRoutes";
 import type { NewTaskRequest, OpenTaskRequest } from "./useDeepLinkRouting";
 import type { SettingsDirtyActions } from "./useUpdatePrompts";
 
@@ -93,19 +90,20 @@ function useShell(): NavigatorShellContextValue {
   return ctx;
 }
 
+function buildListsSelectHandler(shell: NavigatorShellContextValue) {
+  if (!shell.isTwoPane) return shell.selectOwnedOrOtherList;
+  return (id: string, opts?: { stayOnListsTab?: boolean }) => {
+    shell.onSelectSmartView(null);
+    shell.onSelectTimeInsights(false);
+    shell.selectOwnedOrOtherList(id, {
+      ...opts,
+      stayOnListsTab: opts?.stayOnListsTab ?? true,
+    });
+  };
+}
+
 const ListsPaneContent: React.FC = () => {
   const shell = useShell();
-  const handleSelectList = shell.isTwoPane
-    ? (id: string, opts?: { stayOnListsTab?: boolean }) => {
-        shell.onSelectSmartView(null);
-        shell.onSelectTimeInsights(false);
-        shell.selectOwnedOrOtherList(id, {
-          ...opts,
-          stayOnListsTab: opts?.stayOnListsTab ?? true,
-        });
-      }
-    : shell.selectOwnedOrOtherList;
-
   return (
     <ListsScreen
       activeListId={shell.activeListId}
@@ -121,7 +119,7 @@ const ListsPaneContent: React.FC = () => {
         if (active) shell.onSelectSmartView(null);
         shell.onSelectTimeInsights(active);
       }}
-      onSelectList={handleSelectList}
+      onSelectList={buildListsSelectHandler(shell)}
       onSelectTask={shell.onOpenTaskFromLists}
       pickPinnedListRequestId={shell.pickPinnedListRequest}
       onPickPinnedListHandled={shell.clearPickPinnedListRequest}
@@ -135,98 +133,122 @@ const ListsPaneContent: React.FC = () => {
   );
 };
 
-const TasksMainContent: React.FC = () => {
-  const shell = useShell();
+const TimeInsightsMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
+  shell,
+}) => (
+  <TimeInsightsPane
+    onSelectList={(listId) => {
+      shell.onSelectTimeInsights(false);
+      shell.selectOwnedOrOtherList(listId, { stayOnListsTab: true });
+    }}
+  />
+);
 
-  if (shell.isTwoPane && shell.activeTimeInsights) {
-    return (
-      <TimeInsightsPane
-        onSelectList={(listId) => {
-          shell.onSelectTimeInsights(false);
-          shell.selectOwnedOrOtherList(listId, { stayOnListsTab: true });
-        }}
-      />
-    );
-  }
+const SmartTaskEditorModal: React.FC<{ shell: NavigatorShellContextValue }> = ({
+  shell,
+}) => {
+  const editing = shell.editingSmartTask;
+  const priority: PriorityLevel = (editing?.priority as PriorityLevel) ?? "none";
+  const recurrence: RecurrencePattern = (editing?.recurrence as RecurrencePattern) ?? "none";
 
-  if (shell.isTwoPane && shell.activeSmartView) {
-    const editing = shell.editingSmartTask;
-    return (
-      <>
-        <SmartViewPane
-          kind={shell.activeSmartView}
-          tasks={shell.smartViewGroups[shell.activeSmartView]}
-          subtasksByParentId={shell.subtasksByParentId}
-          isLoading={shell.smartViewsLoading}
-          nowMs={shell.smartViewNowMs}
-          timeZone={shell.smartViewTimeZone}
-          onSelectList={(listId) => {
-            shell.onSelectSmartView(null);
-            shell.selectOwnedOrOtherList(listId, { stayOnListsTab: true });
-          }}
-          onToggleComplete={shell.onToggleSmartComplete}
-          onEditTask={shell.setEditingSmartTask}
-          onToggleTimer={shell.onToggleSmartTimer}
-          onRescheduleOverdue={shell.onRescheduleOverdue}
-          isReschedulingOverdue={shell.isReschedulingOverdue}
-          onQuickSchedule={shell.onQuickSchedule}
-          quickSchedulingIds={shell.quickSchedulingIds}
-          availableLists={shell.availableSmartViewLists}
-          hasActiveTimer={shell.hasActiveTimer}
-        />
-        <TaskModal
-          visible={Boolean(editing)}
-          isEditing
-          isSubtask={Boolean(editing?.parentId)}
-          taskId={editing?.id}
-          currentListId={editing?.listId}
-          availableLists={shell.availableSmartViewLists}
-          initialText={editing?.text}
-          initialPriority={(editing?.priority as PriorityLevel) ?? "none"}
-          initialRecurrence={(editing?.recurrence as RecurrencePattern) ?? "none"}
-          initialDurationMinutes={editing?.durationMinutes ?? null}
-          initialReminderAt={editing?.reminderAt ?? undefined}
-          onClose={() => shell.setEditingSmartTask(null)}
-          onSave={async (updated, editMeta) => {
-            if (!editing) return;
-            const payload = editMeta ? editMeta.payload : updated;
-            await shell.onSaveSmartEditedTask(
-              editing,
-              payload as Record<string, unknown>
-            );
-          }}
-        />
-      </>
-    );
-  }
+  return (
+    <TaskModal
+      visible={Boolean(editing)}
+      isEditing
+      isSubtask={Boolean(editing?.parentId)}
+      taskId={editing?.id}
+      currentListId={editing?.listId}
+      availableLists={shell.availableSmartViewLists}
+      initialText={editing?.text}
+      initialPriority={priority}
+      initialRecurrence={recurrence}
+      initialDurationMinutes={editing?.durationMinutes ?? null}
+      initialReminderAt={editing?.reminderAt ?? undefined}
+      onClose={() => shell.setEditingSmartTask(null)}
+      onSave={async (updated, editMeta) => {
+        if (!editing) return;
+        const payload = editMeta ? editMeta.payload : updated;
+        await shell.onSaveSmartEditedTask(editing, payload as Record<string, unknown>);
+      }}
+    />
+  );
+};
 
-  const matchesNewTask =
-    shell.newTaskRequest &&
-    (!shell.newTaskRequest.listId || shell.newTaskRequest.listId === shell.activeListId);
-  const matchesOpenTask =
-    shell.openTaskRequest && shell.openTaskRequest.listId === shell.activeListId;
+const SmartViewMainPane: React.FC<{
+  shell: NavigatorShellContextValue;
+  kind: SmartViewKind;
+}> = ({ shell, kind }) => (
+  <>
+    <SmartViewPane
+      kind={kind}
+      tasks={shell.smartViewGroups[kind]}
+      subtasksByParentId={shell.subtasksByParentId}
+      isLoading={shell.smartViewsLoading}
+      nowMs={shell.smartViewNowMs}
+      timeZone={shell.smartViewTimeZone}
+      onSelectList={(listId) => {
+        shell.onSelectSmartView(null);
+        shell.selectOwnedOrOtherList(listId, { stayOnListsTab: true });
+      }}
+      onToggleComplete={shell.onToggleSmartComplete}
+      onEditTask={shell.setEditingSmartTask}
+      onToggleTimer={shell.onToggleSmartTimer}
+      onRescheduleOverdue={shell.onRescheduleOverdue}
+      isReschedulingOverdue={shell.isReschedulingOverdue}
+      onQuickSchedule={shell.onQuickSchedule}
+      quickSchedulingIds={shell.quickSchedulingIds}
+      availableLists={shell.availableSmartViewLists}
+      hasActiveTimer={shell.hasActiveTimer}
+    />
+    <SmartTaskEditorModal shell={shell} />
+  </>
+);
 
+function resolveOpenTaskRequest(shell: NavigatorShellContextValue) {
+  const req = shell.openTaskRequest;
+  if (!req || req.listId !== shell.activeListId) return undefined;
+  return {
+    id: req.id,
+    taskId: req.taskId,
+    ...(req.complete ? { complete: true } : {}),
+  };
+}
+
+function resolveMatchingNewTask(shell: NavigatorShellContextValue) {
+  const req = shell.newTaskRequest;
+  if (!req) return undefined;
+  if (req.listId && req.listId !== shell.activeListId) return undefined;
+  return req;
+}
+
+const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
+  shell,
+}) => {
+  const newTask = resolveMatchingNewTask(shell);
   return (
     <TasksScreen
       listId={shell.activeListId}
       hasActiveTimer={shell.hasActiveTimer}
-      newTaskRequestId={matchesNewTask ? shell.newTaskRequest?.id : undefined}
-      newTaskPrefill={matchesNewTask ? shell.newTaskRequest?.prefill : undefined}
+      newTaskRequestId={newTask?.id}
+      newTaskPrefill={newTask?.prefill}
       onNewTaskRequestHandled={shell.clearNewTaskRequest}
-      openTaskRequest={
-        matchesOpenTask && shell.openTaskRequest
-          ? {
-              id: shell.openTaskRequest.id,
-              taskId: shell.openTaskRequest.taskId,
-              ...(shell.openTaskRequest.complete ? { complete: true } : {}),
-            }
-          : undefined
-      }
+      openTaskRequest={resolveOpenTaskRequest(shell)}
       onOpenTaskRequestHandled={shell.clearOpenTaskRequest}
       onGoToMyLists={shell.onGoToMyLists}
       onSwitchLists={shell.isTwoPane ? undefined : () => shell.handleTabSwitch("lists")}
     />
   );
+};
+
+const TasksMainContent: React.FC = () => {
+  const shell = useShell();
+  if (shell.isTwoPane && shell.activeTimeInsights) {
+    return <TimeInsightsMainPane shell={shell} />;
+  }
+  if (shell.isTwoPane && shell.activeSmartView) {
+    return <SmartViewMainPane shell={shell} kind={shell.activeSmartView} />;
+  }
+  return <TasksListMainPane shell={shell} />;
 };
 
 const TwoPaneWorkspace: React.FC = () => {
@@ -258,29 +280,21 @@ const TwoPaneWorkspace: React.FC = () => {
   );
 };
 
-export const TasksTabScreen: React.FC = () => {
+const DualPaneAwareTabScreen: React.FC<{ role: "tasks" | "lists" }> = ({ role }) => {
   const shell = useShell();
   if (shell.isTwoPane) {
-    return shell.activeTab === "lists" ? null : <TwoPaneWorkspace />;
+    const ownsWorkspace = role === "lists" ? shell.activeTab === "lists" : shell.activeTab !== "lists";
+    return ownsWorkspace ? <TwoPaneWorkspace /> : null;
   }
   return (
     <View style={styles.tasksMainPane}>
-      <TasksMainContent />
+      {role === "lists" ? <ListsPaneContent /> : <TasksMainContent />}
     </View>
   );
 };
 
-export const ListsTabScreen: React.FC = () => {
-  const shell = useShell();
-  if (shell.isTwoPane) {
-    return shell.activeTab === "lists" ? <TwoPaneWorkspace /> : null;
-  }
-  return (
-    <View style={styles.tasksMainPane}>
-      <ListsPaneContent />
-    </View>
-  );
-};
+export const TasksTabScreen: React.FC = () => <DualPaneAwareTabScreen role="tasks" />;
+export const ListsTabScreen: React.FC = () => <DualPaneAwareTabScreen role="lists" />;
 
 export const CalendarTabScreen: React.FC = () => {
   const shell = useShell();
@@ -337,34 +351,34 @@ export interface UnsavedSettingsBackGuardOptions {
   onConfirmLeave: () => void;
 }
 
+function shouldBlockSettingsBack(options: UnsavedSettingsBackGuardOptions): boolean {
+  if (options.activeTab !== "settings") return false;
+  if (!options.settingsDirty) return false;
+  return options.hasActions;
+}
+
 export function useUnsavedSettingsBackGuard(
   options: UnsavedSettingsBackGuardOptions
 ): void {
+  const shouldBlock = shouldBlockSettingsBack(options);
   const handlerRef = useRef<() => boolean>(() => false);
   useEffect(() => {
     handlerRef.current = () => {
-      if (options.activeTab !== "settings" || !options.settingsDirty || !options.hasActions) {
-        return false;
-      }
+      if (!shouldBlock) return false;
       options.onConfirmLeave();
       return true;
     };
   });
 
   useEffect(() => {
-    if (
-      options.activeTab !== "settings" ||
-      !options.settingsDirty ||
-      !options.hasActions ||
-      typeof BackHandler?.addEventListener !== "function"
-    ) {
+    if (!shouldBlock || typeof BackHandler?.addEventListener !== "function") {
       return;
     }
     const sub = BackHandler.addEventListener("hardwareBackPress", () =>
       handlerRef.current()
     );
     return () => sub.remove();
-  }, [options.activeTab, options.settingsDirty, options.hasActions]);
+  }, [shouldBlock]);
 }
 
 const styles = StyleSheet.create({

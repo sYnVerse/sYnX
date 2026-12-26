@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-// eslint-disable-next-line import/no-duplicates
 import updatePromptsSource from "../mobile/src/navigation/useUpdatePrompts.ts?raw";
 import notificationsSource from "../mobile/src/services/notifications.ts?raw";
 import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
@@ -605,7 +604,6 @@ vi.mock("../mobile/src/services/accountSwitchBridge", () => ({
 
 import { FloatingTabBar } from "../mobile/src/components/FloatingTabBar";
 import { ToastProvider } from "../mobile/src/context/ToastContext";
-// eslint-disable-next-line import/no-duplicates
 import { BottomTabNavigator } from "../mobile/src/navigation/BottomTabNavigator";
 import { getCurrentAppAlert, resetAppAlertsForTest } from "../mobile/src/utils/appAlert";
 import {

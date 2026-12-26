@@ -96,56 +96,73 @@ async function handleNativeNotificationTap(options: {
   options.onOpenSettings();
 }
 
-export function useUpdatePrompts(options: UseUpdatePromptsOptions): UpdateState {
-  const {
-    token,
-    activeTab,
-    activeListId,
-    listLoading,
-    settingsDirty,
-    settingsActions,
-    onNavigateTab,
-    showToast,
-    showError,
-    dismissToast,
-  } = options;
+function showUnsavedSettingsRestartAlert(options: {
+  settingsActions: SettingsDirtyActions;
+  runReload: () => Promise<void>;
+}): void {
+  showAppAlert(
+    "Unsaved Settings",
+    "You have unsaved changes. Would you like to save or discard your changes before restarting?",
+    [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Discard & Restart",
+        style: "destructive",
+        onPress: () => {
+          options.settingsActions.reset();
+          void options.runReload();
+        },
+      },
+      {
+        text: "Save & Restart",
+        onPress: async () => {
+          if (await options.settingsActions.save()) void options.runReload();
+        },
+      },
+    ]
+  );
+}
 
-  const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState);
+function useAppResumeSequence(): {
+  appOpenSeq: number;
+  bumpOpenSeq: () => void;
+} {
   const [appOpenSeq, setAppOpenSeq] = useState(1);
-  const promptedOpenKeyRef = useRef<string | null>(null);
-  const otaToastShownRef = useRef(false);
   const appStateRef = useRef(AppState.currentState);
-  const onNavigateTabRef = useRef(onNavigateTab);
-
-  useEffect(() => {
-    onNavigateTabRef.current = onNavigateTab;
-  }, [onNavigateTab]);
-
-  useEffect(() => {
-    void hydrateSkippedOtaUpdateId();
-    return subscribeUpdateState(setUpdateState);
-  }, []);
+  const bumpOpenSeq = useCallback(() => setAppOpenSeq((seq) => seq + 1), []);
 
   useEffect(() => {
     appStateRef.current = AppState.currentState;
     const sub = AppState.addEventListener("change", (nextState) => {
       const prev = appStateRef.current;
       appStateRef.current = nextState;
-      if ((prev === "background" || prev === "inactive") && nextState === "active") {
-        setAppOpenSeq((seq) => seq + 1);
-      }
+      const resumed = prev === "background" || prev === "inactive";
+      if (resumed && nextState === "active") bumpOpenSeq();
     });
     return () => sub.remove();
-  }, []);
+  }, [bumpOpenSeq]);
+
+  return { appOpenSeq, bumpOpenSeq };
+}
+
+function useUpdateNotificationListener(options: {
+  onNavigateTab: (tab: TabRouteName) => void;
+  showError: (message: string) => void;
+  onBumpOpenSeq: () => void;
+}): void {
+  const navigateRef = useRef(options.onNavigateTab);
+  useEffect(() => {
+    navigateRef.current = options.onNavigateTab;
+  }, [options.onNavigateTab]);
 
   useEffect(() => {
     return subscribeToUpdateNotificationRequests((tap) => {
-      const openSettings = () => onNavigateTabRef.current("settings");
+      const openSettings = () => navigateRef.current("settings");
       if (tap.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
         void handleOtaNotificationTap({
-          onBumpOpenSeq: () => setAppOpenSeq((seq) => seq + 1),
+          onBumpOpenSeq: options.onBumpOpenSeq,
           onOpenSettings: openSettings,
-          showError,
+          showError: options.showError,
         });
         return;
       }
@@ -154,122 +171,126 @@ export function useUpdatePrompts(options: UseUpdatePromptsOptions): UpdateState 
         onOpenSettings: openSettings,
       });
     });
-  }, [showError]);
+  }, [options.onBumpOpenSeq, options.showError]);
+}
 
-  const executeOtaRestart = useCallback(async () => {
+function canPresentOtaToast(options: {
+  token: string | null;
+  listLoading: boolean;
+  activeListId: string | null;
+  updateState: UpdateState;
+}): boolean {
+  const { token, listLoading, activeListId, updateState } = options;
+  if (!token || !updateState.isUpdatePending) return false;
+  if (listLoading || !activeListId || !updateState.skippedOtaUpdateLoaded) return false;
+  return shouldShowPendingOtaToast({
+    isUpdatePending: updateState.isUpdatePending,
+    pendingUpdateId: updateState.pendingUpdateId,
+    skippedUpdateId: updateState.skippedOtaUpdateId,
+    isNativeBlocking: updateState.nativeUpdate.isBlocking,
+  });
+}
+
+function showPendingOtaToast(options: {
+  updateState: UpdateState;
+  showToast: UseUpdatePromptsOptions["showToast"];
+  onRestart: () => void;
+  onSkip: (pendingId: string | null) => void;
+}): void {
+  const { updateState, showToast, onRestart, onSkip } = options;
+  const message = updateState.isRollBackToEmbedded
+    ? "Rollback update ready to apply"
+    : "Update downloaded — restart to apply";
+  showToast(message, "info", {
+    id: "ota-pending-update",
+    durationMs: null,
+    actions: [
+      { label: "Restart", testID: "ota-toast-restart", onPress: onRestart },
+      {
+        label: "Skip",
+        variant: "ghost",
+        testID: "ota-toast-skip",
+        onPress: () => onSkip(updateState.pendingUpdateId),
+      },
+    ],
+  });
+}
+
+function usePendingOtaToast(options: {
+  updateState: UpdateState;
+  appOpenSeq: number;
+  hookOptions: UseUpdatePromptsOptions;
+}): void {
+  const { updateState, appOpenSeq, hookOptions } = options;
+  const { token, activeTab, activeListId, listLoading, settingsDirty, settingsActions, showToast, showError, dismissToast } = hookOptions;
+  const promptedOpenKeyRef = useRef<string | null>(null);
+  const otaToastShownRef = useRef(false);
+
+  const executeRestart = useCallback(async () => {
     const runReload = async () => {
-      const ok = await reloadToApplyUpdate();
-      if (!ok) showError("Could not restart app.");
+      if (!(await reloadToApplyUpdate())) showError("Could not restart app.");
     };
-
     if (activeTab === "settings" && settingsDirty && settingsActions) {
-      showAppAlert(
-        "Unsaved Settings",
-        "You have unsaved changes. Would you like to save or discard your changes before restarting?",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Discard & Restart",
-            style: "destructive",
-            onPress: () => {
-              settingsActions.reset();
-              void runReload();
-            },
-          },
-          {
-            text: "Save & Restart",
-            onPress: async () => {
-              if (await settingsActions.save()) void runReload();
-            },
-          },
-        ]
-      );
+      showUnsavedSettingsRestartAlert({ settingsActions, runReload });
       return;
     }
     await runReload();
-  }, [activeTab, settingsDirty, settingsActions, showError]);
+  }, [activeTab, settingsActions, settingsDirty, showError]);
 
-  const executeOtaRestartRef = useRef(executeOtaRestart);
+  const executeRestartRef = useRef(executeRestart);
   useEffect(() => {
-    executeOtaRestartRef.current = executeOtaRestart;
-  }, [executeOtaRestart]);
+    executeRestartRef.current = executeRestart;
+  }, [executeRestart]);
 
   useEffect(() => {
-    const hideOtaToast = () => {
-      if (!otaToastShownRef.current) return;
-      otaToastShownRef.current = false;
-      dismissToast("ota-pending-update");
-    };
-
-    if (!token) {
-      promptedOpenKeyRef.current = null;
-      hideOtaToast();
+    if (!token) promptedOpenKeyRef.current = null;
+    if (!canPresentOtaToast({ token, listLoading, activeListId, updateState })) {
+      if (otaToastShownRef.current) {
+        otaToastShownRef.current = false;
+        dismissToast("ota-pending-update");
+      }
       return;
     }
-    if (!updateState.isUpdatePending || listLoading || !activeListId) {
-      hideOtaToast();
-      return;
-    }
-    if (!updateState.skippedOtaUpdateLoaded) return;
-
-    const canShow = shouldShowPendingOtaToast({
-      isUpdatePending: updateState.isUpdatePending,
-      pendingUpdateId: updateState.pendingUpdateId,
-      skippedUpdateId: updateState.skippedOtaUpdateId,
-      isNativeBlocking: updateState.nativeUpdate.isBlocking,
-    });
-    if (!canShow) {
-      hideOtaToast();
-      return;
-    }
-
-    const pendingId = updateState.pendingUpdateId;
-    const promptKey = `${appOpenSeq}:${pendingId ?? "__pending__"}`;
+    const promptKey = `${appOpenSeq}:${updateState.pendingUpdateId ?? "__pending__"}`;
     if (promptedOpenKeyRef.current === promptKey) return;
 
     promptedOpenKeyRef.current = promptKey;
     otaToastShownRef.current = true;
-    const message = updateState.isRollBackToEmbedded
-      ? "Rollback update ready to apply"
-      : "Update downloaded — restart to apply";
-
-    showToast(message, "info", {
-      id: "ota-pending-update",
-      durationMs: null,
-      actions: [
-        {
-          label: "Restart",
-          testID: "ota-toast-restart",
-          onPress: () => {
-            otaToastShownRef.current = false;
-            void executeOtaRestartRef.current();
-          },
-        },
-        {
-          label: "Skip",
-          variant: "ghost",
-          testID: "ota-toast-skip",
-          onPress: () => {
-            otaToastShownRef.current = false;
-            void skipPendingOtaUpdateToast(pendingId);
-          },
-        },
-      ],
+    showPendingOtaToast({
+      updateState,
+      showToast,
+      onRestart: () => {
+        otaToastShownRef.current = false;
+        void executeRestartRef.current();
+      },
+      onSkip: (pendingId) => {
+        otaToastShownRef.current = false;
+        void skipPendingOtaUpdateToast(pendingId);
+      },
     });
-  }, [
-    token,
-    listLoading,
-    activeListId,
-    updateState.isUpdatePending,
-    updateState.pendingUpdateId,
-    updateState.skippedOtaUpdateId,
-    updateState.skippedOtaUpdateLoaded,
-    updateState.isRollBackToEmbedded,
-    updateState.nativeUpdate.isBlocking,
+  }, [activeListId, appOpenSeq, dismissToast, listLoading, showToast, token, updateState]);
+}
+
+export function useUpdatePrompts(options: UseUpdatePromptsOptions): UpdateState {
+  const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState);
+  const { appOpenSeq, bumpOpenSeq } = useAppResumeSequence();
+
+  useEffect(() => {
+    void hydrateSkippedOtaUpdateId();
+    return subscribeUpdateState(setUpdateState);
+  }, []);
+
+  useUpdateNotificationListener({
+    onNavigateTab: options.onNavigateTab,
+    showError: options.showError,
+    onBumpOpenSeq: bumpOpenSeq,
+  });
+
+  usePendingOtaToast({
+    updateState,
     appOpenSeq,
-    showToast,
-    dismissToast,
-  ]);
+    hookOptions: options,
+  });
 
   return updateState;
 }
