@@ -456,7 +456,7 @@ export function buildRemotePayloadForTodo(input: {
   const { todo, timeZone, existingNotes } = input;
   const dueDate =
     todo.reminder_at != null && Number.isFinite(todo.reminder_at)
-      ? formatReminderDateInZone(todo.reminder_at, timeZone)
+      ? formatReminderDateInZone({ epochMs: todo.reminder_at, timeZone })
       : null;
   const metaLine = buildGoogleTaskNotesMetadata({
     reminderAt: todo.reminder_at,
@@ -465,7 +465,7 @@ export function buildRemotePayloadForTodo(input: {
     recurrence: todo.recurrence,
     timeZone,
   });
-  const notes = mergeGoogleTaskNotes(existingNotes, metaLine);
+  const notes = mergeGoogleTaskNotes({ existingNotes, metaLine });
   const completed = Boolean(todo.completed);
   return {
     dueDate,

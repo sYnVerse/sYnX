@@ -163,7 +163,11 @@ async function createLocalFromRemoteTask(
   const dueDate = parseGoogleDueDate(remote.due);
   const completed = remote.status === "completed";
   const parentTodoId = remote.parent ? ctx.linkByGoogleId.get(remote.parent)?.todo_id ?? null : null;
-  const reminderAt = applyGoogleDueDateToReminder(dueDate, null, ctx.session.timeZone);
+  const reminderAt = applyGoogleDueDateToReminder({
+    newDateStr: dueDate,
+    existingReminderAt: null,
+    timeZone: ctx.session.timeZone,
+  });
 
   const created = await ctx.manager.create(
     title,
@@ -220,7 +224,11 @@ async function applyTextAndDueUpdate(input: {
   if (input.text === undefined && input.dueDate === undefined) return false;
   const nextReminderAt =
     input.dueDate !== undefined
-      ? applyGoogleDueDateToReminder(input.dueDate, input.local.reminder_at, input.ctx.session.timeZone)
+      ? applyGoogleDueDateToReminder({
+          newDateStr: input.dueDate,
+          existingReminderAt: input.local.reminder_at,
+          timeZone: input.ctx.session.timeZone,
+        })
       : undefined;
   await input.ctx.manager.updateFields(input.local.id, {
     ...(input.text !== undefined ? { text: input.text } : {}),
@@ -246,7 +254,7 @@ async function applyCompletionUpdate(input: {
   if (!googleCheckedOff || !isRepeating) return;
   snapshot.completed = Boolean(outcome.todo.completed);
   snapshot.due = outcome.todo.reminderAt != null
-    ? formatReminderDateInZone(outcome.todo.reminderAt, ctx.session.timeZone)
+    ? formatReminderDateInZone({ epochMs: outcome.todo.reminderAt, timeZone: ctx.session.timeZone })
     : null;
   snapshot.text = outcome.todo.text;
   snapshot.parent = outcome.todo.parentId ?? null;
@@ -289,7 +297,7 @@ async function reconcileExistingLink(
   }
 
   const localDue = local.reminder_at != null && Number.isFinite(local.reminder_at)
-    ? formatReminderDateInZone(local.reminder_at, ctx.session.timeZone)
+    ? formatReminderDateInZone({ epochMs: local.reminder_at, timeZone: ctx.session.timeZone })
     : null;
   const conflict = resolveGoogleTaskConflict({
     local: {

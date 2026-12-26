@@ -114,8 +114,13 @@ function resolveZone(timeZone?: string | null): string {
   return timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
 }
 
-export function formatReminderDateInZone(epochMs: number, timeZone?: string | null): string {
-  const w = toWallClock(epochMs, resolveZone(timeZone));
+export interface ReminderDateInput {
+  epochMs: number;
+  timeZone?: string | null;
+}
+
+export function formatReminderDateInZone(input: ReminderDateInput): string {
+  const w = toWallClock(input.epochMs, resolveZone(input.timeZone));
   return `${w.year}-${pad2(w.month)}-${pad2(w.day)}`;
 }
 
@@ -141,15 +146,21 @@ function parseIsoDateParts(
   return validRange ? { year, month, day } : null;
 }
 
-function resolveBaseClock(
-  existingReminderAt: number | null | undefined,
-  zone: string
-): { hour: number; minute: number; second: number } {
-  if (existingReminderAt != null && Number.isFinite(existingReminderAt)) {
-    const existing = toWallClock(existingReminderAt, zone);
+function resolveBaseClock(input: {
+  existingReminderAt: number | null | undefined;
+  zone: string;
+}): { hour: number; minute: number; second: number } {
+  if (input.existingReminderAt != null && Number.isFinite(input.existingReminderAt)) {
+    const existing = toWallClock(input.existingReminderAt, input.zone);
     return { hour: existing.hour, minute: existing.minute, second: existing.second };
   }
   return { hour: 9, minute: 0, second: 0 };
+}
+
+export interface ApplyDueDateInput {
+  newDateStr: string | null;
+  existingReminderAt: number | null | undefined;
+  timeZone?: string | null;
 }
 
 /**
@@ -157,29 +168,25 @@ function resolveBaseClock(
  * `reminderAt` epoch ms while preserving the existing local clock time in the
  * user's home time zone. Defaults to 9:00 AM local when no reminder existed.
  */
-export function applyGoogleDueDateToReminder(
-  newDateStr: string | null,
-  existingReminderAt: number | null | undefined,
-  timeZone?: string | null
-): number | null {
-  if (!newDateStr) return null;
-  const dateParts = parseIsoDateParts(newDateStr);
-  if (!dateParts) return existingReminderAt ?? null;
-  const zone = resolveZone(timeZone);
-  const clock = resolveBaseClock(existingReminderAt, zone);
+export function applyGoogleDueDateToReminder(input: ApplyDueDateInput): number | null {
+  if (!input.newDateStr) return null;
+  const dateParts = parseIsoDateParts(input.newDateStr);
+  if (!dateParts) return input.existingReminderAt ?? null;
+  const zone = resolveZone(input.timeZone);
+  const clock = resolveBaseClock({ existingReminderAt: input.existingReminderAt, zone });
   return fromWallClock({ ...dateParts, ...clock, millisecond: 0 }, zone);
 }
 
-function formatClockTime(epochMs: number, timeZone?: string | null): string {
-  const zone = resolveZone(timeZone);
+function formatClockTime(input: ReminderDateInput): string {
+  const zone = resolveZone(input.timeZone);
   try {
     return new Intl.DateTimeFormat("en-US", {
       timeZone: zone,
       hour: "numeric",
       minute: "2-digit",
-    }).format(new Date(epochMs));
+    }).format(new Date(input.epochMs));
   } catch {
-    const w = toWallClock(epochMs, zone);
+    const w = toWallClock(input.epochMs, zone);
     const suffix = w.hour >= 12 ? "PM" : "AM";
     const hour12 = w.hour % 12 || 12;
     return `${hour12}:${pad2(w.minute)} ${suffix}`;
@@ -216,7 +223,7 @@ export function buildGoogleTaskNotesMetadata(todo: GoogleTaskMetadataSource): st
     Number.isFinite(todo.durationMinutes) &&
     todo.durationMinutes > 0;
   const parts = [
-    hasReminder ? formatClockTime(todo.reminderAt!, todo.timeZone) : null,
+    hasReminder ? formatClockTime({ epochMs: todo.reminderAt!, timeZone: todo.timeZone }) : null,
     hasDuration ? `${Math.round(todo.durationMinutes!)}m` : null,
     formatPriorityMeta(todo.priority),
     formatRecurrenceMeta(todo.recurrence),
@@ -230,16 +237,18 @@ function isSynxMetadataLine(line: string): boolean {
   return trimmed.startsWith(SYNX_META_PREFIX) || trimmed.startsWith(SYNX_META_TAG);
 }
 
+export interface MergeNotesInput {
+  existingNotes: string | null | undefined;
+  metaLine: string;
+}
+
 /**
  * Merges the sYnX metadata line into Google Tasks `notes` without erasing any
  * custom notes the user wrote inside Google Tasks.
  */
-export function mergeGoogleTaskNotes(
-  existingNotes: string | null | undefined,
-  metaLine: string
-): string {
-  const userNotes = extractGoogleTaskUserNotes(existingNotes);
-  const parts = [metaLine.trim(), userNotes].filter(Boolean);
+export function mergeGoogleTaskNotes(input: MergeNotesInput): string {
+  const userNotes = extractGoogleTaskUserNotes(input.existingNotes);
+  const parts = [input.metaLine.trim(), userNotes].filter(Boolean);
   return parts.join("\n");
 }
 

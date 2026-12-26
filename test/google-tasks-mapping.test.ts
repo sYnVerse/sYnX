@@ -29,7 +29,7 @@ describe("Google Tasks field mapping", () => {
       { year: 2026, month: 7, day: 4, hour: 22, minute: 30, second: 0, millisecond: 0 },
       "America/Los_Angeles"
     );
-    expect(formatReminderDateInZone(laInstant, "America/Los_Angeles")).toBe("2026-07-04");
+    expect(formatReminderDateInZone({ epochMs: laInstant, timeZone: "America/Los_Angeles" })).toBe("2026-07-04");
     expect(formatDueRfc3339("2026-07-04")).toBe("2026-07-04T00:00:00.000Z");
     expect(parseGoogleDueDate("2026-07-04T00:00:00.000Z")).toBe("2026-07-04");
     expect(parseGoogleDueDate(null)).toBeNull();
@@ -40,7 +40,11 @@ describe("Google Tasks field mapping", () => {
       { year: 2026, month: 7, day: 4, hour: 8, minute: 15, second: 0, millisecond: 0 },
       "America/Los_Angeles"
     );
-    const updated = applyGoogleDueDateToReminder("2026-07-10", existing, "America/Los_Angeles");
+    const updated = applyGoogleDueDateToReminder({
+      newDateStr: "2026-07-10",
+      existingReminderAt: existing,
+      timeZone: "America/Los_Angeles",
+    });
     expect(updated).not.toBeNull();
     const wall = toWallClock(updated!, "America/Los_Angeles");
     expect(wall.year).toBe(2026);
@@ -50,13 +54,21 @@ describe("Google Tasks field mapping", () => {
     expect(wall.minute).toBe(15);
 
     // Defaults to 9:00 AM when task had no reminder yet
-    const brandNew = applyGoogleDueDateToReminder("2026-07-12", null, "America/Los_Angeles");
+    const brandNew = applyGoogleDueDateToReminder({
+      newDateStr: "2026-07-12",
+      existingReminderAt: null,
+      timeZone: "America/Los_Angeles",
+    });
     const newWall = toWallClock(brandNew!, "America/Los_Angeles");
     expect(newWall.hour).toBe(9);
     expect(newWall.minute).toBe(0);
 
     // Clearing due date clears reminder
-    expect(applyGoogleDueDateToReminder(null, existing, "America/Los_Angeles")).toBeNull();
+    expect(applyGoogleDueDateToReminder({
+      newDateStr: null,
+      existingReminderAt: existing,
+      timeZone: "America/Los_Angeles",
+    })).toBeNull();
   });
 
   it("builds and merges metadata line in notes without erasing user notes", () => {
@@ -77,11 +89,17 @@ describe("Google Tasks field mapping", () => {
     expect(meta).toContain("High");
     expect(meta.toLowerCase()).toContain("daily");
 
-    const merged = mergeGoogleTaskNotes("⏰ 7:00 AM · Low\nBring receipt\nAsk Alex", meta);
+    const merged = mergeGoogleTaskNotes({
+      existingNotes: "⏰ 7:00 AM · Low\nBring receipt\nAsk Alex",
+      metaLine: meta,
+    });
     expect(merged).toBe(`${meta}\nBring receipt\nAsk Alex`);
     expect(extractGoogleTaskUserNotes(merged)).toBe("Bring receipt\nAsk Alex");
 
-    const emptyMeta = mergeGoogleTaskNotes(`${meta}\nKeep this note`, "");
+    const emptyMeta = mergeGoogleTaskNotes({
+      existingNotes: `${meta}\nKeep this note`,
+      metaLine: "",
+    });
     expect(emptyMeta).toBe("Keep this note");
   });
 
