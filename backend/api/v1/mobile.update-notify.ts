@@ -5,10 +5,12 @@ import {
   APP_UPDATE_NOTIFICATION_KIND_NATIVE,
   APP_UPDATE_NOTIFICATION_KIND_OTA,
   NotifyMobileUpdateSchema,
+  isAllowedIosUpdateUrl,
 } from "@synx/shared";
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { sendFCMPushNotification, type FCMMessagePayload } from "../../services/fcm.server";
+import { sendApnsPushNotification, type ApnsEnv } from "../../services/apns.server";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
 async function constantTimeSecretMatch(candidate: string, expected: string): Promise<boolean> {
@@ -87,6 +89,15 @@ async function queryTargetDeviceTokens(
   return (res.results || []).map((row) => row.token);
 }
 
+function resolveUpdatePushDownloadUrl(
+  parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>
+): string {
+  if (parsed.platform === "ios") {
+    return isAllowedIosUpdateUrl(parsed.downloadUrl) ? parsed.downloadUrl.trim() : "";
+  }
+  return parsed.downloadUrl || ANDROID_DOWNLOAD_REDIRECT_URL;
+}
+
 function buildUpdatePushPayload(
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
   channel: string
@@ -105,8 +116,7 @@ function buildUpdatePushPayload(
     };
   }
 
-  const downloadUrl =
-    parsed.downloadUrl || (parsed.platform === "android" ? ANDROID_DOWNLOAD_REDIRECT_URL : "");
+  const downloadUrl = resolveUpdatePushDownloadUrl(parsed);
   const versionLabel = parsed.appVersion
     ? `sYnX v${parsed.appVersion}${parsed.buildVersion != null ? ` (${parsed.buildVersion})` : ""}`
     : "A new native build of sYnX";
@@ -126,14 +136,33 @@ function buildUpdatePushPayload(
   };
 }
 
+function dispatchUpdatePushToTokens(options: {
+  tokens: readonly string[];
+  platform: "android" | "ios";
+  payload: FCMMessagePayload;
+  env: Record<string, string | undefined> & ApnsEnv & { DB?: D1Database };
+  channel: string;
+}): Promise<boolean[]> {
+  return Promise.all(
+    options.tokens.map((token) =>
+      options.platform === "ios"
+        ? sendApnsPushNotification(token, options.payload, options.env, {
+            channel: options.channel,
+          })
+        : sendFCMPushNotification(token, options.payload, options.env)
+    )
+  );
+}
+
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
 
-  const env = getCloudflareContext(context).env as unknown as Record<string, string | undefined> & {
-    DB?: D1Database;
-  };
+  const env = getCloudflareContext(context).env as unknown as Record<string, string | undefined> &
+    ApnsEnv & {
+      DB?: D1Database;
+    };
   const expectedSecret = (env.MOBILE_UPDATE_NOTIFY_SECRET || "").trim();
   if (!expectedSecret) {
     return Response.json({ error: "Update notifications are not configured" }, { status: 503 });
@@ -176,9 +205,13 @@ export async function action({ request, context }: ApiRouteArgs) {
     }
 
     const payload = buildUpdatePushPayload(parsed, channel);
-    const outcomes = await Promise.all(
-      tokens.map((token) => sendFCMPushNotification(token, payload, env))
-    );
+    const outcomes = await dispatchUpdatePushToTokens({
+      tokens,
+      platform: parsed.platform,
+      payload,
+      env,
+      channel,
+    });
     const sent = outcomes.filter(Boolean).length;
     const failed = outcomes.length - sent;
 

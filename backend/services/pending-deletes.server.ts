@@ -20,6 +20,7 @@ import {
   captureAndEnqueueTodoDeletes,
   type GoogleTasksEnv,
 } from "./google-tasks-sync.server";
+import { sendApnsPushNotification, type ApnsEnv } from "./apns.server";
 
 export type { DeleteTargetType, PendingDeleteRequest };
 export { describeDeleteTarget };
@@ -398,6 +399,20 @@ async function performDelete(
   return false;
 }
 
+type PushDispatchEnv = ApnsEnv & { FIREBASE_SERVICE_ACCOUNT_JSON?: string; DB?: D1Database };
+type DeviceTokenTarget = { token: string; platform?: string | null; channel?: string | null };
+
+function sendPlatformPushNotification(
+  device: DeviceTokenTarget,
+  payload: { title: string; body: string; data: Record<string, string> },
+  env: PushDispatchEnv
+): Promise<boolean> {
+  if (device.platform === "ios") {
+    return sendApnsPushNotification(device.token, payload, env, { channel: device.channel });
+  }
+  return sendFCMPushNotification(device.token, payload, env);
+}
+
 async function notifyOwnerOfDeleteRequest(
   db: D1Database,
   env: unknown,
@@ -424,24 +439,20 @@ async function notifyOwnerOfDeleteRequest(
 
   const summary = describeDeleteTarget(targetType, targetLabel);
   const { results } = await db
-    .prepare("SELECT token FROM device_tokens WHERE user_id = ?")
+    .prepare("SELECT token, platform, channel FROM device_tokens WHERE user_id = ?")
     .bind(list.owner_id)
-    .all<{ token: string }>();
+    .all<{ token: string; platform?: string | null; channel?: string | null }>();
   const tokens = results || [];
   if (tokens.length === 0) return;
 
+  const pushPayload = {
+    title: "Delete request",
+    body: `Someone asked to delete ${summary} on "${list.name}"`,
+    data: { listId, accountUserId: list.owner_id, type: "delete_request" },
+  };
+  const pushEnv = env as PushDispatchEnv;
   await Promise.all(
-    tokens.map((device) =>
-      sendFCMPushNotification(
-        device.token,
-        {
-          title: "Delete request",
-          body: `Someone asked to delete ${summary} on "${list.name}"`,
-          data: { listId, accountUserId: list.owner_id, type: "delete_request" },
-        },
-        env
-      )
-    )
+    tokens.map((device) => sendPlatformPushNotification(device, pushPayload, pushEnv))
   );
 }
 

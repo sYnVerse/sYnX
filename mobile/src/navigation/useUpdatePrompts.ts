@@ -18,6 +18,7 @@ import {
 } from "../services/updates";
 import {
   APP_UPDATE_NOTIFICATION_KIND_OTA,
+  isAllowedIosUpdateUrl,
   isAllowedUpdateDownloadUrl,
   shouldShowPendingOtaToast,
 } from "../shared";
@@ -82,7 +83,11 @@ async function handleNativeNotificationTap(options: {
 }): Promise<void> {
   const nativeResult = await checkNativeAppUpdate();
   const directUrl = options.downloadUrl?.trim();
-  if (directUrl && isAllowedUpdateDownloadUrl(directUrl)) {
+  const isAllowedDirectUrl =
+    Platform.OS === "ios"
+      ? isAllowedIosUpdateUrl(directUrl)
+      : isAllowedUpdateDownloadUrl(directUrl);
+  if (directUrl && isAllowedDirectUrl) {
     const opened = await tryOpenUrls([directUrl]);
     if (opened) return;
   }

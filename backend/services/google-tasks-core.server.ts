@@ -23,8 +23,9 @@ import {
   type GoogleTasksConfig,
 } from "./google-tasks-client.server";
 import type { ListSyncDO } from "../durable-objects/list-sync-do";
+import type { ApnsEnv } from "./apns.server";
 
-export interface GoogleTasksEnv {
+export interface GoogleTasksEnv extends ApnsEnv {
   DB: D1Database;
   LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;

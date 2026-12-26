@@ -72,7 +72,9 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
     if (!opened) {
       showAppAlert(
         "Update available",
-        "Could not open the update link. Please install the latest sYnX build from your maintainer."
+        Platform.OS === "ios"
+          ? "Could not open the App Store link. Please update sYnX from the App Store."
+          : "Could not open the update link. Please install the latest sYnX build from your maintainer."
       );
     }
   };

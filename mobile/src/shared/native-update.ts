@@ -124,13 +124,16 @@ export function resolveNativeUpdateConfig(
 
   const playStoreUrl = env?.PLAY_STORE_URL || env?.ANDROID_PLAY_STORE_URL || baseConfig.playStoreUrl;
   const appStoreId = env?.APP_STORE_ID || env?.IOS_APP_STORE_ID || baseConfig.appStoreId;
-  const iosDownloadUrl = env?.IOS_DOWNLOAD_URL || baseConfig.iosDownloadUrl;
+  const rawIosDownloadUrl = env?.IOS_DOWNLOAD_URL || baseConfig.iosDownloadUrl;
+  const iosDownloadUrl = isAllowedIosUpdateUrl(rawIosDownloadUrl)
+    ? rawIosDownloadUrl.trim()
+    : undefined;
   const androidPackageId =
     env?.ANDROID_PACKAGE_ID || baseConfig.androidPackageId || DEFAULT_ANDROID_PACKAGE_ID;
 
   const platformDownloadUrl =
     p === "ios"
-      ? env?.IOS_DOWNLOAD_URL || env?.MOBILE_DOWNLOAD_URL || baseConfig.downloadUrl
+      ? iosDownloadUrl || baseConfig.downloadUrl
       : env?.ANDROID_DOWNLOAD_URL || env?.MOBILE_DOWNLOAD_URL || baseConfig.downloadUrl;
 
   return {
@@ -421,13 +424,13 @@ export function resolveNativeUpdateOpenAction(
   if (channel === "preview" || channel === "") {
     if (platform === "ios") {
       const iosUrl = (input.iosDownloadUrl || "").trim();
-      if (iosUrl) {
+      if (isAllowedIosUpdateUrl(iosUrl)) {
         return { type: "open_urls", urls: [iosUrl] };
       }
       return {
         type: "message",
         message:
-          "An iOS update is required. Ask the sYnX maintainer for the latest TestFlight or preview build link.",
+          "An iOS update is required. Ask the sYnX maintainer for the latest TestFlight or App Store link.",
       };
     }
     const previewUrl = (input.downloadUrl || ANDROID_DOWNLOAD_REDIRECT_URL).trim();
@@ -449,11 +452,11 @@ export function resolveNativeUpdateOpenAction(
   }
 
   const appStoreId = (input.appStoreId || "").trim();
-  if (!appStoreId) {
+  if (!/^\d+$/.test(appStoreId)) {
     return {
       type: "message",
       message:
-        "A native app update is required. The App Store listing is not configured yet, so install the latest build from your sYnX maintainer.",
+        "A native app update is required. The App Store listing is not configured yet, so install the latest build from the App Store.",
     };
   }
   return {
@@ -569,6 +572,53 @@ export function isAllowedUpdateDownloadHost(
     }
     return host === pattern;
   });
+}
+
+/**
+ * Hosts an iOS native update URL may point at (App Store and TestFlight only)
+ * to comply with App Store Guideline 2.5.2 (no external binary sideloading).
+ */
+export const IOS_UPDATE_ALLOWED_HOSTS: readonly string[] = [
+  "apps.apple.com",
+  "itunes.apple.com",
+  "testflight.apple.com",
+];
+
+const IOS_STORE_ONLY_HOSTS: readonly string[] = [
+  "apps.apple.com",
+  "itunes.apple.com",
+];
+
+const BLOCKED_IOS_BINARY_EXT_RE = /\.(ipa|apk|zip|plist)$/i;
+
+function hasForbiddenUrlParts(parsed: URL): boolean {
+  if (parsed.username) return true;
+  if (parsed.password) return true;
+  return Boolean(parsed.port);
+}
+
+/**
+ * Returns true only for App Store (`https://apps.apple.com`, `https://itunes.apple.com`,
+ * `itms-apps://apps.apple.com`, `itms-apps://itunes.apple.com`) or TestFlight
+ * (`https://testflight.apple.com`) URLs without credentials, custom ports, or binary extensions.
+ */
+export function isAllowedIosUpdateUrl(value: unknown): value is string {
+  const candidate = nonEmptyString(value);
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    if (hasForbiddenUrlParts(parsed)) return false;
+    if (BLOCKED_IOS_BINARY_EXT_RE.test(parsed.pathname)) return false;
+    if (parsed.protocol === "https:") {
+      return isAllowedUpdateDownloadHost(parsed.hostname, IOS_UPDATE_ALLOWED_HOSTS);
+    }
+    if (parsed.protocol === "itms-apps:") {
+      return isAllowedUpdateDownloadHost(parsed.hostname, IOS_STORE_ONLY_HOSTS);
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 /**
