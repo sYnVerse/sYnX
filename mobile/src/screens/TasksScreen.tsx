@@ -342,14 +342,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const accessError = listMetaIsError ? classifyListMetaError(listMetaError) : null;
 
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+
   const {
     data: rawTodos,
     refetch,
-    isRefetching,
     isLoading,
     isError: todosIsError,
     error: todosError,
-    isFetching,
   } = useQuery({
     queryKey: ["todos", listId],
     queryFn: async () => {
@@ -371,6 +371,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       return failureCount < 2;
     },
   });
+
+  const handleRefresh = React.useCallback(async () => {
+    setIsManualRefreshing(true);
+    try {
+      await Promise.all([refetchListMeta(), refetch()]);
+    } finally {
+      setIsManualRefreshing(false);
+    }
+  }, [refetchListMeta, refetch]);
 
   const { data: pendingDeleteRequests = [] } = useQuery({
     queryKey: ["delete-requests", listId],
@@ -2090,10 +2099,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           }}
           refreshControl={
             <RefreshControl
-              refreshing={isRefetching || (isFetching && !isLoading)}
+              refreshing={isManualRefreshing}
               onRefresh={() => {
-                refetchListMeta();
-                refetch();
+                void handleRefresh();
               }}
               tintColor={theme.accent}
               colors={[theme.accent]}

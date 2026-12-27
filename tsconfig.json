@@ -19,6 +19,7 @@
     // These tests import mobile code that pulls in React Native, whose global
     // types (e.g. FormData) clash with the web DOM types. They are type-checked
     // with the mobile types by test/tsconfig.mobile.json instead.
+    "test/mobile-calendar-refresh-control.test.ts",
     "test/mobile-calendar-sync.test.ts",
     "test/mobile-app-alert.test.ts",
     "test/mobile-back-navigation.test.ts",
@@ -38,6 +39,7 @@
     "test/mobile-offline-queue-banner.test.ts",
     "test/mobile-optimistic-mutations.test.ts",
     "test/mobile-optimistic-perf-303.test.ts",
+    "test/mobile-settings-tab-reset.test.ts",
     "test/mobile-share-list-message.test.ts",
     "test/mobile-sign-out-cleanup.test.ts",
     "test/mobile-updates.test.ts",
@@ -46,6 +48,7 @@
     "test/mobile-task-priority-drag.test.ts",
     "test/mobile-task-cross-list-move.test.ts",
     "test/mobile-task-modal-recurrence-anchor.test.ts",
+    "test/mobile-tasks-refresh-control.test.ts",
     "test/mobile-drag-handle-gesture.test.ts",
     "test/mobile-complete-subtasks-prompt.test.ts",
     "test/mobile-inline-subtasks.test.ts",

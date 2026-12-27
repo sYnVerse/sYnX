@@ -323,7 +323,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     return () => sub.remove();
   }, [searchQuery.length, activeSmartView, activeTimeInsights]);
 
-  const { data: lists, isLoading, isRefetching, refetch, isError, error } = useQuery({
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const { data: lists, isLoading, refetch, isError, error } = useQuery({
     queryKey: ["lists", "all"],
     queryFn: async () => {
       const res = await callMobileApi<{ lists: TodoList[] }>(API_ENDPOINTS.lists.listAll());
@@ -526,14 +527,19 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     [lists, searchableTodos, searchQuery]
   );
 
-  const handleRefresh = () => {
-    refetch();
-    void refetchArchivedLists();
-    if (user?.userId) {
-      void refetchAllTodos();
-    }
-    if (activeListId) {
-      refetchPreview();
+  const handleRefresh = async () => {
+    setIsManualRefreshing(true);
+    try {
+      const promises: Promise<unknown>[] = [refetch(), refetchArchivedLists()];
+      if (user?.userId) {
+        promises.push(refetchAllTodos());
+      }
+      if (activeListId) {
+        promises.push(refetchPreview());
+      }
+      await Promise.all(promises);
+    } finally {
+      setIsManualRefreshing(false);
     }
   };
 
@@ -1337,8 +1343,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           }
           refreshControl={
             <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={handleRefresh}
+              refreshing={isManualRefreshing}
+              onRefresh={() => {
+                void handleRefresh();
+              }}
               tintColor={theme.accent}
               colors={[theme.accent]}
             />

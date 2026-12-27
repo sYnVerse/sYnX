@@ -98,7 +98,8 @@ export const CalendarScreen: React.FC<{
   const shareMode = listMeta?.shareMode ?? "private";
   const ownerDisplayName = listMeta?.owner?.displayName ?? null;
 
-  const { data: todos, isRefetching, refetch, isError, error } = useQuery({
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const { data: todos, refetch, isError, error } = useQuery({
     queryKey: ["todos", listId],
     queryFn: async () => {
       const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId!));
@@ -106,6 +107,15 @@ export const CalendarScreen: React.FC<{
     },
     enabled: !!listId && !!listMeta,
   });
+
+  const handleRefresh = async () => {
+    setIsManualRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setIsManualRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     if (listId && listMeta) {
@@ -267,8 +277,10 @@ export const CalendarScreen: React.FC<{
           contentContainerStyle={{ paddingBottom: getListBottomPadding(insets.bottom) }}
           refreshControl={
             <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={() => { void refetch(); }}
+              refreshing={isManualRefreshing}
+              onRefresh={() => {
+                void handleRefresh();
+              }}
               tintColor={theme.accent}
               colors={[theme.accent]}
             />

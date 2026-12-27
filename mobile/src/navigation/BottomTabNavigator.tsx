@@ -186,6 +186,16 @@ function useFirstRunModals(options: {
   };
 }
 
+function isLeavingSettingsOnPhone(
+  isTwoPane: boolean,
+  fromTab: TabRouteName,
+  toTab: TabRouteName
+): boolean {
+  if (isTwoPane) return false;
+  if (fromTab !== "settings") return false;
+  return toTab !== "settings";
+}
+
 function promptUnsavedSettings(options: {
   actions: SettingsDirtyActions;
   proceed: () => void;
@@ -303,22 +313,30 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     }
   }
 
+  const applyTabTransition = useCallback(
+    (nextTab: TabRouteName) => {
+      if (isLeavingSettingsOnPhone(isTwoPane, activeTabRef.current, nextTab)) {
+        setSettingsResetCount((c) => c + 1);
+      }
+      if (!isTwoPane && nextTab !== "lists") {
+        setActiveSmartView(null);
+      }
+      activeTabRef.current = nextTab;
+      setActiveTab(nextTab);
+      invalidateTabData(nextTab, activeListIdRef.current);
+    },
+    [activeListIdRef, invalidateTabData, isTwoPane]
+  );
+
   const switchToTab = useCallback(
     (targetTab: TabRouteName, options?: { resetHistory?: boolean }) => {
       navigateToTab({
         tab: targetTab,
         resetHistory: options?.resetHistory,
-        onBeforeNavigate: (nextTab) => {
-          if (!isTwoPane && nextTab !== "lists") {
-            setActiveSmartView(null);
-          }
-          activeTabRef.current = nextTab;
-          setActiveTab(nextTab);
-          invalidateTabData(nextTab, activeListIdRef.current);
-        },
+        onBeforeNavigate: applyTabTransition,
       });
     },
-    [activeListIdRef, invalidateTabData, isTwoPane]
+    [applyTabTransition]
   );
   const switchToTabRef = useRef(switchToTab);
   useLayoutEffect(() => {
@@ -500,11 +518,8 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
   const handleStateChange = useCallback(() => {
     const nextRoute = navigationRef.getCurrentRoute()?.name;
     if (!isTabRouteName(nextRoute) || nextRoute === activeTabRef.current) return;
-    if (!isTwoPane && nextRoute !== "lists") setActiveSmartView(null);
-    activeTabRef.current = nextRoute;
-    setActiveTab(nextRoute);
-    invalidateTabData(nextRoute, activeListIdRef.current);
-  }, [activeListIdRef, invalidateTabData, isTwoPane]);
+    applyTabTransition(nextRoute);
+  }, [applyTabTransition]);
 
   const settingsBadge = shouldShowSettingsUpdateBadge({
     isUpdatePending: updateState.isUpdatePending,
