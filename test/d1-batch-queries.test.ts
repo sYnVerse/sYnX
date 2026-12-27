@@ -14,6 +14,7 @@ import { action as rescheduleOverdueAction } from "../backend/api/v1/todos.resch
 import { listActivityForOwner } from "../backend/services/list-activity.server";
 import { pendingTaskDeleteIdsForLists } from "../backend/services/pending-deletes.server";
 import { getArchivedListMap } from "../backend/services/list-archives.server";
+import { getTodoWithListAccess } from "../backend/services/api-helpers.server";
 import { TodoManager } from "../backend/services/to-do-manager";
 
 let mockUser: { userId: string; email: string; token: string } | null = null;
@@ -535,6 +536,20 @@ describe("batched D1 hot-path queries", () => {
       );
       expect(missingRes.status).toBe(404);
       expect(stats.totalRoundTrips()).toBe(1);
+    });
+
+    it("strips all __list_* alias keys from the returned todo in getTodoWithListAccess", async () => {
+      const { todo, access } = await getTodoWithListAccess<{
+        id: string;
+        list_id: string;
+        text: string;
+      }>(db, "t-priv-1", OWNER, "t.id, t.list_id, t.text");
+
+      expect(stats.totalRoundTrips()).toBe(1);
+      expect(access.isOwner).toBe(true);
+      expect(access.canEdit).toBe(true);
+      expect(todo).toEqual({ id: "t-priv-1", list_id: "list-priv", text: "Secret task" });
+      expect(Object.keys(todo ?? {}).filter((k) => k.startsWith("__list_"))).toEqual([]);
     });
   });
 

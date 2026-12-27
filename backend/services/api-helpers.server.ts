@@ -153,6 +153,25 @@ function extractJoinedListRow(row: JoinedListColumns): ListRow | null {
   };
 }
 
+const JOINED_LIST_COLUMN_KEYS = new Set<string>([
+  "__list_id",
+  "__list_name",
+  "__list_owner_id",
+  "__list_created_at",
+  "__list_expiration_ttl",
+  "__list_share_mode",
+  "__list_category",
+  "__list_revision",
+  "__list_is_wishlist",
+  "__list_hide_claims_from_owner",
+]);
+
+function stripJoinedListColumns<TRow extends object>(row: TRow & JoinedListColumns): TRow {
+  return Object.fromEntries(
+    Object.entries(row).filter(([key]) => !JOINED_LIST_COLUMN_KEYS.has(key))
+  ) as TRow;
+}
+
 /**
  * Fetches a todo row alongside its parent list row and computes list access in
  * a single D1 LEFT JOIN round trip.
@@ -181,7 +200,7 @@ export async function getTodoWithListAccess<TRow extends object>(
   }
   const listRow = extractJoinedListRow(row);
   return {
-    todo: row,
+    todo: stripJoinedListColumns(row),
     access: computeListAccess(listRow, userId),
   };
 }
