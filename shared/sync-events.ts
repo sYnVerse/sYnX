@@ -97,90 +97,103 @@ function optionalListIdField(value: unknown): { listId?: string } {
   return listId ? { listId } : {};
 }
 
-type SyncEventParser = (obj: Record<string, unknown>) => SyncServerEvent | null;
+function parseConnectedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  if (obj.channel === "user") return { type: "connected", channel: "user" };
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId || !isNonNegativeInt(obj.revision)) return null;
+  return {
+    type: "connected",
+    listId,
+    revision: obj.revision,
+    ...(typeof obj.catchUpNeeded === "boolean" ? { catchUpNeeded: obj.catchUpNeeded } : {}),
+  };
+}
 
-const SYNC_EVENT_PARSERS: ReadonlyMap<string, SyncEventParser> = new Map<string, SyncEventParser>([
-  [
-    "connected",
-    (obj) => {
-      if (obj.channel === "user") return { type: "connected", channel: "user" };
-      const listId = nonEmptyTrimmedString(obj.listId);
-      if (!listId || !isNonNegativeInt(obj.revision)) return null;
-      return {
-        type: "connected",
-        listId,
-        revision: obj.revision,
-        ...(typeof obj.catchUpNeeded === "boolean" ? { catchUpNeeded: obj.catchUpNeeded } : {}),
-      };
-    },
-  ],
-  [
-    "list_updated",
-    (obj) => {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      if (!listId || !isNonNegativeInt(obj.revision)) return null;
-      return {
-        type: "list_updated",
-        listId,
-        revision: obj.revision,
-        ...optionalActorField(obj.actorClientId),
-        ...optionalReasonField(obj.reason),
-      };
-    },
-  ],
-  [
-    "list_deleted",
-    (obj) => {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      return listId ? { type: "list_deleted", listId } : null;
-    },
-  ],
-  [
-    "access_revoked",
-    (obj) => {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      return listId ? { type: "access_revoked", listId } : null;
-    },
-  ],
-  [
-    "lists_changed",
-    (obj) => ({
-      type: "lists_changed",
-      ...optionalListIdField(obj.listId),
-      ...optionalReasonField(obj.reason),
-      ...optionalActorField(obj.actorClientId),
-    }),
-  ],
-  [
-    "delete_requests_changed",
-    (obj) => ({
-      type: "delete_requests_changed",
-      ...optionalListIdField(obj.listId),
-      ...optionalActorField(obj.actorClientId),
-    }),
-  ],
-  [
-    "list_archived",
-    (obj) => {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      if (!listId || typeof obj.archived !== "boolean") return null;
-      return {
-        type: "list_archived",
-        listId,
-        archived: obj.archived,
-        ...optionalActorField(obj.actorClientId),
-      };
-    },
-  ],
-  ["session_revoked", () => ({ type: "session_revoked" })],
-]);
+function parseListUpdatedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId || !isNonNegativeInt(obj.revision)) return null;
+  return {
+    type: "list_updated",
+    listId,
+    revision: obj.revision,
+    ...optionalActorField(obj.actorClientId),
+    ...optionalReasonField(obj.reason),
+  };
+}
+
+function parseListDeletedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  return listId ? { type: "list_deleted", listId } : null;
+}
+
+function parseAccessRevokedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  return listId ? { type: "access_revoked", listId } : null;
+}
+
+function parseListsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
+  return {
+    type: "lists_changed",
+    ...optionalListIdField(obj.listId),
+    ...optionalReasonField(obj.reason),
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
+function parseDeleteRequestsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
+  return {
+    type: "delete_requests_changed",
+    ...optionalListIdField(obj.listId),
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
+function parseListArchivedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId || typeof obj.archived !== "boolean") return null;
+  return {
+    type: "list_archived",
+    listId,
+    archived: obj.archived,
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
+function parseListSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  switch (obj.type) {
+    case "list_updated":
+      return parseListUpdatedEvent(obj);
+    case "list_deleted":
+      return parseListDeletedEvent(obj);
+    case "lists_changed":
+      return parseListsChangedEvent(obj);
+    case "list_archived":
+      return parseListArchivedEvent(obj);
+    default:
+      return null;
+  }
+}
+
+function parseSessionOrAccessSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  switch (obj.type) {
+    case "connected":
+      return parseConnectedEvent(obj);
+    case "access_revoked":
+      return parseAccessRevokedEvent(obj);
+    case "delete_requests_changed":
+      return parseDeleteRequestsChangedEvent(obj);
+    case "session_revoked":
+      return { type: "session_revoked" };
+    default:
+      return null;
+  }
+}
 
 export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
   if (typeof raw !== "string" || raw === "pong") return null;
   const obj = parseJsonRecord(raw);
   if (!obj || typeof obj.type !== "string") return null;
-  const parser = SYNC_EVENT_PARSERS.get(obj.type);
-  return parser ? parser(obj) : null;
+  return parseListSyncEvent(obj) ?? parseSessionOrAccessSyncEvent(obj);
 }
 
 export const SILENT_SYNC_PUSH_TYPE = "sync_list";
@@ -249,21 +262,25 @@ function pushContentCandidates(contentObj: Record<string, unknown> | null, out: 
   if ("dataString" in contentObj) out.push(contentObj.dataString);
 }
 
+function pushNestedField(
+  root: Record<string, unknown>,
+  key: "data" | "body",
+  out: unknown[],
+  includeInnerData = false
+): void {
+  if (!(key in root)) return;
+  const raw = root[key];
+  out.push(raw);
+  const obj = asPlainRecord(raw) ?? parseJsonRecord(raw);
+  if (!obj) return;
+  out.push(obj);
+  if (includeInnerData && "data" in obj) out.push(obj.data);
+}
+
 function collectSilentSyncCandidates(root: Record<string, unknown>): unknown[] {
   const candidates: unknown[] = [];
-  if ("data" in root) {
-    candidates.push(root.data);
-    const dataObj = asPlainRecord(root.data) ?? parseJsonRecord(root.data);
-    if (dataObj) {
-      candidates.push(dataObj);
-      if ("data" in dataObj) candidates.push(dataObj.data);
-    }
-  }
-  if ("body" in root) {
-    candidates.push(root.body);
-    const bodyObj = asPlainRecord(root.body) ?? parseJsonRecord(root.body);
-    if (bodyObj) candidates.push(bodyObj);
-  }
+  pushNestedField(root, "data", candidates, true);
+  pushNestedField(root, "body", candidates);
 
   const requestObj =
     asPlainRecord(root.request) ?? asPlainRecord(asPlainRecord(root.notification)?.request);
