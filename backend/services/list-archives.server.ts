@@ -1,45 +1,61 @@
+import { executeD1Reads } from "./d1-batch.server";
 import { logListActivity } from "./list-activity.server";
+
+export type ArchivedListRow = { list_id: string; archived_at: number };
+
+export function prepareGetArchivedListMap(
+  db: D1Database,
+  userId: string,
+): D1PreparedStatement {
+  return db
+    .prepare("SELECT list_id, archived_at FROM list_archives WHERE user_id = ?")
+    .bind(userId);
+}
+
+export function buildArchivedListMap(rows: readonly ArchivedListRow[] | undefined): Map<string, number> {
+  const archived = new Map<string, number>();
+  for (const row of rows || []) {
+    archived.set(row.list_id, Number(row.archived_at));
+  }
+  return archived;
+}
+
+export function prepareGetArchivedListMapForLists(
+  db: D1Database,
+  options: { userId: string; listIds: readonly string[] },
+): D1PreparedStatement[] {
+  const { userId, listIds } = options;
+  if (!userId) return [];
+  const uniqueIds = Array.from(new Set(listIds)).filter(Boolean);
+  const chunkSize = 50;
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    stmts.push(
+      db
+        .prepare(
+          `SELECT list_id, archived_at
+           FROM list_archives
+           WHERE user_id = ? AND list_id IN (${placeholders})`,
+        )
+        .bind(userId, ...chunk),
+    );
+  }
+  return stmts;
+}
 
 export async function getArchivedListMap(
   db: D1Database,
   userId: string,
   listIds?: readonly string[],
 ): Promise<Map<string, number>> {
-  const archived = new Map<string, number>();
-  if (!userId) return archived;
-
-  if (listIds !== undefined) {
-    const uniqueIds = Array.from(new Set(listIds)).filter(Boolean);
-    if (uniqueIds.length === 0) return archived;
-
-    const chunkSize = 50;
-    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
-      const chunk = uniqueIds.slice(i, i + chunkSize);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const { results } = await db
-        .prepare(
-          `SELECT list_id, archived_at
-           FROM list_archives
-           WHERE user_id = ? AND list_id IN (${placeholders})`,
-        )
-        .bind(userId, ...chunk)
-        .all<{ list_id: string; archived_at: number }>();
-
-      for (const row of results || []) {
-        archived.set(row.list_id, Number(row.archived_at));
-      }
-    }
-    return archived;
-  }
-
-  const { results } = await db
-    .prepare("SELECT list_id, archived_at FROM list_archives WHERE user_id = ?")
-    .bind(userId)
-    .all<{ list_id: string; archived_at: number }>();
-  for (const row of results || []) {
-    archived.set(row.list_id, Number(row.archived_at));
-  }
-  return archived;
+  if (!userId) return new Map();
+  const stmts =
+    listIds !== undefined
+      ? prepareGetArchivedListMapForLists(db, { userId, listIds })
+      : [prepareGetArchivedListMap(db, userId)];
+  return buildArchivedListMap(await executeD1Reads<ArchivedListRow>(db, stmts));
 }
 
 export async function isListArchivedForUser(

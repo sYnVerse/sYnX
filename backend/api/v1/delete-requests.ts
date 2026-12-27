@@ -1,10 +1,13 @@
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { getListAccess } from "../../services/api-helpers.server";
+import { computeListAccess, prepareListAccess, type ListRow } from "../../services/api-helpers.server";
+import { batchPair } from "../../services/d1-batch.server";
 import {
-  listPendingDeletesForList,
   listPendingDeletesForOwner,
+  mapPendingDeleteRow,
+  prepareListPendingDeletesForList,
+  type PendingDeleteRow,
 } from "../../services/pending-deletes.server";
 
 /**
@@ -25,12 +28,16 @@ export async function loader({  request, context  }: ApiRouteArgs) {
   const listId = url.searchParams.get("listId");
 
   if (listId) {
-    const access = await getListAccess(db, listId, user.userId);
+    const [listRows, requestRows] = await batchPair<ListRow, PendingDeleteRow>(
+      db,
+      prepareListAccess(db, listId),
+      prepareListPendingDeletesForList(db, listId, { authorizeUserId: user.userId })
+    );
+    const access = computeListAccess(listRows[0] ?? null, user.userId);
     if (!access.hasAccess) {
       return Response.json({ error: "Access denied to list" }, { status: 403 });
     }
-    const requests = await listPendingDeletesForList(db, listId);
-    return Response.json({ success: true, requests });
+    return Response.json({ success: true, requests: requestRows.map(mapPendingDeleteRow) });
   }
 
   const requests = await listPendingDeletesForOwner(db, user.userId);

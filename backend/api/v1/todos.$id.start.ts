@@ -2,7 +2,7 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { TodoManager } from "../../services/to-do-manager";
-import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
+import { getTodoWithListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import * as v from "valibot";
 import { CancelStartTodoSchema, StartTodoSchema } from "@synx/shared";
 import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
@@ -35,17 +35,19 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   let todoRow: { list_id: string } | null;
-  let access: Awaited<ReturnType<typeof getListAccess>>;
+  let access: Awaited<ReturnType<typeof getTodoWithListAccess>>["access"];
   try {
-    todoRow = await db
-      .prepare("SELECT list_id FROM todos WHERE id = ?")
-      .bind(todoId)
-      .first<{ list_id: string }>();
-    if (!todoRow) {
+    const loaded = await getTodoWithListAccess<{ list_id: string }>(
+      db,
+      todoId,
+      user.userId,
+      "t.list_id"
+    );
+    if (!loaded.todo) {
       return Response.json({ error: "Todo not found" }, { status: 404 });
     }
-
-    access = await getListAccess(db, todoRow.list_id, user.userId);
+    todoRow = loaded.todo;
+    access = loaded.access;
   } catch (err: unknown) {
     return internalServerError("todos.$id.start", "Failed to load todo", err);
   }

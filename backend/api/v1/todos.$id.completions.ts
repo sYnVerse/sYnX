@@ -2,7 +2,7 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { getTodoCompletions } from "../../services/to-do-manager";
-import { getListAccess } from "../../services/api-helpers.server";
+import { getTodoWithListAccess } from "../../services/api-helpers.server";
 
 /**
  * GET /api/v1/todos/:id/completions?limit=20
@@ -22,15 +22,15 @@ export async function loader({ request, params, context }: ApiRouteArgs<{ id: st
     return Response.json({ error: "Todo ID is required" }, { status: 400 });
   }
 
-  const todoRow = await db
-    .prepare("SELECT list_id FROM todos WHERE id = ?")
-    .bind(todoId)
-    .first<{ list_id: string }>();
+  const { todo: todoRow, access } = await getTodoWithListAccess<{ list_id: string }>(
+    db,
+    todoId,
+    user.userId,
+    "t.list_id"
+  );
   if (!todoRow) {
     return Response.json({ error: "Todo not found" }, { status: 404 });
   }
-
-  const access = await getListAccess(db, todoRow.list_id, user.userId);
   if (!access.hasAccess) {
     return Response.json({ error: "Access denied for list" }, { status: 403 });
   }

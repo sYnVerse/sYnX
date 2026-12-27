@@ -14,6 +14,7 @@ import {
   type UndoRepeatBaseFields,
 } from "@synx/shared";
 import { isGuestId } from "./guest-access.server";
+import { executeD1Reads } from "./d1-batch.server";
 
 export const CLIENT_TIMESTAMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const MAX_STAT_DURATION_SECONDS = 12 * 60 * 60;
@@ -1044,40 +1045,89 @@ export class TodoManager {
   }
 
   /**
+   * Prepares a SELECT statement for raw D1 todo rows on a list.
+   * When `authorize` is supplied, gates rows in SQL so unauthorized callers
+   * never scan `todos`.
+   */
+  static prepareListRows(
+    db: D1Database,
+    listId: string,
+    authorize?: { mode: "user"; userId: string } | { mode: "public_wishlist" }
+  ): D1PreparedStatement {
+    if (authorize?.mode === "user") {
+      return db
+        .prepare(
+          `SELECT * FROM todos
+           WHERE list_id = ?
+             AND EXISTS (
+               SELECT 1 FROM lists
+               WHERE id = ?
+                 AND (owner_id = ? OR share_mode IN ('public_read', 'public_edit'))
+             )
+           ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+        )
+        .bind(listId, listId, authorize.userId);
+    }
+    if (authorize?.mode === "public_wishlist") {
+      return db
+        .prepare(
+          `SELECT * FROM todos
+           WHERE list_id = ?
+             AND EXISTS (
+               SELECT 1 FROM lists
+               WHERE id = ?
+                 AND COALESCE(is_wishlist, 0) != 0
+                 AND share_mode IN ('public_read', 'public_edit')
+             )
+           ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+        )
+        .bind(listId, listId);
+    }
+    return db
+      .prepare(
+        "SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+      )
+      .bind(listId);
+  }
+
+  /**
    * Retrieves raw D1 todo rows for this list (used internally when applying
    * viewer-scoped projections such as Wishlist Mode claim state).
    */
   async listRows(): Promise<TodoRow[]> {
-    const { results } = await this.db
-      .prepare(
-        "SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
-      )
-      .bind(this.listId)
-      .all<TodoRow>();
+    const { results } = await TodoManager.prepareListRows(this.db, this.listId).all<TodoRow>();
     return results || [];
+  }
+
+  /**
+   * Prepares chunked SELECT statements for raw D1 todo rows across multiple lists.
+   */
+  static prepareListRowsForLists(
+    db: D1Database,
+    listIds: readonly string[]
+  ): D1PreparedStatement[] {
+    const stmts: D1PreparedStatement[] = [];
+    if (listIds.length === 0) return stmts;
+    const CHUNK_SIZE = 90;
+    for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
+      const chunk = listIds.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => "?").join(", ");
+      stmts.push(
+        db
+          .prepare(
+            `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+          )
+          .bind(...chunk)
+      );
+    }
+    return stmts;
   }
 
   /**
    * Retrieves raw D1 todo rows across multiple lists in batched `IN (...)` queries.
    */
   static async listRowsForLists(db: D1Database, listIds: readonly string[]): Promise<TodoRow[]> {
-    if (listIds.length === 0) return [];
-    const CHUNK_SIZE = 90;
-    const rows: TodoRow[] = [];
-    for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
-      const chunk = listIds.slice(i, i + CHUNK_SIZE);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const { results } = await db
-        .prepare(
-          `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
-        )
-        .bind(...chunk)
-        .all<TodoRow>();
-      for (const row of results) {
-        rows.push(row);
-      }
-    }
-    return rows;
+    return executeD1Reads<TodoRow>(db, TodoManager.prepareListRowsForLists(db, listIds));
   }
 
   /** Map a raw D1 TodoRow into a fail-closed Todo object (claim state stripped). */
@@ -1089,24 +1139,10 @@ export class TodoManager {
    * Retrieves todos across multiple lists in batched `IN (...)` queries (chunked at 90 IDs).
    */
   static async listForLists(db: D1Database, listIds: readonly string[]): Promise<Todo[]> {
-    if (listIds.length === 0) return [];
-    const CHUNK_SIZE = 90;
-    const todos: Todo[] = [];
+    const rows = await TodoManager.listRowsForLists(db, listIds);
+    if (rows.length === 0) return [];
     const mapper = new TodoManager(db, "");
-    for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
-      const chunk = listIds.slice(i, i + CHUNK_SIZE);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const { results } = await db
-        .prepare(
-          `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
-        )
-        .bind(...chunk)
-        .all<TodoRow>();
-      for (const row of results) {
-        todos.push(mapper.mapRow(row));
-      }
-    }
-    return todos;
+    return rows.map((row) => mapper.mapRow(row));
   }
 
   /**

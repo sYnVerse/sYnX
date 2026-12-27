@@ -23,16 +23,26 @@ import {
   normalizeOptionalCategory,
   taskTextError,
 } from "@synx/shared/write-limits";
-import { getListAccess, serializeListRows, type ListRow } from "./api-helpers.server";
+import { batchPair } from "./d1-batch.server";
+import {
+  computeListAccess,
+  getListAccess,
+  getTodoWithListAccess,
+  prepareListAccess,
+  serializeListRows,
+  type ListRow,
+} from "./api-helpers.server";
 import { sanitizeMcpClientId, sanitizeMcpClientName } from "./auth.server";
 import { isListFull } from "./guest-access.server";
 import { logListActivity } from "./list-activity.server";
 import {
-  getArchivedListMap,
+  buildArchivedListMap,
+  prepareGetArchivedListMap,
   unarchiveListIfArchivedOnTaskAdd,
+  type ArchivedListRow,
 } from "./list-archives.server";
 import { broadcastListUpdate, broadcastUserEvent } from "./list-sync-broadcast.server";
-import { listSharedWithMe } from "./shared-lists.server";
+import { prepareListSharedWithMe } from "./shared-lists.server";
 import {
   CompletionAttributionError,
   InvalidSubtaskParentError,
@@ -730,32 +740,43 @@ async function fetchAccessibleLists(
   scope: "mine" | "shared" | "all",
   includeArchived: boolean
 ): Promise<{ rows: ListRow[]; archivedAtByListId: Map<string, number> }> {
+  const includeMine = scope === "mine" || scope === "all";
+  const includeShared = scope === "shared" || scope === "all";
+  const stmts: D1PreparedStatement[] = [];
+  if (includeMine) {
+    stmts.push(
+      db
+        .prepare(
+          `SELECT * FROM lists
+           WHERE owner_id = ?
+           ORDER BY created_at DESC`
+        )
+        .bind(userId)
+    );
+  }
+  if (includeShared) {
+    stmts.push(prepareListSharedWithMe(db, userId));
+  }
+  stmts.push(prepareGetArchivedListMap(db, userId));
+
+  const batchResults = (await db.batch(stmts)) as Array<{ results?: unknown[] }>;
+  let offset = 0;
   let rows: ListRow[] = [];
 
-  if (scope === "mine" || scope === "all") {
-    const { results } = await db
-      .prepare(
-        `SELECT * FROM lists
-         WHERE owner_id = ?
-         ORDER BY created_at DESC`
-      )
-      .bind(userId)
-      .all<ListRow>();
-    rows = rows.concat(results || []);
+  if (includeMine) {
+    rows = rows.concat((batchResults[offset++]?.results || []) as ListRow[]);
   }
 
-  if (scope === "shared" || scope === "all") {
-    const shared = await listSharedWithMe(db, userId);
+  if (includeShared) {
+    const shared = (batchResults[offset++]?.results || []) as ListRow[];
     const seenIds = new Set(rows.map((r) => r.id));
     for (const row of shared) {
       if (!seenIds.has(row.id)) rows.push(row);
     }
   }
 
-  const archivedAtByListId = await getArchivedListMap(
-    db,
-    userId,
-    rows.map((r) => r.id)
+  const archivedAtByListId = buildArchivedListMap(
+    (batchResults[offset]?.results || []) as ArchivedListRow[]
   );
   if (!includeArchived) {
     rows = rows.filter((r) => !archivedAtByListId.has(r.id));
@@ -791,6 +812,38 @@ async function handleListLists(
   return okResult({ lists, count: lists.length });
 }
 
+async function insertListAndResolveDisplayName(
+  db: D1Database,
+  params: {
+    id: string;
+    name: string;
+    userId: string;
+    createdAt: number;
+    category: string | null;
+    isWishlist: boolean;
+    hideClaimsFromOwner: boolean;
+  }
+): Promise<string> {
+  const [, settingsRes] = (await db.batch([
+    db
+      .prepare(
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .bind(
+        params.id,
+        params.name,
+        params.userId,
+        params.createdAt,
+        "private",
+        params.category,
+        params.isWishlist ? 1 : 0,
+        params.hideClaimsFromOwner ? 1 : 0
+      ),
+    db.prepare("SELECT display_name FROM user_settings WHERE user_id = ?").bind(params.userId),
+  ])) as unknown as [unknown, { results?: Array<{ display_name?: string | null }> }];
+  return resolveDisplayName(settingsRes.results?.[0]?.display_name);
+}
+
 async function handleCreateList(
   rawArgs: unknown,
   toolCtx: McpToolContext
@@ -813,30 +866,15 @@ async function handleCreateList(
   const hideClaimsFromOwner =
     parsed.output.hideClaimsFromOwner === undefined ? true : Boolean(parsed.output.hideClaimsFromOwner);
 
-  await toolCtx.env.DB
-    .prepare(
-      "INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    )
-    .bind(
-      id,
-      name,
-      toolCtx.user.userId,
-      createdAt,
-      "private",
-      category,
-      isWishlist ? 1 : 0,
-      hideClaimsFromOwner ? 1 : 0
-    )
-    .run();
-
-  const displayName = resolveDisplayName(
-    (
-      await toolCtx.env.DB
-        .prepare("SELECT display_name FROM user_settings WHERE user_id = ?")
-        .bind(toolCtx.user.userId)
-        .first<{ display_name?: string | null }>()
-    )?.display_name
-  );
+  const displayName = await insertListAndResolveDisplayName(toolCtx.env.DB, {
+    id,
+    name,
+    userId: toolCtx.user.userId,
+    createdAt,
+    category,
+    isWishlist,
+    hideClaimsFromOwner,
+  });
 
   const { actorClientId } = resolveMcpAttribution(toolCtx.user);
   broadcastUserEvent(toolCtx.ctx, toolCtx.env, toolCtx.user.userId, {
@@ -867,6 +905,22 @@ async function handleCreateList(
   });
 }
 
+async function loadAccessibleListWithRows(
+  db: D1Database,
+  listId: string,
+  userId: string
+): Promise<{ access: ReturnType<typeof computeListAccess>; rawRows: TodoRow[] }> {
+  const [listRows, rawRows] = await batchPair<ListRow, TodoRow>(
+    db,
+    prepareListAccess(db, listId),
+    TodoManager.prepareListRows(db, listId, { mode: "user", userId })
+  );
+  return {
+    access: computeListAccess(listRows[0] ?? null, userId),
+    rawRows,
+  };
+}
+
 async function handleListTasks(
   rawArgs: unknown,
   toolCtx: McpToolContext
@@ -876,7 +930,7 @@ async function handleListTasks(
     return errorResult(formatValidationError(parsed.issues));
   }
 
-  const access = await getListAccess(
+  const { access, rawRows } = await loadAccessibleListWithRows(
     toolCtx.env.DB,
     parsed.output.listId,
     toolCtx.user.userId
@@ -886,7 +940,6 @@ async function handleListTasks(
   }
 
   const manager = new TodoManager(toolCtx.env.DB, parsed.output.listId);
-  const rawRows = await manager.listRows();
 
   const filtered = rawRows.filter((row) => {
     if (!parsed.output.includeSubtasks && row.parent_id != null) return false;
@@ -1224,6 +1277,19 @@ async function handleAddTask(
   }
 }
 
+async function requireEditableTask(
+  db: D1Database,
+  taskId: string,
+  userId: string
+): Promise<{ todoRow: TodoRow; access: ReturnType<typeof computeListAccess> & { list: ListRow } } | null> {
+  const { todo, access } = await getTodoWithListAccess<TodoRow>(db, taskId, userId, "t.*");
+  if (!todo || !access.list || !access.canEdit) return null;
+  return {
+    todoRow: todo,
+    access: access as ReturnType<typeof computeListAccess> & { list: ListRow },
+  };
+}
+
 async function handleUpdateTask(
   rawArgs: unknown,
   toolCtx: McpToolContext
@@ -1248,22 +1314,11 @@ async function handleUpdateTask(
     return errorResult("Provide at least one field to update.");
   }
 
-  const todoRow = await toolCtx.env.DB
-    .prepare("SELECT * FROM todos WHERE id = ?")
-    .bind(data.taskId)
-    .first<TodoRow>();
-  if (!todoRow) {
+  const editable = await requireEditableTask(toolCtx.env.DB, data.taskId, toolCtx.user.userId);
+  if (!editable) {
     return errorResult("Task not found or edit permission denied.");
   }
-
-  const access = await getListAccess(
-    toolCtx.env.DB,
-    todoRow.list_id,
-    toolCtx.user.userId
-  );
-  if (!access.list || !access.canEdit) {
-    return errorResult("Task not found or edit permission denied.");
-  }
+  const { todoRow, access } = editable;
 
   const textError = data.text !== undefined ? taskTextError(data.text) : null;
   if (textError) {
@@ -1419,22 +1474,15 @@ async function handleCompleteTask(
     return errorResult(formatValidationError(parsed.issues));
   }
 
-  const todoRow = await toolCtx.env.DB
-    .prepare("SELECT * FROM todos WHERE id = ?")
-    .bind(parsed.output.taskId)
-    .first<TodoRow>();
-  if (!todoRow) {
-    return errorResult("Task not found or edit permission denied.");
-  }
-
-  const access = await getListAccess(
+  const editable = await requireEditableTask(
     toolCtx.env.DB,
-    todoRow.list_id,
+    parsed.output.taskId,
     toolCtx.user.userId
   );
-  if (!access.list || !access.canEdit) {
+  if (!editable) {
     return errorResult("Task not found or edit permission denied.");
   }
+  const { todoRow, access } = editable;
 
   const reminderOwnerId = todoRow.reminder_user_id || toolCtx.user.userId;
   const [timeZone, completerTimeZone] = await Promise.all([

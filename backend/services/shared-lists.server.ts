@@ -68,15 +68,11 @@ export async function setSharedListNotificationsMuted(
   return (result.meta?.changes ?? 0) > 0;
 }
 
-/**
- * Lists the user previously opened that they don't own and that are still shareable.
- * Private lists are excluded so they drop out for non-owners.
- */
-export async function listSharedWithMe(
+export function prepareListSharedWithMe(
   db: D1Database,
   userId: string
-): Promise<ListRow[]> {
-  const { results } = await db
+): D1PreparedStatement {
+  return db
     .prepare(
       `SELECT l.*, s.notifications_muted
        FROM shared_list_access s
@@ -86,7 +82,17 @@ export async function listSharedWithMe(
          AND l.share_mode IN ('public_read', 'public_edit')
        ORDER BY s.opened_at DESC`
     )
-    .bind(userId, userId)
-    .all<ListRow>();
+    .bind(userId, userId);
+}
+
+/**
+ * Lists the user previously opened that they don't own and that are still shareable.
+ * Private lists are excluded so they drop out for non-owners.
+ */
+export async function listSharedWithMe(
+  db: D1Database,
+  userId: string
+): Promise<ListRow[]> {
+  const { results } = await prepareListSharedWithMe(db, userId).all<ListRow>();
   return results || [];
 }

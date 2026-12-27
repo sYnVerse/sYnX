@@ -3,6 +3,7 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { UpdateShareModeSchema } from "@synx/shared";
 import { serializeListRow, type ListRow } from "../../services/api-helpers.server";
+import { runUpdateAndSelect } from "../../services/d1-batch.server";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import { logListActivity } from "../../services/list-activity.server";
 import {
@@ -51,13 +52,17 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   const previousShareMode = listRow.share_mode || "private";
 
   try {
-    if (parsed.shareMode !== previousShareMode) {
-      await db
-        .prepare("UPDATE lists SET share_mode = ?, revision = revision + 1 WHERE id = ?")
-        .bind(parsed.shareMode, listId)
-        .run();
-    }
-    const updated = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
+    const updateStmt =
+      parsed.shareMode !== previousShareMode
+        ? db
+            .prepare("UPDATE lists SET share_mode = ?, revision = revision + 1 WHERE id = ?")
+            .bind(parsed.shareMode, listId)
+        : null;
+    const updated = await runUpdateAndSelect<ListRow>(
+      db,
+      updateStmt,
+      db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId)
+    );
     if (!updated) {
       return Response.json({ error: "List not found" }, { status: 404 });
     }

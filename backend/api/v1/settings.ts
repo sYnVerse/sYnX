@@ -141,12 +141,12 @@ function validateNotificationSettings(
   };
 }
 
-async function upsertNotificationSettings(
+function prepareUpsertNotificationSettings(
   db: D1Database,
   user: { userId: string; email: string },
   fields: ParsedNotificationFields,
   includeDisplayName: boolean
-): Promise<void> {
+): D1PreparedStatement {
   const baseBindings = [
     user.userId,
     user.email || "",
@@ -157,7 +157,7 @@ async function upsertNotificationSettings(
     fields.discordWebhookUrl,
   ];
   if (includeDisplayName) {
-    await db
+    return db
       .prepare(
         `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url, display_name)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -169,11 +169,9 @@ async function upsertNotificationSettings(
            discord_webhook_url = excluded.discord_webhook_url,
            display_name = excluded.display_name`,
       )
-      .bind(...baseBindings, fields.displayName)
-      .run();
-    return;
+      .bind(...baseBindings, fields.displayName);
   }
-  await db
+  return db
     .prepare(
       `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url)
        VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -184,11 +182,10 @@ async function upsertNotificationSettings(
          phone_carrier = excluded.phone_carrier,
          discord_webhook_url = excluded.discord_webhook_url`,
     )
-    .bind(...baseBindings)
-    .run();
+    .bind(...baseBindings);
 }
 
-async function persistOptionalPreferences(
+function prepareOptionalPreferenceUpdates(
   db: D1Database,
   userId: string,
   options: {
@@ -197,19 +194,49 @@ async function persistOptionalPreferences(
     hasSnoozeMinutesField: boolean;
     snoozeMinutes: number | null | undefined;
   }
-): Promise<void> {
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
   if (options.hasArchiveSuggestionsField) {
-    await db
-      .prepare("UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?")
-      .bind(parseBoolFlag(options.archiveSuggestionsEnabled) ? 1 : 0, userId)
-      .run();
+    stmts.push(
+      db
+        .prepare("UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?")
+        .bind(parseBoolFlag(options.archiveSuggestionsEnabled) ? 1 : 0, userId)
+    );
   }
   if (options.hasSnoozeMinutesField && options.snoozeMinutes !== undefined) {
-    await db
-      .prepare("UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?")
-      .bind(options.snoozeMinutes, userId)
-      .run();
+    stmts.push(
+      db
+        .prepare("UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?")
+        .bind(options.snoozeMinutes, userId)
+    );
   }
+  return stmts;
+}
+
+async function persistSettingsBatch(
+  db: D1Database,
+  params: {
+    user: { userId: string; email: string };
+    validatedFields: ParsedNotificationFields | null;
+    hasDisplayNameField: boolean;
+    hasArchiveSuggestionsField: boolean;
+    archiveSuggestionsEnabled: unknown;
+    hasSnoozeMinutesField: boolean;
+    snoozeMinutes: number | null | undefined;
+  }
+): Promise<UserSettingsRow | null> {
+  const { user, validatedFields } = params;
+  const stmts: D1PreparedStatement[] = [
+    validatedFields
+      ? prepareUpsertNotificationSettings(db, user, validatedFields, params.hasDisplayNameField)
+      : db
+          .prepare("INSERT OR IGNORE INTO user_settings (user_id, email) VALUES (?, ?)")
+          .bind(user.userId, user.email || ""),
+    ...prepareOptionalPreferenceUpdates(db, user.userId, params),
+    db.prepare("SELECT * FROM user_settings WHERE user_id = ?").bind(user.userId),
+  ];
+  const batchResults = (await db.batch(stmts)) as Array<{ results?: UserSettingsRow[] }>;
+  return batchResults[batchResults.length - 1]?.results?.[0] ?? null;
 }
 
 export async function action({  request, context  }: ApiRouteArgs) {
@@ -249,26 +276,15 @@ export async function action({  request, context  }: ApiRouteArgs) {
   }
 
   try {
-    if (validatedFields) {
-      await upsertNotificationSettings(db, user, validatedFields, hasDisplayNameField);
-    } else {
-      await db
-        .prepare("INSERT OR IGNORE INTO user_settings (user_id, email) VALUES (?, ?)")
-        .bind(user.userId, user.email || "")
-        .run();
-    }
-
-    await persistOptionalPreferences(db, user.userId, {
+    const row = await persistSettingsBatch(db, {
+      user,
+      validatedFields,
+      hasDisplayNameField,
       hasArchiveSuggestionsField,
       archiveSuggestionsEnabled: body.archiveSuggestionsEnabled,
       hasSnoozeMinutesField,
       snoozeMinutes: hasSnoozeMinutesField ? body.snoozeMinutes : undefined,
     });
-
-    const row = await db
-      .prepare("SELECT * FROM user_settings WHERE user_id = ?")
-      .bind(user.userId)
-      .first<UserSettingsRow>();
 
     return Response.json({
       success: true,

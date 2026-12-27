@@ -1,5 +1,16 @@
-import { getDisplayNamesForUsers, ownerPayload } from "./user-profile.server";
-import { getArchivedListMap, isListArchivedForUser } from "./list-archives.server";
+import {
+  buildDisplayNamesMap,
+  ownerPayload,
+  prepareDisplayNamesForUsers,
+  type DisplayNameRow,
+} from "./user-profile.server";
+import {
+  buildArchivedListMap,
+  isListArchivedForUser,
+  prepareGetArchivedListMapForLists,
+  type ArchivedListRow,
+} from "./list-archives.server";
+import { executeD1Reads, flattenBatchSlice } from "./d1-batch.server";
 import {
   CompletionAttributionError,
   InvalidSubtaskParentError,
@@ -66,8 +77,7 @@ export function parseListScope(raw: string | null): ListScope {
   return "mine";
 }
 
-export async function getListAccess(db: D1Database, listId: string, userId: string) {
-  const listRow = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
+export function computeListAccess(listRow: ListRow | null | undefined, userId: string) {
   if (!listRow) {
     return {
       list: null,
@@ -92,6 +102,90 @@ export async function getListAccess(db: D1Database, listId: string, userId: stri
   };
 }
 
+export function prepareListAccess(db: D1Database, listId: string): D1PreparedStatement {
+  return db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId);
+}
+
+export async function getListAccess(db: D1Database, listId: string, userId: string) {
+  const listRow = await prepareListAccess(db, listId).first<ListRow>();
+  return computeListAccess(listRow, userId);
+}
+
+const JOINED_LIST_COLUMNS = `
+  l.id AS __list_id,
+  l.name AS __list_name,
+  l.owner_id AS __list_owner_id,
+  l.created_at AS __list_created_at,
+  l.expiration_ttl AS __list_expiration_ttl,
+  l.share_mode AS __list_share_mode,
+  l.category AS __list_category,
+  l.revision AS __list_revision,
+  l.is_wishlist AS __list_is_wishlist,
+  l.hide_claims_from_owner AS __list_hide_claims_from_owner
+`;
+
+type JoinedListColumns = {
+  __list_id: string | null;
+  __list_name: string | null;
+  __list_owner_id: string | null;
+  __list_created_at: number | null;
+  __list_expiration_ttl: number | null;
+  __list_share_mode: string | null;
+  __list_category: string | null;
+  __list_revision: number | null;
+  __list_is_wishlist: number | boolean | null;
+  __list_hide_claims_from_owner: number | boolean | null;
+};
+
+function extractJoinedListRow(row: JoinedListColumns): ListRow | null {
+  if (!row.__list_id) return null;
+  return {
+    id: row.__list_id,
+    name: row.__list_name ?? "",
+    owner_id: row.__list_owner_id ?? "",
+    created_at: Number(row.__list_created_at ?? 0),
+    expiration_ttl: row.__list_expiration_ttl != null ? Number(row.__list_expiration_ttl) : null,
+    share_mode: row.__list_share_mode,
+    category: row.__list_category,
+    revision: row.__list_revision,
+    is_wishlist: row.__list_is_wishlist,
+    hide_claims_from_owner: row.__list_hide_claims_from_owner,
+  };
+}
+
+/**
+ * Fetches a todo row alongside its parent list row and computes list access in
+ * a single D1 LEFT JOIN round trip.
+ */
+export async function getTodoWithListAccess<TRow extends object>(
+  db: D1Database,
+  todoId: string,
+  userId: string,
+  selectTodoColumns: string
+): Promise<{
+  todo: TRow | null;
+  access: ReturnType<typeof computeListAccess>;
+}> {
+  const row = await db
+    .prepare(
+      `SELECT ${selectTodoColumns}, ${JOINED_LIST_COLUMNS}
+       FROM todos t
+       LEFT JOIN lists l ON l.id = t.list_id
+       WHERE t.id = ?`
+    )
+    .bind(todoId)
+    .first<TRow & JoinedListColumns>();
+
+  if (!row) {
+    return { todo: null, access: computeListAccess(null, userId) };
+  }
+  const listRow = extractJoinedListRow(row);
+  return {
+    todo: row,
+    access: computeListAccess(listRow, userId),
+  };
+}
+
 export interface ListTaskSummary {
   openTopLevelCount: number;
   totalCount: number;
@@ -112,6 +206,62 @@ export type SerializeListOptions = {
   canEdit?: boolean;
 };
 
+type ListTaskSummaryRow = {
+  list_id: string;
+  total_count: number;
+  open_total_count: number;
+  open_top_level_count: number;
+};
+
+function prepareTaskCompletionSummaryForLists(
+  db: D1Database,
+  listIds: readonly string[],
+): { uniqueIds: string[]; statements: D1PreparedStatement[] } {
+  const uniqueIds = Array.from(new Set(listIds)).filter(Boolean);
+  const statements: D1PreparedStatement[] = [];
+  const chunkSize = 50;
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    statements.push(
+      db
+        .prepare(
+          `SELECT list_id,
+                  COUNT(*) AS total_count,
+                  SUM(CASE WHEN completed = 0 THEN 1 ELSE 0 END) AS open_total_count,
+                  SUM(CASE WHEN parent_id IS NULL AND completed = 0 THEN 1 ELSE 0 END) AS open_top_level_count
+           FROM todos
+           WHERE list_id IN (${placeholders})
+           GROUP BY list_id`,
+        )
+        .bind(...chunk),
+    );
+  }
+  return { uniqueIds, statements };
+}
+
+function buildTaskCompletionSummaryMap(
+  uniqueIds: readonly string[],
+  rows: readonly ListTaskSummaryRow[],
+): Map<string, ListTaskSummary> {
+  const summaries = new Map<string, ListTaskSummary>();
+  for (const id of uniqueIds) {
+    summaries.set(id, {
+      openTopLevelCount: 0,
+      totalCount: 0,
+      openTotalCount: 0,
+    });
+  }
+  for (const r of rows) {
+    summaries.set(r.list_id, {
+      totalCount: Number(r.total_count) || 0,
+      openTotalCount: Number(r.open_total_count) || 0,
+      openTopLevelCount: Number(r.open_top_level_count) || 0,
+    });
+  }
+  return summaries;
+}
+
 /**
  * Batched query for total, open total (tasks + subtasks), and open top-level
  * task counts across a set of lists.
@@ -120,50 +270,9 @@ export async function getTaskCompletionSummaryForLists(
   db: D1Database,
   listIds: string[],
 ): Promise<Map<string, ListTaskSummary>> {
-  const summaries = new Map<string, ListTaskSummary>();
-  const uniqueIds = Array.from(new Set(listIds)).filter(Boolean);
-  if (uniqueIds.length === 0) return summaries;
-
-  for (const id of uniqueIds) {
-    summaries.set(id, {
-      openTopLevelCount: 0,
-      totalCount: 0,
-      openTotalCount: 0,
-    });
-  }
-
-  const chunkSize = 50;
-  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
-    const chunk = uniqueIds.slice(i, i + chunkSize);
-    const placeholders = chunk.map(() => "?").join(", ");
-    const { results } = await db
-      .prepare(
-        `SELECT list_id,
-                COUNT(*) AS total_count,
-                SUM(CASE WHEN completed = 0 THEN 1 ELSE 0 END) AS open_total_count,
-                SUM(CASE WHEN parent_id IS NULL AND completed = 0 THEN 1 ELSE 0 END) AS open_top_level_count
-         FROM todos
-         WHERE list_id IN (${placeholders})
-         GROUP BY list_id`,
-      )
-      .bind(...chunk)
-      .all<{
-        list_id: string;
-        total_count: number;
-        open_total_count: number;
-        open_top_level_count: number;
-      }>();
-
-    for (const r of results || []) {
-      summaries.set(r.list_id, {
-        totalCount: Number(r.total_count) || 0,
-        openTotalCount: Number(r.open_total_count) || 0,
-        openTopLevelCount: Number(r.open_top_level_count) || 0,
-      });
-    }
-  }
-
-  return summaries;
+  const { uniqueIds, statements } = prepareTaskCompletionSummaryForLists(db, listIds);
+  const rows = await executeD1Reads<ListTaskSummaryRow>(db, statements);
+  return buildTaskCompletionSummaryMap(uniqueIds, rows);
 }
 
 /**
@@ -181,6 +290,91 @@ export async function getOpenTaskCountsForLists(
   return counts;
 }
 
+async function resolveOwnerDisplayName(
+  db: D1Database,
+  ownerId: string,
+  ownerNames?: Map<string, string>
+): Promise<string | undefined> {
+  if (ownerNames?.has(ownerId)) return ownerNames.get(ownerId);
+  const { unique, statements } = prepareDisplayNamesForUsers(db, [ownerId]);
+  const rows = await executeD1Reads<DisplayNameRow>(db, statements);
+  return buildDisplayNamesMap(unique, rows).get(ownerId);
+}
+
+async function queryListTaskCountsFallback(
+  db: D1Database,
+  listId: string
+): Promise<{ openTaskCount: number; totalTaskCount: number; openTotalCount: number }> {
+  try {
+    const rowSummary = await db
+      .prepare(
+        `SELECT COUNT(*) AS total_count,
+                SUM(CASE WHEN completed = 0 THEN 1 ELSE 0 END) AS open_total_count,
+                SUM(CASE WHEN parent_id IS NULL AND completed = 0 THEN 1 ELSE 0 END) AS open_top_level_count
+         FROM todos
+         WHERE list_id = ?`,
+      )
+      .bind(listId)
+      .first<{
+        total_count: number;
+        open_total_count: number | null;
+        open_top_level_count: number | null;
+      }>();
+    return {
+      totalTaskCount: Number(rowSummary?.total_count) || 0,
+      openTotalCount: Number(rowSummary?.open_total_count) || 0,
+      openTaskCount: Number(rowSummary?.open_top_level_count) || 0,
+    };
+  } catch {
+    return { totalTaskCount: 0, openTotalCount: 0, openTaskCount: 0 };
+  }
+}
+
+async function resolveListTaskCounts(
+  db: D1Database,
+  listId: string,
+  options: SerializeListOptions
+): Promise<{ openTaskCount: number; totalTaskCount: number; openTotalCount: number }> {
+  if (options.taskSummaries) {
+    const summary = options.taskSummaries.get(listId);
+    return {
+      openTaskCount: summary?.openTopLevelCount ?? 0,
+      totalTaskCount: summary?.totalCount ?? 0,
+      openTotalCount: summary?.openTotalCount ?? 0,
+    };
+  }
+  if (options.openTaskCounts) {
+    const count = options.openTaskCounts.get(listId) ?? 0;
+    return { openTaskCount: count, totalTaskCount: count, openTotalCount: count };
+  }
+  return queryListTaskCountsFallback(db, listId);
+}
+
+async function resolveArchivedAt(
+  db: D1Database,
+  listId: string,
+  options: SerializeListOptions
+): Promise<number | null> {
+  if (options.archivedAtByListId) return options.archivedAtByListId.get(listId) ?? null;
+  if (!options.viewerUserId) return null;
+  try {
+    return await isListArchivedForUser(db, options.viewerUserId, listId);
+  } catch {
+    return null;
+  }
+}
+
+function resolveHideClaimsFlag(raw: number | boolean | null | undefined): boolean {
+  return raw === undefined || raw === null ? true : Boolean(raw);
+}
+
+function formatNotificationsMutedField(
+  isOwner: boolean,
+  raw: number | boolean | null | undefined
+): { notificationsMuted?: boolean } {
+  return !isOwner && raw != null ? { notificationsMuted: Boolean(raw) } : {};
+}
+
 /** Map a D1 lists row to the public API list shape (includes additive `owner` and archive state). */
 export async function serializeListRow(
   db: D1Database,
@@ -191,66 +385,13 @@ export async function serializeListRow(
   const isOwner = row.owner_id === viewerUserId;
   const shareMode = row.share_mode || "private";
   const canEdit =
-    options.canEdit !== undefined
-      ? options.canEdit
-      : isOwner || shareMode === "public_edit";
+    options.canEdit !== undefined ? options.canEdit : isOwner || shareMode === "public_edit";
 
-  let displayName: string | undefined;
-  if (options.ownerNames?.has(row.owner_id)) {
-    displayName = options.ownerNames.get(row.owner_id);
-  } else {
-    const names = await getDisplayNamesForUsers(db, [row.owner_id]);
-    displayName = names.get(row.owner_id);
-  }
-
-  let openTaskCount: number;
-  let totalTaskCount: number;
-  let openTotalCount: number;
-  if (options.taskSummaries) {
-    const summary = options.taskSummaries.get(row.id);
-    openTaskCount = summary?.openTopLevelCount ?? 0;
-    totalTaskCount = summary?.totalCount ?? 0;
-    openTotalCount = summary?.openTotalCount ?? 0;
-  } else if (options.openTaskCounts) {
-    openTaskCount = options.openTaskCounts.get(row.id) ?? 0;
-    totalTaskCount = openTaskCount;
-    openTotalCount = openTaskCount;
-  } else {
-    try {
-      const rowSummary = await db
-        .prepare(
-          `SELECT COUNT(*) AS total_count,
-                  SUM(CASE WHEN completed = 0 THEN 1 ELSE 0 END) AS open_total_count,
-                  SUM(CASE WHEN parent_id IS NULL AND completed = 0 THEN 1 ELSE 0 END) AS open_top_level_count
-           FROM todos
-           WHERE list_id = ?`,
-        )
-        .bind(row.id)
-        .first<{
-          total_count: number;
-          open_total_count: number | null;
-          open_top_level_count: number | null;
-        }>();
-      totalTaskCount = Number(rowSummary?.total_count) || 0;
-      openTotalCount = Number(rowSummary?.open_total_count) || 0;
-      openTaskCount = Number(rowSummary?.open_top_level_count) || 0;
-    } catch {
-      totalTaskCount = 0;
-      openTotalCount = 0;
-      openTaskCount = 0;
-    }
-  }
-
-  let archivedAt: number | null = null;
-  if (options.archivedAtByListId) {
-    archivedAt = options.archivedAtByListId.get(row.id) ?? null;
-  } else if (viewerUserId) {
-    try {
-      archivedAt = await isListArchivedForUser(db, viewerUserId, row.id);
-    } catch {
-      archivedAt = null;
-    }
-  }
+  const [displayName, counts, archivedAt] = await Promise.all([
+    resolveOwnerDisplayName(db, row.owner_id, options.ownerNames),
+    resolveListTaskCounts(db, row.id, options),
+    resolveArchivedAt(db, row.id, options),
+  ]);
 
   return {
     id: row.id,
@@ -263,20 +404,14 @@ export async function serializeListRow(
     isOwner,
     canEdit,
     owner: ownerPayload(displayName),
-    openTaskCount,
-    totalTaskCount,
-    allTasksCompleted: totalTaskCount > 0 && openTotalCount === 0,
+    ...counts,
+    allTasksCompleted: counts.totalTaskCount > 0 && counts.openTotalCount === 0,
     archivedAt,
     isArchived: archivedAt !== null,
     revision: Number(row.revision ?? 0),
     isWishlist: Boolean(row.is_wishlist),
-    hideClaimsFromOwner:
-      row.hide_claims_from_owner === undefined || row.hide_claims_from_owner === null
-        ? true
-        : Boolean(row.hide_claims_from_owner),
-    ...(!isOwner && row.notifications_muted != null
-      ? { notificationsMuted: Boolean(row.notifications_muted) }
-      : {}),
+    hideClaimsFromOwner: resolveHideClaimsFlag(row.hide_claims_from_owner),
+    ...formatNotificationsMutedField(isOwner, row.notifications_muted),
   };
 }
 
@@ -286,17 +421,40 @@ export async function serializeListRows(
   viewerUserId: string,
   archivedAtByListId?: Map<string, number>,
 ): Promise<Record<string, unknown>[]> {
+  if (rows.length === 0) return [];
   const ownerIds = rows.map((r) => r.owner_id);
   const listIds = rows.map((r) => r.id);
-  const [ownerNames, taskSummaries, archivedMap] = await Promise.all([
-    getDisplayNamesForUsers(db, ownerIds),
-    getTaskCompletionSummaryForLists(db, listIds),
+
+  const ownerPrep = prepareDisplayNamesForUsers(db, ownerIds);
+  const summaryPrep = prepareTaskCompletionSummaryForLists(db, listIds);
+  const archivedStmts =
+    archivedAtByListId === undefined && viewerUserId
+      ? prepareGetArchivedListMapForLists(db, { userId: viewerUserId, listIds })
+      : [];
+
+  const allStmts = [...ownerPrep.statements, ...summaryPrep.statements, ...archivedStmts];
+  const resultSets =
+    allStmts.length === 0
+      ? []
+      : ((await db.batch(allStmts)) as Array<{ results?: unknown[] }>);
+
+  const ownerRows = flattenBatchSlice<DisplayNameRow>(resultSets, 0, ownerPrep.statements.length);
+  const summaryStart = ownerPrep.statements.length;
+  const summaryRows = flattenBatchSlice<ListTaskSummaryRow>(
+    resultSets,
+    summaryStart,
+    summaryPrep.statements.length
+  );
+  const archivedStart = summaryStart + summaryPrep.statements.length;
+  const archivedMap =
     archivedAtByListId !== undefined
-      ? Promise.resolve(archivedAtByListId)
-      : viewerUserId
-        ? getArchivedListMap(db, viewerUserId, listIds)
-        : Promise.resolve(new Map<string, number>()),
-  ]);
+      ? archivedAtByListId
+      : buildArchivedListMap(
+          flattenBatchSlice<ArchivedListRow>(resultSets, archivedStart, archivedStmts.length)
+        );
+
+  const ownerNames = buildDisplayNamesMap(ownerPrep.unique, ownerRows);
+  const taskSummaries = buildTaskCompletionSummaryMap(summaryPrep.uniqueIds, summaryRows);
   return Promise.all(
     rows.map((row) =>
       serializeListRow(db, row, {

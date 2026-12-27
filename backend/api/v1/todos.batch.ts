@@ -9,11 +9,15 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import {
-  getListAccess,
+  computeListAccess,
+  prepareListAccess,
+  type ListRow,
 } from "../../services/api-helpers.server";
+import { batchPair, executeD1Reads, flattenBatchSlice } from "../../services/d1-batch.server";
 import {
-  getArchivedListMap,
-  isListArchivedForUser,
+  buildArchivedListMap,
+  prepareGetArchivedListMapForLists,
+  type ArchivedListRow,
 } from "../../services/list-archives.server";
 import {
   deleteRequestActivitySummary,
@@ -35,7 +39,7 @@ import {
 } from "../../services/list-sync-broadcast.server";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 
-type ListAccessResult = Awaited<ReturnType<typeof getListAccess>>;
+type ListAccessResult = ReturnType<typeof computeListAccess>;
 
 interface BatchTodoRow {
   id: string;
@@ -48,6 +52,113 @@ interface BatchTodoRow {
 }
 
 const LIST_QUERY_CHUNK_SIZE = 50;
+
+async function loadMoveDestinationAccess(
+  db: D1Database,
+  targetListId: string,
+  userId: string
+): Promise<{ ok: true; destAccess: ListAccessResult } | { ok: false; response: Response }> {
+  const [listRows, archivedRows] = await batchPair<ListRow, ArchivedListRow>(
+    db,
+    prepareListAccess(db, targetListId),
+    prepareGetArchivedListMapForLists(db, { userId, listIds: [targetListId] })[0]
+  );
+  const destAccess = computeListAccess(listRows[0] ?? null, userId);
+  if (!destAccess.list) {
+    return { ok: false, response: Response.json({ error: "Destination list not found" }, { status: 404 }) };
+  }
+  if (!destAccess.canEdit) {
+    return { ok: false, response: Response.json({ error: "Edit permission denied for destination list" }, { status: 403 }) };
+  }
+  if (archivedRows.length > 0) {
+    return { ok: false, response: Response.json({ error: "Cannot move tasks to an archived list" }, { status: 400 }) };
+  }
+  return { ok: true, destAccess };
+}
+
+async function fetchBatchTodoRows(
+  db: D1Database,
+  uniqueIds: readonly string[]
+): Promise<Map<string, BatchTodoRow>> {
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < uniqueIds.length; i += LIST_QUERY_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    stmts.push(
+      db
+        .prepare(
+          `SELECT id, list_id, parent_id, text, reminder_at, reminder_user_id, completed
+           FROM todos
+           WHERE id IN (${placeholders})`
+        )
+        .bind(...chunk)
+    );
+  }
+  const rows = await executeD1Reads<BatchTodoRow>(db, stmts);
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+async function loadListAccessAndArchiveMaps(
+  db: D1Database,
+  distinctListIds: readonly string[],
+  userId: string
+): Promise<{ accessByListId: Map<string, ListAccessResult>; archivedMap: Map<string, number> }> {
+  const accessByListId = new Map<string, ListAccessResult>();
+  if (distinctListIds.length === 0) {
+    return { accessByListId, archivedMap: new Map() };
+  }
+  const accessStmts = distinctListIds.map((listId) => prepareListAccess(db, listId));
+  const archiveStmts = prepareGetArchivedListMapForLists(db, { userId, listIds: distinctListIds });
+  const metaResults = (await db.batch([...accessStmts, ...archiveStmts])) as Array<{
+    results?: unknown[];
+  }>;
+  distinctListIds.forEach((listId, idx) => {
+    const listRow = (metaResults[idx]?.results?.[0] ?? null) as ListRow | null;
+    accessByListId.set(listId, computeListAccess(listRow, userId));
+  });
+  const archivedRows = flattenBatchSlice<ArchivedListRow>(
+    metaResults,
+    accessStmts.length,
+    archiveStmts.length
+  );
+  return { accessByListId, archivedMap: buildArchivedListMap(archivedRows) };
+}
+
+async function loadMoveCapacityMeta(
+  db: D1Database,
+  targetListId: string,
+  parentIds: readonly string[]
+): Promise<{ destTaskCount: number; subtaskCountByParentId: Map<string, number> }> {
+  const subtaskCountStmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < parentIds.length; i += LIST_QUERY_CHUNK_SIZE) {
+    const chunk = parentIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    subtaskCountStmts.push(
+      db
+        .prepare(
+          `SELECT parent_id, COUNT(*) AS cnt
+           FROM todos
+           WHERE parent_id IN (${placeholders})
+           GROUP BY parent_id`
+        )
+        .bind(...chunk)
+    );
+  }
+  const [countRes, ...subtaskCountRes] = (await db.batch([
+    db.prepare("SELECT COUNT(*) AS n FROM todos WHERE list_id = ?").bind(targetListId),
+    ...subtaskCountStmts,
+  ])) as Array<{ results?: Array<Record<string, unknown>> }>;
+  const destTaskCount = Number((countRes?.results?.[0] as { n?: number } | undefined)?.n ?? 0);
+  const subtaskCountByParentId = new Map<string, number>();
+  for (const r of flattenBatchSlice<{ parent_id: string; cnt: number }>(
+    subtaskCountRes,
+    0,
+    subtaskCountRes.length
+  )) {
+    subtaskCountByParentId.set(r.parent_id, Number(r.cnt));
+  }
+  return { destTaskCount, subtaskCountByParentId };
+}
 
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== "POST") {
@@ -76,69 +187,29 @@ export async function action({ request, context }: ApiRouteArgs) {
     // Validate destination list up front for move operations.
     let destAccess: ListAccessResult | null = null;
     if (parsed.action === "move") {
-      destAccess = await getListAccess(db, parsed.targetListId, user.userId);
-      if (!destAccess.list) {
-        return Response.json(
-          { error: "Destination list not found" },
-          { status: 404 }
-        );
-      }
-      if (!destAccess.canEdit) {
-        return Response.json(
-          { error: "Edit permission denied for destination list" },
-          { status: 403 }
-        );
-      }
-      if ((await isListArchivedForUser(db, user.userId, parsed.targetListId)) !== null) {
-        return Response.json(
-          { error: "Cannot move tasks to an archived list" },
-          { status: 400 }
-        );
-      }
+      const destCheck = await loadMoveDestinationAccess(db, parsed.targetListId, user.userId);
+      if (!destCheck.ok) return destCheck.response;
+      destAccess = destCheck.destAccess;
     }
 
     // Deduplicate IDs while preserving input order.
     const uniqueIds = Array.from(new Set(parsed.ids));
-
-    // Chunked D1 fetch for requested task rows.
-    const rowById = new Map<string, BatchTodoRow>();
-    for (let i = 0; i < uniqueIds.length; i += LIST_QUERY_CHUNK_SIZE) {
-      const chunk = uniqueIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const { results } = await db
-        .prepare(
-          `SELECT id, list_id, parent_id, text, reminder_at, reminder_user_id, completed
-           FROM todos
-           WHERE id IN (${placeholders})`
-        )
-        .bind(...chunk)
-        .all<BatchTodoRow>();
-      for (const row of results || []) {
-        rowById.set(row.id, row);
-      }
-    }
+    const rowById = await fetchBatchTodoRows(db, uniqueIds);
 
     const skipped: BatchTodoSkippedItem[] = [];
     const loadedRows: BatchTodoRow[] = [];
     for (const id of uniqueIds) {
       const row = rowById.get(id);
-      if (!row) {
-        skipped.push({ id, reason: "not_found" });
-      } else {
-        loadedRows.push(row);
-      }
+      if (!row) skipped.push({ id, reason: "not_found" });
+      else loadedRows.push(row);
     }
 
-    // Cache list access and archive status across distinct lists.
     const distinctListIds = Array.from(new Set(loadedRows.map((r) => r.list_id)));
-    const accessByListId = new Map<string, ListAccessResult>();
-    await Promise.all(
-      distinctListIds.map(async (listId) => {
-        const access = await getListAccess(db, listId, user.userId);
-        accessByListId.set(listId, access);
-      })
+    const { accessByListId, archivedMap } = await loadListAccessAndArchiveMaps(
+      db,
+      distinctListIds,
+      user.userId
     );
-    const archivedMap = await getArchivedListMap(db, user.userId, distinctListIds);
 
     const editableRows: Array<{ row: BatchTodoRow; access: ListAccessResult }> = [];
     for (const row of loadedRows) {
@@ -356,30 +427,13 @@ export async function action({ request, context }: ApiRouteArgs) {
       }
 
       if (candidateParents.length > 0) {
-        const countRow = await db
-          .prepare("SELECT COUNT(*) AS n FROM todos WHERE list_id = ?")
-          .bind(targetListId)
-          .first<{ n: number }>();
-        let destTaskCount = Number(countRow?.n ?? 0);
-
-        const parentIds = candidateParents.map((c) => c.row.id);
-        const subtaskCountByParentId = new Map<string, number>();
-        for (let i = 0; i < parentIds.length; i += LIST_QUERY_CHUNK_SIZE) {
-          const chunk = parentIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
-          const placeholders = chunk.map(() => "?").join(", ");
-          const { results } = await db
-            .prepare(
-              `SELECT parent_id, COUNT(*) AS cnt
-               FROM todos
-               WHERE parent_id IN (${placeholders})
-               GROUP BY parent_id`
-            )
-            .bind(...chunk)
-            .all<{ parent_id: string; cnt: number }>();
-          for (const r of results || []) {
-            subtaskCountByParentId.set(r.parent_id, Number(r.cnt));
-          }
-        }
+        const capacity = await loadMoveCapacityMeta(
+          db,
+          targetListId,
+          candidateParents.map((c) => c.row.id)
+        );
+        let destTaskCount = capacity.destTaskCount;
+        const { subtaskCountByParentId } = capacity;
 
         const destListName = destAccess?.list?.name ?? "another list";
         for (const { row, access } of candidateParents) {

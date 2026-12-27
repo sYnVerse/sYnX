@@ -2,7 +2,8 @@ import type { ApiRouteArgs } from "../types";
 import { ReorderTodosSchema } from "@synx/shared";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { getListAccess } from "../../services/api-helpers.server";
+import { computeListAccess, prepareListAccess, type ListRow } from "../../services/api-helpers.server";
+import { batchPair } from "../../services/d1-batch.server";
 import { InvalidReorderTaskIdsError, TodoManager } from "../../services/to-do-manager";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import {
@@ -10,6 +11,37 @@ import {
   getRequestClientId,
   getRequestDeviceId,
 } from "../../services/list-sync-broadcast.server";
+
+async function loadReorderAccessAndParent(
+  db: D1Database,
+  params: { listId: string; userId: string; parentId: string | null }
+): Promise<{
+  access: ReturnType<typeof computeListAccess>;
+  parentExists: boolean;
+}> {
+  if (!params.parentId) {
+    const listRow = await prepareListAccess(db, params.listId).first<ListRow>();
+    return { access: computeListAccess(listRow, params.userId), parentExists: true };
+  }
+  const [listRows, parentRows] = await batchPair<ListRow, { id: string }>(
+    db,
+    prepareListAccess(db, params.listId),
+    db
+      .prepare(
+        `SELECT id FROM todos
+         WHERE id = ? AND list_id = ?
+           AND EXISTS (
+             SELECT 1 FROM lists
+             WHERE id = ? AND (owner_id = ? OR share_mode = 'public_edit')
+           )`
+      )
+      .bind(params.parentId, params.listId, params.listId, params.userId)
+  );
+  return {
+    access: computeListAccess(listRows[0] ?? null, params.userId),
+    parentExists: parentRows.length > 0,
+  };
+}
 
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== "POST") {
@@ -30,23 +62,20 @@ export async function action({ request, context }: ApiRouteArgs) {
 
   const { listId, parentId, orderedIds } = bodyResult.data;
   try {
-    const access = await getListAccess(db, listId, user.userId);
+    const normalizedParentId = parentId ?? null;
+    const { access, parentExists } = await loadReorderAccessAndParent(db, {
+      listId,
+      userId: user.userId,
+      parentId: normalizedParentId,
+    });
     if (!access.list) {
       return Response.json({ error: "List not found" }, { status: 404 });
     }
     if (!access.canEdit) {
       return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
     }
-
-    const normalizedParentId = parentId ?? null;
-    if (normalizedParentId) {
-      const parentRow = await db
-        .prepare("SELECT id FROM todos WHERE id = ? AND list_id = ?")
-        .bind(normalizedParentId, listId)
-        .first();
-      if (!parentRow) {
-        return Response.json({ error: "Parent task not found" }, { status: 400 });
-      }
+    if (normalizedParentId && !parentExists) {
+      return Response.json({ error: "Parent task not found" }, { status: 400 });
     }
 
     const todoManager = new TodoManager(

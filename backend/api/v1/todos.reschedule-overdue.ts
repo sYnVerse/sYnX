@@ -6,9 +6,15 @@ import {
 import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
-import { getListAccess, type ListRow } from "../../services/api-helpers.server";
-import { getArchivedListMap, isListArchivedForUser } from "../../services/list-archives.server";
-import { listSharedWithMe } from "../../services/shared-lists.server";
+import { computeListAccess, prepareListAccess, type ListRow } from "../../services/api-helpers.server";
+import {
+  buildArchivedListMap,
+  prepareGetArchivedListMap,
+  prepareGetArchivedListMapForLists,
+  type ArchivedListRow,
+} from "../../services/list-archives.server";
+import { prepareListSharedWithMe } from "../../services/shared-lists.server";
+import { batchTriple, executeD1Reads } from "../../services/d1-batch.server";
 import {
   broadcastListUpdate,
   getRequestClientId,
@@ -23,6 +29,116 @@ interface OverdueTodoRow {
 }
 
 const LIST_QUERY_CHUNK_SIZE = 50;
+
+async function loadOverdueForSingleList(params: {
+  db: D1Database;
+  listId: string;
+  userId: string;
+  startOfToday: number;
+}): Promise<
+  | { ok: true; listMetaById: Map<string, ListRow>; overdueRows: OverdueTodoRow[] }
+  | { ok: false; response: Response }
+> {
+  const { db, listId, userId, startOfToday } = params;
+  const [listRows, archivedRows, overdueRows] = await batchTriple<
+    ListRow,
+    ArchivedListRow,
+    OverdueTodoRow
+  >(
+    db,
+    prepareListAccess(db, listId),
+    prepareGetArchivedListMapForLists(db, { userId, listIds: [listId] })[0],
+    db
+      .prepare(
+        `SELECT id, list_id, reminder_at
+         FROM todos
+         WHERE list_id = ?
+           AND completed = 0
+           AND reminder_at IS NOT NULL
+           AND reminder_at < ?
+           AND EXISTS (
+             SELECT 1 FROM lists
+             WHERE id = ?
+               AND (owner_id = ? OR share_mode = 'public_edit')
+           )`
+      )
+      .bind(listId, startOfToday, listId, userId)
+  );
+  const access = computeListAccess(listRows[0] ?? null, userId);
+  if (!access.list) {
+    return { ok: false, response: Response.json({ error: "List not found" }, { status: 404 }) };
+  }
+  if (!access.canEdit) {
+    return {
+      ok: false,
+      response: Response.json({ error: "Edit permission denied for list" }, { status: 403 }),
+    };
+  }
+  if (archivedRows.length > 0) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Cannot reschedule overdue tasks in an archived list" },
+        { status: 400 }
+      ),
+    };
+  }
+  return {
+    ok: true,
+    listMetaById: new Map([[access.list.id, access.list]]),
+    overdueRows,
+  };
+}
+
+async function loadOverdueAcrossEditableLists(params: {
+  db: D1Database;
+  userId: string;
+  startOfToday: number;
+}): Promise<{ listMetaById: Map<string, ListRow>; overdueRows: OverdueTodoRow[] }> {
+  const { db, userId, startOfToday } = params;
+  const [ownedRows, sharedRows, archivedRows] = await batchTriple<
+    ListRow,
+    ListRow,
+    ArchivedListRow
+  >(
+    db,
+    db.prepare("SELECT * FROM lists WHERE owner_id = ?").bind(userId),
+    prepareListSharedWithMe(db, userId),
+    prepareGetArchivedListMap(db, userId)
+  );
+  const candidateLists: ListRow[] = [...ownedRows];
+  const ownedIds = new Set(candidateLists.map((l) => l.id));
+  for (const row of sharedRows) {
+    if (!ownedIds.has(row.id) && row.share_mode === "public_edit") {
+      candidateLists.push(row);
+    }
+  }
+
+  const archivedAtByListId = buildArchivedListMap(archivedRows);
+  const editableActiveLists = candidateLists.filter((l) => !archivedAtByListId.has(l.id));
+  const listMetaById = new Map(editableActiveLists.map((l) => [l.id, l]));
+  const editableListIds = editableActiveLists.map((l) => l.id);
+
+  const overdueStmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < editableListIds.length; i += LIST_QUERY_CHUNK_SIZE) {
+    const chunk = editableListIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    overdueStmts.push(
+      db
+        .prepare(
+          `SELECT id, list_id, reminder_at
+           FROM todos
+           WHERE list_id IN (${placeholders})
+             AND completed = 0
+             AND reminder_at IS NOT NULL
+             AND reminder_at < ?`
+        )
+        .bind(...chunk, startOfToday)
+    );
+  }
+  const overdueRows = await executeD1Reads<OverdueTodoRow>(db, overdueStmts);
+  return { listMetaById, overdueRows };
+}
 
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== "POST") {
@@ -50,87 +166,24 @@ export async function action({ request, context }: ApiRouteArgs) {
     const nowMs = Date.now();
     const { startOfToday } = getSmartViewBounds(nowMs, timeZone);
 
-    const listMetaById = new Map<string, ListRow>();
-    const overdueRows: OverdueTodoRow[] = [];
-
+    let listMetaById: Map<string, ListRow>;
+    let overdueRows: OverdueTodoRow[];
     if (listId) {
-      const access = await getListAccess(db, listId, user.userId);
-      if (!access.list) {
-        return Response.json({ error: "List not found" }, { status: 404 });
-      }
-      if (!access.canEdit) {
-        return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
-      }
-      if ((await isListArchivedForUser(db, user.userId, listId)) !== null) {
-        return Response.json(
-          { error: "Cannot reschedule overdue tasks in an archived list" },
-          { status: 400 }
-        );
-      }
-      listMetaById.set(access.list.id, access.list);
-
-      const { results } = await db
-        .prepare(
-          `SELECT id, list_id, reminder_at
-           FROM todos
-           WHERE list_id = ?
-             AND completed = 0
-             AND reminder_at IS NOT NULL
-             AND reminder_at < ?`
-        )
-        .bind(listId, startOfToday)
-        .all<OverdueTodoRow>();
-
-      for (const row of results || []) {
-        overdueRows.push(row);
-      }
-    } else {
-      const ownedRes = await db
-        .prepare("SELECT * FROM lists WHERE owner_id = ?")
-        .bind(user.userId)
-        .all<ListRow>();
-      const candidateLists: ListRow[] = [...(ownedRes.results || [])];
-      const ownedIds = new Set(candidateLists.map((l) => l.id));
-
-      const sharedLists = await listSharedWithMe(db, user.userId);
-      for (const row of sharedLists) {
-        if (!ownedIds.has(row.id) && row.share_mode === "public_edit") {
-          candidateLists.push(row);
-        }
-      }
-
-      const archivedAtByListId = await getArchivedListMap(
+      const single = await loadOverdueForSingleList({
         db,
-        user.userId,
-        candidateLists.map((l) => l.id)
-      );
-      const editableActiveLists = candidateLists.filter(
-        (l) => !archivedAtByListId.has(l.id)
-      );
-      for (const l of editableActiveLists) {
-        listMetaById.set(l.id, l);
-      }
-
-      const editableListIds = editableActiveLists.map((l) => l.id);
-      for (let i = 0; i < editableListIds.length; i += LIST_QUERY_CHUNK_SIZE) {
-        const chunk = editableListIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
-        const placeholders = chunk.map(() => "?").join(", ");
-        const { results } = await db
-          .prepare(
-            `SELECT id, list_id, reminder_at
-             FROM todos
-             WHERE list_id IN (${placeholders})
-               AND completed = 0
-               AND reminder_at IS NOT NULL
-               AND reminder_at < ?`
-          )
-          .bind(...chunk, startOfToday)
-          .all<OverdueTodoRow>();
-
-        for (const row of results || []) {
-          overdueRows.push(row);
-        }
-      }
+        listId,
+        userId: user.userId,
+        startOfToday,
+      });
+      if (!single.ok) return single.response;
+      listMetaById = single.listMetaById;
+      overdueRows = single.overdueRows;
+    } else {
+      ({ listMetaById, overdueRows } = await loadOverdueAcrossEditableLists({
+        db,
+        userId: user.userId,
+        startOfToday,
+      }));
     }
 
     if (overdueRows.length === 0) {
