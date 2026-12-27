@@ -13,8 +13,8 @@ import {
 } from "./sync-push.server";
 import {
   scheduleGoogleTasksPushForList,
-  type GoogleTasksEnv,
-} from "./google-tasks-sync.server";
+} from "./google-tasks-push.server";
+import type { GoogleTasksEnv } from "./google-tasks-core.server";
 import type { ApnsEnv } from "./apns.server";
 
 type WaitUntilContext = {

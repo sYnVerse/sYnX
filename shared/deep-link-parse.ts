@@ -18,7 +18,7 @@ import {
   sanitizeToken,
   sanitizeViewKind,
   TOP_LEVEL_SETTINGS_SECTION_ALIASES,
-} from "./deep-link";
+} from "./deep-link-sanitize";
 
 interface DeepLinkParseContext {
   parsed: URL;
