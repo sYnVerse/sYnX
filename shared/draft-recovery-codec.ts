@@ -1,12 +1,36 @@
 import type { TodoBaseFields, TodoItem } from "./index";
 import { normalizeRecurrence } from "./recurrence";
-import {
-  isEditableTodoField,
-  isRecoveredDraftExpired,
-  RECOVERED_DRAFT_TTL_MS,
-  type RecoveredTaskDraft,
-  type TaskDraftValues,
-} from "./draft-recovery";
+import type { RecoveredTaskDraft, TaskDraftValues } from "./draft-recovery";
+
+export const RECOVERED_DRAFT_TTL_DAYS = 7;
+export const RECOVERED_DRAFT_TTL_MS = RECOVERED_DRAFT_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+export const EDITABLE_TODO_FIELDS = [
+  "text",
+  "priority",
+  "reminderAt",
+  "recurrence",
+  "durationMinutes",
+] as const;
+
+export type EditableTodoField = (typeof EDITABLE_TODO_FIELDS)[number];
+
+const EDITABLE_FIELD_SET = new Set<string>(EDITABLE_TODO_FIELDS);
+
+export function isEditableTodoField(value: unknown): value is EditableTodoField {
+  return typeof value === "string" && EDITABLE_FIELD_SET.has(value);
+}
+
+export function isRecoveredDraftExpired(
+  draft: Pick<RecoveredTaskDraft, "savedAt">,
+  now: number = Date.now(),
+  ttlMs: number = RECOVERED_DRAFT_TTL_MS
+): boolean {
+  if (typeof draft.savedAt !== "number" || !Number.isFinite(draft.savedAt)) {
+    return true;
+  }
+  return now - draft.savedAt > ttlMs;
+}
 
 const DISALLOWED_MAP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 

@@ -2,6 +2,7 @@
  * Outbound push and delete synchronization helpers for Google Tasks.
  */
 
+import { GOOGLE_TASKS_SYNC_REASON } from "@synx/shared";
 import {
   GoogleApiError,
   deleteGoogleTask,
@@ -21,6 +22,7 @@ import {
   enqueueSyncOp,
   ensureGoogleListLink,
   ensureQuota,
+  getGoogleConnection,
   openSyncSession,
   recordConnectionError,
   runGoogleTaskAsync,
@@ -33,6 +35,38 @@ import {
   type TodoSyncRow,
   type WaitUntilCtx,
 } from "./google-tasks-core.server";
+
+function canScheduleGoogleTasksPush(
+  env: GoogleTasksEnv | null | undefined,
+  options: { listId: string; ownerId?: string; reason?: string }
+): env is GoogleTasksEnv {
+  if (!env) return false;
+  if (!options.listId) return false;
+  if (!options.ownerId) return false;
+  if (options.reason === GOOGLE_TASKS_SYNC_REASON) return false;
+  return Boolean(getGoogleTasksConfig(env));
+}
+
+async function runScheduledGoogleTasksPush(
+  env: GoogleTasksEnv,
+  ownerId: string,
+  listId: string
+): Promise<void> {
+  const conn = await getGoogleConnection(env.DB, ownerId);
+  if (!conn) return;
+  if (!conn.sync_enabled) return;
+  if (conn.needs_reconnect) return;
+  await pushListToGoogle(env.DB, env, ownerId, listId);
+}
+
+export function scheduleGoogleTasksPushForList(
+  ctx: WaitUntilCtx,
+  env: GoogleTasksEnv | null | undefined,
+  options: { listId: string; ownerId?: string; reason?: string }
+): void {
+  if (!canScheduleGoogleTasksPush(env, options) || !options.ownerId) return;
+  runGoogleTaskAsync(ctx, runScheduledGoogleTasksPush(env, options.ownerId, options.listId));
+}
 
 async function loadTodoRow(db: D1Database, todoId: string): Promise<TodoSyncRow | null> {
   return db

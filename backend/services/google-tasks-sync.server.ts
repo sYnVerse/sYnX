@@ -4,7 +4,6 @@
 
 import {
   GOOGLE_TASKS_DAILY_USER_QUOTA,
-  GOOGLE_TASKS_SYNC_REASON,
   getUtcDateKey,
   type GoogleTasksListSetting,
   type GoogleTasksStatus,
@@ -22,6 +21,7 @@ import {
   captureAndEnqueueListDelete,
   captureAndEnqueueTodoDeletes,
   pushListToGoogle,
+  scheduleGoogleTasksPushForList,
 } from "./google-tasks-push.server";
 import {
   importGoogleTaskLists,
@@ -40,27 +40,10 @@ export {
   pullUserFromGoogle,
   pushListToGoogle,
   runGoogleTaskAsync,
+  scheduleGoogleTasksPushForList,
   type GoogleTasksEnv,
   type WaitUntilCtx,
 };
-
-export function scheduleGoogleTasksPushForList(
-  ctx: WaitUntilCtx,
-  env: GoogleTasksEnv | null | undefined,
-  options: { listId: string; ownerId?: string; reason?: string }
-): void {
-  if (!env || !options.listId || !options.ownerId) return;
-  if (!getGoogleTasksConfig(env) || options.reason === GOOGLE_TASKS_SYNC_REASON) return;
-  const ownerId = options.ownerId;
-  runGoogleTaskAsync(
-    ctx,
-    (async () => {
-      const conn = await getGoogleConnection(env.DB, ownerId);
-      if (!conn || !conn.sync_enabled || conn.needs_reconnect) return;
-      await pushListToGoogle(env.DB, env, ownerId, options.listId);
-    })()
-  );
-}
 
 export function scheduleGoogleTasksPull(input: {
   ctx: WaitUntilCtx;

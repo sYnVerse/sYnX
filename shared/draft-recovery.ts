@@ -6,11 +6,24 @@ import type {
 } from "./index";
 import { normalizeRecurrence, type RecurrencePattern } from "./recurrence";
 
+import {
+  EDITABLE_TODO_FIELDS,
+  isRecoveredDraftExpired,
+  RECOVERED_DRAFT_TTL_MS,
+  type EditableTodoField,
+} from "./draft-recovery-codec";
+
 export {
+  EDITABLE_TODO_FIELDS,
+  isEditableTodoField,
+  isRecoveredDraftExpired,
   parseRecoveredTaskDraft,
   parseRecoveredTaskDraftMap,
+  RECOVERED_DRAFT_TTL_DAYS,
+  RECOVERED_DRAFT_TTL_MS,
   serializeRecoveredTaskDraft,
   serializeRecoveredTaskDraftMap,
+  type EditableTodoField,
 } from "./draft-recovery-codec";
 
 export const CHANGED_ON_ANOTHER_DEVICE_TOAST = "Changed on another device";
@@ -35,20 +48,9 @@ export function formatSignOutDraftWarning(count: number): string {
 export const RECOVERED_DRAFT_STORAGE_PREFIX = "synx_edit_task_recovered_draft:";
 export const RECOVERED_DRAFT_SCOPES_KEY = "synx_edit_task_recovered_draft_scopes";
 export const RECOVERED_DRAFT_GUEST_SCOPE = "guest";
-export const RECOVERED_DRAFT_TTL_DAYS = 7;
-export const RECOVERED_DRAFT_TTL_MS = RECOVERED_DRAFT_TTL_DAYS * 24 * 60 * 60 * 1000;
-
-export const EDITABLE_TODO_FIELDS = [
-  "text",
-  "priority",
-  "reminderAt",
-  "recurrence",
-  "durationMinutes",
-] as const;
 
 export const SUBTASK_EDITABLE_TODO_FIELDS = ["text", "priority", "durationMinutes"] as const;
 
-export type EditableTodoField = (typeof EDITABLE_TODO_FIELDS)[number];
 export type ConflictResolutionChoice = "mine" | "latest";
 
 export interface TaskDraftValues {
@@ -77,8 +79,6 @@ export interface RecoveredTaskDraft {
   savedAt: number;
 }
 
-const EDITABLE_FIELD_SET = new Set<string>(EDITABLE_TODO_FIELDS);
-
 const FIELD_DISPLAY_LABELS: Record<EditableTodoField, string> = {
   text: "Description",
   priority: "Priority",
@@ -89,10 +89,6 @@ const FIELD_DISPLAY_LABELS: Record<EditableTodoField, string> = {
 
 export function getFieldDisplayLabel(field: EditableTodoField): string {
   return FIELD_DISPLAY_LABELS[field];
-}
-
-export function isEditableTodoField(value: unknown): value is EditableTodoField {
-  return typeof value === "string" && EDITABLE_FIELD_SET.has(value);
 }
 
 export function getRecoveredDraftScope(options: {
@@ -114,17 +110,6 @@ export function isRecoveredDraftStorageKey(key: string): boolean {
 
 export function isGuestRecoveredDraftStorageKey(key: string): boolean {
   return key === getRecoveredDraftStorageKey(RECOVERED_DRAFT_GUEST_SCOPE);
-}
-
-export function isRecoveredDraftExpired(
-  draft: Pick<RecoveredTaskDraft, "savedAt">,
-  now: number = Date.now(),
-  ttlMs: number = RECOVERED_DRAFT_TTL_MS
-): boolean {
-  if (typeof draft.savedAt !== "number" || !Number.isFinite(draft.savedAt)) {
-    return true;
-  }
-  return now - draft.savedAt > ttlMs;
 }
 
 function hasOwn(obj: object, key: string): boolean {

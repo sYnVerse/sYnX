@@ -1,4 +1,4 @@
-import { TodoItem, TodoList, type RecurrencePattern } from "./index";
+import type { TodoItem, TodoList, RecurrencePattern } from "./index";
 import {
   formatWidgetReminderLabel,
   listOwnershipLabel,
