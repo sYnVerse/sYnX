@@ -7,32 +7,38 @@ export interface ArchivableTaskLike {
   subtasks?: readonly ArchivableTaskLike[];
 }
 
+function recordVisit(
+  item: ArchivableTaskLike,
+  seenRefs: WeakSet<object>,
+  seenIds: Set<string>
+): boolean {
+  if (!item || typeof item !== "object" || seenRefs.has(item)) return false;
+  seenRefs.add(item);
+  if (typeof item.id === "string" && item.id) {
+    if (seenIds.has(item.id)) return false;
+    seenIds.add(item.id);
+  }
+  return true;
+}
+
 export function countListTasks(
   todos: readonly ArchivableTaskLike[] | null | undefined,
 ): { total: number; open: number } {
-  if (!todos || todos.length === 0) return { total: 0, open: 0 };
-  let total = 0;
-  let open = 0;
+  if (!todos?.length) return { total: 0, open: 0 };
+  const counts = { total: 0, open: 0 };
   const seenIds = new Set<string>();
   const seenRefs = new WeakSet<object>();
 
   const visit = (item: ArchivableTaskLike) => {
-    if (!item || typeof item !== "object") return;
-    if (seenRefs.has(item)) return;
-    seenRefs.add(item);
-    if (typeof item.id === "string" && item.id) {
-      if (seenIds.has(item.id)) return;
-      seenIds.add(item.id);
-    }
-    total += 1;
-    if (!item.completed) open += 1;
-    if (Array.isArray(item.subtasks)) {
-      for (const sub of item.subtasks) visit(sub);
-    }
+    if (!recordVisit(item, seenRefs, seenIds)) return;
+    counts.total += 1;
+    if (!item.completed) counts.open += 1;
+    if (!Array.isArray(item.subtasks)) return;
+    for (const sub of item.subtasks) visit(sub);
   };
 
   for (const item of todos) visit(item);
-  return { total, open };
+  return counts;
 }
 
 /** True when the list has at least one task and every task and subtask is completed. */
@@ -75,14 +81,9 @@ export function shouldSuggestArchivingList(input: {
   suggestionsEnabled: boolean;
   dismissedForCycle: boolean;
 }): boolean {
-  return (
-    !input.wasCompleted &&
-    input.isNowCompleted &&
-    !input.isArchived &&
-    input.canArchive &&
-    input.suggestionsEnabled &&
-    !input.dismissedForCycle
-  );
+  const transitionedToComplete = !input.wasCompleted && input.isNowCompleted;
+  const eligible = !input.isArchived && input.canArchive;
+  return transitionedToComplete && eligible && input.suggestionsEnabled && !input.dismissedForCycle;
 }
 
 export function parseDismissedArchivePrompts(
