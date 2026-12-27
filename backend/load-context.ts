@@ -20,6 +20,9 @@ declare global {
     APNS_PRIVATE_KEY?: string;
     APNS_BUNDLE_ID?: string;
     APNS_USE_SANDBOX?: string;
+    UPDATE_NOTIFY_TIMEZONE?: string;
+    UPDATE_NOTIFY_WINDOW_START_HOUR?: string;
+    UPDATE_NOTIFY_WINDOW_END_HOUR?: string;
   }
 }
 

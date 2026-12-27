@@ -4,7 +4,7 @@ import type {
   HandleErrorFunction,
   RouterContextProvider,
 } from "react-router";
-import { ServerRouter } from "react-router";
+import { isRouteErrorResponse, ServerRouter } from "react-router";
 import { renderToReadableStream } from "react-dom/server";
 
 export const streamTimeout = 5_000;
@@ -40,8 +40,18 @@ export default function handleRequest(
 
 // Always log SSR errors because SENTRY_DSN lives on the Workers `env` binding
 // (not reliably populated on `process.env` at module load time).
-export const handleError: HandleErrorFunction = Sentry.createSentryHandleError({
+const sentryHandleError = Sentry.createSentryHandleError({
   logErrors: true,
 });
+
+export const handleError: HandleErrorFunction = (error, args) => {
+  if (args.request.signal.aborted) {
+    return;
+  }
+  if (isRouteErrorResponse(error) && error.status < 500) {
+    return;
+  }
+  return sentryHandleError(error, args);
+};
 
 export const instrumentations = [Sentry.createSentryServerInstrumentation()];
