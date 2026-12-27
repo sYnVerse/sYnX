@@ -89,6 +89,38 @@ export interface ValidatedWishlistItemFields {
   itemNotes?: string | null;
 }
 
+type FieldResult = { ok: true; value: string | null } | { ok: false; error: string };
+
+function validateOptionalTextField(
+  raw: string | null,
+  maxLength: number,
+  label: string
+): FieldResult {
+  if (raw === null || raw.trim() === "") return { ok: true, value: null };
+  const trimmed = raw.trim();
+  if (trimmed.length > maxLength) {
+    return { ok: false, error: `${label} must be ${maxLength} characters or less.` };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function validateOptionalUrlField(
+  raw: string | null,
+  options: {
+    label: string;
+    schemeError: string;
+    isSafe: (url: string) => unknown;
+    transform?: (url: string) => string;
+  }
+): FieldResult {
+  const base = validateOptionalTextField(raw, MAX_WISHLIST_URL_LENGTH, options.label);
+  if (!base.ok || base.value === null) return base;
+  if (!options.isSafe(base.value)) {
+    return { ok: false, error: options.schemeError };
+  }
+  return { ok: true, value: options.transform ? options.transform(base.value) : base.value };
+}
+
 /**
  * Validates and normalizes optional wishlist metadata fields.
  * - `itemUrl`: `http:` or `https:` only (tracking params stripped)
@@ -103,58 +135,47 @@ export function validateWishlistItemFields(
 ): { ok: true; values: ValidatedWishlistItemFields } | { ok: false; error: string } {
   const values: ValidatedWishlistItemFields = {};
 
+  const checks: Array<[keyof ValidatedWishlistItemFields, () => FieldResult]> = [];
   if (input.itemUrl !== undefined) {
-    if (input.itemUrl === null || input.itemUrl.trim() === "") {
-      values.itemUrl = null;
-    } else {
-      const trimmed = input.itemUrl.trim();
-      if (trimmed.length > MAX_WISHLIST_URL_LENGTH) {
-        return { ok: false, error: `Product URL must be ${MAX_WISHLIST_URL_LENGTH} characters or less.` };
-      }
-      if (!parseSafeHttpUrl(trimmed)) {
-        return { ok: false, error: "Product URL must start with http:// or https://." };
-      }
-      values.itemUrl = stripWishlistTrackingParams(trimmed);
-    }
+    checks.push([
+      "itemUrl",
+      () =>
+        validateOptionalUrlField(input.itemUrl!, {
+          label: "Product URL",
+          schemeError: "Product URL must start with http:// or https://.",
+          isSafe: parseSafeHttpUrl,
+          transform: stripWishlistTrackingParams,
+        }),
+    ]);
   }
-
   if (input.itemImageUrl !== undefined) {
-    if (input.itemImageUrl === null || input.itemImageUrl.trim() === "") {
-      values.itemImageUrl = null;
-    } else {
-      const trimmed = input.itemImageUrl.trim();
-      if (trimmed.length > MAX_WISHLIST_URL_LENGTH) {
-        return { ok: false, error: `Image URL must be ${MAX_WISHLIST_URL_LENGTH} characters or less.` };
-      }
-      if (!parseSafeHttpsUrl(trimmed)) {
-        return { ok: false, error: "Image URL must start with https://." };
-      }
-      values.itemImageUrl = trimmed;
-    }
+    checks.push([
+      "itemImageUrl",
+      () =>
+        validateOptionalUrlField(input.itemImageUrl!, {
+          label: "Image URL",
+          schemeError: "Image URL must start with https://.",
+          isSafe: parseSafeHttpsUrl,
+        }),
+    ]);
   }
-
   if (input.itemPrice !== undefined) {
-    if (input.itemPrice === null || input.itemPrice.trim() === "") {
-      values.itemPrice = null;
-    } else {
-      const trimmed = input.itemPrice.trim();
-      if (trimmed.length > MAX_WISHLIST_PRICE_LENGTH) {
-        return { ok: false, error: `Price must be ${MAX_WISHLIST_PRICE_LENGTH} characters or less.` };
-      }
-      values.itemPrice = trimmed;
-    }
+    checks.push([
+      "itemPrice",
+      () => validateOptionalTextField(input.itemPrice!, MAX_WISHLIST_PRICE_LENGTH, "Price"),
+    ]);
+  }
+  if (input.itemNotes !== undefined) {
+    checks.push([
+      "itemNotes",
+      () => validateOptionalTextField(input.itemNotes!, MAX_WISHLIST_NOTES_LENGTH, "Notes"),
+    ]);
   }
 
-  if (input.itemNotes !== undefined) {
-    if (input.itemNotes === null || input.itemNotes.trim() === "") {
-      values.itemNotes = null;
-    } else {
-      const trimmed = input.itemNotes.trim();
-      if (trimmed.length > MAX_WISHLIST_NOTES_LENGTH) {
-        return { ok: false, error: `Notes must be ${MAX_WISHLIST_NOTES_LENGTH} characters or less.` };
-      }
-      values.itemNotes = trimmed;
-    }
+  for (const [key, run] of checks) {
+    const res = run();
+    if (!res.ok) return res;
+    values[key] = res.value;
   }
 
   return { ok: true, values };

@@ -91,6 +91,153 @@ function normalizeTargetId(targetType: DeleteTargetType, targetId?: string | nul
   return "";
 }
 
+type RequestOrPerformDeleteResult =
+  | { kind: "deleted" }
+  | {
+      kind: "requested";
+      requestId: string;
+      alreadyExisted: boolean;
+      message: string;
+      /** Clear Completed only: how many of the caller's own completed tasks were deleted right away. */
+      deletedOwnCount?: number;
+    }
+  | { kind: "forbidden"; error: string }
+  | { kind: "not_found"; error: string }
+  | { kind: "bad_request"; error: string };
+
+async function runStatementWithOptionalRevisionBump(
+  db: D1Database,
+  listId: string,
+  statement: D1PreparedStatement,
+  alreadyBumped: boolean
+): Promise<boolean> {
+  if (alreadyBumped) {
+    assertD1Success(await statement.run());
+    return true;
+  }
+  const batchRes = await runD1Batch(db, [
+    statement,
+    prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
+  ]);
+  return hasStatementChanged(batchRes[0]);
+}
+
+async function handleClearCompletedRequest(
+  db: D1Database,
+  listId: string,
+  userId: string,
+  env?: unknown,
+  waitUntil?: (promise: Promise<unknown>) => void
+): Promise<{ done: true } | { done: false; deletedOwnCount: number; deletedOwnBumped: boolean }> {
+  const tasks = await loadTaskCreators(db, listId);
+  const completed = tasks.filter((t) => t.completed);
+  const ownIds = completed
+    .filter((t) => isOwnTaskTree(tasks, t.id, userId))
+    .map((t) => t.id);
+
+  let deletedOwnBumped = false;
+  if (ownIds.length > 0) {
+    deletedOwnBumped = await deleteTasksById(db, listId, ownIds, env, waitUntil);
+  }
+  if (ownIds.length === completed.length) {
+    // Nothing added by others is left to clear, so any earlier request is moot.
+    const clearReqStmt = db
+      .prepare(
+        `DELETE FROM pending_delete_requests
+         WHERE list_id = ? AND target_type = 'clear_completed'`
+      )
+      .bind(listId);
+    await runStatementWithOptionalRevisionBump(db, listId, clearReqStmt, deletedOwnBumped);
+    return { done: true };
+  }
+  return { done: false, deletedOwnCount: ownIds.length, deletedOwnBumped };
+}
+
+function findExistingPendingRequest(
+  db: D1Database,
+  listId: string,
+  targetType: DeleteTargetType,
+  targetId: string
+): Promise<{ id: string } | null> {
+  return db
+    .prepare(
+      `SELECT id FROM pending_delete_requests
+       WHERE list_id = ? AND target_type = ? AND target_id = ?`
+    )
+    .bind(listId, targetType, targetId)
+    .first<{ id: string }>();
+}
+
+function buildRequestedResult(
+  requestId: string,
+  alreadyExisted: boolean,
+  partialClear: boolean,
+  deletedOwnCount?: number
+): RequestOrPerformDeleteResult {
+  const message = alreadyExisted
+    ? partialClear
+      ? CLEAR_COMPLETED_PARTIAL_ALREADY_MESSAGE
+      : DELETE_REQUEST_ALREADY_MESSAGE
+    : partialClear
+      ? CLEAR_COMPLETED_PARTIAL_MESSAGE
+      : DELETE_REQUEST_MESSAGE;
+  return {
+    kind: "requested",
+    requestId,
+    alreadyExisted,
+    message,
+    ...(deletedOwnCount !== undefined ? { deletedOwnCount } : {}),
+  };
+}
+
+async function createOrReusePendingDeleteRequest(params: {
+  db: D1Database;
+  listId: string;
+  userId: string;
+  targetType: DeleteTargetType;
+  targetId: string;
+  deletedOwnCount?: number;
+  deletedOwnBumped: boolean;
+  env?: unknown;
+  waitUntil?: (promise: Promise<unknown>) => void;
+}): Promise<RequestOrPerformDeleteResult> {
+  const { db, listId, userId, targetType, targetId, deletedOwnCount, deletedOwnBumped, env, waitUntil } = params;
+  const partialClear = deletedOwnCount !== undefined && deletedOwnCount > 0;
+
+  const existing = await findExistingPendingRequest(db, listId, targetType, targetId);
+  if (existing) {
+    return buildRequestedResult(existing.id, true, partialClear, deletedOwnCount);
+  }
+
+  const requestId = crypto.randomUUID();
+  const insertStmt = db
+    .prepare(
+      `INSERT INTO pending_delete_requests
+         (id, list_id, requester_id, target_type, target_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(requestId, listId, userId, targetType, targetId, Date.now());
+
+  try {
+    await runStatementWithOptionalRevisionBump(db, listId, insertStmt, deletedOwnBumped);
+  } catch (e: unknown) {
+    // Race: another request landed first — treat as already pending.
+    const raced = await findExistingPendingRequest(db, listId, targetType, targetId);
+    if (raced) {
+      return buildRequestedResult(raced.id, true, partialClear, deletedOwnCount);
+    }
+    throw e;
+  }
+
+  const notifyPromise = notifyOwnerOfDeleteRequest(db, env, listId, targetType, targetId).catch(
+    (err) => console.error("[pending-deletes] notify failed:", err)
+  );
+  if (waitUntil) waitUntil(notifyPromise);
+  else await notifyPromise;
+
+  return buildRequestedResult(requestId, false, partialClear, deletedOwnCount);
+}
+
 /**
  * Owner deletes immediately. On a public_edit list a collaborator deletes a
  * task right away when they added it and every subtask under it; any other
@@ -110,32 +257,17 @@ export async function requestOrPerformDelete(
     env?: unknown;
     waitUntil?: (promise: Promise<unknown>) => void;
   }
-): Promise<
-  | { kind: "deleted" }
-  | {
-      kind: "requested";
-      requestId: string;
-      alreadyExisted: boolean;
-      message: string;
-      /** Clear Completed only: how many of the caller's own completed tasks were deleted right away. */
-      deletedOwnCount?: number;
-    }
-  | { kind: "forbidden"; error: string }
-  | { kind: "not_found"; error: string }
-  | { kind: "bad_request"; error: string }
-> {
+): Promise<RequestOrPerformDeleteResult> {
   const { listId, userId, isOwner, canEdit, targetType, env, waitUntil } = options;
   const targetId = normalizeTargetId(targetType, options.targetId);
 
   if (targetType === "task" && !targetId) {
     return { kind: "bad_request", error: "Task ID is required" };
   }
-
   if (isOwner) {
     await performDelete(db, listId, targetType, targetId, undefined, env, waitUntil);
     return { kind: "deleted" };
   }
-
   if (!canEdit) {
     return { kind: "forbidden", error: "Edit permission denied for list" };
   }
@@ -145,9 +277,7 @@ export async function requestOrPerformDelete(
       .prepare("SELECT id, text FROM todos WHERE id = ? AND list_id = ?")
       .bind(targetId, listId)
       .first<{ id: string; text: string }>();
-    if (!todo) {
-      return { kind: "not_found", error: "Todo not found" };
-    }
+    if (!todo) return { kind: "not_found", error: "Todo not found" };
     const tasks = await loadTaskCreators(db, listId);
     if (isOwnTaskTree(tasks, targetId, userId)) {
       await performDelete(db, listId, "task", targetId, undefined, env, waitUntil);
@@ -158,107 +288,15 @@ export async function requestOrPerformDelete(
   let deletedOwnCount: number | undefined;
   let deletedOwnBumped = false;
   if (targetType === "clear_completed") {
-    const tasks = await loadTaskCreators(db, listId);
-    const completed = tasks.filter((t) => t.completed);
-    const ownIds = completed
-      .filter((t) => isOwnTaskTree(tasks, t.id, userId))
-      .map((t) => t.id);
-    if (ownIds.length > 0) {
-      deletedOwnBumped = await deleteTasksById(db, listId, ownIds, env, waitUntil);
-    }
-    if (ownIds.length === completed.length) {
-      // Nothing added by others is left to clear, so any earlier request is moot.
-      const clearReqStmt = db
-        .prepare(
-          `DELETE FROM pending_delete_requests
-           WHERE list_id = ? AND target_type = 'clear_completed'`
-        )
-        .bind(listId);
-      if (deletedOwnBumped) {
-        await clearReqStmt.run();
-      } else {
-        await runD1Batch(db, [
-          clearReqStmt,
-          prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
-        ]);
-      }
-      return { kind: "deleted" };
-    }
-    deletedOwnCount = ownIds.length;
-  }
-  const partialClear = deletedOwnCount !== undefined && deletedOwnCount > 0;
-
-  const existing = await db
-    .prepare(
-      `SELECT id FROM pending_delete_requests
-       WHERE list_id = ? AND target_type = ? AND target_id = ?`
-    )
-    .bind(listId, targetType, targetId)
-    .first<{ id: string }>();
-
-  if (existing) {
-    return {
-      kind: "requested",
-      requestId: existing.id,
-      alreadyExisted: true,
-      message: partialClear ? CLEAR_COMPLETED_PARTIAL_ALREADY_MESSAGE : DELETE_REQUEST_ALREADY_MESSAGE,
-      ...(deletedOwnCount !== undefined ? { deletedOwnCount } : {}),
-    };
+    const cleared = await handleClearCompletedRequest(db, listId, userId, env, waitUntil);
+    if (cleared.done) return { kind: "deleted" };
+    deletedOwnCount = cleared.deletedOwnCount;
+    deletedOwnBumped = cleared.deletedOwnBumped;
   }
 
-  const requestId = crypto.randomUUID();
-  const createdAt = Date.now();
-  try {
-    const insertStmt = db
-      .prepare(
-        `INSERT INTO pending_delete_requests
-           (id, list_id, requester_id, target_type, target_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .bind(requestId, listId, userId, targetType, targetId, createdAt);
-    if (deletedOwnBumped) {
-      await insertStmt.run();
-    } else {
-      await runD1Batch(db, [
-        insertStmt,
-        prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
-      ]);
-    }
-  } catch (e: unknown) {
-    // Race: another request landed first — treat as already pending.
-    const raced = await db
-      .prepare(
-        `SELECT id FROM pending_delete_requests
-         WHERE list_id = ? AND target_type = ? AND target_id = ?`
-      )
-      .bind(listId, targetType, targetId)
-      .first<{ id: string }>();
-    if (raced) {
-      return {
-        kind: "requested",
-        requestId: raced.id,
-        alreadyExisted: true,
-        message: partialClear ? CLEAR_COMPLETED_PARTIAL_ALREADY_MESSAGE : DELETE_REQUEST_ALREADY_MESSAGE,
-        ...(deletedOwnCount !== undefined ? { deletedOwnCount } : {}),
-      };
-    }
-    throw e;
-  }
-
-  const notifyPromise = notifyOwnerOfDeleteRequest(db, env, listId, targetType, targetId);
-  if (waitUntil) {
-    waitUntil(notifyPromise.catch((err) => console.error("[pending-deletes] notify failed:", err)));
-  } else {
-    await notifyPromise.catch((err) => console.error("[pending-deletes] notify failed:", err));
-  }
-
-  return {
-    kind: "requested",
-    requestId,
-    alreadyExisted: false,
-    message: partialClear ? CLEAR_COMPLETED_PARTIAL_MESSAGE : DELETE_REQUEST_MESSAGE,
-    ...(deletedOwnCount !== undefined ? { deletedOwnCount } : {}),
-  };
+  return createOrReusePendingDeleteRequest({
+    db, listId, userId, targetType, targetId, deletedOwnCount, deletedOwnBumped, env, waitUntil,
+  });
 }
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */

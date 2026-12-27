@@ -14,6 +14,76 @@ import { loader as downloadAndroidLoader } from "../web/app/routes/download.andr
 import { RouterContextProvider } from "react-router";
 import { cloudflareContext } from "../backend/services/context.server";
 
+function makeJsonResponse(data: unknown, ok = true, status = 200, text = ""): Response {
+  return {
+    ok,
+    status,
+    json: async () => data,
+    text: async () => text,
+  } as Response;
+}
+
+function makeExpoBuildResponse(overrides: Record<string, unknown> = {}) {
+  return makeJsonResponse({
+    data: {
+      builds: {
+        byId: {
+          appVersion: "5.1.0",
+          artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
+          ...overrides,
+        },
+      },
+    },
+  });
+}
+
+function makeApkBytesResponse(bytes = [1, 2, 3, 4]): Response {
+  return {
+    ok: true,
+    arrayBuffer: async () => new Uint8Array(bytes).buffer,
+  } as unknown as Response;
+}
+
+function makeR2ObjectsResponse(result: Array<Record<string, unknown>>, resultInfo?: Record<string, unknown>) {
+  return makeJsonResponse(resultInfo ? { result, result_info: resultInfo } : { result });
+}
+
+function makeMockFetch(opts: {
+  expoBuild?: () => Response;
+  r2?: (method: string, url: string, init?: RequestInit) => Response;
+  secret?: (url: string, init?: RequestInit) => Response;
+  onCall?: (call: { method: string; url: string; headers?: Record<string, string> }) => void;
+}) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method || "GET";
+    opts.onCall?.({ method, url, headers: init?.headers as Record<string, string> | undefined });
+    const parsed = new URL(url);
+
+    if (parsed.hostname === "api.expo.dev" && opts.expoBuild) return opts.expoBuild();
+    if (parsed.hostname === "expo.dev") return makeApkBytesResponse();
+    if (parsed.pathname.includes("/r2/buckets/") && opts.r2) return opts.r2(method, url, init);
+    if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/") && opts.secret) {
+      return opts.secret(url, init);
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  });
+}
+
+function createSecretRecorder(
+  writes: Array<{ name: string; text: string }>,
+  failName?: string
+) {
+  return (_url: string, init?: RequestInit) => {
+    const payload = JSON.parse(String(init?.body || "{}"));
+    if (failName && payload.name === failName) {
+      return makeJsonResponse({}, false, 500, "transient metadata error");
+    }
+    writes.push({ name: payload.name, text: payload.text });
+    return makeJsonResponse({ success: true });
+  };
+}
+
 describe("update-android-download-url script", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -47,62 +117,18 @@ describe("update-android-download-url script", () => {
 
   it("uploads APK to R2, prunes older APKs to last 2, and writes R2 URL to Worker secret", async () => {
     const calls: { method: string; url: string; headers?: Record<string, string> }[] = [];
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const method = init?.method || "GET";
-      calls.push({
-        method,
-        url,
-        headers: init?.headers as Record<string, string> | undefined,
-      });
-      const parsed = new URL(url);
-
-      if (parsed.hostname === "api.expo.dev") {
-        return {
-          ok: true,
-          json: async () => ({
-            data: {
-              builds: {
-                byId: {
-                  appVersion: "5.1.0",
-                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
-                },
-              },
-            },
-          }),
-          text: async () => "",
-        } as Response;
-      }
-      if (parsed.hostname === "expo.dev") {
-        return {
-          ok: true,
-          arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
-        } as unknown as Response;
-      }
-      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/r2/buckets/mobile-apk/objects")) {
-        if (method === "GET") {
-          return {
-            ok: true,
-            json: async () => ({
-              result: [
-                { key: "synx/synx-5.1.0-build-ab.apk", last_modified: "2026-12-11T10:00:00Z" },
-                { key: "synx/synx-5.0.1-old1.apk", last_modified: "2026-12-10T10:00:00Z" },
-                { key: "synx/synx-5.0.0-old2.apk", last_modified: "2026-12-09T10:00:00Z" },
-              ],
-            }),
-            text: async () => "",
-          } as Response;
-        }
-        return { ok: true, json: async () => ({ success: true }), text: async () => "" } as Response;
-      }
-      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
-        return {
-          ok: true,
-          json: async () => ({ success: true }),
-          text: async () => "",
-        } as Response;
-      }
-      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    const fetchImpl = makeMockFetch({
+      onCall: (call) => calls.push(call),
+      expoBuild: () => makeExpoBuildResponse(),
+      r2: (method) =>
+        method === "GET"
+          ? makeR2ObjectsResponse([
+              { key: "synx/synx-5.1.0-build-ab.apk", last_modified: "2026-12-11T10:00:00Z" },
+              { key: "synx/synx-5.0.1-old1.apk", last_modified: "2026-12-10T10:00:00Z" },
+              { key: "synx/synx-5.0.0-old2.apk", last_modified: "2026-12-09T10:00:00Z" },
+            ])
+          : makeJsonResponse({ success: true }),
+      secret: () => makeJsonResponse({ success: true }),
     });
 
     const result = await main(
@@ -148,38 +174,13 @@ describe("update-android-download-url script", () => {
 
   it("throws when R2 upload fails without writing Expo URL to Worker secret", async () => {
     const secretWriteSpy = vi.fn();
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const parsed = new URL(url);
-      if (parsed.hostname === "api.expo.dev") {
-        return {
-          ok: true,
-          json: async () => ({
-            data: {
-              builds: {
-                byId: {
-                  appVersion: "5.1.0",
-                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
-                },
-              },
-            },
-          }),
-          text: async () => "",
-        } as Response;
-      }
-      if (parsed.hostname === "expo.dev") {
-        return {
-          ok: true,
-          arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
-        } as unknown as Response;
-      }
-      if (parsed.pathname.includes("/r2/buckets/")) {
-        return { ok: false, status: 502, text: async () => "bad gateway" } as Response;
-      }
-      if (parsed.pathname.includes("/workers/scripts/")) {
+    const fetchImpl = makeMockFetch({
+      expoBuild: () => makeExpoBuildResponse(),
+      r2: () => makeJsonResponse({}, false, 502, "bad gateway"),
+      secret: () => {
         secretWriteSpy();
-      }
-      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
+        throw new Error("should not reach secret write");
+      },
     });
 
     await expect(
@@ -198,47 +199,11 @@ describe("update-android-download-url script", () => {
   });
 
   it("throws when Cloudflare secret write fails so the job can exit non-zero", async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const parsed = new URL(url);
-      const method = init?.method || "GET";
-      if (parsed.hostname === "api.expo.dev") {
-        return {
-          ok: true,
-          json: async () => ({
-            data: {
-              builds: {
-                byId: {
-                  appVersion: "5.1.0",
-                  artifacts: { buildUrl: "https://expo.dev/artifacts/eas/from-graphql.apk" },
-                },
-              },
-            },
-          }),
-          text: async () => "",
-        } as Response;
-      }
-      if (parsed.hostname === "expo.dev") {
-        return {
-          ok: true,
-          arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
-        } as unknown as Response;
-      }
-      if (parsed.pathname.includes("/r2/buckets/")) {
-        if (method === "GET") {
-          return { ok: true, json: async () => ({ result: [] }), text: async () => "" } as Response;
-        }
-        return { ok: true, json: async () => ({ success: true }), text: async () => "" } as Response;
-      }
-      if (parsed.hostname === "api.cloudflare.com") {
-        return {
-          ok: false,
-          status: 500,
-          json: async () => ({ success: false }),
-          text: async () => "internal error",
-        } as Response;
-      }
-      throw new Error(`Unexpected fetch: ${url}`);
+    const fetchImpl = makeMockFetch({
+      expoBuild: () => makeExpoBuildResponse(),
+      r2: (method) =>
+        method === "GET" ? makeR2ObjectsResponse([]) : makeJsonResponse({ success: true }),
+      secret: () => makeJsonResponse({ success: false }, false, 500, "internal error"),
     });
 
     await expect(
@@ -261,22 +226,18 @@ describe("update-android-download-url script", () => {
     expect(buildPublicApkUrl(key)).toBe("https://apk.christran.io/synx/synx-5.1.0-12345678.apk");
 
     const deletedUrls: string[] = [];
-    const pruneFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if ((init?.method || "GET") === "GET") {
-        return {
-          ok: true,
-          json: async () => ({
-            result: [
-              { key: "synx/synx-5.0.0-oldest.apk", uploaded: "2026-12-08T00:00:00Z" },
-              { key: "synx/synx-5.1.0-newest.apk", uploaded: "2026-12-11T00:00:00Z" },
-              { key: "synx/synx-5.0.1-middle.apk", uploaded: "2026-12-10T00:00:00Z" },
-            ],
-          }),
-        } as Response;
-      }
-      deletedUrls.push(url);
-      return { ok: true, text: async () => "" } as Response;
+    const pruneFetch = makeMockFetch({
+      r2: (method, url) => {
+        if (method === "GET") {
+          return makeR2ObjectsResponse([
+            { key: "synx/synx-5.0.0-oldest.apk", uploaded: "2026-12-08T00:00:00Z" },
+            { key: "synx/synx-5.1.0-newest.apk", uploaded: "2026-12-11T00:00:00Z" },
+            { key: "synx/synx-5.0.1-middle.apk", uploaded: "2026-12-10T00:00:00Z" },
+          ]);
+        }
+        deletedUrls.push(url);
+        return makeJsonResponse({});
+      },
     });
 
     const res = await pruneOldApksInR2({
@@ -294,16 +255,11 @@ describe("update-android-download-url script", () => {
 
   it("sends sanitized Content-Disposition and immutable Cache-Control headers on uploadApkFromUrlToR2 PUT", async () => {
     const putHeaders: Record<string, string>[] = [];
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.startsWith("https://expo.dev/")) {
-        return {
-          ok: true,
-          arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
-        } as unknown as Response;
-      }
-      putHeaders.push((init?.headers || {}) as Record<string, string>);
-      return { ok: true, text: async () => "" } as Response;
+    const fetchImpl = makeMockFetch({
+      r2: (_method, _url, init) => {
+        putHeaders.push((init?.headers || {}) as Record<string, string>);
+        return makeJsonResponse({});
+      },
     });
 
     await uploadApkFromUrlToR2({
@@ -372,40 +328,24 @@ describe("update-android-download-url script", () => {
   });
 
   it("rejects expired or non-FINISHED builds in fetchExpoBuildArtifactUrl", async () => {
-    const expiredFetch = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        data: {
-          builds: {
-            byId: {
-              status: "FINISHED",
-              expirationDate: "2025-01-01T00:00:00.000Z",
-              artifacts: { buildUrl: "https://expo.dev/artifacts/eas/expired.apk" },
-            },
-          },
-        },
-      }),
-      text: async () => "",
-    }));
+    const expiredFetch = vi.fn(async () =>
+      makeExpoBuildResponse({
+        status: "FINISHED",
+        expirationDate: "2025-01-01T00:00:00.000Z",
+        artifacts: { buildUrl: "https://expo.dev/artifacts/eas/expired.apk" },
+      })
+    );
 
     await expect(
       resolveDownloadUrl({ BUILD_ID: "build-old", EXPO_TOKEN: "expo-token" }, expiredFetch as any)
     ).rejects.toThrow(/expired/);
 
-    const unfinishedFetch = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        data: {
-          builds: {
-            byId: {
-              status: "IN_PROGRESS",
-              artifacts: { buildUrl: "https://expo.dev/artifacts/eas/in-progress.apk" },
-            },
-          },
-        },
-      }),
-      text: async () => "",
-    }));
+    const unfinishedFetch = vi.fn(async () =>
+      makeExpoBuildResponse({
+        status: "IN_PROGRESS",
+        artifacts: { buildUrl: "https://expo.dev/artifacts/eas/in-progress.apk" },
+      })
+    );
 
     await expect(
       resolveDownloadUrl({ BUILD_ID: "build-running", EXPO_TOKEN: "expo-token" }, unfinishedFetch as any)
@@ -413,14 +353,12 @@ describe("update-android-download-url script", () => {
   });
 
   it("stops R2 pagination when is_truncated is false even if a trailing cursor is present", async () => {
-    const listFetch = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        result: [{ key: "synx/synx-5.1.0-build-1.apk", last_modified: "2026-12-12T00:00:00Z" }],
-        result_info: { is_truncated: false, cursor: "stale-trailing-cursor" },
-      }),
-      text: async () => "",
-    }));
+    const listFetch = vi.fn(async () =>
+      makeR2ObjectsResponse(
+        [{ key: "synx/synx-5.1.0-build-1.apk", last_modified: "2026-12-12T00:00:00Z" }],
+        { is_truncated: false, cursor: "stale-trailing-cursor" }
+      )
+    );
 
     const res = await pruneOldApksInR2({
       accountId: "acct-1",
@@ -436,20 +374,7 @@ describe("update-android-download-url script", () => {
 
   it("writes MOBILE_LATEST_APP_VERSION, MOBILE_LATEST_BUILD_VERSION, and MOBILE_LATEST_RUNTIME_VERSION secrets when provided", async () => {
     const secretWrites: Array<{ name: string; text: string }> = [];
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const parsed = new URL(url);
-      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
-        const payload = JSON.parse(String(init?.body || "{}"));
-        secretWrites.push({ name: payload.name, text: payload.text });
-        return {
-          ok: true,
-          json: async () => ({ success: true }),
-          text: async () => "",
-        } as Response;
-      }
-      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
-    });
+    const fetchImpl = makeMockFetch({ secret: createSecretRecorder(secretWrites) });
 
     const result = await main(
       {
@@ -476,20 +401,7 @@ describe("update-android-download-url script", () => {
 
   it("skips empty metadata secrets and only writes non-empty ones", async () => {
     const secretWrites: Array<{ name: string; text: string }> = [];
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const parsed = new URL(url);
-      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
-        const payload = JSON.parse(String(init?.body || "{}"));
-        secretWrites.push({ name: payload.name, text: payload.text });
-        return {
-          ok: true,
-          json: async () => ({ success: true }),
-          text: async () => "",
-        } as Response;
-      }
-      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
-    });
+    const fetchImpl = makeMockFetch({ secret: createSecretRecorder(secretWrites) });
 
     await main(
       {
@@ -515,26 +427,9 @@ describe("update-android-download-url script", () => {
     const fs = await import("node:fs");
     const easOutputFile = "/tmp/eas-output-test.txt";
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const parsed = new URL(url);
-      if (parsed.hostname === "api.cloudflare.com" && parsed.pathname.includes("/workers/scripts/")) {
-        const payload = JSON.parse(String(init?.body || "{}"));
-        if (payload.name === "MOBILE_LATEST_BUILD_VERSION") {
-          return {
-            ok: false,
-            status: 500,
-            text: async () => "transient metadata error",
-          } as Response;
-        }
-        return {
-          ok: true,
-          json: async () => ({ success: true }),
-          text: async () => "",
-        } as Response;
-      }
-      throw new Error(`Unexpected fetch: ${init?.method || "GET"} ${url}`);
+    const secretWrites: Array<{ name: string; text: string }> = [];
+    const fetchImpl = makeMockFetch({
+      secret: createSecretRecorder(secretWrites, "MOBILE_LATEST_BUILD_VERSION"),
     });
 
     try {

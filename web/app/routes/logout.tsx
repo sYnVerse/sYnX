@@ -27,60 +27,107 @@ import { planLogoutAction, planLogoutLoader } from "@synx/backend/services/logou
 import { getCloudflareContext } from "@synx/backend/services/context.server";
 import { broadcastSessionRevoked } from "@synx/backend/services/list-sync-broadcast.server";
 
+type LogoutEnv = AuthEnv & { DB?: D1Database; LIST_SYNC_DO?: Env["LIST_SYNC_DO"] };
+type ExecCtx = { waitUntil?: (p: Promise<unknown>) => void } | null;
+
+interface LogoutContext {
+  request: Request;
+  env: LogoutEnv | null | undefined;
+  execCtx?: ExecCtx;
+}
+
+function isTruthyParam(value: FormDataEntryValue | string | null): boolean {
+  return value === "true" || value === "1";
+}
+
+async function queryUserIdBySessionId(db: D1Database, sessionId: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT user_id FROM auth_sessions WHERE id = ?")
+    .bind(sessionId)
+    .first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
+
+async function querySlotUserId(
+  db: D1Database,
+  vaultId: string,
+  column: "session_id" | "access_token",
+  value: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare(`SELECT user_id FROM web_account_slots WHERE vault_id = ? AND ${column} = ?`)
+    .bind(vaultId, value)
+    .first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
+
+async function tryRevokeAccessTokenSession(
+  ctx: LogoutContext,
+  accessToken: string,
+  sessionId: string | null,
+): Promise<{ userId: string | null; revoked: boolean }> {
+  try {
+    const verified = await verifyAccessToken(ctx.request, ctx.env, accessToken);
+    if (!verified) return { userId: null, revoked: false };
+
+    if (!ctx.env?.DB || isLocalTestToken(accessToken)) {
+      return { userId: verified.userId, revoked: false };
+    }
+    const result = await revokeAuthSessionForToken(ctx.env.DB, {
+      token: accessToken,
+      userId: verified.userId,
+      source: "web",
+      sessionId,
+      reason: "logout_local",
+    });
+    broadcastSessionRevoked(ctx.execCtx, ctx.env, verified.userId, {
+      sessionId: result.sessionId,
+      reason: "Logged out",
+    });
+    return { userId: verified.userId, revoked: true };
+  } catch (err) {
+    console.error("Failed to revoke web token on local logout:", err);
+    return { userId: null, revoked: false };
+  }
+}
+
+async function revokeSessionByIdFallback(
+  db: D1Database,
+  sessionId: string,
+  knownUserId: string | null,
+): Promise<string | null> {
+  try {
+    await revokeAuthSessionById(db, sessionId, "logout_local");
+    return knownUserId ?? (await queryUserIdBySessionId(db, sessionId));
+  } catch (err) {
+    console.error("Failed to revoke web session by id on local logout:", err);
+    return knownUserId;
+  }
+}
+
 async function revokeLocalWebSession(
   request: Request,
-  env: (AuthEnv & { DB?: D1Database; LIST_SYNC_DO?: Env["LIST_SYNC_DO"] }) | null | undefined,
-  execCtx?: { waitUntil?: (p: Promise<unknown>) => void } | null,
+  env: LogoutEnv | null | undefined,
+  execCtx?: ExecCtx,
 ): Promise<string | null> {
   const accessToken = parseAuthSessionCookie(request);
   const sessionId = parseSessionIdCookie(request);
+  const ctx: LogoutContext = { request, env, execCtx };
   let resolvedUserId: string | null = null;
-  let revokedSessionId: string | null = sessionId;
 
   if (accessToken) {
-    try {
-      const verified = await verifyAccessToken(request, env, accessToken);
-      if (verified) {
-        resolvedUserId = verified.userId;
-        if (env?.DB && !isLocalTestToken(accessToken)) {
-          const result = await revokeAuthSessionForToken(env.DB, {
-            token: accessToken,
-            userId: verified.userId,
-            source: "web",
-            sessionId,
-            reason: "logout_local",
-          });
-          revokedSessionId = result.sessionId;
-          broadcastSessionRevoked(execCtx, env, resolvedUserId, {
-            sessionId: revokedSessionId,
-            reason: "Logged out",
-          });
-          return resolvedUserId;
-        }
-      }
-    } catch (err) {
-      console.error("Failed to revoke web token on local logout:", err);
-    }
+    const tokenResult = await tryRevokeAccessTokenSession(ctx, accessToken, sessionId);
+    if (tokenResult.revoked) return tokenResult.userId;
+    resolvedUserId = tokenResult.userId;
   }
 
   if (sessionId && env?.DB) {
-    try {
-      await revokeAuthSessionById(env.DB, sessionId, "logout_local");
-      if (!resolvedUserId) {
-        const row = await env.DB
-          .prepare("SELECT user_id FROM auth_sessions WHERE id = ?")
-          .bind(sessionId)
-          .first<{ user_id: string }>();
-        resolvedUserId = row?.user_id ?? null;
-      }
-    } catch (err) {
-      console.error("Failed to revoke web session by id on local logout:", err);
-    }
+    resolvedUserId = await revokeSessionByIdFallback(env.DB, sessionId, resolvedUserId);
   }
 
   if (resolvedUserId) {
     broadcastSessionRevoked(execCtx, env, resolvedUserId, {
-      sessionId: revokedSessionId,
+      sessionId,
       reason: "Logged out",
     });
   }
@@ -99,63 +146,53 @@ async function resolveActiveUserIdForLogout(
     if (verified) return verified.userId;
   }
 
-  const sessionId = parseSessionIdCookie(request);
-  if (env?.DB && sessionId) {
-    const sessionRow = await env.DB
-      .prepare("SELECT user_id FROM auth_sessions WHERE id = ?")
-      .bind(sessionId)
-      .first<{ user_id: string }>();
-    if (sessionRow?.user_id) return sessionRow.user_id;
+  const db = env?.DB;
+  if (!db) return null;
 
+  const sessionId = parseSessionIdCookie(request);
+  if (sessionId) {
+    const fromSession = await queryUserIdBySessionId(db, sessionId);
+    if (fromSession) return fromSession;
     if (vaultId) {
-      const slotRow = await env.DB
-        .prepare("SELECT user_id FROM web_account_slots WHERE vault_id = ? AND session_id = ?")
-        .bind(vaultId, sessionId)
-        .first<{ user_id: string }>();
-      if (slotRow?.user_id) return slotRow.user_id;
+      const fromSlot = await querySlotUserId(db, vaultId, "session_id", sessionId);
+      if (fromSlot) return fromSlot;
     }
   }
 
-  if (env?.DB && vaultId && accessToken) {
-    const slotRow = await env.DB
-      .prepare("SELECT user_id FROM web_account_slots WHERE vault_id = ? AND access_token = ?")
-      .bind(vaultId, accessToken)
-      .first<{ user_id: string }>();
-    if (slotRow?.user_id) return slotRow.user_id;
+  if (vaultId && accessToken) {
+    return querySlotUserId(db, vaultId, "access_token", accessToken);
   }
-
   return null;
+}
+
+function isFormContentType(contentType: string): boolean {
+  return (
+    contentType.includes("application/x-www-form-urlencoded") ||
+    contentType.includes("multipart/form-data")
+  );
 }
 
 async function isSignOutAllRequested(request: Request): Promise<boolean> {
   const url = new URL(request.url);
-  if (url.searchParams.get("all") === "true" || url.searchParams.get("all") === "1") {
-    return true;
+  if (isTruthyParam(url.searchParams.get("all"))) return true;
+  if (request.method !== "POST") return false;
+
+  const contentType = request.headers.get("Content-Type") || "";
+  if (!isFormContentType(contentType)) return false;
+
+  try {
+    const form = await request.clone().formData();
+    return isTruthyParam(form.get("all"));
+  } catch {
+    return false;
   }
-  if (request.method === "POST") {
-    const contentType = request.headers.get("Content-Type") || "";
-    if (
-      contentType.includes("application/x-www-form-urlencoded") ||
-      contentType.includes("multipart/form-data")
-    ) {
-      try {
-        const cloned = request.clone();
-        const form = await cloned.formData();
-        const val = form.get("all");
-        return val === "true" || val === "1";
-      } catch {
-        return false;
-      }
-    }
-  }
-  return false;
 }
 
 async function revokeAllVaultSessions(
   db: D1Database,
   vaultId: string,
   env?: Env,
-  execCtx?: { waitUntil?: (p: Promise<unknown>) => void } | null,
+  execCtx?: ExecCtx,
 ): Promise<void> {
   try {
     const slots = await listVaultSlots(db, vaultId);
@@ -176,6 +213,49 @@ async function revokeAllVaultSessions(
   }
 }
 
+function buildLogoutPlanRedirect(
+  requestUrl: string,
+  options: { clientID: string; issuer: string; forceLocal: boolean },
+  vaultId: string | null,
+): Response {
+  const plan = planLogoutAction(requestUrl, options);
+  const headers = plan.headers ?? new Headers();
+  if (vaultId) {
+    headers.append("Set-Cookie", clearAccountVaultCookie(requestUrl));
+  }
+  return redirect(plan.location, { headers });
+}
+
+async function tryVaultSingleAccountLogout(
+  request: Request,
+  env: Env,
+  execCtx: ExecCtx,
+  vaultId: string,
+): Promise<Response | null> {
+  const db = env.DB;
+  if (!db) return null;
+
+  const activeUserId = await resolveActiveUserIdForLogout(request, env, vaultId);
+  if (!activeUserId) return null;
+
+  await revokeLocalWebSession(request, env, execCtx);
+  const remaining = await removeVaultAccount(db, vaultId, activeUserId);
+
+  if (remaining.length === 1) {
+    const activated = await activateWebAccountSlot(request, env, vaultId, remaining[0]);
+    if (activated.ok) {
+      return redirect(`${href("/")}?switched=1`, { headers: activated.headers });
+    }
+    return null;
+  }
+  if (remaining.length >= 2) {
+    return redirect(href("/accounts/select"), {
+      headers: buildAuthClearCookieHeaders(request.url),
+    });
+  }
+  return null;
+}
+
 export const action = async ({ request, context }: Route.ActionArgs) => {
   if (request.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
@@ -184,60 +264,27 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
   const { env, ctx: execCtx } = getCloudflareContext(context);
   const { clientID, issuer } = getAuthSettings(request, env);
   const forceLocal = isLocalTestAuthAllowed(request, env);
-  const url = new URL(request.url);
+  const isLocalOnly = new URL(request.url).searchParams.get("local") === "true" || forceLocal;
   const vaultId = parseAccountVaultCookie(request);
-  const signOutAll = await isSignOutAllRequested(request);
+  const planOptions = { clientID, issuer, forceLocal };
 
-  if (signOutAll) {
+  if (await isSignOutAllRequested(request)) {
     await revokeLocalWebSession(request, env, execCtx);
     if (vaultId && env.DB) {
       await revokeAllVaultSessions(env.DB, vaultId, env, execCtx);
     }
-    const plan = planLogoutAction(request.url, {
-      clientID,
-      issuer,
-      forceLocal,
-    });
-    const headers = plan.headers ?? new Headers();
-    if (vaultId) {
-      headers.append("Set-Cookie", clearAccountVaultCookie(request.url));
-    }
-    return redirect(plan.location, { headers });
+    return buildLogoutPlanRedirect(request.url, planOptions, vaultId);
   }
 
   if (vaultId && env.DB) {
-    const activeUserId = await resolveActiveUserIdForLogout(request, env, vaultId);
-    if (activeUserId) {
-      await revokeLocalWebSession(request, env, execCtx);
-      const remaining = await removeVaultAccount(env.DB, vaultId, activeUserId);
+    const vaultRedirect = await tryVaultSingleAccountLogout(request, env, execCtx, vaultId);
+    if (vaultRedirect) return vaultRedirect;
+  }
 
-      if (remaining.length === 1) {
-        const activated = await activateWebAccountSlot(request, env, vaultId, remaining[0]);
-        if (activated.ok) {
-          return redirect(`${href("/")}?switched=1`, { headers: activated.headers });
-        }
-      } else if (remaining.length >= 2) {
-        return redirect(href("/accounts/select"), {
-          headers: buildAuthClearCookieHeaders(request.url),
-        });
-      }
-    } else if (url.searchParams.get("local") === "true" || forceLocal) {
-      await revokeLocalWebSession(request, env, execCtx);
-    }
-  } else if (url.searchParams.get("local") === "true" || forceLocal) {
+  if (isLocalOnly) {
     await revokeLocalWebSession(request, env, execCtx);
   }
-
-  const plan = planLogoutAction(request.url, {
-    clientID,
-    issuer,
-    forceLocal,
-  });
-  const headers = plan.headers ?? new Headers();
-  if (vaultId) {
-    headers.append("Set-Cookie", clearAccountVaultCookie(request.url));
-  }
-  return redirect(plan.location, { headers });
+  return buildLogoutPlanRedirect(request.url, planOptions, vaultId);
 };
 
 export const loader = async ({ request, context }: Route.LoaderArgs) => {
@@ -245,9 +292,10 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
   const forceLocal = isLocalTestAuthAllowed(request, env);
   const url = new URL(request.url);
   const vaultId = parseAccountVaultCookie(request);
-  const signOutAll = url.searchParams.get("all") === "true" || url.searchParams.get("all") === "1";
+  const signOutAll = isTruthyParam(url.searchParams.get("all"));
+  const shouldRevoke = url.searchParams.get("local") === "true" || forceLocal || signOutAll;
 
-  if (url.searchParams.get("local") === "true" || forceLocal || signOutAll) {
+  if (shouldRevoke) {
     await revokeLocalWebSession(request, env, execCtx);
     if (signOutAll && vaultId && env.DB) {
       await revokeAllVaultSessions(env.DB, vaultId, env, execCtx);

@@ -44,6 +44,74 @@ function makeExecutionContext() {
   } as unknown as ExecutionContext;
 }
 
+async function seedListRow(listId: string, name: string, shareMode: string, createdAt: number) {
+  await env.DB
+    .prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)")
+    .bind(listId, name, USER_A.userId, createdAt, shareMode)
+    .run();
+}
+
+function postUndoRepeat(todoId: string, completionId: string) {
+  return undoRepeatApiAction({
+    request: new Request(`http://localhost/api/v1/todos/${todoId}/undo-repeat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
+      body: JSON.stringify({ completionId }),
+    }),
+    params: { id: todoId },
+    context: { cloudflare: { env, ctx: makeExecutionContext() } },
+  } as unknown as Parameters<typeof undoRepeatApiAction>[0]);
+}
+
+function postCompletionDuration(completionId: string, durationMinutes: number) {
+  return durationApiAction({
+    request: new Request(`http://localhost/api/v1/completions/${completionId}/duration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
+      body: JSON.stringify({ durationMinutes }),
+    }),
+    params: { id: completionId },
+    context: { cloudflare: { env } },
+  } as unknown as Parameters<typeof durationApiAction>[0]);
+}
+
+function postWebListIntent(listId: string, fields: Record<string, string>) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    form.set(key, value);
+  }
+  return listAction({
+    request: new Request(`https://synx.christran.io/${listId}`, { method: "POST", body: form }),
+    params: { id: listId },
+    context: { cloudflare: { env, ctx: makeExecutionContext() } },
+  } as unknown as Parameters<typeof listAction>[0]);
+}
+
+function fetchCompletionsExport() {
+  return completionsExportLoader({
+    request: new Request("http://localhost/api/v1/completions/export"),
+    params: {},
+    context: { cloudflare: { env } },
+  } as unknown as Parameters<typeof completionsExportLoader>[0]);
+}
+
+async function insertLegacyCompletion(opts: {
+  id: string;
+  todoId: string;
+  listId: string;
+  taskText: string;
+  completedAt: number;
+  reminderAt: number;
+}) {
+  await env.DB
+    .prepare(
+      `INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, reminder_at, previous_reminder_sent, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'web')`
+    )
+    .bind(opts.id, opts.todoId, opts.listId, opts.taskText, USER_A.userId, opts.completedAt, opts.reminderAt)
+    .run();
+}
+
 describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV export", () => {
   beforeEach(() => {
     currentWebAuth = {
@@ -125,51 +193,27 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     const now = Date.now();
     const listId = `list-repeat-undo-${crypto.randomUUID()}`;
     const originalReminder = now - 5 * 60_000;
-    await env.DB
-      .prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')")
-      .bind(listId, "Daily Chores", USER_A.userId, now - 3600_000)
-      .run();
+    await seedListRow(listId, "Daily Chores", "private", now - 3600_000);
     await env.DB
       .prepare("INSERT INTO user_settings (user_id, email, email_enabled, time_zone) VALUES (?, ?, 1, 'UTC')")
       .bind(USER_A.userId, USER_A.email)
       .run();
 
     const manager = new TodoManager(env.DB, listId);
-    const created = await manager.create(
-      "Take vitamins",
-      "high",
-      originalReminder,
-      undefined,
-      "daily",
-      15,
-      USER_A.userId,
-      USER_A.userId
-    );
+    const created = await manager.create("Take vitamins", "high", originalReminder, undefined, "daily", 15, USER_A.userId, USER_A.userId);
     // Simulate cron already sent the reminder before user checked it off
     await manager.markReminderSent(created.id);
     const startedAt = now - 10 * 60_000;
     await manager.startTodo(created.id, USER_A.userId, startedAt);
 
-    const completed = await manager.setCompleted(created.id, true, {
-      timeZone: "UTC",
-      userId: USER_A.userId,
-      source: "app",
-    });
+    const completed = await manager.setCompleted(created.id, true, { timeZone: "UTC", userId: USER_A.userId, source: "app" });
     expect(completed.rescheduled).toBe(true);
     expect(completed.todo.reminderAt).toBeGreaterThan(originalReminder);
     expect(completed.todo.reminderSent).toBe(false);
     expect(completed.completion?.id).toBeTruthy();
 
     // Undo via mobile/API POST /api/v1/todos/:id/undo-repeat
-    const undoRes = await undoRepeatApiAction({
-      request: new Request(`http://localhost/api/v1/todos/${created.id}/undo-repeat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
-        body: JSON.stringify({ completionId: completed.completion!.id }),
-      }),
-      params: { id: created.id },
-      context: { cloudflare: { env, ctx: makeExecutionContext() } },
-    } as unknown as Parameters<typeof undoRepeatApiAction>[0]);
+    const undoRes = await postUndoRepeat(created.id, completed.completion!.id);
     expect(undoRes.status).toBe(200);
     const undoJson = (await undoRes.json()) as {
       success: boolean;
@@ -186,74 +230,26 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     expect(dueAfterUndo.some((r) => r.id === created.id)).toBe(false);
 
     // Double undo with same completionId is a safe idempotent no-op
-    const secondUndoRes = await undoRepeatApiAction({
-      request: new Request(`http://localhost/api/v1/todos/${created.id}/undo-repeat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
-        body: JSON.stringify({ completionId: completed.completion!.id }),
-      }),
-      params: { id: created.id },
-      context: { cloudflare: { env, ctx: makeExecutionContext() } },
-    } as unknown as Parameters<typeof undoRepeatApiAction>[0]);
-    const secondJson = (await secondUndoRes.json()) as { undone: boolean };
+    const secondJson = (await (await postUndoRepeat(created.id, completed.completion!.id)).json()) as { undone: boolean };
     expect(secondJson.undone).toBe(false);
 
     // Legacy log row missing previous_reminder_sent: past reminder -> 1, future reminder -> 0
     const futureReminder = now + 2 * 3600_000;
-    const futureTask = await manager.create(
-      "Evening walk",
-      "none",
-      futureReminder,
-      undefined,
-      "daily",
-      undefined,
-      USER_A.userId,
-      USER_A.userId
-    );
-    await env.DB
-      .prepare("UPDATE todos SET reminder_at = ? WHERE id = ?")
-      .bind(now + 26 * 3600_000, futureTask.id)
-      .run();
-    await env.DB
-      .prepare(
-        `INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, reminder_at, previous_reminder_sent, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'web')`
-      )
-      .bind("c-legacy-past", created.id, listId, created.text, USER_A.userId, now - 1000, originalReminder)
-      .run();
-    const pastFallback = await manager.undoRepeatCompletion(created.id, {
-      completionId: "c-legacy-past",
-      userId: USER_A.userId,
-      now,
-    });
+    const futureTask = await manager.create("Evening walk", "none", futureReminder, undefined, "daily", undefined, USER_A.userId, USER_A.userId);
+    await env.DB.prepare("UPDATE todos SET reminder_at = ? WHERE id = ?").bind(now + 26 * 3600_000, futureTask.id).run();
+    await insertLegacyCompletion({ id: "c-legacy-past", todoId: created.id, listId, taskText: created.text, completedAt: now - 1000, reminderAt: originalReminder });
+    const pastFallback = await manager.undoRepeatCompletion(created.id, { completionId: "c-legacy-past", userId: USER_A.userId, now });
     expect(pastFallback.todo.reminderSent).toBe(true);
     expect(await getDueReminderRecipients(env.DB, now + 60_000)).toEqual([]);
 
-    await env.DB
-      .prepare(
-        `INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, reminder_at, previous_reminder_sent, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'web')`
-      )
-      .bind("c-legacy-future", futureTask.id, listId, futureTask.text, USER_A.userId, now - 1000, futureReminder)
-      .run();
-    const futureFallback = await manager.undoRepeatCompletion(futureTask.id, {
-      completionId: "c-legacy-future",
-      userId: USER_A.userId,
-      now,
-    });
+    await insertLegacyCompletion({ id: "c-legacy-future", todoId: futureTask.id, listId, taskText: futureTask.text, completedAt: now - 1000, reminderAt: futureReminder });
+    const futureFallback = await manager.undoRepeatCompletion(futureTask.id, { completionId: "c-legacy-future", userId: USER_A.userId, now });
     expect(futureFallback.todo.reminderAt).toBe(futureReminder);
     expect(futureFallback.todo.reminderSent).toBe(false);
 
     // Web action intent=undoRepeat works as well
     await manager.setCompleted(futureTask.id, true, { userId: USER_A.userId, source: "web" });
-    const webForm = new FormData();
-    webForm.set("intent", "undoRepeat");
-    webForm.set("id", futureTask.id);
-    const webUndo = (await listAction({
-      request: new Request(`https://synx.christran.io/${listId}`, { method: "POST", body: webForm }),
-      params: { id: listId },
-      context: { cloudflare: { env, ctx: makeExecutionContext() } },
-    } as unknown as Parameters<typeof listAction>[0])) as { success: boolean; undone: boolean };
+    const webUndo = (await postWebListIntent(listId, { intent: "undoRepeat", id: futureTask.id })) as { success: boolean; undone: boolean };
     expect(webUndo.success).toBe(true);
     expect(webUndo.undone).toBe(true);
   });
@@ -261,10 +257,7 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
   it("logs quick-pick duration for untimed completions and exports user-scoped CSV", async () => {
     const now = Date.now();
     const listId = `list-quick-csv-${crypto.randomUUID()}`;
-    await env.DB
-      .prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'public_edit')")
-      .bind(listId, "Shared Project", USER_A.userId, now - 10_000)
-      .run();
+    await seedListRow(listId, "Shared Project", "public_edit", now - 10_000);
 
     const manager = new TodoManager(env.DB, listId);
     const tUntimed = await manager.create("Untimed task", "medium", undefined, undefined, "none", 20, USER_A.userId, USER_A.userId);
@@ -275,48 +268,25 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     expect(cUntimed.completion?.durationSeconds).toBeNull();
 
     // Quick pick via API route POST /api/v1/completions/:id/duration (30m)
-    const durRes = await durationApiAction({
-      request: new Request(`http://localhost/api/v1/completions/${cUntimed.completion!.id}/duration`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
-        body: JSON.stringify({ durationMinutes: 30 }),
-      }),
-      params: { id: cUntimed.completion!.id },
-      context: { cloudflare: { env } },
-    } as unknown as Parameters<typeof durationApiAction>[0]);
+    const durRes = await postCompletionDuration(cUntimed.completion!.id, 30);
     expect(durRes.status).toBe(200);
     const durJson = (await durRes.json()) as { success: boolean; completion: { durationSeconds: number } };
     expect(durJson.completion.durationSeconds).toBe(1800);
 
     // Already timed -> second quick-pick is rejected (404)
-    const alreadyTimedRes = await durationApiAction({
-      request: new Request(`http://localhost/api/v1/completions/${cUntimed.completion!.id}/duration`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
-        body: JSON.stringify({ durationMinutes: 15 }),
-      }),
-      params: { id: cUntimed.completion!.id },
-      context: { cloudflare: { env } },
-    } as unknown as Parameters<typeof durationApiAction>[0]);
-    expect(alreadyTimedRes.status).toBe(404);
+    expect((await postCompletionDuration(cUntimed.completion!.id, 15)).status).toBe(404);
 
     // Stats & completion query immediately reflect 30m
-    const listStats = await getListCompletionStats(env.DB, listId, USER_A.userId);
-    expect(listStats[tUntimed.id].lastDurationSeconds).toBe(1800);
-    const todoStats = await getTodoCompletions(env.DB, tUntimed.id, listId, USER_A.userId);
-    expect(todoStats.entries[0]?.durationSeconds).toBe(1800);
+    expect((await getListCompletionStats(env.DB, listId, USER_A.userId))[tUntimed.id].lastDurationSeconds).toBe(1800);
+    expect((await getTodoCompletions(env.DB, tUntimed.id, listId, USER_A.userId)).entries[0]?.durationSeconds).toBe(1800);
 
     // Formula task quick pick via web ACCOUNT_INTENTS
     const cFormula = await manager.setCompleted(tFormula.id, true, { userId: USER_A.userId, source: "web" });
-    const webForm = new FormData();
-    webForm.set("intent", "setCompletionDuration");
-    webForm.set("completionId", cFormula.completion!.id);
-    webForm.set("durationMinutes", "15");
-    const webDurRes = await listAction({
-      request: new Request(`https://synx.christran.io/${listId}`, { method: "POST", body: webForm }),
-      params: { id: listId },
-      context: { cloudflare: { env, ctx: makeExecutionContext() } },
-    } as unknown as Parameters<typeof listAction>[0]);
+    const webDurRes = await postWebListIntent(listId, {
+      intent: "setCompletionDuration",
+      completionId: cFormula.completion!.id,
+      durationMinutes: "15",
+    });
     const webDurJson =
       webDurRes instanceof Response
         ? ((await webDurRes.json()) as { success: boolean; completion: { durationSeconds: number } })
@@ -330,9 +300,7 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
 
     // Another user (USER_B) completes a task on the same shared list -> must not leak into USER_A export
     const cOther = await manager.setCompleted(tOtherUser.id, true, { userId: USER_B.userId, source: "app" });
-    expect(
-      await setCompletionDuration(env.DB, cOther.completion!.id, USER_A.userId, 60)
-    ).toBeNull();
+    expect(await setCompletionDuration(env.DB, cOther.completion!.id, USER_A.userId, 60)).toBeNull();
 
     // Add a non-voided formula task for USER_A to verify CSV formula neutralization
     const tFormulaKept = await manager.create("=2+2", "none", undefined, undefined, "none", null, USER_A.userId, USER_A.userId);
@@ -340,20 +308,11 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
 
     // Unauthenticated export returns 401
     currentApiUser = null;
-    const unauthExport = await completionsExportLoader({
-      request: new Request("http://localhost/api/v1/completions/export"),
-      params: {},
-      context: { cloudflare: { env } },
-    } as unknown as Parameters<typeof completionsExportLoader>[0]);
-    expect(unauthExport.status).toBe(401);
+    expect((await fetchCompletionsExport()).status).toBe(401);
 
     // Authenticated USER_A export returns only USER_A non-voided entries
     currentApiUser = { userId: USER_A.userId, email: USER_A.email, token: "test-token-a" };
-    const exportRes = await completionsExportLoader({
-      request: new Request("http://localhost/api/v1/completions/export"),
-      params: {},
-      context: { cloudflare: { env } },
-    } as unknown as Parameters<typeof completionsExportLoader>[0]);
+    const exportRes = await fetchCompletionsExport();
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers.get("Content-Type")).toContain("text/csv");
     expect(exportRes.headers.get("Content-Disposition")).toContain("attachment");

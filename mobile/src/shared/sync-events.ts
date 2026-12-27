@@ -20,53 +20,17 @@ export type SyncChannel = "list" | "user";
 
 /** Strictly metadata-only WebSocket frames for `list:{listId}` and `user:{userId}`. */
 export type ListChannelServerEvent =
-  | {
-      type: "connected";
-      listId: string;
-      revision: number;
-      catchUpNeeded?: boolean;
-    }
-  | {
-      type: "list_updated";
-      listId: string;
-      revision: number;
-      actorClientId?: string | null;
-      reason?: string;
-    }
-  | {
-      type: "list_deleted";
-      listId: string;
-    }
-  | {
-      type: "access_revoked";
-      listId: string;
-    };
+  | { type: "connected"; listId: string; revision: number; catchUpNeeded?: boolean }
+  | { type: "list_updated"; listId: string; revision: number; actorClientId?: string | null; reason?: string }
+  | { type: "list_deleted"; listId: string }
+  | { type: "access_revoked"; listId: string };
 
 export type UserChannelServerEvent =
-  | {
-      type: "connected";
-      channel: "user";
-    }
-  | {
-      type: "lists_changed";
-      listId?: string;
-      reason?: string;
-      actorClientId?: string | null;
-    }
-  | {
-      type: "delete_requests_changed";
-      listId?: string;
-      actorClientId?: string | null;
-    }
-  | {
-      type: "list_archived";
-      listId: string;
-      archived: boolean;
-      actorClientId?: string | null;
-    }
-  | {
-      type: "session_revoked";
-    };
+  | { type: "connected"; channel: "user" }
+  | { type: "lists_changed"; listId?: string; reason?: string; actorClientId?: string | null }
+  | { type: "delete_requests_changed"; listId?: string; actorClientId?: string | null }
+  | { type: "list_archived"; listId: string; archived: boolean; actorClientId?: string | null }
+  | { type: "session_revoked" };
 
 export type SyncServerEvent = ListChannelServerEvent | UserChannelServerEvent;
 
@@ -91,10 +55,7 @@ export function computeSyncReconnectDelayMs(
 ): number {
   const safeAttempt = Number.isFinite(attempt) ? attempt : 0;
   const clampedAttempt = Math.min(30, Math.max(0, Math.floor(safeAttempt)));
-  const cap = Math.min(
-    SYNC_RECONNECT_MAX_MS,
-    SYNC_RECONNECT_BASE_MS * Math.pow(2, clampedAttempt)
-  );
+  const cap = Math.min(SYNC_RECONNECT_MAX_MS, SYNC_RECONNECT_BASE_MS * Math.pow(2, clampedAttempt));
   const clampedRandom = Number.isFinite(randomValue)
     ? Math.min(1, Math.max(0, randomValue))
     : Math.random();
@@ -112,121 +73,127 @@ export function shouldShowReconnectingStatus(
 export function parseLastSeenRevisionParam(raw: string | null | undefined): number | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
   const parsed = Number(raw.trim());
-  if (!Number.isInteger(parsed) || parsed < 0) return null;
-  return parsed;
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function nonEmptyTrimmedString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
-  if (typeof raw !== "string") return null;
-  if (raw === "pong") return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return null;
-  }
-  const obj = parsed as Record<string, unknown>;
-  const type = obj.type;
-  if (typeof type !== "string") return null;
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
 
-  switch (type) {
-    case "connected": {
-      if (obj.channel === "user") {
-        return { type: "connected", channel: "user" };
-      }
-      const listId = nonEmptyTrimmedString(obj.listId);
-      if (
-        listId &&
-        typeof obj.revision === "number" &&
-        Number.isInteger(obj.revision) &&
-        obj.revision >= 0
-      ) {
-        return {
-          type: "connected",
-          listId,
-          revision: obj.revision,
-          ...(typeof obj.catchUpNeeded === "boolean"
-            ? { catchUpNeeded: obj.catchUpNeeded }
-            : {}),
-        };
-      }
+function optionalActorField(value: unknown): { actorClientId?: string | null } {
+  return typeof value === "string" || value === null ? { actorClientId: value } : {};
+}
+
+function optionalReasonField(value: unknown): { reason?: string } {
+  return typeof value === "string" ? { reason: value } : {};
+}
+
+function optionalListIdField(value: unknown): { listId?: string } {
+  const listId = nonEmptyTrimmedString(value);
+  return listId ? { listId } : {};
+}
+
+function parseConnectedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  if (obj.channel === "user") return { type: "connected", channel: "user" };
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId || !isNonNegativeInt(obj.revision)) return null;
+  return {
+    type: "connected",
+    listId,
+    revision: obj.revision,
+    ...(typeof obj.catchUpNeeded === "boolean" ? { catchUpNeeded: obj.catchUpNeeded } : {}),
+  };
+}
+
+function parseListUpdatedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId || !isNonNegativeInt(obj.revision)) return null;
+  return {
+    type: "list_updated",
+    listId,
+    revision: obj.revision,
+    ...optionalActorField(obj.actorClientId),
+    ...optionalReasonField(obj.reason),
+  };
+}
+
+function parseListDeletedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  return listId ? { type: "list_deleted", listId } : null;
+}
+
+function parseAccessRevokedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  return listId ? { type: "access_revoked", listId } : null;
+}
+
+function parseListsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
+  return {
+    type: "lists_changed",
+    ...optionalListIdField(obj.listId),
+    ...optionalReasonField(obj.reason),
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
+function parseDeleteRequestsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
+  return {
+    type: "delete_requests_changed",
+    ...optionalListIdField(obj.listId),
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
+function parseListArchivedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId || typeof obj.archived !== "boolean") return null;
+  return {
+    type: "list_archived",
+    listId,
+    archived: obj.archived,
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
+function parseListSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  switch (obj.type) {
+    case "list_updated":
+      return parseListUpdatedEvent(obj);
+    case "list_deleted":
+      return parseListDeletedEvent(obj);
+    case "lists_changed":
+      return parseListsChangedEvent(obj);
+    case "list_archived":
+      return parseListArchivedEvent(obj);
+    default:
       return null;
-    }
-    case "list_updated": {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      if (
-        !listId ||
-        typeof obj.revision !== "number" ||
-        !Number.isInteger(obj.revision) ||
-        obj.revision < 0
-      ) {
-        return null;
-      }
-      return {
-        type: "list_updated",
-        listId,
-        revision: obj.revision,
-        ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
-          ? { actorClientId: obj.actorClientId }
-          : {}),
-        ...(typeof obj.reason === "string" ? { reason: obj.reason } : {}),
-      };
-    }
-    case "list_deleted": {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      return listId ? { type: "list_deleted", listId } : null;
-    }
-    case "access_revoked": {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      return listId ? { type: "access_revoked", listId } : null;
-    }
-    case "lists_changed": {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      return {
-        type: "lists_changed",
-        ...(listId ? { listId } : {}),
-        ...(typeof obj.reason === "string" ? { reason: obj.reason } : {}),
-        ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
-          ? { actorClientId: obj.actorClientId }
-          : {}),
-      };
-    }
-    case "delete_requests_changed": {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      return {
-        type: "delete_requests_changed",
-        ...(listId ? { listId } : {}),
-        ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
-          ? { actorClientId: obj.actorClientId }
-          : {}),
-      };
-    }
-    case "list_archived": {
-      const listId = nonEmptyTrimmedString(obj.listId);
-      if (!listId || typeof obj.archived !== "boolean") {
-        return null;
-      }
-      return {
-        type: "list_archived",
-        listId,
-        archived: obj.archived,
-        ...(typeof obj.actorClientId === "string" || obj.actorClientId === null
-          ? { actorClientId: obj.actorClientId }
-          : {}),
-      };
-    }
+  }
+}
+
+function parseSessionOrAccessSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  switch (obj.type) {
+    case "connected":
+      return parseConnectedEvent(obj);
+    case "access_revoked":
+      return parseAccessRevokedEvent(obj);
+    case "delete_requests_changed":
+      return parseDeleteRequestsChangedEvent(obj);
     case "session_revoked":
       return { type: "session_revoked" };
     default:
       return null;
   }
+}
+
+export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
+  if (typeof raw !== "string" || raw === "pong") return null;
+  const obj = parseJsonRecord(raw);
+  if (!obj || typeof obj.type !== "string") return null;
+  return parseListSyncEvent(obj) ?? parseSessionOrAccessSyncEvent(obj);
 }
 
 export const SILENT_SYNC_PUSH_TYPE = "sync_list";
@@ -261,43 +228,77 @@ function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
   }
 }
 
+function parseRevisionNumber(rawRevision: unknown): number {
+  if (typeof rawRevision === "number" && Number.isFinite(rawRevision) && rawRevision >= 0) {
+    return Math.floor(rawRevision);
+  }
+  if (typeof rawRevision === "string" && rawRevision.trim().length > 0) {
+    const parsed = Number(rawRevision.trim());
+    if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);
+  }
+  return 0;
+}
+
 export function parseSilentSyncPushData(raw: unknown): SilentSyncPushData | null {
   const obj = asPlainRecord(raw);
   if (!obj || obj.type !== SILENT_SYNC_PUSH_TYPE) return null;
-  if (typeof obj.listId !== "string" || obj.listId.trim().length === 0) return null;
-
-  const rawRevision = obj.revision;
-  let revision = 0;
-  if (typeof rawRevision === "number" && Number.isFinite(rawRevision) && rawRevision >= 0) {
-    revision = Math.floor(rawRevision);
-  } else if (typeof rawRevision === "string" && rawRevision.trim().length > 0) {
-    const parsed = Number(rawRevision.trim());
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      revision = Math.floor(parsed);
-    }
-  }
-
-  const accountUserId =
-    typeof obj.accountUserId === "string" && obj.accountUserId.trim().length > 0
-      ? obj.accountUserId.trim()
-      : undefined;
+  const listId = nonEmptyTrimmedString(obj.listId);
+  if (!listId) return null;
+  const accountUserId = nonEmptyTrimmedString(obj.accountUserId);
 
   return {
     type: SILENT_SYNC_PUSH_TYPE,
-    listId: obj.listId.trim(),
-    revision,
+    listId,
+    revision: parseRevisionNumber(obj.revision),
     ...(accountUserId ? { accountUserId } : {}),
   };
 }
 
 const MAX_SILENT_SYNC_EXTRACT_DEPTH = 4;
 
+function pushContentCandidates(contentObj: Record<string, unknown> | null, out: unknown[]): void {
+  if (!contentObj) return;
+  if ("data" in contentObj) out.push(contentObj.data);
+  if ("dataString" in contentObj) out.push(contentObj.dataString);
+}
+
+function pushNestedField(
+  root: Record<string, unknown>,
+  key: "data" | "body",
+  out: unknown[],
+  includeInnerData = false
+): void {
+  if (!(key in root)) return;
+  const raw = root[key];
+  out.push(raw);
+  const obj = asPlainRecord(raw) ?? parseJsonRecord(raw);
+  if (!obj) return;
+  out.push(obj);
+  if (includeInnerData && "data" in obj) out.push(obj.data);
+}
+
+function collectSilentSyncCandidates(root: Record<string, unknown>): unknown[] {
+  const candidates: unknown[] = [];
+  pushNestedField(root, "data", candidates, true);
+  pushNestedField(root, "body", candidates);
+
+  const requestObj =
+    asPlainRecord(root.request) ?? asPlainRecord(asPlainRecord(root.notification)?.request);
+  pushContentCandidates(asPlainRecord(requestObj?.content), candidates);
+
+  const remoteData = asPlainRecord(asPlainRecord(requestObj?.trigger)?.remoteMessage);
+  if (remoteData && "data" in remoteData) candidates.push(remoteData.data);
+
+  const dataRequest = asPlainRecord(asPlainRecord(asPlainRecord(root.data)?.notification)?.request);
+  pushContentCandidates(asPlainRecord(dataRequest?.content), candidates);
+  return candidates;
+}
+
 function extractSilentSyncPushDataWithDepth(
   rawEvent: unknown,
   depth: number
 ): SilentSyncPushData | null {
   if (depth > MAX_SILENT_SYNC_EXTRACT_DEPTH) return null;
-
   const direct = parseSilentSyncPushData(rawEvent);
   if (direct) return direct;
 
@@ -307,45 +308,7 @@ function extractSilentSyncPushDataWithDepth(
     return parsedRoot ? extractSilentSyncPushDataWithDepth(parsedRoot, depth + 1) : null;
   }
 
-  const candidates: unknown[] = [];
-  if ("data" in root) {
-    candidates.push(root.data);
-    const dataObj = asPlainRecord(root.data) ?? parseJsonRecord(root.data);
-    if (dataObj) {
-      candidates.push(dataObj);
-      if ("data" in dataObj) candidates.push(dataObj.data);
-    }
-  }
-  if ("body" in root) {
-    candidates.push(root.body);
-    const bodyObj = asPlainRecord(root.body) ?? parseJsonRecord(root.body);
-    if (bodyObj) candidates.push(bodyObj);
-  }
-
-  const requestFromRoot = asPlainRecord(root.request);
-  const notificationObj = asPlainRecord(root.notification);
-  const requestObj = requestFromRoot ?? asPlainRecord(notificationObj?.request);
-  const contentObj = asPlainRecord(requestObj?.content);
-  if (contentObj) {
-    if ("data" in contentObj) candidates.push(contentObj.data);
-    if ("dataString" in contentObj) candidates.push(contentObj.dataString);
-  }
-
-  const triggerObj = asPlainRecord(requestObj?.trigger);
-  const remoteMessageObj = asPlainRecord(triggerObj?.remoteMessage);
-  if (remoteMessageObj && "data" in remoteMessageObj) {
-    candidates.push(remoteMessageObj.data);
-  }
-
-  const dataNotificationObj = asPlainRecord(asPlainRecord(root.data)?.notification);
-  const dataRequestObj = asPlainRecord(dataNotificationObj?.request);
-  const dataContentObj = asPlainRecord(dataRequestObj?.content);
-  if (dataContentObj) {
-    if ("data" in dataContentObj) candidates.push(dataContentObj.data);
-    if ("dataString" in dataContentObj) candidates.push(dataContentObj.dataString);
-  }
-
-  for (const candidate of candidates) {
+  for (const candidate of collectSilentSyncCandidates(root)) {
     const obj = asPlainRecord(candidate) ?? parseJsonRecord(candidate);
     if (!obj) continue;
     const parsed = extractSilentSyncPushDataWithDepth(obj, depth + 1);
@@ -376,27 +339,38 @@ export interface SilentSyncReminderSnapshot {
   isSystemUpdate?: boolean;
 }
 
+interface SyncReminderBaseContext {
+  listId: string;
+  accountUserId?: string;
+  skipUnattributed?: boolean;
+  listRemoved: boolean;
+  listArchived?: boolean;
+  todoById: ReadonlyMap<string, { completed?: boolean; reminderAt?: number | null; recurrence?: string | null }>;
+  nowMs?: number;
+}
+
 function passesSyncReminderScopeGuard(
   item: SilentSyncReminderSnapshot,
-  context: {
-    listId: string;
-    accountUserId?: string;
-    skipUnattributed?: boolean;
-    todoById: ReadonlyMap<string, unknown>;
-  }
+  context: SyncReminderBaseContext
 ): boolean {
   if (item.isSilentSync || item.isSystemUpdate) return false;
   if (item.listId && item.listId !== context.listId) return false;
   if (context.accountUserId) {
-    if (item.accountUserId && item.accountUserId !== context.accountUserId) {
-      return false;
-    }
-    if (context.skipUnattributed && !item.accountUserId) {
-      return false;
-    }
+    if (item.accountUserId && item.accountUserId !== context.accountUserId) return false;
+    if (context.skipUnattributed && !item.accountUserId) return false;
   }
-  if (!item.listId && !context.todoById.has(item.todoId)) return false;
-  return true;
+  return Boolean(item.listId || context.todoById.has(item.todoId));
+}
+
+function resolveCommonSyncReminderDecision(
+  item: SilentSyncReminderSnapshot,
+  context: SyncReminderBaseContext
+): boolean | null {
+  if (!passesSyncReminderScopeGuard(item, context)) return false;
+  if (context.listRemoved || context.listArchived) return true;
+  const todo = context.todoById.get(item.todoId);
+  if (!todo || todo.completed || todo.reminderAt == null) return true;
+  return null;
 }
 
 export function shouldDismissPresentedReminderOnSync(
@@ -414,31 +388,13 @@ export function shouldDismissPresentedReminderOnSync(
     nowMs?: number;
   }
 ): boolean {
-  if (!passesSyncReminderScopeGuard(item, context)) return false;
-  if (context.listRemoved || context.listArchived) return true;
-
-  const todo = context.todoById.get(item.todoId);
-  if (!todo) return true;
-  if (todo.completed) return true;
-  if (todo.reminderAt == null) return true;
-
-  if (
-    item.expectedReminderAt !== undefined &&
-    item.expectedReminderAt !== null &&
-    item.expectedReminderAt !== todo.reminderAt
-  ) {
-    return true;
+  const decided = resolveCommonSyncReminderDecision(item, context);
+  if (decided !== null) return decided;
+  const reminderAt = context.todoById.get(item.todoId)!.reminderAt!;
+  if (item.expectedReminderAt !== undefined && item.expectedReminderAt !== null) {
+    return item.expectedReminderAt !== reminderAt;
   }
-
-  const nowMs = context.nowMs ?? Date.now();
-  if (
-    (item.expectedReminderAt === undefined || item.expectedReminderAt === null) &&
-    todo.reminderAt > nowMs
-  ) {
-    return true;
-  }
-
-  return false;
+  return reminderAt > (context.nowMs ?? Date.now());
 }
 
 export function shouldCancelScheduledReminderOnSync(
@@ -456,34 +412,21 @@ export function shouldCancelScheduledReminderOnSync(
     nowMs?: number;
   }
 ): boolean {
-  if (!passesSyncReminderScopeGuard(item, context)) return false;
-  if (context.listRemoved || context.listArchived) return true;
-
-  const todo = context.todoById.get(item.todoId);
-  if (!todo) return true;
-  if (todo.completed) return true;
-  if (todo.reminderAt == null) return true;
-
+  const decided = resolveCommonSyncReminderDecision(item, context);
+  if (decided !== null) return decided;
+  const todo = context.todoById.get(item.todoId)!;
+  const reminderAt = todo.reminderAt!;
   const isRepeating =
     typeof todo.recurrence === "string" && todo.recurrence.length > 0 && todo.recurrence !== "none";
   const matchesSnoozedTrigger =
     !isRepeating &&
     item.triggerTimestampMs != null &&
-    Math.abs(item.triggerTimestampMs - todo.reminderAt) <= 1000;
+    Math.abs(item.triggerTimestampMs - reminderAt) <= 1000;
 
   if (item.expectedReminderAt !== undefined && item.expectedReminderAt !== null) {
-    // Repeating-task local snoozes (#110) keep server reminderAt unchanged until
-    // that occurrence is completed or rescheduled elsewhere.
-    if (item.expectedReminderAt === todo.reminderAt) return false;
-    // Non-repeating snoozes update server reminderAt to the snoozed trigger time.
-    if (matchesSnoozedTrigger) return false;
+    if (item.expectedReminderAt === reminderAt || matchesSnoozedTrigger) return false;
     return true;
   }
-
-  // Legacy snoozes scheduled without expectedReminderAt: keep non-repeating ones
-  // matching the server reminder time or repeating ones for a still-due occurrence.
   if (matchesSnoozedTrigger) return false;
-  const nowMs = context.nowMs ?? Date.now();
-  if (isRepeating && todo.reminderAt <= nowMs) return false;
-  return true;
+  return !(isRepeating && reminderAt <= (context.nowMs ?? Date.now()));
 }

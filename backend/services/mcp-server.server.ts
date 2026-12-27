@@ -608,6 +608,64 @@ function resolveSpanProtocolVersion(options: McpDispatchOptions): string | undef
   return options.headerProtocolVersion;
 }
 
+function parseJsonRpcObject(
+  bodyText: string
+): { ok: true; id: JsonRpcId; hasId: boolean; method: string; params: Record<string, unknown> } | { ok: false; response: Response } {
+  let message: unknown;
+  try {
+    message = JSON.parse(bodyText);
+  } catch {
+    return { ok: false, response: jsonRpcError(null, -32700, "Parse error: invalid JSON body.", 400) };
+  }
+  if (typeof message !== "object" || message === null || Array.isArray(message)) {
+    return {
+      ok: false,
+      response: jsonRpcError(null, -32600, "Invalid Request: expected a single JSON-RPC 2.0 object.", 400),
+    };
+  }
+  const rpc = message as Record<string, unknown>;
+  if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") {
+    return {
+      ok: false,
+      response: jsonRpcError(
+        isValidJsonRpcId(rpc.id) ? rpc.id : null,
+        -32600,
+        "Invalid Request: missing jsonrpc 2.0 or method.",
+        400
+      ),
+    };
+  }
+  const hasId = Object.prototype.hasOwnProperty.call(rpc, "id");
+  if (hasId && !isValidJsonRpcId(rpc.id)) {
+    return { ok: false, response: jsonRpcError(null, -32600, "Invalid Request: invalid id.", 400) };
+  }
+  const id: JsonRpcId = hasId ? (rpc.id as JsonRpcId) : null;
+  if (rpc.params === undefined) {
+    return { ok: true, id, hasId, method: rpc.method, params: {} };
+  }
+  if (typeof rpc.params !== "object" || rpc.params === null || Array.isArray(rpc.params)) {
+    return { ok: false, response: jsonRpcError(id, -32602, "Invalid params: expected an object.") };
+  }
+  return { ok: true, id, hasId, method: rpc.method, params: rpc.params as Record<string, unknown> };
+}
+
+function buildAcceptedNotificationResponse(headerProtocolVersion?: string): Response {
+  const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
+  headers.set("Cache-Control", "no-store");
+  if (headerProtocolVersion) {
+    headers.set("Mcp-Protocol-Version", negotiateProtocolVersion(headerProtocolVersion));
+  }
+  return new Response(null, { status: 202, headers });
+}
+
+function methodNotAllowedResponse(message: string): Response {
+  return buildJsonResponse(
+    { error: message },
+    405,
+    { Allow: "POST, OPTIONS", "Cache-Control": "no-store" }
+  );
+}
+
 /**
  * Handles requests to the OAuth-protected Streamable HTTP MCP endpoint (`/mcp`).
  */
@@ -617,7 +675,6 @@ export async function handleMcpRequest(
   ctx?: McpExecutionCtx
 ): Promise<Response> {
   const method = request.method.toUpperCase();
-
   if (method === "OPTIONS") {
     const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
     return new Response(null, { status: 204, headers });
@@ -625,115 +682,38 @@ export async function handleMcpRequest(
 
   // Strictly require a valid sYnID Bearer token for all non-preflight methods.
   const user = await authenticateMcpBearerRequest(request, env);
-  if (!user) {
-    return buildUnauthorizedResponse();
-  }
+  if (!user) return buildUnauthorizedResponse();
 
   if (method === "GET" || method === "DELETE") {
     // Stateless Streamable HTTP server: no unsolicited SSE stream or session termination.
-    return buildJsonResponse(
-      { error: "Method not allowed. Send JSON-RPC requests via POST." },
-      405,
-      { Allow: "POST, OPTIONS", "Cache-Control": "no-store" }
-    );
+    return methodNotAllowedResponse("Method not allowed. Send JSON-RPC requests via POST.");
   }
-
   if (method !== "POST") {
-    return buildJsonResponse(
-      { error: "Method not allowed" },
-      405,
-      { Allow: "POST, OPTIONS", "Cache-Control": "no-store" }
-    );
+    return methodNotAllowedResponse("Method not allowed");
   }
 
   const allowed = await checkMcpRateLimit(env, user.userId, user.clientId);
   if (!allowed) {
-    return jsonRpcError(
-      null,
-      -32000,
-      "Rate limit exceeded. Please wait a minute before retrying.",
-      429,
-      { "Retry-After": "60" }
-    );
+    return jsonRpcError(null, -32000, "Rate limit exceeded. Please wait a minute before retrying.", 429, {
+      "Retry-After": "60",
+    });
   }
 
   const bodyResult = await readRequestBodyWithLimit(request, MCP_MAX_REQUEST_BYTES);
   if (!bodyResult.ok) {
-    if (bodyResult.tooLarge) {
-      return jsonRpcError(
-        null,
-        -32600,
-        "Request body exceeds maximum allowed size.",
-        413
-      );
-    }
-    return jsonRpcError(null, -32700, "Failed to read request body.", 400);
+    return bodyResult.tooLarge
+      ? jsonRpcError(null, -32600, "Request body exceeds maximum allowed size.", 413)
+      : jsonRpcError(null, -32700, "Failed to read request body.", 400);
   }
 
-  let message: unknown;
-  try {
-    message = JSON.parse(bodyResult.text);
-  } catch {
-    return jsonRpcError(null, -32700, "Parse error: invalid JSON body.", 400);
-  }
-
-  if (
-    typeof message !== "object" ||
-    message === null ||
-    Array.isArray(message)
-  ) {
-    return jsonRpcError(
-      null,
-      -32600,
-      "Invalid Request: expected a single JSON-RPC 2.0 object.",
-      400
-    );
-  }
-
-  const rpc = message as Record<string, unknown>;
-  if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") {
-    return jsonRpcError(
-      isValidJsonRpcId(rpc.id) ? rpc.id : null,
-      -32600,
-      "Invalid Request: missing jsonrpc 2.0 or method.",
-      400
-    );
-  }
-
-  const hasId = Object.prototype.hasOwnProperty.call(rpc, "id");
-  const id: JsonRpcId = hasId && isValidJsonRpcId(rpc.id) ? rpc.id : null;
-  if (hasId && !isValidJsonRpcId(rpc.id)) {
-    return jsonRpcError(null, -32600, "Invalid Request: invalid id.", 400);
-  }
-
-  const params =
-    rpc.params !== undefined &&
-    typeof rpc.params === "object" &&
-    rpc.params !== null &&
-    !Array.isArray(rpc.params)
-      ? (rpc.params as Record<string, unknown>)
-      : rpc.params === undefined
-        ? {}
-        : null;
-
-  if (params === null) {
-    return jsonRpcError(id, -32602, "Invalid params: expected an object.");
-  }
+  const parsed = parseJsonRpcObject(bodyResult.text);
+  if (!parsed.ok) return parsed.response;
 
   const headerProtocolVersion = request.headers.get("Mcp-Protocol-Version") ?? undefined;
+  if (!parsed.hasId) return buildAcceptedNotificationResponse(headerProtocolVersion);
 
-  // Notifications have no `id` and expect `202 Accepted` with empty body.
-  if (!hasId) {
-    const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
-    headers.set("Cache-Control", "no-store");
-    if (headerProtocolVersion) {
-      headers.set("Mcp-Protocol-Version", negotiateProtocolVersion(headerProtocolVersion));
-    }
-    return new Response(null, { status: 202, headers });
-  }
-
-  if (!isTrackedMcpMethod(rpc.method)) {
-    return jsonRpcError(id, -32601, `Method not found: ${rpc.method}`);
+  if (!isTrackedMcpMethod(parsed.method)) {
+    return jsonRpcError(parsed.id, -32601, `Method not found: ${parsed.method}`);
   }
 
   const dispatchOptions: McpDispatchOptions = {
@@ -741,9 +721,9 @@ export async function handleMcpRequest(
     env,
     ctx,
     user,
-    id,
-    method: rpc.method,
-    params,
+    id: parsed.id,
+    method: parsed.method,
+    params: parsed.params,
     headerProtocolVersion,
   };
 
