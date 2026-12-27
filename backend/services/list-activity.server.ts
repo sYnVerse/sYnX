@@ -70,6 +70,22 @@ function sanitizeActorClientId(raw: string | null | undefined): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
+function resolveMcpAttributionSuffix(
+  actorClientId: string | null | undefined,
+  mcpClientName: string | null | undefined
+): string {
+  const safeClientName = sanitizeMcpClientName(mcpClientName);
+  if (safeClientName) {
+    return `(via MCP: ${safeClientName})`;
+  }
+  const safeActorClientId = sanitizeActorClientId(actorClientId);
+  if (safeActorClientId?.startsWith("mcp:")) {
+    const idLabel = sanitizeMcpClientId(safeActorClientId.slice(4));
+    return idLabel ? `(via MCP: ${idLabel})` : "(via MCP)";
+  }
+  return safeActorClientId === "mcp" ? "(via MCP)" : "";
+}
+
 /**
  * Appends verified MCP client attribution (e.g. `(via MCP: Cursor)`) to an
  * activity summary while keeping the final string bounded and never truncating
@@ -80,42 +96,70 @@ export function formatActivitySummaryWithAttribution(
   actorClientId: string | null | undefined,
   mcpClientName: string | null | undefined
 ): string | null {
-  const safeClientName = sanitizeMcpClientName(mcpClientName);
-  const safeActorClientId = sanitizeActorClientId(actorClientId);
-
-  let suffix = "";
-  if (safeClientName) {
-    suffix = `(via MCP: ${safeClientName})`;
-  } else if (safeActorClientId && safeActorClientId.startsWith("mcp:")) {
-    const idLabel = sanitizeMcpClientId(safeActorClientId.slice(4));
-    suffix = idLabel ? `(via MCP: ${idLabel})` : "(via MCP)";
-  } else if (safeActorClientId === "mcp") {
-    suffix = "(via MCP)";
-  }
-
+  const suffix = resolveMcpAttributionSuffix(actorClientId, mcpClientName);
   if (!suffix) {
     return trimActivitySummary(rawSummary);
   }
 
   const base = rawSummary == null ? "" : String(rawSummary).trim().replace(/\s+/g, " ");
+  const boundedSuffix = suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
   if (!base) {
-    return suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
+    return boundedSuffix;
   }
 
-  const separatorAndSuffix = ` ${suffix}`;
-  const maxBase = SUMMARY_MAX - separatorAndSuffix.length;
+  const maxBase = SUMMARY_MAX - (suffix.length + 1);
   if (maxBase <= 0) {
-    return suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
+    return boundedSuffix;
   }
   const boundedBase =
     base.length > maxBase ? `${base.slice(0, Math.max(0, maxBase - 1))}…` : base;
-  return `${boundedBase}${separatorAndSuffix}`;
+  return `${boundedBase} ${suffix}`;
 }
 
 export function guestActorShortId(actorId: string): string {
   // guest_<uuid> → first 8 of the uuid
   const rest = actorId.startsWith("guest_") ? actorId.slice("guest_".length) : actorId;
   return rest.slice(0, 8);
+}
+
+function resolveActivityRequestMeta(
+  shareMode: string | null | undefined,
+  input: LogListActivityInput
+): { clientIp: string | null; userAgent: string | null } {
+  if (!shareMode || shareMode === "private") {
+    return { clientIp: null, userAgent: null };
+  }
+  if (input.request) {
+    return clientMetaFromRequest(input.request);
+  }
+  return { clientIp: input.clientIp ?? null, userAgent: input.userAgent ?? null };
+}
+
+async function resolveLogListPolicy(
+  db: D1Database,
+  input: LogListActivityInput
+): Promise<{ shareMode: string; skipSurpriseClaim: boolean } | null> {
+  const isClaimEvent = input.action === "gift_claimed" || input.action === "gift_unclaimed";
+  if (input.shareMode != null && !isClaimEvent) {
+    return { shareMode: input.shareMode, skipSurpriseClaim: false };
+  }
+
+  const row = await db
+    .prepare("SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ?")
+    .bind(input.listId)
+    .first<{
+      share_mode: string | null;
+      is_wishlist?: number | boolean | null;
+      hide_claims_from_owner?: number | boolean | null;
+    }>();
+  if (!row) return null;
+
+  const isWishlist = Boolean(row.is_wishlist ?? 0);
+  const hideClaimsFromOwner = Boolean(row.hide_claims_from_owner ?? 1);
+  return {
+    shareMode: input.shareMode ?? (row.share_mode || "private"),
+    skipSurpriseClaim: isClaimEvent && isWishlist && hideClaimsFromOwner,
+  };
 }
 
 /**
@@ -128,39 +172,13 @@ export async function logListActivity(
   input: LogListActivityInput
 ): Promise<void> {
   try {
-    let shareMode = input.shareMode;
-    let isWishlist: number | boolean | null = null;
-    let hideClaimsFromOwner: number | boolean | null = null;
-    const isClaimEvent = input.action === "gift_claimed" || input.action === "gift_unclaimed";
-
-    if (shareMode == null || isClaimEvent) {
-      const row = await db
-        .prepare("SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ?")
-        .bind(input.listId)
-        .first<{
-          share_mode: string | null;
-          is_wishlist?: number | boolean | null;
-          hide_claims_from_owner?: number | boolean | null;
-        }>();
-      if (!row) return;
-      shareMode = shareMode ?? (row.share_mode || "private");
-      isWishlist = row.is_wishlist ?? 0;
-      hideClaimsFromOwner = row.hide_claims_from_owner ?? 1;
-    }
-
-    // Surprise Mode (#489): never record claim/unclaim events in the owner-visible activity log.
-    if (isClaimEvent && Boolean(isWishlist) && Boolean(hideClaimsFromOwner)) {
+    const policy = await resolveLogListPolicy(db, input);
+    if (!policy || policy.skipSurpriseClaim) {
+      // Missing list, or Surprise Mode (#489) claim/unclaim event hidden from owner.
       return;
     }
 
-    const isPrivateList = !shareMode || shareMode === "private";
-
-    const meta = isPrivateList
-      ? { clientIp: null, userAgent: null }
-      : input.request
-        ? clientMetaFromRequest(input.request)
-        : { clientIp: input.clientIp ?? null, userAgent: input.userAgent ?? null };
-
+    const meta = resolveActivityRequestMeta(policy.shareMode, input);
     const safeActorClientId = sanitizeActorClientId(input.actorClientId);
     const formattedSummary = formatActivitySummaryWithAttribution(
       input.summary,

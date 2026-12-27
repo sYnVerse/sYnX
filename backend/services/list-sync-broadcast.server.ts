@@ -178,6 +178,206 @@ export interface BroadcastListUpdateOptions {
   excludeUserId?: string | null;
 }
 
+function hasGoogleTasksConfig(env: SyncEnv): boolean {
+  return Boolean(
+    env?.GOOGLE_TASKS_CLIENT_ID &&
+    env.GOOGLE_TASKS_CLIENT_SECRET &&
+    env.GOOGLE_TASKS_TOKEN_KEY
+  );
+}
+
+function hasAnySyncTarget(env: SyncEnv): boolean {
+  if (!env) return false;
+  return Boolean(
+    env.LIST_SYNC_DO ||
+    hasSilentSyncPushConfig(env) ||
+    hasGoogleTasksConfig(env)
+  );
+}
+
+function toShareMode(raw: string | null | undefined): ShareMode | undefined {
+  if (raw === "private" || raw === "public_read" || raw === "public_edit") {
+    return raw;
+  }
+  return undefined;
+}
+
+function enqueueUserListChangedBroadcasts(
+  env: SyncEnv,
+  recipients: Iterable<string>,
+  options: {
+    listId: string;
+    reason?: string;
+    actorClientId?: string | null;
+    userEventType?: "lists_changed" | "delete_requests_changed";
+  },
+  tasks: Promise<unknown>[]
+): void {
+  const eventType = options.userEventType ?? "lists_changed";
+  const actorClientId = options.actorClientId ?? null;
+  for (const userId of recipients) {
+    if (!userId) continue;
+    const userStub = getListSyncStub(env, `user:${userId}`);
+    if (!userStub) continue;
+    const event: UserChannelServerEvent =
+      eventType === "delete_requests_changed"
+        ? { type: "delete_requests_changed", listId: options.listId, actorClientId }
+        : {
+            type: "lists_changed",
+            listId: options.listId,
+            reason: options.reason,
+            actorClientId,
+          };
+    tasks.push(userStub.broadcastUser(event));
+  }
+}
+
+function enqueueSilentSyncPush(
+  env: SyncEnv,
+  params: {
+    listId: string;
+    revision: number;
+    recipients: Set<string>;
+    actorDeviceId?: string | null;
+    urgency: "high" | "normal";
+  },
+  tasks: Promise<unknown>[]
+): void {
+  if (!hasSilentSyncPushConfig(env) || params.recipients.size === 0) return;
+  tasks.push(
+    dispatchSilentSyncPush(env, {
+      listId: params.listId,
+      revision: params.revision,
+      recipientUserIds: [...params.recipients],
+      actorDeviceId: params.actorDeviceId ?? null,
+      urgency: params.urgency,
+    })
+  );
+}
+
+async function resolveBroadcastMeta(
+  env: NonNullable<SyncEnv>,
+  options: BroadcastListUpdateOptions
+): Promise<{ ownerId?: string; shareMode?: ShareMode; revision: number } | null> {
+  let ownerId = options.ownerId;
+  let shareMode = toShareMode(options.shareMode);
+  let revision = options.revision;
+
+  const missingMeta =
+    ownerId === undefined || shareMode === undefined || revision === undefined;
+  if (missingMeta && env.DB) {
+    const meta = await resolveListMetadata(env.DB, options.listId);
+    if (!meta) return null;
+    ownerId ??= meta.ownerId;
+    shareMode ??= meta.shareMode;
+    revision ??= meta.revision;
+  }
+
+  return { ownerId, shareMode, revision: revision ?? 0 };
+}
+
+function buildFilteredRecipients(
+  ownerId: string,
+  extraUserIds: readonly string[],
+  excludeUserId?: string | null
+): Set<string> {
+  const recipients = buildCappedUserRecipients(ownerId, extraUserIds);
+  if (excludeUserId) {
+    recipients.delete(excludeUserId);
+  }
+  return recipients;
+}
+
+async function runBroadcastListUpdate(
+  ctx: WaitUntilContext,
+  env: NonNullable<SyncEnv>,
+  options: BroadcastListUpdateOptions
+): Promise<void> {
+  const meta = await resolveBroadcastMeta(env, options);
+  if (!meta) return;
+
+  const { ownerId, shareMode, revision } = meta;
+  const tasks: Promise<unknown>[] = [];
+  const listStub = getListSyncStub(env, `list:${options.listId}`);
+  if (listStub) {
+    tasks.push(
+      listStub.broadcastList({
+        listId: options.listId,
+        revision,
+        actorClientId: options.actorClientId ?? null,
+        reason: options.reason,
+        ...(options.excludeUserId ? { excludeUserId: options.excludeUserId } : {}),
+      })
+    );
+  }
+
+  const pushUrgency = resolveSilentSyncUrgency(options.reason, options.pushUrgency);
+  const canPush = pushUrgency !== "none" && Boolean(ownerId) && hasSilentSyncPushConfig(env);
+  const shouldUserBroadcast = !options.skipUserBroadcast && Boolean(ownerId);
+  const includeCollaborators =
+    options.includeCollaborators ??
+    COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? "");
+
+  const collaborators = await loadCollaboratorsIfNeeded(env, {
+    listId: options.listId,
+    shareMode,
+    needForUsers: shouldUserBroadcast && includeCollaborators,
+    needForPush: canPush,
+  });
+
+  if (shouldUserBroadcast && ownerId) {
+    const userRecipients = buildFilteredRecipients(
+      ownerId,
+      includeCollaborators ? collaborators : [],
+      options.excludeUserId
+    );
+    enqueueUserListChangedBroadcasts(env, userRecipients, options, tasks);
+  }
+
+  if (canPush && ownerId) {
+    const pushRecipients = buildFilteredRecipients(ownerId, collaborators, options.excludeUserId);
+    enqueueSilentSyncPush(
+      env,
+      {
+        listId: options.listId,
+        revision,
+        recipients: pushRecipients,
+        actorDeviceId: options.actorDeviceId,
+        urgency: pushUrgency,
+      },
+      tasks
+    );
+  }
+
+  await Promise.allSettled(tasks);
+
+  if (ownerId && env.DB) {
+    scheduleGoogleTasksPushForList(ctx, env as GoogleTasksEnv, {
+      listId: options.listId,
+      ownerId,
+      reason: options.reason,
+    });
+  }
+}
+
+async function loadCollaboratorsIfNeeded(
+  env: NonNullable<SyncEnv>,
+  params: {
+    listId: string;
+    shareMode?: ShareMode;
+    needForUsers: boolean;
+    needForPush: boolean;
+  }
+): Promise<string[]> {
+  if (!env.DB || !params.shareMode || params.shareMode === "private") {
+    return [];
+  }
+  if (!params.needForUsers && !params.needForPush) {
+    return [];
+  }
+  return listCollaboratorUserIds(env.DB, params.listId, MAX_USER_CHANNEL_FANOUT);
+}
+
 /**
  * Best-effort `ctx.waitUntil` broadcast to `list:<listId>`, impacted `user:<userId>` channels,
  * and throttled Stage 3 Android silent FCM sync pushes for non-acting devices.
@@ -188,127 +388,8 @@ export function broadcastListUpdate(
   env: SyncEnv,
   options: BroadcastListUpdateOptions
 ): void {
-  if (!env || !options.listId) return;
-  if (
-    !env.LIST_SYNC_DO &&
-    !hasSilentSyncPushConfig(env) &&
-    !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
-  ) {
-    return;
-  }
-
-  runInWaitUntil(
-    ctx,
-    (async () => {
-      let ownerId = options.ownerId;
-      let shareMode: ShareMode | undefined =
-        options.shareMode === "private" ||
-        options.shareMode === "public_read" ||
-        options.shareMode === "public_edit"
-          ? options.shareMode
-          : undefined;
-      let revision = options.revision;
-
-      if ((ownerId === undefined || shareMode === undefined || revision === undefined) && env.DB) {
-        const meta = await resolveListMetadata(env.DB, options.listId);
-        if (!meta) return;
-        ownerId ??= meta.ownerId;
-        shareMode ??= meta.shareMode;
-        revision ??= meta.revision;
-      }
-
-      const resolvedRevision = revision ?? 0;
-      const listStub = getListSyncStub(env, `list:${options.listId}`);
-      const tasks: Promise<unknown>[] = [];
-
-      if (listStub) {
-        tasks.push(
-          listStub.broadcastList({
-            listId: options.listId,
-            revision: resolvedRevision,
-            actorClientId: options.actorClientId ?? null,
-            reason: options.reason,
-            ...(options.excludeUserId ? { excludeUserId: options.excludeUserId } : {}),
-          })
-        );
-      }
-
-      const pushUrgency = resolveSilentSyncUrgency(options.reason, options.pushUrgency);
-      const shouldPush = pushUrgency !== "none" && Boolean(ownerId) && hasSilentSyncPushConfig(env);
-      const shouldUserBroadcast = !options.skipUserBroadcast && Boolean(ownerId);
-      const includeCollaborators =
-        options.includeCollaborators ??
-        COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? "");
-      const needsCollaborators =
-        Boolean(shareMode && shareMode !== "private" && env.DB) &&
-        ((shouldUserBroadcast && includeCollaborators) || shouldPush);
-      const collaborators = needsCollaborators && env.DB
-        ? await listCollaboratorUserIds(env.DB, options.listId, MAX_USER_CHANNEL_FANOUT)
-        : [];
-
-      if (shouldUserBroadcast && ownerId) {
-        const recipients = buildCappedUserRecipients(
-          ownerId,
-          includeCollaborators ? collaborators : []
-        );
-        if (options.excludeUserId) {
-          recipients.delete(options.excludeUserId);
-        }
-
-        const eventType = options.userEventType ?? "lists_changed";
-        for (const userId of recipients) {
-          const userStub = getListSyncStub(env, `user:${userId}`);
-          if (!userStub) continue;
-          if (eventType === "delete_requests_changed") {
-            tasks.push(
-              userStub.broadcastUser({
-                type: "delete_requests_changed",
-                listId: options.listId,
-                actorClientId: options.actorClientId ?? null,
-              })
-            );
-          } else {
-            tasks.push(
-              userStub.broadcastUser({
-                type: "lists_changed",
-                listId: options.listId,
-                reason: options.reason,
-                actorClientId: options.actorClientId ?? null,
-              })
-            );
-          }
-        }
-      }
-
-      if (pushUrgency !== "none" && ownerId && hasSilentSyncPushConfig(env)) {
-        const pushRecipients = buildCappedUserRecipients(ownerId, collaborators);
-        if (options.excludeUserId) {
-          pushRecipients.delete(options.excludeUserId);
-        }
-        if (pushRecipients.size > 0) {
-          tasks.push(
-            dispatchSilentSyncPush(env, {
-              listId: options.listId,
-              revision: resolvedRevision,
-              recipientUserIds: [...pushRecipients],
-              actorDeviceId: options.actorDeviceId ?? null,
-              urgency: pushUrgency,
-            })
-          );
-        }
-      }
-
-      await Promise.allSettled(tasks);
-
-      if (ownerId && env.DB) {
-        scheduleGoogleTasksPushForList(ctx, env as GoogleTasksEnv, {
-          listId: options.listId,
-          ownerId,
-          reason: options.reason,
-        });
-      }
-    })()
-  );
+  if (!env || !options.listId || !hasAnySyncTarget(env)) return;
+  runInWaitUntil(ctx, runBroadcastListUpdate(ctx, env, options));
 }
 
 export function broadcastListShareModeChange(
@@ -323,14 +404,7 @@ export function broadcastListShareModeChange(
     actorDeviceId?: string | null;
   }
 ): void {
-  if (!env || !options.listId) return;
-  if (
-    !env.LIST_SYNC_DO &&
-    !hasSilentSyncPushConfig(env) &&
-    !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
-  ) {
-    return;
-  }
+  if (!env || !options.listId || !hasAnySyncTarget(env)) return;
 
   runInWaitUntil(
     ctx,
@@ -361,30 +435,27 @@ export function broadcastListShareModeChange(
         : [];
       const recipients = buildCappedUserRecipients(options.ownerId, collaborators);
 
-      for (const userId of recipients) {
-        const userStub = getListSyncStub(env, `user:${userId}`);
-        if (!userStub) continue;
-        tasks.push(
-          userStub.broadcastUser({
-            type: "lists_changed",
-            listId: options.listId,
-            reason: "share_mode_changed",
-            actorClientId: options.actorClientId ?? null,
-          })
-        );
-      }
-
-      if (hasSilentSyncPushConfig(env)) {
-        tasks.push(
-          dispatchSilentSyncPush(env, {
-            listId: options.listId,
-            revision: options.revision,
-            recipientUserIds: [...recipients],
-            actorDeviceId: options.actorDeviceId ?? null,
-            urgency: options.shareMode === "private" ? "high" : "normal",
-          })
-        );
-      }
+      enqueueUserListChangedBroadcasts(
+        env,
+        recipients,
+        {
+          listId: options.listId,
+          reason: "share_mode_changed",
+          actorClientId: options.actorClientId,
+        },
+        tasks
+      );
+      enqueueSilentSyncPush(
+        env,
+        {
+          listId: options.listId,
+          revision: options.revision,
+          recipients,
+          actorDeviceId: options.actorDeviceId,
+          urgency: options.shareMode === "private" ? "high" : "normal",
+        },
+        tasks
+      );
 
       await Promise.allSettled(tasks);
     })()
@@ -402,14 +473,7 @@ export function broadcastListDeleted(
     actorDeviceId?: string | null;
   }
 ): void {
-  if (!env || !options.listId) return;
-  if (
-    !env.LIST_SYNC_DO &&
-    !hasSilentSyncPushConfig(env) &&
-    !(env.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY)
-  ) {
-    return;
-  }
+  if (!env || !options.listId || !hasAnySyncTarget(env)) return;
 
   runInWaitUntil(
     ctx,
@@ -424,31 +488,27 @@ export function broadcastListDeleted(
         options.ownerId,
         options.collaboratorUserIds ?? []
       );
-      for (const userId of recipients) {
-        if (!userId) continue;
-        const userStub = getListSyncStub(env, `user:${userId}`);
-        if (!userStub) continue;
-        tasks.push(
-          userStub.broadcastUser({
-            type: "lists_changed",
-            listId: options.listId,
-            reason: "list_deleted",
-            actorClientId: options.actorClientId ?? null,
-          })
-        );
-      }
-
-      if (hasSilentSyncPushConfig(env)) {
-        tasks.push(
-          dispatchSilentSyncPush(env, {
-            listId: options.listId,
-            revision: 0,
-            recipientUserIds: [...recipients],
-            actorDeviceId: options.actorDeviceId ?? null,
-            urgency: "high",
-          })
-        );
-      }
+      enqueueUserListChangedBroadcasts(
+        env,
+        recipients,
+        {
+          listId: options.listId,
+          reason: "list_deleted",
+          actorClientId: options.actorClientId,
+        },
+        tasks
+      );
+      enqueueSilentSyncPush(
+        env,
+        {
+          listId: options.listId,
+          revision: 0,
+          recipients,
+          actorDeviceId: options.actorDeviceId,
+          urgency: "high",
+        },
+        tasks
+      );
 
       await Promise.allSettled(tasks);
     })()

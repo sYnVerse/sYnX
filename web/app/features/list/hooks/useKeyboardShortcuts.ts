@@ -25,7 +25,42 @@ export interface ResolveShortcutOptions {
   isSelectionMode?: boolean;
 }
 
+interface EditableElementLike {
+  tagName?: string;
+  isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+  closest?: (selector: string) => unknown;
+}
+
 const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const CONTENT_EDITABLE_ANCESTOR_SELECTOR = '[contenteditable]:not([contenteditable="false"])';
+
+const SINGLE_KEY_ACTIONS: Readonly<Record<string, ShortcutAction>> = {
+  "/": "focus_search",
+  n: "focus_quick_add",
+  N: "focus_quick_add",
+  c: "focus_quick_add",
+  C: "focus_quick_add",
+  j: "next_task",
+  J: "next_task",
+  k: "prev_task",
+  K: "prev_task",
+  "?": "toggle_cheat_sheet",
+};
+
+function hasEditableTag(el: EditableElementLike): boolean {
+  return typeof el.tagName === "string" && EDITABLE_TAGS.has(el.tagName.toUpperCase());
+}
+
+function hasContentEditableAttribute(el: EditableElementLike): boolean {
+  if (typeof el.getAttribute !== "function") return false;
+  const ce = el.getAttribute("contenteditable");
+  return ce !== null && ce !== "false";
+}
+
+function isInsideContentEditable(el: EditableElementLike): boolean {
+  return typeof el.closest === "function" && Boolean(el.closest(CONTENT_EDITABLE_ANCESTOR_SELECTOR));
+}
 
 /**
  * Returns true when the event target is a form control or contenteditable element
@@ -33,36 +68,9 @@ const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
  */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== "object") return false;
-  const el = target as {
-    tagName?: string;
-    isContentEditable?: boolean;
-    getAttribute?: (name: string) => string | null;
-    closest?: (selector: string) => unknown;
-  };
-
-  if (typeof el.tagName === "string" && EDITABLE_TAGS.has(el.tagName.toUpperCase())) {
-    return true;
-  }
-
-  if (el.isContentEditable) {
-    return true;
-  }
-
-  if (typeof el.getAttribute === "function") {
-    const ce = el.getAttribute("contenteditable");
-    if (ce !== null && ce !== "false") {
-      return true;
-    }
-  }
-
-  if (typeof el.closest === "function") {
-    const editableAncestor = el.closest('[contenteditable]:not([contenteditable="false"])');
-    if (editableAncestor) {
-      return true;
-    }
-  }
-
-  return false;
+  const el = target as EditableElementLike;
+  if (hasEditableTag(el) || el.isContentEditable) return true;
+  return hasContentEditableAttribute(el) || isInsideContentEditable(el);
 }
 
 /**
@@ -71,6 +79,34 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function hasOpenModalInDom(doc: Document | undefined): boolean {
   if (!doc || typeof doc.querySelector !== "function") return false;
   return Boolean(doc.querySelector('[aria-modal="true"], [role="dialog"], dialog[open]'));
+}
+
+function isCmdOrCtrlK(e: ShortcutKeyEventLike): boolean {
+  const hasPrimaryMod = e.metaKey || e.ctrlKey;
+  return hasPrimaryMod && !e.altKey && e.key.toLowerCase() === "k";
+}
+
+function hasAnyModifier(e: ShortcutKeyEventLike): boolean {
+  return e.ctrlKey || e.metaKey || e.altKey;
+}
+
+function isOtherOverlayOpen(options: ResolveShortcutOptions): boolean {
+  return Boolean(options.isModalOpen || options.isCheatSheetOpen || options.isGlobalSearchOpen);
+}
+
+function resolveOverlayShortcut(
+  key: string,
+  options: ResolveShortcutOptions
+): ShortcutAction | null {
+  if (key === "Escape" && options.isSelectionMode && !isOtherOverlayOpen(options)) {
+    return "exit_selection_mode";
+  }
+  const canToggleCheatSheet =
+    options.isCheatSheetOpen && !options.isModalOpen && !options.isGlobalSearchOpen;
+  if (key === "?" && canToggleCheatSheet) {
+    return "toggle_cheat_sheet";
+  }
+  return null;
 }
 
 /**
@@ -83,62 +119,20 @@ export function resolveShortcutAction(
   e: ShortcutKeyEventLike,
   options: ResolveShortcutOptions = {}
 ): ShortcutAction | null {
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
-    if (options.isModalOpen && !options.isGlobalSearchOpen) {
-      return null;
-    }
-    return "toggle_global_search";
+  if (isCmdOrCtrlK(e)) {
+    const blockedByOtherModal = Boolean(options.isModalOpen && !options.isGlobalSearchOpen);
+    return blockedByOtherModal ? null : "toggle_global_search";
   }
 
-  if (e.ctrlKey || e.metaKey || e.altKey) {
-    return null;
-  }
+  if (hasAnyModifier(e)) return null;
+  if (e.key === "Escape" && options.isCheatSheetOpen) return "close_cheat_sheet";
+  if (isEditableTarget(e.target)) return null;
 
-  if (e.key === "Escape" && options.isCheatSheetOpen) {
-    return "close_cheat_sheet";
-  }
+  const overlayAction = resolveOverlayShortcut(e.key, options);
+  if (overlayAction) return overlayAction;
+  if (isOtherOverlayOpen(options)) return null;
 
-  if (isEditableTarget(e.target)) {
-    return null;
-  }
-
-  if (
-    e.key === "Escape" &&
-    options.isSelectionMode &&
-    !options.isModalOpen &&
-    !options.isCheatSheetOpen &&
-    !options.isGlobalSearchOpen
-  ) {
-    return "exit_selection_mode";
-  }
-
-  if (e.key === "?" && options.isCheatSheetOpen && !options.isModalOpen && !options.isGlobalSearchOpen) {
-    return "toggle_cheat_sheet";
-  }
-
-  if (options.isModalOpen || options.isCheatSheetOpen || options.isGlobalSearchOpen) {
-    return null;
-  }
-
-  switch (e.key) {
-    case "/":
-      return "focus_search";
-    case "n":
-    case "N":
-    case "c":
-    case "C":
-      return "focus_quick_add";
-    case "j":
-    case "J":
-      return "next_task";
-    case "k":
-    case "K":
-      return "prev_task";
-    case "?":
-      return "toggle_cheat_sheet";
-    default:
-      return null;
-  }
+  return SINGLE_KEY_ACTIONS[e.key] ?? null;
 }
 
 export interface UseKeyboardShortcutsOptions {
@@ -154,6 +148,53 @@ export interface UseKeyboardShortcutsOptions {
   onCloseCheatSheet?: () => void;
   onToggleGlobalSearch?: () => void;
   onExitSelectionMode?: () => void;
+}
+
+type ShortcutHandlers = Pick<
+  UseKeyboardShortcutsOptions,
+  | "onFocusSearch"
+  | "onFocusQuickAdd"
+  | "onNavigateTask"
+  | "onToggleCheatSheet"
+  | "onCloseCheatSheet"
+  | "onToggleGlobalSearch"
+  | "onExitSelectionMode"
+>;
+
+function dispatchShortcutAction(
+  action: ShortcutAction,
+  handlers: ShortcutHandlers,
+  e: KeyboardEvent
+): void {
+  if (action === "focus_search") {
+    if (handlers.onFocusSearch?.() !== false) e.preventDefault();
+    return;
+  }
+  if (action === "focus_quick_add") {
+    if (handlers.onFocusQuickAdd?.() !== false) e.preventDefault();
+    return;
+  }
+  e.preventDefault();
+  switch (action) {
+    case "next_task":
+      handlers.onNavigateTask?.("next");
+      break;
+    case "prev_task":
+      handlers.onNavigateTask?.("prev");
+      break;
+    case "toggle_cheat_sheet":
+      handlers.onToggleCheatSheet?.();
+      break;
+    case "close_cheat_sheet":
+      handlers.onCloseCheatSheet?.();
+      break;
+    case "toggle_global_search":
+      handlers.onToggleGlobalSearch?.();
+      break;
+    case "exit_selection_mode":
+      handlers.onExitSelectionMode?.();
+      break;
+  }
 }
 
 /**
@@ -174,7 +215,7 @@ export function useKeyboardShortcuts({
   onToggleGlobalSearch,
   onExitSelectionMode,
 }: UseKeyboardShortcutsOptions): void {
-  const handlersRef = useRef({
+  const handlersRef = useRef<ShortcutHandlers>({
     onFocusSearch,
     onFocusQuickAdd,
     onNavigateTask,
@@ -201,53 +242,16 @@ export function useKeyboardShortcuts({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const domModalOpen = hasOpenModalInDom(document);
+      const effectiveModalOpen =
+        isModalOpen || (!isCheatSheetOpen && !isGlobalSearchOpen && domModalOpen);
       const action = resolveShortcutAction(e, {
-        isModalOpen:
-          isModalOpen ||
-          (!isCheatSheetOpen && !isGlobalSearchOpen && domModalOpen),
+        isModalOpen: effectiveModalOpen,
         isCheatSheetOpen,
         isGlobalSearchOpen,
         isSelectionMode,
       });
       if (!action) return;
-
-      const handlers = handlersRef.current;
-      switch (action) {
-        case "focus_search":
-          if (handlers.onFocusSearch?.() !== false) {
-            e.preventDefault();
-          }
-          break;
-        case "focus_quick_add":
-          if (handlers.onFocusQuickAdd?.() !== false) {
-            e.preventDefault();
-          }
-          break;
-        case "next_task":
-          e.preventDefault();
-          handlers.onNavigateTask?.("next");
-          break;
-        case "prev_task":
-          e.preventDefault();
-          handlers.onNavigateTask?.("prev");
-          break;
-        case "toggle_cheat_sheet":
-          e.preventDefault();
-          handlers.onToggleCheatSheet?.();
-          break;
-        case "close_cheat_sheet":
-          e.preventDefault();
-          handlers.onCloseCheatSheet?.();
-          break;
-        case "toggle_global_search":
-          e.preventDefault();
-          handlers.onToggleGlobalSearch?.();
-          break;
-        case "exit_selection_mode":
-          e.preventDefault();
-          handlers.onExitSelectionMode?.();
-          break;
-      }
+      dispatchShortcutAction(action, handlersRef.current, e);
     };
 
     document.addEventListener("keydown", handleKeyDown);

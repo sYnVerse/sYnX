@@ -250,6 +250,31 @@ export async function revokeAuthSessionById(
   return (result.meta?.changes ?? 0) > 0;
 }
 
+async function findRevokeTargetSessionId(
+  db: D1Database,
+  tokenHash: string,
+  userId: string,
+  sessionId?: string | null
+): Promise<string | null> {
+  const byToken = await db
+    .prepare(
+      `SELECT s.id AS id
+       FROM auth_session_tokens t
+       JOIN auth_sessions s ON s.id = t.session_id
+       WHERE t.token_hash = ? AND s.user_id = ?`,
+    )
+    .bind(tokenHash, userId)
+    .first<{ id: string }>();
+  if (byToken?.id) return byToken.id;
+  if (!sessionId) return null;
+
+  const byId = await db
+    .prepare("SELECT id FROM auth_sessions WHERE id = ? AND user_id = ?")
+    .bind(sessionId, userId)
+    .first<{ id: string }>();
+  return byId?.id ?? null;
+}
+
 export async function revokeAuthSessionForToken(
   db: D1Database,
   options: {
@@ -270,25 +295,12 @@ export async function revokeAuthSessionForToken(
     options.accessExpiresAt,
   );
 
-  const byToken = await db
-    .prepare(
-      `SELECT s.id AS id
-       FROM auth_session_tokens t
-       JOIN auth_sessions s ON s.id = t.session_id
-       WHERE t.token_hash = ? AND s.user_id = ?`,
-    )
-    .bind(tokenHash, options.userId)
-    .first<{ id: string }>();
-
-  let targetSessionId = byToken?.id ?? null;
-
-  if (!targetSessionId && options.sessionId) {
-    const byId = await db
-      .prepare("SELECT id FROM auth_sessions WHERE id = ? AND user_id = ?")
-      .bind(options.sessionId, options.userId)
-      .first<{ id: string }>();
-    targetSessionId = byId?.id ?? null;
-  }
+  const targetSessionId = await findRevokeTargetSessionId(
+    db,
+    tokenHash,
+    options.userId,
+    options.sessionId,
+  );
 
   if (targetSessionId) {
     await db.batch([

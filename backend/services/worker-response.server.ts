@@ -17,6 +17,51 @@ export type NativeUpdateHeaderEvaluation = {
   evaluation?: NativeUpdateEvaluation;
 };
 
+function isBlockingNativeUpdate(
+  nativeCheck: NativeUpdateHeaderEvaluation
+): nativeCheck is NativeUpdateHeaderEvaluation & { evaluation: NativeUpdateEvaluation } {
+  return nativeCheck.required && nativeCheck.isBlocking && Boolean(nativeCheck.evaluation);
+}
+
+function appendRefreshedCookies(headers: Headers, request: Request): void {
+  for (const cookie of getRefreshedCookies(request)) {
+    headers.append("Set-Cookie", cookie);
+  }
+}
+
+function buildNativeUpgradeRequiredResponse(
+  request: Request,
+  nativeCheck: NativeUpdateHeaderEvaluation & { evaluation: NativeUpdateEvaluation }
+): Response {
+  const headers = applySecurityHeaders(new Headers());
+  headers.set("Content-Type", "application/json");
+  headers.set("Cache-Control", "private, no-cache, no-store");
+  applyNativeUpdateHeaders(headers, nativeCheck);
+  appendRefreshedCookies(headers, request);
+  return new Response(JSON.stringify(buildUpgradeRequiredBody(nativeCheck.evaluation)), {
+    status: 426,
+    statusText: "Upgrade Required",
+    headers,
+  });
+}
+
+function resolvePlatform(request: Request): "android" | "ios" | null {
+  const raw = (
+    request.headers.get("X-sYnX-Platform") ||
+    new URL(request.url).searchParams.get("platform") ||
+    ""
+  ).toLowerCase();
+  return raw === "android" || raw === "ios" ? raw : null;
+}
+
+function readBuildVersionHeader(headers: Headers): number | null {
+  const rawBuild =
+    headers.get("X-App-Build") ||
+    headers.get("X-sYnX-Build-Number") ||
+    headers.get("X-sYnX-Binary-Version");
+  return parseBuildNumber(rawBuild);
+}
+
 /**
  * Checks diagnostic mobile headers (X-sYnX-Platform, X-sYnX-Runtime-Version,
  * X-sYnX-Client-Version, X-sYnX-Build-Number / X-sYnX-Binary-Version / X-App-Build)
@@ -27,23 +72,14 @@ export function evaluateNativeUpdateHeaders(
   request: Request,
   env?: Record<string, string | undefined> | null
 ): NativeUpdateHeaderEvaluation {
-  const platform = (
-    request.headers.get("X-sYnX-Platform") ||
-    new URL(request.url).searchParams.get("platform") ||
-    ""
-  ).toLowerCase();
-
-  if (platform !== "android" && platform !== "ios") {
+  const platform = resolvePlatform(request);
+  if (!platform) {
     return { required: false, isBlocking: false };
   }
 
   const runtimeVersion = request.headers.get("X-sYnX-Runtime-Version");
   const appVersion = request.headers.get("X-sYnX-Client-Version");
-  const rawBuild =
-    request.headers.get("X-App-Build") ||
-    request.headers.get("X-sYnX-Build-Number") ||
-    request.headers.get("X-sYnX-Binary-Version");
-  const buildVersion = parseBuildNumber(rawBuild);
+  const buildVersion = readBuildVersionHeader(request.headers);
 
   if (!runtimeVersion && !appVersion && buildVersion == null) {
     return { required: false, isBlocking: false };
@@ -106,24 +142,11 @@ export function maybeNativeUpgradeRequiredResponse(
   }
 
   const nativeCheck = evaluateNativeUpdateHeaders(request, envRecord);
-  if (!nativeCheck.required || !nativeCheck.isBlocking || !nativeCheck.evaluation) {
+  if (!isBlockingNativeUpdate(nativeCheck)) {
     return null;
   }
 
-  const headers = applySecurityHeaders(new Headers());
-  headers.set("Content-Type", "application/json");
-  headers.set("Cache-Control", "private, no-cache, no-store");
-  applyNativeUpdateHeaders(headers, nativeCheck);
-  const refreshedCookies = getRefreshedCookies(request);
-  for (const cookie of refreshedCookies) {
-    headers.append("Set-Cookie", cookie);
-  }
-
-  return new Response(JSON.stringify(buildUpgradeRequiredBody(nativeCheck.evaluation)), {
-    status: 426,
-    statusText: "Upgrade Required",
-    headers,
-  });
+  return buildNativeUpgradeRequiredResponse(request, nativeCheck);
 }
 
 /**
@@ -142,34 +165,13 @@ export function finalizeWorkerResponse(
   const envRecord = (env as Record<string, string | undefined>) ?? null;
   const nativeCheck = evaluateNativeUpdateHeaders(request, envRecord);
   const pathname = new URL(request.url).pathname;
-  const shouldReturn426 =
-    nativeCheck.required &&
-    nativeCheck.isBlocking &&
-    Boolean(nativeCheck.evaluation) &&
-    !isNativeUpdateExemptPath(pathname);
 
-  if (shouldReturn426 && nativeCheck.evaluation) {
-    const headers = applySecurityHeaders(new Headers());
-    headers.set("Content-Type", "application/json");
-    headers.set("Cache-Control", "private, no-cache, no-store");
-    applyNativeUpdateHeaders(headers, nativeCheck);
-    const refreshedCookies = getRefreshedCookies(request);
-    for (const cookie of refreshedCookies) {
-      headers.append("Set-Cookie", cookie);
-    }
-    return new Response(JSON.stringify(buildUpgradeRequiredBody(nativeCheck.evaluation)), {
-      status: 426,
-      statusText: "Upgrade Required",
-      headers,
-    });
+  if (!isNativeUpdateExemptPath(pathname) && isBlockingNativeUpdate(nativeCheck)) {
+    return buildNativeUpgradeRequiredResponse(request, nativeCheck);
   }
 
   const headers = applySecurityHeaders(new Headers(response.headers));
-  const refreshedCookies = getRefreshedCookies(request);
-  for (const cookie of refreshedCookies) {
-    headers.append("Set-Cookie", cookie);
-  }
-
+  appendRefreshedCookies(headers, request);
   applyNativeUpdateHeaders(headers, nativeCheck);
 
   if (response.status === 101) {

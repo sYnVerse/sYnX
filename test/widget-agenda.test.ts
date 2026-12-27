@@ -284,6 +284,81 @@ function getOpenUrl(node: TreeNode): string | undefined {
   return mod?.url;
 }
 
+function makeAgendaFixture(now: number): AgendaWidgetSnapshot {
+  return {
+    ...initialAgendaSnapshot,
+    isLoggedIn: true,
+    overdueCount: 1,
+    todayCount: 1,
+    totalCount: 2,
+    tasks: [
+      {
+        id: "t-1",
+        text: "Overdue item",
+        completed: false,
+        priority: "high",
+        recurrence: "none",
+        reminderAt: now - 60_000,
+        isOverdue: true,
+        listId: "list-a",
+        listTitle: "Work",
+        listEmoji: "💼",
+        canEdit: true,
+      },
+      {
+        id: "t-2",
+        text: "Read-only shared item",
+        completed: false,
+        priority: "none",
+        recurrence: "none",
+        reminderAt: now + 60_000,
+        isOverdue: false,
+        listId: "list-b",
+        listTitle: "Shared",
+        listEmoji: "🛒",
+        canEdit: false,
+      },
+    ],
+  };
+}
+
+function findButtonByTarget(tree: unknown, target: string): TreeNode | undefined {
+  return collectNodes(tree, (n) => n.type === "Button" && n.props?.target === target)[0];
+}
+
+function countOpenUrlButtons(tree: unknown, url: string): number {
+  return collectNodes(tree, (n) => n.type === "Button" && getOpenUrl(n) === url).length;
+}
+
+function buildAgendaFilterInput(now: number) {
+  const endOfToday = getLocalEndOfDayMs(now);
+  return [
+    {
+      list: makeList({ id: "l-owned", name: "💼 Work", category: "work", isOwner: true }),
+      todos: [
+        makeTodo({ id: "t-done", text: "Done today", completed: true, reminderAt: now + 10_000 }),
+        makeTodo({ id: "t-future", text: "Tomorrow", reminderAt: endOfToday }), // exact midnight tomorrow = excluded
+        makeTodo({ id: "t-nodate", text: "No reminder" }),
+        makeTodo({ id: "t-today-low", text: "Today 5pm low", priority: "low", reminderAt: now + 3 * 3600_000 }),
+        makeTodo({ id: "t-today-high", text: "Today 5pm high", priority: "high", reminderAt: now + 3 * 3600_000 }),
+        makeTodo({ id: "t-overdue-late", text: "Overdue 11am", reminderAt: now - 3 * 3600_000 }),
+        makeTodo({ id: "t-sub", text: "Subtask with reminder", parentId: "t-today-high", reminderAt: now - 1000 }),
+      ],
+    },
+    {
+      list: makeList({ id: "l-shared", name: "🛒 Shared", category: "shopping", isOwner: false }),
+      todos: [
+        makeTodo({ id: "t-overdue-early", text: "Overdue yesterday", reminderAt: now - 24 * 3600_000 }),
+        makeTodo({ id: "t-today-soon", text: "Today 3pm", reminderAt: now + 3600_000 }),
+      ],
+    },
+    {
+      list: makeList({ id: "l-archived", name: "Old", isArchived: true }),
+      todos: [makeTodo({ id: "t-archived", text: "Archived overdue", reminderAt: now - 3600_000 })],
+    },
+  ];
+}
+
 describe("AgendaWidget (#346)", () => {
   beforeEach(() => {
     mocks.storage.clear();
@@ -296,42 +371,12 @@ describe("AgendaWidget (#346)", () => {
 
   it("filters overdue and due-today incomplete tasks across active lists and sorts overdue first, then due time, then priority", () => {
     const now = new Date(2026, 11, 13, 14, 0, 0, 0).getTime(); // Dec 13, 2026 2:00 PM local
-    const endOfToday = getLocalEndOfDayMs(now);
-
-    const ownedList = makeList({ id: "l-owned", name: "💼 Work", category: "work", isOwner: true });
-    const sharedList = makeList({ id: "l-shared", name: "🛒 Shared", category: "shopping", isOwner: false });
-    const archivedList = makeList({ id: "l-archived", name: "Old", isArchived: true });
-
-    const snap = buildAgendaWidgetSnapshot(
-      [
-        {
-          list: ownedList,
-          todos: [
-            makeTodo({ id: "t-done", text: "Done today", completed: true, reminderAt: now + 10_000 }),
-            makeTodo({ id: "t-future", text: "Tomorrow", reminderAt: endOfToday }), // exact midnight tomorrow = excluded
-            makeTodo({ id: "t-nodate", text: "No reminder" }),
-            makeTodo({ id: "t-today-low", text: "Today 5pm low", priority: "low", reminderAt: now + 3 * 3600_000 }),
-            makeTodo({ id: "t-today-high", text: "Today 5pm high", priority: "high", reminderAt: now + 3 * 3600_000 }),
-            makeTodo({ id: "t-overdue-late", text: "Overdue 11am", reminderAt: now - 3 * 3600_000 }),
-            makeTodo({ id: "t-sub", text: "Subtask with reminder", parentId: "t-today-high", reminderAt: now - 1000 }),
-          ],
-        },
-        {
-          list: sharedList,
-          todos: [
-            makeTodo({ id: "t-overdue-early", text: "Overdue yesterday", reminderAt: now - 24 * 3600_000 }),
-            makeTodo({ id: "t-today-soon", text: "Today 3pm", reminderAt: now + 3600_000 }),
-          ],
-        },
-        {
-          list: archivedList,
-          todos: [
-            makeTodo({ id: "t-archived", text: "Archived overdue", reminderAt: now - 3600_000 }),
-          ],
-        },
-      ],
-      { now, locale: "en-US", includeSharedLists: true, isLoggedIn: true }
-    );
+    const snap = buildAgendaWidgetSnapshot(buildAgendaFilterInput(now), {
+      now,
+      locale: "en-US",
+      includeSharedLists: true,
+      isLoggedIn: true,
+    });
 
     expect(snap.isLoggedIn).toBe(true);
     expect(snap.overdueCount).toBe(2);
@@ -383,8 +428,7 @@ describe("AgendaWidget (#346)", () => {
       { ...initialAgendaSnapshot, isLoggedIn: true },
       { colorScheme: "dark", width: 320 }
     );
-    const texts = collectText(emptyTree);
-    expect(texts).toContain("All caught up for today");
+    expect(collectText(emptyTree)).toContain("All caught up for today");
 
     const buttons = collectNodes(emptyTree, (n) => n.type === "Button");
     const targets = buttons.map((b) => String(b.props?.target ?? ""));
@@ -399,67 +443,17 @@ describe("AgendaWidget (#346)", () => {
 
   it("supports cross-list interactive check-off, undo worklet, and cold-start replay", async () => {
     const now = new Date(2026, 11, 13, 14, 0, 0, 0).getTime();
-    const snap: AgendaWidgetSnapshot = {
-      ...initialAgendaSnapshot,
-      isLoggedIn: true,
-      overdueCount: 1,
-      todayCount: 1,
-      totalCount: 2,
-      tasks: [
-        {
-          id: "t-1",
-          text: "Overdue item",
-          completed: false,
-          priority: "high",
-          recurrence: "none",
-          reminderAt: now - 60_000,
-          isOverdue: true,
-          listId: "list-a",
-          listTitle: "Work",
-          listEmoji: "💼",
-          canEdit: true,
-        },
-        {
-          id: "t-2",
-          text: "Read-only shared item",
-          completed: false,
-          priority: "none",
-          recurrence: "none",
-          reminderAt: now + 60_000,
-          isOverdue: false,
-          listId: "list-b",
-          listTitle: "Shared",
-          listEmoji: "🛒",
-          canEdit: false,
-        },
-      ],
-    };
-
+    const snap = makeAgendaFixture(now);
     const tree = AgendaWidget(snap, { colorScheme: "light", width: 320 });
-    const completeBtn = collectNodes(
-      tree,
-      (n) => n.type === "Button" && n.props?.target === "complete:t-1"
-    )[0];
+    const completeBtn = findButtonByTarget(tree, "complete:t-1");
     expect(completeBtn).toBeDefined();
 
     // Read-only task has no complete button and uses native openURL modifier
-    expect(
-      collectNodes(tree, (n) => n.type === "Button" && n.props?.target === "complete:t-2")
-    ).toHaveLength(0);
-    expect(
-      collectNodes(
-        tree,
-        (n) => n.type === "Button" && getOpenUrl(n) === "synx://list/list-b?task=t-2"
-      )
-    ).toHaveLength(1);
-    expect(
-      collectNodes(
-        tree,
-        (n) => n.type === "Button" && getOpenUrl(n) === "synx://list/list-a?task=t-1"
-      )
-    ).toHaveLength(1);
+    expect(findButtonByTarget(tree, "complete:t-2")).toBeUndefined();
+    expect(countOpenUrlButtons(tree, "synx://list/list-b?task=t-2")).toBe(1);
+    expect(countOpenUrlButtons(tree, "synx://list/list-a?task=t-1")).toBe(1);
 
-    const afterComplete = (completeBtn.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
+    const afterComplete = (completeBtn!.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
     expect(afterComplete.overdueCount).toBe(0);
     expect(afterComplete.totalCount).toBe(1);
     expect(afterComplete.pendingOps).toHaveLength(1);
@@ -467,23 +461,19 @@ describe("AgendaWidget (#346)", () => {
     expect(afterComplete.tasks[0].pendingCompletedAt).toBeTypeOf("number");
 
     // Undo worklet restores counts and queues completed: false op
-    const undoTree = AgendaWidget(afterComplete, { colorScheme: "light", width: 320 });
-    const undoBtn = collectNodes(
-      undoTree,
-      (n) => n.type === "Button" && n.props?.target === "undo:t-1"
-    )[0];
+    const undoBtn = findButtonByTarget(
+      AgendaWidget(afterComplete, { colorScheme: "light", width: 320 }),
+      "undo:t-1"
+    );
     expect(undoBtn).toBeDefined();
-    const afterUndo = (undoBtn.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
+    const afterUndo = (undoBtn!.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
     expect(afterUndo.overdueCount).toBe(1);
     expect(afterUndo.totalCount).toBe(2);
     expect(afterUndo.pendingOps[1].completed).toBe(false);
     expect(afterUndo.pendingOps[1].listId).toBe("list-a");
 
     // Cold-start replay without pendingOps array still recovers op from task.listId
-    const coldStartSnap = {
-      ...afterComplete,
-      pendingOps: [],
-    };
+    const coldStartSnap = { ...afterComplete, pendingOps: [] };
     const recovered = extractReplayableWidgetOps(coldStartSnap);
     expect(recovered).toHaveLength(1);
     expect(recovered[0]).toMatchObject({ todoId: "t-1", listId: "list-a", completed: true });
@@ -508,19 +498,9 @@ describe("AgendaWidget (#346)", () => {
   it("syncs AgendaWidget from API and resets cleanly on logout or account switch", async () => {
     const now = new Date(2026, 11, 13, 14, 0, 0, 0).getTime();
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === "/api/v1/lists") {
-        return {
-          data: {
-            lists: [makeList({ id: "l-1", name: "Today List" })],
-          },
-        };
-      }
+      if (url === "/api/v1/lists") return { data: { lists: [makeList({ id: "l-1", name: "Today List" })] } };
       if (url === "/api/v1/todos?listId=l-1") {
-        return {
-          data: {
-            todos: [makeTodo({ id: "t-today", text: "Due today", reminderAt: now + 60_000 })],
-          },
-        };
+        return { data: { todos: [makeTodo({ id: "t-today", text: "Due today", reminderAt: now + 60_000 })] } };
       }
       return { data: {} };
     });

@@ -84,6 +84,134 @@ export async function loader({  request, context  }: ApiRouteArgs) {
   return Response.json({ success: true, settings: serializeSettingsResponse(user, row) });
 }
 
+const DISCORD_WEBHOOK_REGEX =
+  /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
+
+const NOTIFICATION_FIELD_KEYS = [
+  "emailEnabled",
+  "smsEnabled",
+  "phoneNumber",
+  "phoneCarrier",
+  "discordWebhookUrl",
+] as const;
+
+interface ParsedNotificationFields {
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  phoneNumber: string;
+  phoneCarrier: string;
+  discordWebhookUrl: string;
+  displayName: string | null | undefined;
+}
+
+function parseBoolFlag(value: unknown): boolean {
+  return value === true || value === "true" || value === 1;
+}
+
+function validateNotificationSettings(
+  body: Record<string, unknown>,
+  hasDisplayNameField: boolean
+): { ok: true; data: ParsedNotificationFields } | { ok: false; response: Response } {
+  const phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
+  const phoneCarrier = typeof body.phoneCarrier === "string" ? body.phoneCarrier.trim() : "";
+  const discordWebhookUrl =
+    typeof body.discordWebhookUrl === "string" ? body.discordWebhookUrl.trim() : "";
+
+  const phoneError = phoneSettingsError(phoneNumber, phoneCarrier);
+  if (phoneError) {
+    return { ok: false, response: Response.json({ error: phoneError }, { status: 400 }) };
+  }
+  if (discordWebhookUrl && !DISCORD_WEBHOOK_REGEX.test(discordWebhookUrl)) {
+    return {
+      ok: false,
+      response: Response.json({ error: "Invalid Discord Webhook URL format" }, { status: 400 }),
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      emailEnabled: parseBoolFlag(body.emailEnabled),
+      smsEnabled: parseBoolFlag(body.smsEnabled),
+      phoneNumber,
+      phoneCarrier,
+      discordWebhookUrl,
+      displayName: hasDisplayNameField ? sanitizeDisplayNameInput(body.displayName) : undefined,
+    },
+  };
+}
+
+async function upsertNotificationSettings(
+  db: D1Database,
+  user: { userId: string; email: string },
+  fields: ParsedNotificationFields,
+  includeDisplayName: boolean
+): Promise<void> {
+  const baseBindings = [
+    user.userId,
+    user.email || "",
+    fields.emailEnabled ? 1 : 0,
+    fields.smsEnabled ? 1 : 0,
+    fields.phoneNumber,
+    fields.phoneCarrier,
+    fields.discordWebhookUrl,
+  ];
+  if (includeDisplayName) {
+    await db
+      .prepare(
+        `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url, display_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           email_enabled = excluded.email_enabled,
+           sms_enabled = excluded.sms_enabled,
+           phone_number = excluded.phone_number,
+           phone_carrier = excluded.phone_carrier,
+           discord_webhook_url = excluded.discord_webhook_url,
+           display_name = excluded.display_name`,
+      )
+      .bind(...baseBindings, fields.displayName)
+      .run();
+    return;
+  }
+  await db
+    .prepare(
+      `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         email_enabled = excluded.email_enabled,
+         sms_enabled = excluded.sms_enabled,
+         phone_number = excluded.phone_number,
+         phone_carrier = excluded.phone_carrier,
+         discord_webhook_url = excluded.discord_webhook_url`,
+    )
+    .bind(...baseBindings)
+    .run();
+}
+
+async function persistOptionalPreferences(
+  db: D1Database,
+  userId: string,
+  options: {
+    hasArchiveSuggestionsField: boolean;
+    archiveSuggestionsEnabled: unknown;
+    hasSnoozeMinutesField: boolean;
+    snoozeMinutes: number | null | undefined;
+  }
+): Promise<void> {
+  if (options.hasArchiveSuggestionsField) {
+    await db
+      .prepare("UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?")
+      .bind(parseBoolFlag(options.archiveSuggestionsEnabled) ? 1 : 0, userId)
+      .run();
+  }
+  if (options.hasSnoozeMinutesField && options.snoozeMinutes !== undefined) {
+    await db
+      .prepare("UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?")
+      .bind(options.snoozeMinutes, userId)
+      .run();
+  }
+}
+
 export async function action({  request, context  }: ApiRouteArgs) {
   if (request.method !== "PUT") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
@@ -102,142 +230,40 @@ export async function action({  request, context  }: ApiRouteArgs) {
     return bodyResult.response;
   }
   const body = bodyResult.data;
+  const hasOwn = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
-  const parseBool = (v: unknown) => v === true || v === "true" || v === 1;
-  const hasNotificationFields = [
-    "emailEnabled",
-    "smsEnabled",
-    "phoneNumber",
-    "phoneCarrier",
-    "discordWebhookUrl",
-  ].some((key) => Object.prototype.hasOwnProperty.call(body, key));
-  const hasDisplayNameField = Object.prototype.hasOwnProperty.call(body, "displayName");
-  const hasArchiveSuggestionsField = Object.prototype.hasOwnProperty.call(
-    body,
-    "archiveSuggestionsEnabled",
-  );
-  const hasSnoozeMinutesField = Object.prototype.hasOwnProperty.call(
-    body,
-    "snoozeMinutes",
-  );
-  const parsedSnoozeMinutes = hasSnoozeMinutesField ? body.snoozeMinutes : undefined;
-
+  const hasNotificationFields = NOTIFICATION_FIELD_KEYS.some(hasOwn);
+  const hasDisplayNameField = hasOwn("displayName");
+  const hasArchiveSuggestionsField = hasOwn("archiveSuggestionsEnabled");
+  const hasSnoozeMinutesField = hasOwn("snoozeMinutes");
   const isPartialPreferencesOnly =
     !hasNotificationFields &&
     !hasDisplayNameField &&
     (hasArchiveSuggestionsField || hasSnoozeMinutesField);
 
-  let emailEnabled = false;
-  let smsEnabled = false;
-  let phoneNumber = "";
-  let phoneCarrier = "";
-  let discordWebhookUrl = "";
-  let displayName: string | null | undefined;
-
+  let validatedFields: ParsedNotificationFields | null = null;
   if (!isPartialPreferencesOnly) {
-    emailEnabled = parseBool(body.emailEnabled);
-    smsEnabled = parseBool(body.smsEnabled);
-    phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
-    phoneCarrier = typeof body.phoneCarrier === "string" ? body.phoneCarrier.trim() : "";
-    discordWebhookUrl =
-      typeof body.discordWebhookUrl === "string" ? body.discordWebhookUrl.trim() : "";
-
-    const phoneError = phoneSettingsError(phoneNumber, phoneCarrier);
-    if (phoneError) {
-      return Response.json({ error: phoneError }, { status: 400 });
-    }
-
-    if (discordWebhookUrl) {
-      const DISCORD_WEBHOOK_REGEX =
-        /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
-      if (!DISCORD_WEBHOOK_REGEX.test(discordWebhookUrl)) {
-        return Response.json({ error: "Invalid Discord Webhook URL format" }, { status: 400 });
-      }
-    }
-
-    displayName = hasDisplayNameField ? sanitizeDisplayNameInput(body.displayName) : undefined;
+    const validated = validateNotificationSettings(body, hasDisplayNameField);
+    if (!validated.ok) return validated.response;
+    validatedFields = validated.data;
   }
 
   try {
-    if (isPartialPreferencesOnly) {
+    if (validatedFields) {
+      await upsertNotificationSettings(db, user, validatedFields, hasDisplayNameField);
+    } else {
       await db
         .prepare("INSERT OR IGNORE INTO user_settings (user_id, email) VALUES (?, ?)")
         .bind(user.userId, user.email || "")
         .run();
-      if (hasArchiveSuggestionsField) {
-        await db
-          .prepare("UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?")
-          .bind(parseBool(body.archiveSuggestionsEnabled) ? 1 : 0, user.userId)
-          .run();
-      }
-      if (hasSnoozeMinutesField && parsedSnoozeMinutes !== undefined) {
-        await db
-          .prepare("UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?")
-          .bind(parsedSnoozeMinutes, user.userId)
-          .run();
-      }
-    } else {
-      if (hasDisplayNameField) {
-        await db
-          .prepare(
-            `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url, display_name)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(user_id) DO UPDATE SET
-               email_enabled = excluded.email_enabled,
-               sms_enabled = excluded.sms_enabled,
-               phone_number = excluded.phone_number,
-               phone_carrier = excluded.phone_carrier,
-               discord_webhook_url = excluded.discord_webhook_url,
-               display_name = excluded.display_name`,
-          )
-          .bind(
-            user.userId,
-            user.email || "",
-            emailEnabled ? 1 : 0,
-            smsEnabled ? 1 : 0,
-            phoneNumber,
-            phoneCarrier,
-            discordWebhookUrl,
-            displayName,
-          )
-          .run();
-      } else {
-        await db
-          .prepare(
-            `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(user_id) DO UPDATE SET
-               email_enabled = excluded.email_enabled,
-               sms_enabled = excluded.sms_enabled,
-               phone_number = excluded.phone_number,
-               phone_carrier = excluded.phone_carrier,
-               discord_webhook_url = excluded.discord_webhook_url`,
-          )
-          .bind(
-            user.userId,
-            user.email || "",
-            emailEnabled ? 1 : 0,
-            smsEnabled ? 1 : 0,
-            phoneNumber,
-            phoneCarrier,
-            discordWebhookUrl,
-          )
-          .run();
-      }
-
-      if (hasArchiveSuggestionsField) {
-        await db
-          .prepare("UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?")
-          .bind(parseBool(body.archiveSuggestionsEnabled) ? 1 : 0, user.userId)
-          .run();
-      }
-      if (hasSnoozeMinutesField && parsedSnoozeMinutes !== undefined) {
-        await db
-          .prepare("UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?")
-          .bind(parsedSnoozeMinutes, user.userId)
-          .run();
-      }
     }
+
+    await persistOptionalPreferences(db, user.userId, {
+      hasArchiveSuggestionsField,
+      archiveSuggestionsEnabled: body.archiveSuggestionsEnabled,
+      hasSnoozeMinutesField,
+      snoozeMinutes: hasSnoozeMinutesField ? body.snoozeMinutes : undefined,
+    });
 
     const row = await db
       .prepare("SELECT * FROM user_settings WHERE user_id = ?")
