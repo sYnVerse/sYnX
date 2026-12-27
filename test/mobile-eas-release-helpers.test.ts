@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import workflowYaml from "../.github/workflows/mobile-android-preview.yml?raw";
 import {
   findMatchingAndroidBuild,
   parseEasBuildOutput,
@@ -113,6 +114,44 @@ describe("mobile-eas-release-helpers", () => {
       expect(resolveReleaseAction({ mode: "auto", matchedBuildId: "build-1" })).toBe("ota");
       expect(resolveReleaseAction({ mode: "auto", matchedBuildId: "" })).toBe("apk");
       expect(resolveReleaseAction()).toBe("apk");
+    });
+  });
+
+  describe("mobile-android-preview.yml skip guard", () => {
+    function extractJobBlock(yamlText: string, jobName: string): string {
+      const lines = yamlText.split("\n");
+      const startIndex = lines.findIndex((line) => line === `  ${jobName}:`);
+      expect(startIndex, `Expected job "${jobName}" in workflow`).toBeGreaterThanOrEqual(0);
+      let endIndex = lines.length;
+      for (let i = startIndex + 1; i < lines.length; i++) {
+        if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(lines[i])) {
+          endIndex = i;
+          break;
+        }
+      }
+      return lines.slice(startIndex + 1, endIndex).join("\n");
+    }
+
+    function extractJobIf(jobBlock: string): string {
+      const match = jobBlock.match(/^ {4}if:\s*(.+)$/m);
+      expect(match, "Expected job-level `if:` condition").not.toBeNull();
+      return match![1].trim().replace(/^\$\{\{\s*|\s*\}\}$/g, "");
+    }
+
+    it("guards push events with [eas skip] and [skip eas] while allowing workflow_dispatch", () => {
+      const releaseIf = extractJobIf(extractJobBlock(workflowYaml, "release"));
+
+      expect(releaseIf).toBe(
+        "github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))",
+      );
+    });
+
+    it("skips post_publish automatically when release is skipped", () => {
+      const postPublishBlock = extractJobBlock(workflowYaml, "post_publish");
+      const postPublishIf = extractJobIf(postPublishBlock);
+
+      expect(postPublishBlock).toMatch(/^ {4}needs:\n {6}- release$/m);
+      expect(postPublishIf).not.toMatch(/\b(always|skipped|failure)\s*\(/i);
     });
   });
 });
