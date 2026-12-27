@@ -83,7 +83,7 @@ Over-the-air updates must adhere strictly to Apple App Store and Google Play gui
 ## 5. Runtime-Version Compatibility & Versioning Interaction
 
 ### The Versioning Conflict
-Per [`.claude/rules/versioning.md`](../.claude/rules/versioning.md), sYnX mobile maintains `MOBILE_APP_VERSION` in `shared/mobile-version.ts` as the single source of truth (SSOT). Whenever mobile changes ship to real users (even on the same day as the previous release, with a patch bump for a hotfix or a minor bump if it changes the UI; a version counts as released only when it ships, not when it merges to `main`), `MOBILE_APP_VERSION` is bumped (e.g. `3.6.0` → `3.7.0`), which `mobile/app.config.js` injects into Expo `version`:
+Per [`AGENTS.md`](../AGENTS.md), sYnX mobile maintains `MOBILE_APP_VERSION` in `shared/mobile-version.ts` as the single source of truth (SSOT). Whenever mobile changes ship to real users (even on the same day as the previous release, with a patch bump for a hotfix or a minor bump if it changes the UI; a version counts as released only when it ships, not when it merges to `main`), `MOBILE_APP_VERSION` is bumped (e.g. `3.6.0` → `3.7.0`), which `mobile/app.config.js` injects into Expo `version`:
 
 ```javascript
 // mobile/app.config.js
@@ -335,7 +335,7 @@ When devices may run different OTA updates or roll back to older bundles, local 
 - **Rule**: The JSON shape of `WidgetPendingOp` (`todoId`, `listId`, `completed`, `timestamp`) must remain strictly stable.
 
 ### 3. Backend API Compatibility (Cloudflare Workers & D1)
-- Align with `CLAUDE.md` **Expand-and-Contract** schema migration rules:
+- Align with `AGENTS.md` **Expand-and-Contract** schema migration rules:
   - Additive changes only: new columns must be optional with defaults.
   - Do not drop or rename API endpoints or database columns while older OTA versions or native binaries remain active in the wild.
 

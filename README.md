@@ -359,7 +359,7 @@ npx wrangler d1 migrations list synx-db --remote --config backend/wrangler.jsonc
 
 ## Versioning and changelogs
 
-The web and mobile apps have separate SemVer version lines: minor versions for features, patch versions for fixes, and major versions for breaking changes. The full rules, including when to bump and the release checklist, are in [`.claude/rules/versioning.md`](.claude/rules/versioning.md).
+The web and mobile apps have separate SemVer version lines: minor versions for features, patch versions for fixes, and major versions for breaking changes. The full rules, including when to bump and the release checklist, are in [`AGENTS.md`](AGENTS.md).
 
 * **Web**: `WEB_VERSION` and the What's New entries are in the [web changelog](web/app/constants/changelog.ts). Bump it only for user-facing web changes.
 * **Mobile**: `MOBILE_APP_VERSION` is in [`shared/mobile-version.ts`](shared/mobile-version.ts), and the release notes are in the [mobile changelog](mobile/src/constants/changelog.ts).
@@ -390,10 +390,9 @@ test/                   Vitest unit and Workers runtime integration tests
 .github/scripts/        Android debug APK caching and repacking helpers for Maestro CI
 scripts/                React Compiler bundle check & PKCE check scripts
 docs/screenshots/       README screenshots
-graphify-out/           Code knowledge graph for coding agents
 ```
 
-Rules for coding agents are in [`CLAUDE.md`](CLAUDE.md), `.claude/rules/`, `.cursor/rules/` and the other agent rule folders.
+Rules for coding agents are in [`AGENTS.md`](AGENTS.md).
 
 ## License
 
