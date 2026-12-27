@@ -92,6 +92,7 @@ const mocks = vi.hoisted(() => {
     ListHeaderComponent,
     renderSectionHeader,
     renderItem,
+    refreshControl,
   }: {
     sections: {
       key: string;
@@ -105,6 +106,7 @@ const mocks = vi.hoisted(() => {
     ListHeaderComponent?: unknown;
     renderSectionHeader?: (info: { section: (typeof sections)[number] }) => unknown;
     renderItem?: (info: { item: TodoList; section: (typeof sections)[number] }) => unknown;
+    refreshControl?: unknown;
   }) {
     const children: unknown[] = [];
     if (ListHeaderComponent) {
@@ -120,7 +122,7 @@ const mocks = vi.hoisted(() => {
         }
       }
     }
-    return { type: View, props: { testID: "section-list", sections, children }, key: null };
+    return { type: View, props: { testID: "section-list", sections, refreshControl, children }, key: null };
   };
   const IconMock = function IconMock() {
     return null;
@@ -187,6 +189,14 @@ const mocks = vi.hoisted(() => {
     archivedLists: [...archivedLists] as TodoList[],
   };
 
+  const queryControls = {
+    isRefetching: false,
+    refetchLists: vi.fn(async () => ({})),
+    refetchArchived: vi.fn(async () => ({})),
+    refetchPreview: vi.fn(async () => ({})),
+    refetchAllTodos: vi.fn(async () => ({})),
+  };
+
   return {
     react,
     jsxRuntime,
@@ -209,6 +219,7 @@ const mocks = vi.hoisted(() => {
     sharedLists,
     archivedLists,
     queryDataState,
+    queryControls,
   };
 });
 
@@ -263,8 +274,8 @@ vi.mock("@tanstack/react-query", () => ({
       return {
         data: mocks.queryDataState.activeLists,
         isLoading: false,
-        isRefetching: false,
-        refetch: vi.fn(),
+        isRefetching: mocks.queryControls.isRefetching,
+        refetch: mocks.queryControls.refetchLists,
         isError: false,
         error: null,
       };
@@ -272,10 +283,13 @@ vi.mock("@tanstack/react-query", () => ({
     if (key === JSON.stringify(["lists", "archived"])) {
       return {
         data: mocks.queryDataState.archivedLists,
-        refetch: vi.fn(),
+        refetch: mocks.queryControls.refetchArchived,
       };
     }
-    return { data: undefined, refetch: vi.fn() };
+    if (key.startsWith(JSON.stringify(["active_list_todos_preview"]).slice(0, -1))) {
+      return { data: undefined, refetch: mocks.queryControls.refetchPreview };
+    }
+    return { data: undefined, refetch: vi.fn(async () => ({})) };
   },
   useMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useQueryClient: () => ({
@@ -363,7 +377,7 @@ vi.mock("../mobile/src/hooks/useSmartViews", () => ({
   useSmartViews: () => ({
     sourceTodos: [],
     isLoading: false,
-    refetchAllTodos: vi.fn(),
+    refetchAllTodos: mocks.queryControls.refetchAllTodos,
     nowMs: 1_700_000_000_000,
     timeZone: "UTC",
     counts: mocks.smartViewCounts,
@@ -492,6 +506,11 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     mocks.smartViewCounts.unscheduled = 4;
     mocks.queryDataState.activeLists = [...mocks.ownedLists, ...mocks.sharedLists];
     mocks.queryDataState.archivedLists = [...mocks.archivedLists];
+    mocks.queryControls.isRefetching = false;
+    mocks.queryControls.refetchLists.mockReset().mockResolvedValue({});
+    mocks.queryControls.refetchArchived.mockReset().mockResolvedValue({});
+    mocks.queryControls.refetchPreview.mockReset().mockResolvedValue({});
+    mocks.queryControls.refetchAllTodos.mockReset().mockResolvedValue({});
   });
 
   const renderListsScreen = (
@@ -694,5 +713,98 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
       )
     ).toHaveLength(1);
     expect(findFirst(searchTree, (n) => n.props.testID === "lists-menu-card")).toBeNull();
+  });
+
+  it("drives RefreshControl strictly from manual pull-to-refresh state, not background isRefetching", async () => {
+    mocks.queryControls.isRefetching = true;
+    const backgroundTree = renderListsScreen();
+    const bgList = findFirst(backgroundTree, (n) => n.props.testID === "section-list")!;
+    const bgControl = bgList.props.refreshControl as {
+      props: { refreshing: boolean; onRefresh: () => void };
+    };
+    expect(bgControl.props.refreshing).toBe(false);
+
+    mocks.queryControls.isRefetching = false;
+    let resolveLists!: () => void;
+    let resolveArchived!: () => void;
+    let resolveAllTodos!: () => void;
+    let resolvePreview!: () => void;
+    mocks.queryControls.refetchLists.mockImplementationOnce(
+      () => new Promise<Record<string, never>>((resolve) => { resolveLists = () => resolve({}); })
+    );
+    mocks.queryControls.refetchArchived.mockImplementationOnce(
+      () => new Promise<Record<string, never>>((resolve) => { resolveArchived = () => resolve({}); })
+    );
+    mocks.queryControls.refetchAllTodos.mockImplementationOnce(
+      () => new Promise<Record<string, never>>((resolve) => { resolveAllTodos = () => resolve({}); })
+    );
+    mocks.queryControls.refetchPreview.mockImplementationOnce(
+      () => new Promise<Record<string, never>>((resolve) => { resolvePreview = () => resolve({}); })
+    );
+
+    bgControl.props.onRefresh();
+    expect(mocks.queryControls.refetchLists).toHaveBeenCalledTimes(1);
+    expect(mocks.queryControls.refetchArchived).toHaveBeenCalledTimes(1);
+    expect(mocks.queryControls.refetchAllTodos).toHaveBeenCalledTimes(1);
+    expect(mocks.queryControls.refetchPreview).toHaveBeenCalledTimes(1);
+
+    const refreshingControl = findFirst(
+      renderListsScreen(),
+      (n) => n.props.testID === "section-list"
+    )!.props.refreshControl as { props: { refreshing: boolean } };
+    expect(refreshingControl.props.refreshing).toBe(true);
+
+    // Still refreshing until ALL refetch promises settle
+    resolveLists();
+    resolveArchived();
+    resolveAllTodos();
+    await Promise.resolve();
+    const stillRefreshingControl = findFirst(
+      renderListsScreen(),
+      (n) => n.props.testID === "section-list"
+    )!.props.refreshControl as { props: { refreshing: boolean } };
+    expect(stillRefreshingControl.props.refreshing).toBe(true);
+
+    resolvePreview();
+    await Promise.resolve();
+    await Promise.resolve();
+    const settledControl = findFirst(
+      renderListsScreen(),
+      (n) => n.props.testID === "section-list"
+    )!.props.refreshControl as { props: { refreshing: boolean } };
+    expect(settledControl.props.refreshing).toBe(false);
+
+    // Resets to false in finally even if a refetch rejects
+    let rejectLists!: () => void;
+    mocks.queryControls.refetchLists.mockImplementationOnce(
+      () =>
+        new Promise<Record<string, never>>((_resolve, reject) => {
+          rejectLists = () => reject(new Error("network failed"));
+        })
+    );
+    bgControl.props.onRefresh();
+    expect(
+      (
+        findFirst(
+          renderListsScreen(),
+          (n) => n.props.testID === "section-list"
+        )!.props.refreshControl as { props: { refreshing: boolean } }
+      ).props.refreshing
+    ).toBe(true);
+
+    const onUnhandled = () => {};
+    process.once("unhandledRejection", onUnhandled);
+    rejectLists();
+    await new Promise((r) => setTimeout(r, 0));
+    process.removeListener("unhandledRejection", onUnhandled);
+
+    expect(
+      (
+        findFirst(
+          renderListsScreen(),
+          (n) => n.props.testID === "section-list"
+        )!.props.refreshControl as { props: { refreshing: boolean } }
+      ).props.refreshing
+    ).toBe(false);
   });
 });

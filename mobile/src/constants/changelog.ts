@@ -6,6 +6,21 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-27",
+    title: "What's new?",
+    changes: [
+      {
+        type: "FIX",
+        text: "Stopped the pull-to-refresh spinner from popping up during background refreshes when switching between Tasks, Calendar, and Lists; it now appears only when you pull down to refresh.",
+      },
+      {
+        type: "FIX",
+        text: "Leaving the Settings tab on phones now resets it to the main Settings menu when you return, while keeping unsaved change prompts, section deep links, and tablet two-pane layout unchanged.",
+      },
+    ],
+  },
+  {
+    version: "v5.9.0",
     date: "2026-12-26",
     title: "What's new?",
     changes: [
