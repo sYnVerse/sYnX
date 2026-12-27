@@ -168,6 +168,9 @@ vi.mock("../mobile/src/services/notifications", () => ({
 vi.mock("../mobile/src/services/storage", () => ({
   clearPersistedQueryCache: vi.fn(async () => {}),
 }));
+vi.mock("../mobile/src/services/wearSync", () => ({
+  clearWearTasksLoggedOut: vi.fn(async () => true),
+}));
 vi.mock("../mobile/src/services/snoozePreferences", () => ({
   clearSnoozePreferences: vi.fn(async () => {}),
 }));

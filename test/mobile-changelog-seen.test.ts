@@ -122,8 +122,8 @@ describe("What's New wiring", () => {
   it("dismissing What's New and finishing the tour for a new install both mark it seen after closing", () => {
     expect(navigatorSource).toContain("const handleDismissChangelog");
     expect(navigatorSource).toContain("await markChangelogSeen();");
-    expect(navigatorSource).toContain("onDismiss={handleChangelogDismissed}");
-    expect(navigatorSource).toContain("const isAuthenticatedShellReady");
+    expect(navigatorSource).toContain("onDismiss={firstRun.handleChangelogDismissed}");
+    expect(navigatorSource).toContain("isShellReady:");
     expect(navigatorSource.indexOf("setShowChangelog(false)")).toBeLessThan(
       navigatorSource.indexOf("await markChangelogSeen();")
     );

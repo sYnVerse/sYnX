@@ -52,6 +52,7 @@ import {
   validateWishlistItemFields,
 } from "./wishlist.server";
 import type { ListSyncDO } from "../durable-objects/list-sync-do";
+import type { ApnsEnv } from "./apns.server";
 
 export const MCP_ACTOR_CLIENT_ID = "mcp";
 
@@ -103,7 +104,7 @@ export interface McpToolDefinition {
 }
 
 export interface McpToolContext {
-  env: {
+  env: ApnsEnv & {
     DB: D1Database;
     LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
     FIREBASE_SERVICE_ACCOUNT_JSON?: string;

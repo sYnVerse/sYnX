@@ -1,10 +1,29 @@
 import type { ReleaseNote } from "@synx/shared/changelog";
 
-export const WEB_VERSION = "v7.7.0";
+export const WEB_VERSION = "v7.8.0";
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: "2026-12-26",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added two-way Google Tasks sync alongside calendar sync, with one Google task list per sYnX list, automatic background sync on app open, per-list opt-out, optional import for existing Google lists, and a quick toast when updates arrive from Google Tasks.",
+      },
+      {
+        type: "NEW",
+        text: "Added a Privacy Policy page (/privacy) explaining how sYnX handles your data and follows Google API Limited Use requirements.",
+      },
+      {
+        type: "IMPR",
+        text: "Improved backend reliability monitoring and privacy scrubbing for MCP integrations.",
+      },
+    ],
+  },
+  {
+    version: "v7.7.0",
     date: "2026-12-24",
     title: "What's new?",
     changes: [

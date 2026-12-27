@@ -47,7 +47,7 @@ const SENSITIVE_KEY_PATTERN =
   /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-csrf-token|x-synx-client-id|x-guest-id|x-guest-session|access_?token|refresh_?token|id_?token|csrf_?token|session_?token|device_?token|token|client_?secret|secret|password|email|phone|phone_?number|webhook|webhook_?url|discord_?webhook|fcm_?.*|twilio_?.*|resend_?.*|firebase_?.*|title|text|content|description|note|notes|body|task|tasks|todo|todos|subtask|subtasks|item|items|list|list_?title|list_?name|checklist|comment|comments|payload|search|query)$/i;
 
 const SENSITIVE_SPAN_ATTR_PREFIX_PATTERN =
-  /^(http\.request\.header\.|http\.response\.header\.|http\.request\.body|http\.response\.body|http\.query|url\.query|url\.fragment|user\.|enduser\.|client\.address|network\.peer\.address|db\.statement\.parameters|db\.query\.parameter|db\.operation\.parameter)/i;
+  /^(http\.request\.header\.|http\.response\.header\.|http\.request\.body|http\.response\.body|http\.query|url\.query|url\.fragment|user\.|enduser\.|client\.address|network\.peer\.address|db\.statement\.parameters|db\.query\.parameter|db\.operation\.parameter|mcp\.request\.argument|mcp\.tool\.result|mcp\.tool\.output|mcp\.prompt\.result|mcp\.resource\.uri|mcp\.logging\.message)/i;
 
 const SENSITIVE_BREADCRUMB_DATA_KEYS =
   /^(cookies|headers|request_?headers|response_?headers|body|data|request_?body|response_?body|query|query_?string|search|params|arguments|args|input|output|title|text|content|description|note|notes|task|tasks|todo|todos|list_?title|list_?name)$/i;

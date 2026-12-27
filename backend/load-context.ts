@@ -15,6 +15,14 @@ declare global {
     TWILIO_AUTH_TOKEN?: string;
     TWILIO_FROM_NUMBER?: string;
     FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+    APNS_KEY_ID?: string;
+    APNS_TEAM_ID?: string;
+    APNS_PRIVATE_KEY?: string;
+    APNS_BUNDLE_ID?: string;
+    APNS_USE_SANDBOX?: string;
+    UPDATE_NOTIFY_TIMEZONE?: string;
+    UPDATE_NOTIFY_WINDOW_START_HOUR?: string;
+    UPDATE_NOTIFY_WINDOW_END_HOUR?: string;
   }
 }
 

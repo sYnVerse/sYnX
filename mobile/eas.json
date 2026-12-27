@@ -23,6 +23,20 @@
       "android": {
         "buildType": "app-bundle"
       }
+    },
+    "wear-preview": {
+      "extends": "preview",
+      "android": {
+        "gradleCommand": ":wear:assembleRelease",
+        "applicationArchivePath": "wear/build/outputs/apk/release/*.apk"
+      }
+    },
+    "wear-production": {
+      "extends": "production",
+      "android": {
+        "gradleCommand": ":wear:bundleRelease",
+        "applicationArchivePath": "wear/build/outputs/bundle/release/*.aab"
+      }
     }
   },
   "submit": {

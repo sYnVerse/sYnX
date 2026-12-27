@@ -103,6 +103,7 @@ export interface MobileRealtimeSyncControllerOptions {
   onDrainOutbox?: () => Promise<unknown>;
   onListRemoved?: (listId: string, reasonCode?: number) => void;
   onSessionRevoked?: () => void;
+  onExternalSyncReason?: (reason: string, listId?: string) => void;
   onStatusChange?: (status: { isReconnectingSlow: boolean; isOffline: boolean }) => void;
 }
 
@@ -656,6 +657,9 @@ export function createMobileRealtimeSyncController(
           scheduleDebouncedInvalidate(`list:${parsed.listId}`, () => {
             void refetchListQueries(parsed.listId);
           });
+          if (parsed.reason) {
+            options.onExternalSyncReason?.(parsed.reason, parsed.listId);
+          }
           return;
         }
 
@@ -783,6 +787,9 @@ export function createMobileRealtimeSyncController(
           scheduleDebouncedInvalidate(`user:${parsed.type}:${parsed.listId ?? ""}`, () =>
             invalidateUserLists(parsed.listId)
           );
+          if (parsed.type === "lists_changed" && parsed.reason) {
+            options.onExternalSyncReason?.(parsed.reason, parsed.listId);
+          }
           return;
         }
 
@@ -1009,6 +1016,7 @@ export interface UseMobileRealtimeSyncOptions {
   queryClient: QueryClient;
   onListRemoved?: (listId: string, reasonCode?: number) => void;
   onSessionRevoked?: () => void;
+  onExternalSyncReason?: (reason: string, listId?: string) => void;
 }
 
 export function useMobileRealtimeSync({
@@ -1018,13 +1026,14 @@ export function useMobileRealtimeSync({
   queryClient,
   onListRemoved,
   onSessionRevoked,
+  onExternalSyncReason,
 }: UseMobileRealtimeSyncOptions): { syncStatusText: string | null } {
   const [hasQueuedSaves, setHasQueuedSaves] = useState(false);
   const [isReconnectingSlow, setIsReconnectingSlow] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
-  const callbacksRef = useRef({ onListRemoved, onSessionRevoked });
+  const callbacksRef = useRef({ onListRemoved, onSessionRevoked, onExternalSyncReason });
   useEffect(() => {
-    callbacksRef.current = { onListRemoved, onSessionRevoked };
+    callbacksRef.current = { onListRemoved, onSessionRevoked, onExternalSyncReason };
   });
 
   const controllerRef = useRef<ReturnType<typeof createMobileRealtimeSyncController> | null>(
@@ -1048,6 +1057,8 @@ export function useMobileRealtimeSync({
         }),
       onListRemoved: (listId, code) => callbacksRef.current.onListRemoved?.(listId, code),
       onSessionRevoked: () => callbacksRef.current.onSessionRevoked?.(),
+      onExternalSyncReason: (reason, listId) =>
+        callbacksRef.current.onExternalSyncReason?.(reason, listId),
       onStatusChange: ({ isReconnectingSlow: slow, isOffline: offline }) => {
         setIsReconnectingSlow(slow);
         setIsOffline(offline);

@@ -12,6 +12,8 @@ import {
   NATIVE_UPDATE_FLOOR_VERSION,
   NATIVE_UPDATE_FLOOR_BUILD_VERSION,
   UPDATE_DOWNLOAD_ALLOWED_HOSTS,
+  IOS_UPDATE_ALLOWED_HOSTS,
+  isAllowedIosUpdateUrl,
   isAllowedUpdateDownloadHost,
   isAllowedUpdateDownloadUrl,
   type NativePlatformConfig,
@@ -402,6 +404,56 @@ describe("shared/native-update", () => {
       expect(isAllowedUpdateDownloadUrl("https://apk.christran.io/synx/synx-5.1.0-12345678.apk")).toBe(true);
       expect(isAllowedUpdateDownloadUrl("https://synx.christran.io/download/android")).toBe(true);
       expect(isAllowedUpdateDownloadUrl("https://expo.dev/artifacts/eas/preview.apk")).toBe(false);
+    });
+  });
+
+  describe("iOS update URL safety (Guideline 2.5.2)", () => {
+    it("allows only App Store and TestFlight URLs without binary extensions or credentials", () => {
+      expect(IOS_UPDATE_ALLOWED_HOSTS).toEqual([
+        "apps.apple.com",
+        "itunes.apple.com",
+        "testflight.apple.com",
+      ]);
+      expect(isAllowedIosUpdateUrl("https://apps.apple.com/app/id1234567890")).toBe(true);
+      expect(isAllowedIosUpdateUrl("https://itunes.apple.com/us/app/synx/id1234567890")).toBe(true);
+      expect(isAllowedIosUpdateUrl("https://testflight.apple.com/join/example")).toBe(true);
+      expect(isAllowedIosUpdateUrl("itms-apps://apps.apple.com/app/id1234567890")).toBe(true);
+
+      // Rejected URLs
+      expect(isAllowedIosUpdateUrl("https://synx.christran.io/download/android")).toBe(false);
+      expect(isAllowedIosUpdateUrl("https://apk.christran.io/synx/app.ipa")).toBe(false);
+      expect(isAllowedIosUpdateUrl("itms-services://?action=download-manifest&url=https://evil.example/app.plist")).toBe(false);
+      expect(isAllowedIosUpdateUrl("itms-apps://testflight.apple.com/join/example")).toBe(false);
+      expect(isAllowedIosUpdateUrl("http://apps.apple.com/app/id1234567890")).toBe(false);
+      expect(isAllowedIosUpdateUrl("https://apps.apple.com/app/build.ipa")).toBe(false);
+      expect(isAllowedIosUpdateUrl("https://user:pass@apps.apple.com/app/id1234567890")).toBe(false);
+      expect(isAllowedIosUpdateUrl("https://apps.apple.com:8443/app/id1234567890")).toBe(false);
+    });
+
+    it("prevents MOBILE_DOWNLOAD_URL and invalid IOS_DOWNLOAD_URL from leaking onto iOS config", () => {
+      const resolved = resolveNativeUpdateConfig("ios", {
+        MOBILE_DOWNLOAD_URL: "https://synx.christran.io/download/android",
+        IOS_DOWNLOAD_URL: "https://apk.christran.io/synx/synx.ipa",
+      });
+      expect(resolved.iosDownloadUrl).toBeUndefined();
+      expect(resolved.downloadUrl).toBe("https://synx.christran.io");
+    });
+
+    it("refuses to open non-Apple preview URLs or non-numeric appStoreId on iOS", () => {
+      const badPreview = resolveNativeUpdateOpenAction({
+        platform: "ios",
+        channel: "preview",
+        iosDownloadUrl: "https://evil.example/synx.ipa",
+        downloadUrl: "https://synx.christran.io/download/android",
+      });
+      expect(badPreview.type).toBe("message");
+
+      const badProdId = resolveNativeUpdateOpenAction({
+        platform: "ios",
+        channel: "production",
+        appStoreId: "12345?evil=1",
+      });
+      expect(badProdId.type).toBe("message");
     });
   });
 });

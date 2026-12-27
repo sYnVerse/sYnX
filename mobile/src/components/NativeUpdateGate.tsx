@@ -75,7 +75,9 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
     if (!opened) {
       showAppAlert(
         "Update required",
-        "Could not open the update link. Please install the latest sYnX build from your maintainer."
+        Platform.OS === "ios"
+          ? "Could not open the App Store link. Please update sYnX from the App Store."
+          : "Could not open the update link. Please install the latest sYnX build from your maintainer."
       );
     }
   };

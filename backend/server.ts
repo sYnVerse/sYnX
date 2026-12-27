@@ -5,6 +5,7 @@ import * as build from "virtual:react-router/server-build";
 import { getLoadContext } from "./load-context";
 
 import { sendFCMPushNotification } from "./services/fcm.server";
+import { sendApnsPushNotification } from "./services/apns.server";
 import { buildReminderEmailHtml, sanitizeEmailSubject } from "./services/html-escape.server";
 import {
   finalizeWorkerResponse,
@@ -21,6 +22,11 @@ import { deleteExpiredGuestLists } from "./services/guest-access.server";
 import { pruneOldListActivity } from "./services/list-activity.server";
 import { pruneVoidedTaskCompletions } from "./services/to-do-manager";
 import { pruneExpiredAuthSessions } from "./services/auth-sessions.server";
+import { processGoogleSyncCron } from "./services/google-tasks-sync.server";
+import {
+  processScheduledUpdateNotifications,
+  type UpdateNotifyEnv,
+} from "./services/update-notify-queue.server";
 import { phoneCarrierGatewayDomain } from "@synx/shared/phone-carriers";
 import { REMINDER_NOTIFICATION_CATEGORY } from "@synx/shared";
 import { handleApiRequest } from "./api/router";
@@ -30,6 +36,72 @@ export { ListSyncDO } from "./durable-objects/list-sync-do";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const handleRequest = createRequestHandler(build as any as ServerBuild);
+
+async function enqueueDueReminderMobilePushes(
+  db: D1Database,
+  reminder: DueReminderRow,
+  listTitle: string,
+  env: Env,
+  promises: Promise<unknown>[]
+): Promise<void> {
+  try {
+    const queryRes = await db
+      .prepare("SELECT token, platform, channel FROM device_tokens WHERE user_id = ?")
+      .bind(reminder.userId)
+      .all();
+    const tokens = (queryRes.results || []) as {
+      token: string;
+      platform?: string | null;
+      channel?: string | null;
+    }[];
+    if (tokens.length === 0) return;
+
+    const pushPayload = buildDueReminderFcmPayload(
+      reminder,
+      listTitle,
+      REMINDER_NOTIFICATION_CATEGORY
+    );
+    for (const device of tokens) {
+      promises.push(
+        device.platform === "ios"
+          ? sendApnsPushNotification(device.token, pushPayload, env, {
+              channel: device.channel,
+            })
+          : sendFCMPushNotification(device.token, pushPayload, env)
+      );
+    }
+  } catch (pushErr) {
+    console.error("[Cron] Failed to fetch or dispatch mobile device tokens:", pushErr);
+  }
+}
+
+function scheduleBackgroundMaintenance(options: {
+  event: ScheduledController;
+  db: D1Database;
+  env: Env;
+  ctx: ExecutionContext;
+  now: number;
+}): void {
+  const { event, db, env, ctx, now } = options;
+  // Process Google Tasks retry queue and poll stale connected users in batches.
+  const isTopOfHour = new Date(event.scheduledTime).getUTCMinutes() === 0;
+  ctx.waitUntil(
+    processGoogleSyncCron({ db, env, ctx, now, pruneOAuthStates: isTopOfHour }).catch((e) => {
+      console.error("[Cron] Google Tasks sync error:", e);
+    })
+  );
+
+  // Dispatch deferred release/OTA/native-build push notifications whose delivery window has opened.
+  ctx.waitUntil(
+    processScheduledUpdateNotifications({
+      db,
+      env: env as unknown as UpdateNotifyEnv,
+      now,
+    }).catch((e) => {
+      console.error("[Cron] Scheduled update notifications error:", e);
+    })
+  );
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -104,6 +176,8 @@ export default {
         console.error("[Cron] Failed to prune auth sessions:", e);
       }
     }
+
+    scheduleBackgroundMaintenance({ event, db, env, ctx, now });
 
     // Suppress due reminders whose recipient archived that list so they aren't sent late after unarchive
     try {
@@ -260,28 +334,8 @@ export default {
         );
       }
 
-      // Mobile FCM Push Notifications
-      try {
-        const queryRes = await db
-          .prepare("SELECT token FROM device_tokens WHERE user_id = ?")
-          .bind(reminder.userId)
-          .all();
-        const tokens = (queryRes.results || []) as { token: string }[];
-
-        if (tokens.length > 0) {
-          for (const device of tokens) {
-            promises.push(
-              sendFCMPushNotification(
-                device.token,
-                buildDueReminderFcmPayload(reminder, listTitle, REMINDER_NOTIFICATION_CATEGORY),
-                env
-              )
-            );
-          }
-        }
-      } catch (fcmErr) {
-        console.error("[Cron] Failed to fetch or dispatch FCM device tokens:", fcmErr);
-      }
+      // Mobile Push Notifications (direct FCM for Android, direct APNs for iOS)
+      await enqueueDueReminderMobilePushes(db, reminder, listTitle, env, promises);
 
       if (promises.length > 0) {
         ctx.waitUntil(Promise.all(promises));

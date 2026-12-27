@@ -1156,13 +1156,14 @@ export class TodoManager {
 
     const insertStmt = this.db
       .prepare(
-        "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, item_url, item_price, item_image_url, item_notes, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
+        "INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, item_url, item_price, item_image_url, item_notes, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
       )
       .bind(
         id,
         this.listId,
         text,
         0,
+        createdAt,
         createdAt,
         priority === "none" ? null : priority,
         reminderAt ?? null,
@@ -1675,12 +1676,13 @@ export class TodoManager {
       }
 
       const extraParentPredicates = baseChecks.map((c) => c.sqlPredicate);
-      const updateSql = `UPDATE todos SET reminder_at = ?, recurrence_anchor_at = COALESCE(recurrence_anchor_at, ?), reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS ?${
+      const updateSql = `UPDATE todos SET reminder_at = ?, recurrence_anchor_at = COALESCE(recurrence_anchor_at, ?), reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS ?${
         extraParentPredicates.length > 0 ? ` AND ${extraParentPredicates.join(" AND ")}` : ""
       }`;
       const updateBindings: unknown[] = [
         nextReminder,
         currentReminder,
+        Date.now(),
         id,
         this.listId,
         currentReminderAt,
@@ -1918,10 +1920,11 @@ export class TodoManager {
             pendingCompletion = prepared.summary;
           }
           const extraParentPreds = baseChecks.map((c) => c.sqlPredicate);
-          const parentSql = `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND completed = 0${
+          const parentSql = `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND completed = 0${
             extraParentPreds.length > 0 ? ` AND ${extraParentPreds.join(" AND ")}` : ""
           }`;
           const parentBindings: unknown[] = [
+            Date.now(),
             id,
             this.listId,
             ...baseChecks.flatMap((c) => c.sqlBindings),
@@ -2035,12 +2038,13 @@ export class TodoManager {
                  })`;
         stmts.push(this.db.prepare(voidSql).bind(serverNow, latest.id, id, this.listId, ...extraBindings));
       }
-      const uncompleteSql = `UPDATE todos SET completed = 0, started_at = ?, started_by = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND completed = 1${
+      const uncompleteSql = `UPDATE todos SET completed = 0, started_at = ?, started_by = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND completed = 1${
         extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
       }`;
       const uncompleteBindings: unknown[] = [
         latest?.started_at ?? null,
         latest?.started_by ?? null,
+        serverNow,
         id,
         this.listId,
         ...extraBindings,
@@ -2550,7 +2554,8 @@ export class TodoManager {
       whereBindings.push(...diffBindings);
     }
 
-    setClauses.push("version = COALESCE(version, 1) + 1");
+    setClauses.push("updated_at = ?", "version = COALESCE(version, 1) + 1");
+    setBindings.push(Date.now());
 
     const sql = `UPDATE todos SET ${setClauses.join(", ")} WHERE ${whereClauses.join(" AND ")}`;
     const results = await this.runBatch([
@@ -2615,16 +2620,17 @@ export class TodoManager {
       return this.mapRow(existing);
     }
 
+    const movedAt = Date.now();
     const moveTaskStmt = this.db
       .prepare(
-        "UPDATE todos SET list_id = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?"
+        "UPDATE todos SET list_id = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?"
       )
-      .bind(targetListId, id, this.listId);
+      .bind(targetListId, movedAt, id, this.listId);
     const moveSubtasksStmt = this.db
       .prepare(
-        "UPDATE todos SET list_id = ?, version = COALESCE(version, 1) + 1 WHERE parent_id = ? AND list_id = ?"
+        "UPDATE todos SET list_id = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE parent_id = ? AND list_id = ?"
       )
-      .bind(targetListId, id, this.listId);
+      .bind(targetListId, movedAt, id, this.listId);
 
     const results = await this.runBatch([
       moveTaskStmt,

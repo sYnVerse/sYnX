@@ -16,6 +16,28 @@ TWILIO_FROM_NUMBER=+15550000000
 # Optional: Firebase Cloud Messaging Service Account JSON (for Android push notifications)
 FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"..."}
 
+# Optional: Apple Push Notification service (direct APNs HTTP/2 ES256 for iOS)
+APNS_KEY_ID=
+APNS_TEAM_ID=
+APNS_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+APNS_BUNDLE_ID=io.christran.synx
+# Fallback for non-production/non-development channels when aps-environment is sandbox
+APNS_USE_SANDBOX=false
+
+# Optional: Delivery window for non-urgent automated release/OTA/native-build push notifications
+# Defaults to 09:00-18:00 America/Los_Angeles
+UPDATE_NOTIFY_TIMEZONE=America/Los_Angeles
+UPDATE_NOTIFY_WINDOW_START_HOUR=9
+UPDATE_NOTIFY_WINDOW_END_HOUR=18
+
 # Sentry error & performance monitoring (synx-server)
 SENTRY_DSN=
 SENTRY_ENVIRONMENT=development
+
+# Optional: Google Tasks Sync (separate Google Cloud project from sYnID login)
+GOOGLE_TASKS_CLIENT_ID=
+GOOGLE_TASKS_CLIENT_SECRET=
+# 32-byte base64 key (e.g. `openssl rand -base64 32`) for AES-GCM refresh token encryption
+GOOGLE_TASKS_TOKEN_KEY=
+# Optional override; defaults to `<origin>/api/v1/google-tasks/callback`
+GOOGLE_TASKS_REDIRECT_URI=

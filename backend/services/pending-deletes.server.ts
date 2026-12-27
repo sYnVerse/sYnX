@@ -15,6 +15,12 @@ import {
   type TodoRow,
 } from "./to-do-manager";
 import { sendFCMPushNotification } from "./fcm.server";
+import {
+  captureAndEnqueueListDelete,
+  captureAndEnqueueTodoDeletes,
+  type GoogleTasksEnv,
+} from "./google-tasks-sync.server";
+import { sendApnsPushNotification, type ApnsEnv } from "./apns.server";
 
 export type { DeleteTargetType, PendingDeleteRequest };
 export { describeDeleteTarget };
@@ -126,7 +132,7 @@ export async function requestOrPerformDelete(
   }
 
   if (isOwner) {
-    await performDelete(db, listId, targetType, targetId);
+    await performDelete(db, listId, targetType, targetId, undefined, env, waitUntil);
     return { kind: "deleted" };
   }
 
@@ -144,7 +150,7 @@ export async function requestOrPerformDelete(
     }
     const tasks = await loadTaskCreators(db, listId);
     if (isOwnTaskTree(tasks, targetId, userId)) {
-      await performDelete(db, listId, "task", targetId);
+      await performDelete(db, listId, "task", targetId, undefined, env, waitUntil);
       return { kind: "deleted" };
     }
   }
@@ -158,7 +164,7 @@ export async function requestOrPerformDelete(
       .filter((t) => isOwnTaskTree(tasks, t.id, userId))
       .map((t) => t.id);
     if (ownIds.length > 0) {
-      deletedOwnBumped = await deleteTasksById(db, listId, ownIds);
+      deletedOwnBumped = await deleteTasksById(db, listId, ownIds, env, waitUntil);
     }
     if (ownIds.length === completed.length) {
       // Nothing added by others is left to clear, so any earlier request is moot.
@@ -256,8 +262,22 @@ export async function requestOrPerformDelete(
 }
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
-export async function deleteTasksById(db: D1Database, listId: string, ids: string[]): Promise<boolean> {
+export async function deleteTasksById(
+  db: D1Database,
+  listId: string,
+  ids: string[],
+  env?: unknown,
+  waitUntil?: (p: Promise<unknown>) => void
+): Promise<boolean> {
   if (ids.length === 0) return false;
+  if (env) {
+    await captureAndEnqueueTodoDeletes({
+      db,
+      ctx: waitUntil ? { waitUntil } : null,
+      env: env as GoogleTasksEnv,
+      todoIds: ids,
+    });
+  }
   const promoteStmts = await buildPromoteOrphanedSubtasksStatements(db, listId, ids);
   const cleanupReqStmt = db
     .prepare(
@@ -290,10 +310,21 @@ async function performDelete(
   listId: string,
   targetType: DeleteTargetType,
   targetId: string,
-  approvedRequestId?: string
+  approvedRequestId?: string,
+  env?: unknown,
+  waitUntil?: (p: Promise<unknown>) => void
 ): Promise<boolean> {
   const manager = new TodoManager(db, listId);
+  const gCtx = waitUntil ? { waitUntil } : null;
   if (targetType === "task") {
+    if (env && targetId) {
+      await captureAndEnqueueTodoDeletes({
+        db,
+        ctx: gCtx,
+        env: env as GoogleTasksEnv,
+        todoIds: [targetId],
+      });
+    }
     const todoBumped = await manager.delete(targetId);
     const reqStmt = db
       .prepare(
@@ -316,6 +347,21 @@ async function performDelete(
     return hasStatementChanged(batchRes[0]);
   }
   if (targetType === "clear_completed") {
+    if (env) {
+      const completedRows = await db
+        .prepare("SELECT id FROM todos WHERE list_id = ? AND completed = 1")
+        .bind(listId)
+        .all<{ id: string }>();
+      const completedIds = (completedRows.results || []).map((r) => r.id);
+      if (completedIds.length > 0) {
+        await captureAndEnqueueTodoDeletes({
+          db,
+          ctx: gCtx,
+          env: env as GoogleTasksEnv,
+          todoIds: completedIds,
+        });
+      }
+    }
     const todoBumped = await manager.clearCompleted();
     const cleanupReqStmt = db
       .prepare(
@@ -339,6 +385,9 @@ async function performDelete(
     return hasStatementChanged(batchRes[0]);
   }
   // list — cascades to todos and pending_delete_requests
+  if (env) {
+    await captureAndEnqueueListDelete({ db, ctx: gCtx, env: env as GoogleTasksEnv, listId });
+  }
   if (approvedRequestId) {
     await runD1Batch(db, [
       db.prepare("DELETE FROM pending_delete_requests WHERE id = ?").bind(approvedRequestId),
@@ -348,6 +397,20 @@ async function performDelete(
     assertD1Success(await db.prepare("DELETE FROM lists WHERE id = ?").bind(listId).run());
   }
   return false;
+}
+
+type PushDispatchEnv = ApnsEnv & { FIREBASE_SERVICE_ACCOUNT_JSON?: string; DB?: D1Database };
+type DeviceTokenTarget = { token: string; platform?: string | null; channel?: string | null };
+
+function sendPlatformPushNotification(
+  device: DeviceTokenTarget,
+  payload: { title: string; body: string; data: Record<string, string> },
+  env: PushDispatchEnv
+): Promise<boolean> {
+  if (device.platform === "ios") {
+    return sendApnsPushNotification(device.token, payload, env, { channel: device.channel });
+  }
+  return sendFCMPushNotification(device.token, payload, env);
 }
 
 async function notifyOwnerOfDeleteRequest(
@@ -376,24 +439,20 @@ async function notifyOwnerOfDeleteRequest(
 
   const summary = describeDeleteTarget(targetType, targetLabel);
   const { results } = await db
-    .prepare("SELECT token FROM device_tokens WHERE user_id = ?")
+    .prepare("SELECT token, platform, channel FROM device_tokens WHERE user_id = ?")
     .bind(list.owner_id)
-    .all<{ token: string }>();
+    .all<{ token: string; platform?: string | null; channel?: string | null }>();
   const tokens = results || [];
   if (tokens.length === 0) return;
 
+  const pushPayload = {
+    title: "Delete request",
+    body: `Someone asked to delete ${summary} on "${list.name}"`,
+    data: { listId, accountUserId: list.owner_id, type: "delete_request" },
+  };
+  const pushEnv = env as PushDispatchEnv;
   await Promise.all(
-    tokens.map((device) =>
-      sendFCMPushNotification(
-        device.token,
-        {
-          title: "Delete request",
-          body: `Someone asked to delete ${summary} on "${list.name}"`,
-          data: { listId, accountUserId: list.owner_id, type: "delete_request" },
-        },
-        env
-      )
-    )
+    tokens.map((device) => sendPlatformPushNotification(device, pushPayload, pushEnv))
   );
 }
 
@@ -468,7 +527,9 @@ export async function getPendingDeleteById(
 export async function approvePendingDelete(
   db: D1Database,
   requestId: string,
-  ownerId: string
+  ownerId: string,
+  env?: unknown,
+  waitUntil?: (p: Promise<unknown>) => void
 ): Promise<
   | { kind: "approved"; listId: string; targetType: DeleteTargetType }
   | { kind: "forbidden"; error: string }
@@ -498,7 +559,15 @@ export async function approvePendingDelete(
   }
 
   try {
-    await performDelete(db, row.list_id, row.target_type, row.target_id || "", requestId);
+    await performDelete(
+      db,
+      row.list_id,
+      row.target_type,
+      row.target_id || "",
+      requestId,
+      env,
+      waitUntil
+    );
   } catch (e) {
     // Target may already be gone or failed mid-delete; clear the request and bump atomically.
     console.error("[pending-deletes] approve performDelete:", e);

@@ -74,12 +74,16 @@ async function postNotify(body: unknown, envOverrides: Record<string, unknown> =
 
 describe("OTA and native build push notifications", () => {
   beforeEach(async () => {
+    // Keep existing update-notify tests deterministic inside the 09:00-18:00 America/Los_Angeles window.
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 26, 20, 0, 0));
     await env.DB.exec("DELETE FROM device_tokens");
+    await env.DB.exec("DELETE FROM scheduled_update_notifications");
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
     await env.DB.exec("DELETE FROM device_tokens");
+    await env.DB.exec("DELETE FROM scheduled_update_notifications");
   });
 
   it("classifies /api/v1/mobile/update-notify as handling its own bearer secret", () => {

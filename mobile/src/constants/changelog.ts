@@ -6,6 +6,29 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: "2026-12-26",
+    title: "What's new?",
+    changes: [
+      {
+        type: "NEW",
+        text: "Added two-way Google Tasks sync alongside Device Calendar Integration in Settings → Integrations, with automatic background sync on app open, per-list pause/resume toggles, and a toast when updates arrive from Google Tasks.",
+      },
+      {
+        type: "NEW",
+        text: "Added a Wear OS companion app and sYnX Today watch tile so you can view your tasks on your watch and tap to complete them, synced automatically with your phone.",
+      },
+      {
+        type: "IMPR",
+        text: "Upgraded mobile navigation and startup performance tracking while keeping the floating tab bar and tablet/foldable split-screen layouts.",
+      },
+      {
+        type: "IMPR",
+        text: "Automated app update notifications now respect quiet hours (9:00 AM-6:00 PM Pacific) so non-urgent release alerts wait until the next morning instead of waking you up overnight.",
+      },
+    ],
+  },
+  {
+    version: "v5.8.0",
     date: "2026-12-24",
     title: "What's new?",
     changes: [
