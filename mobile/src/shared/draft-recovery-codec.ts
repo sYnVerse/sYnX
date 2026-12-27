@@ -1,0 +1,153 @@
+import type { TodoBaseFields, TodoItem } from "./index";
+import { normalizeRecurrence } from "./recurrence";
+import {
+  isEditableTodoField,
+  isRecoveredDraftExpired,
+  RECOVERED_DRAFT_TTL_MS,
+  type RecoveredTaskDraft,
+  type TaskDraftValues,
+} from "./draft-recovery";
+
+const DISALLOWED_MAP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isValidDraftKind(kind: unknown): kind is RecoveredTaskDraft["kind"] {
+  return kind === "modal" || kind === "subtaskModal" || kind === "inlineText";
+}
+
+function normalizeDraftValues(raw: Record<string, unknown>): TaskDraftValues {
+  const rawDraftValues = raw as TaskDraftValues;
+  const draftValues: TaskDraftValues = { ...rawDraftValues };
+  if (rawDraftValues.recurrence !== undefined) {
+    draftValues.recurrence = normalizeRecurrence(rawDraftValues.recurrence || "none") ?? "none";
+  }
+  if (typeof rawDraftValues.updateRecurrenceAnchor === "boolean") {
+    draftValues.updateRecurrenceAnchor = rawDraftValues.updateRecurrenceAnchor;
+  } else {
+    delete draftValues.updateRecurrenceAnchor;
+  }
+  return draftValues;
+}
+
+function hasValidDraftEnvelope(
+  parsed: Partial<RecoveredTaskDraft> | null | undefined
+): parsed is Partial<RecoveredTaskDraft> & {
+  version: 1;
+  kind: RecoveredTaskDraft["kind"];
+  todoId: string;
+  listId: string;
+  dirtyFields: unknown[];
+  draftValues: Record<string, unknown>;
+} {
+  if (!isPlainRecord(parsed) || parsed.version !== 1) return false;
+  if (!isValidDraftKind(parsed.kind)) return false;
+  if (typeof parsed.todoId !== "string" || !parsed.todoId) return false;
+  if (typeof parsed.listId !== "string" || !parsed.listId) return false;
+  if (!Array.isArray(parsed.dirtyFields) || !isPlainRecord(parsed.draftValues)) return false;
+  return parsed.baseFields === undefined || isPlainRecord(parsed.baseFields);
+}
+
+function normalizeParsedDraftObject(
+  parsed: Partial<RecoveredTaskDraft> | null | undefined,
+  now: number,
+  ttlMs: number
+): { draft: RecoveredTaskDraft | null; expired: boolean } {
+  if (!hasValidDraftEnvelope(parsed)) return { draft: null, expired: false };
+  const dirtyFields = parsed.dirtyFields.filter(isEditableTodoField);
+  if (dirtyFields.length === 0) return { draft: null, expired: false };
+  if (typeof parsed.savedAt !== "number" || !Number.isFinite(parsed.savedAt)) {
+    return { draft: null, expired: true };
+  }
+
+  const candidate: RecoveredTaskDraft = {
+    version: 1,
+    kind: parsed.kind,
+    todoId: parsed.todoId,
+    listId: parsed.listId,
+    userId: typeof parsed.userId === "string" ? parsed.userId : undefined,
+    isGuest: Boolean(parsed.isGuest),
+    isSubtask: Boolean(parsed.isSubtask),
+    dirtyFields,
+    draftValues: normalizeDraftValues(parsed.draftValues),
+    baseFields: isPlainRecord(parsed.baseFields) ? (parsed.baseFields as TodoBaseFields) : {},
+    isConflict: Boolean(parsed.isConflict),
+    conflictingFields: Array.isArray(parsed.conflictingFields)
+      ? parsed.conflictingFields.filter(isEditableTodoField)
+      : [],
+    serverTodo: isPlainRecord(parsed.serverTodo)
+      ? (parsed.serverTodo as unknown as TodoItem)
+      : undefined,
+    savedAt: parsed.savedAt,
+  };
+  return isRecoveredDraftExpired(candidate, now, ttlMs)
+    ? { draft: null, expired: true }
+    : { draft: candidate, expired: false };
+}
+
+export function parseRecoveredTaskDraft(
+  raw: string | null | undefined,
+  now: number = Date.now(),
+  ttlMs: number = RECOVERED_DRAFT_TTL_MS
+): RecoveredTaskDraft | null {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<RecoveredTaskDraft> | null;
+    return normalizeParsedDraftObject(parsed, now, ttlMs).draft;
+  } catch {
+    return null;
+  }
+}
+
+export function parseRecoveredTaskDraftMap(
+  raw: string | null | undefined,
+  now: number = Date.now(),
+  ttlMs: number = RECOVERED_DRAFT_TTL_MS
+): { drafts: Record<string, RecoveredTaskDraft>; pruned: boolean } {
+  if (!raw || typeof raw !== "string") return { drafts: {}, pruned: false };
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainRecord(parsed)) return { drafts: {}, pruned: true };
+    const rawMap = parsed.version === 1 && isPlainRecord(parsed.drafts) ? parsed.drafts : parsed;
+    const drafts: Record<string, RecoveredTaskDraft> = {};
+    let pruned = false;
+
+    for (const [key, entry] of Object.entries(rawMap)) {
+      if (DISALLOWED_MAP_KEYS.has(key)) {
+        pruned = true;
+        continue;
+      }
+      const { draft } = normalizeParsedDraftObject(
+        entry as Partial<RecoveredTaskDraft> | null | undefined,
+        now,
+        ttlMs
+      );
+      if (!draft || draft.todoId !== key || DISALLOWED_MAP_KEYS.has(draft.todoId)) {
+        pruned = true;
+        continue;
+      }
+      Object.defineProperty(drafts, key, {
+        value: draft,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return { drafts, pruned };
+  } catch {
+    return { drafts: {}, pruned: true };
+  }
+}
+
+export function serializeRecoveredTaskDraft(draft: RecoveredTaskDraft): string {
+  return JSON.stringify(draft);
+}
+
+export function serializeRecoveredTaskDraftMap(
+  drafts: Record<string, RecoveredTaskDraft>
+): string | null {
+  if (Object.keys(drafts).length === 0) return null;
+  return JSON.stringify({ version: 1, drafts });
+}

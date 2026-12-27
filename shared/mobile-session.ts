@@ -3,6 +3,19 @@
  * Pure logic — storage and fetch are injected so vitest can cover refresh behavior.
  */
 
+import type { RefreshFailureReason } from "./mobile-session-refresh";
+
+export {
+  refreshTokenPair,
+  createSessionRefreshController,
+  type TokenSet,
+  type SessionTokenStore,
+  type RefreshFailureReason,
+  type RefreshResult,
+  type SessionRefreshController,
+  type AccountRefreshTokenLookup,
+} from "./mobile-session-refresh";
+
 export const MOBILE_ACCESS_TOKEN_KEY = "synx_access_token";
 export const MOBILE_REFRESH_TOKEN_KEY = "synx_refresh_token";
 export const MOBILE_SESSION_ID_KEY = "synx_session_id";
@@ -23,13 +36,10 @@ export function tryDecodeMobileJwtUser(
 ): { userId: string; email: string } | null {
   try {
     const parts = token.split(".");
-    if (parts.length < 2) return null;
+    if (parts.length < 2 || typeof atob !== "function") return null;
     const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padLen = (4 - (padded.length % 4)) % 4;
-    const b64 = padded + "=".repeat(padLen);
-    if (typeof atob !== "function") return null;
-    const json = atob(b64);
-    const payload = JSON.parse(json) as Record<string, unknown>;
+    const b64 = padded + "=".repeat((4 - (padded.length % 4)) % 4);
+    const payload = JSON.parse(atob(b64)) as Record<string, unknown>;
     const props = (payload.properties as Record<string, unknown>) || payload;
     const userId = String(props.id || props.sub || props.userId || "");
     const email = String(props.email || "");
@@ -59,43 +69,42 @@ export function createEmptyMobileAccountStore(): MobileAccountStore {
   return { activeUserId: null, accounts: [] };
 }
 
+function parseStoredAccountEntry(
+  entry: unknown,
+  seen: Set<string>
+): StoredMobileAccount | null {
+  if (!entry || typeof entry !== "object") return null;
+  const rec = entry as Record<string, unknown>;
+  const userId = typeof rec.userId === "string" ? rec.userId.trim() : "";
+  const accessToken = typeof rec.accessToken === "string" ? rec.accessToken : "";
+  if (!userId || !accessToken || seen.has(userId)) return null;
+  seen.add(userId);
+  const email = typeof rec.email === "string" ? rec.email.trim() : "";
+  return {
+    userId,
+    email: email || userId,
+    displayName: typeof rec.displayName === "string" ? rec.displayName : null,
+    accessToken,
+    refreshToken: typeof rec.refreshToken === "string" && rec.refreshToken ? rec.refreshToken : null,
+    sessionId: typeof rec.sessionId === "string" && rec.sessionId ? rec.sessionId : null,
+    updatedAt: typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt) ? rec.updatedAt : 0,
+  };
+}
+
 export function parseMobileAccountStore(raw: string | null | undefined): MobileAccountStore {
   if (!raw) return createEmptyMobileAccountStore();
   try {
-    const parsed = JSON.parse(raw) as {
-      activeUserId?: unknown;
-      accounts?: unknown;
-    };
+    const parsed = JSON.parse(raw) as { activeUserId?: unknown; accounts?: unknown };
     const accounts: StoredMobileAccount[] = [];
     const seen = new Set<string>();
     if (Array.isArray(parsed?.accounts)) {
       for (const entry of parsed.accounts) {
-        if (!entry || typeof entry !== "object") continue;
-        const rec = entry as Record<string, unknown>;
-        const userId = typeof rec.userId === "string" ? rec.userId.trim() : "";
-        const email = typeof rec.email === "string" ? rec.email.trim() : "";
-        const accessToken = typeof rec.accessToken === "string" ? rec.accessToken : "";
-        if (!userId || !accessToken || seen.has(userId)) continue;
-        seen.add(userId);
-        accounts.push({
-          userId,
-          email: email || userId,
-          displayName: typeof rec.displayName === "string" ? rec.displayName : null,
-          accessToken,
-          refreshToken: typeof rec.refreshToken === "string" && rec.refreshToken ? rec.refreshToken : null,
-          sessionId: typeof rec.sessionId === "string" && rec.sessionId ? rec.sessionId : null,
-          updatedAt: typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt) ? rec.updatedAt : 0,
-        });
+        const account = parseStoredAccountEntry(entry, seen);
+        if (account) accounts.push(account);
       }
     }
-    const activeCandidate =
-      typeof parsed?.activeUserId === "string" && parsed.activeUserId
-        ? parsed.activeUserId
-        : null;
-    const activeUserId =
-      activeCandidate && accounts.some((a) => a.userId === activeCandidate)
-        ? activeCandidate
-        : null;
+    const candidate = typeof parsed?.activeUserId === "string" ? parsed.activeUserId : null;
+    const activeUserId = candidate && accounts.some((a) => a.userId === candidate) ? candidate : null;
     return { activeUserId, accounts: accounts.slice(0, MAX_MOBILE_ACCOUNTS) };
   } catch {
     return createEmptyMobileAccountStore();
@@ -128,7 +137,6 @@ export function migrateLegacyMobileSession(
   },
 ): MobileAccountStore {
   if (store.accounts.length > 0) return store;
-  const now = legacy.now ?? Date.now();
   return {
     activeUserId: legacy.userId,
     accounts: [
@@ -139,7 +147,7 @@ export function migrateLegacyMobileSession(
         accessToken: legacy.accessToken,
         refreshToken: legacy.refreshToken ?? null,
         sessionId: legacy.sessionId ?? null,
-        updatedAt: now,
+        updatedAt: legacy.now ?? Date.now(),
       },
     ],
   };
@@ -162,8 +170,7 @@ export function upsertMobileAccount(
       ...prev,
       ...account,
       displayName: account.displayName ?? prev.displayName ?? null,
-      refreshToken:
-        account.refreshToken !== undefined ? account.refreshToken : prev.refreshToken,
+      refreshToken: account.refreshToken !== undefined ? account.refreshToken : prev.refreshToken,
       sessionId: account.sessionId !== undefined ? account.sessionId : prev.sessionId,
     };
   } else {
@@ -171,13 +178,7 @@ export function upsertMobileAccount(
   }
 
   nextAccounts.sort((a, b) => b.updatedAt - a.updatedAt);
-  return {
-    ok: true,
-    store: {
-      activeUserId: account.userId,
-      accounts: nextAccounts,
-    },
-  };
+  return { ok: true, store: { activeUserId: account.userId, accounts: nextAccounts } };
 }
 
 export function switchMobileAccount(
@@ -187,21 +188,11 @@ export function switchMobileAccount(
 ): { ok: true; store: MobileAccountStore; account: StoredMobileAccount } | { ok: false } {
   const idx = store.accounts.findIndex((a) => a.userId === targetUserId);
   if (idx === -1) return { ok: false };
-
-  const updated: StoredMobileAccount = {
-    ...store.accounts[idx],
-    updatedAt: now,
-  };
-  const nextAccounts = store.accounts.map((a, i) => (i === idx ? updated : a));
-  nextAccounts.sort((a, b) => b.updatedAt - a.updatedAt);
-  return {
-    ok: true,
-    account: updated,
-    store: {
-      activeUserId: updated.userId,
-      accounts: nextAccounts,
-    },
-  };
+  const updated: StoredMobileAccount = { ...store.accounts[idx], updatedAt: now };
+  const nextAccounts = store.accounts
+    .map((a, i) => (i === idx ? updated : a))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return { ok: true, account: updated, store: { activeUserId: updated.userId, accounts: nextAccounts } };
 }
 
 export function updateMobileAccountTokens(
@@ -231,16 +222,11 @@ export function updateMobileAccountProfile(
   let changed = false;
   const nextAccounts = store.accounts.map((acc) => {
     if (acc.userId !== userId) return acc;
-    const nextEmail = patch.email && patch.email.trim() ? patch.email.trim() : acc.email;
-    const nextDisplayName =
-      patch.displayName !== undefined ? patch.displayName : acc.displayName;
+    const nextEmail = patch.email?.trim() || acc.email;
+    const nextDisplayName = patch.displayName !== undefined ? patch.displayName : acc.displayName;
     if (nextEmail === acc.email && nextDisplayName === acc.displayName) return acc;
     changed = true;
-    return {
-      ...acc,
-      email: nextEmail,
-      displayName: nextDisplayName,
-    };
+    return { ...acc, email: nextEmail, displayName: nextDisplayName };
   });
   return changed ? { ...store, accounts: nextAccounts } : store;
 }
@@ -255,10 +241,7 @@ export type MobileSignOutOutcome =
     };
 
 /**
- * Enforces the Issue #270 single-account sign-out contract:
- * - 0 remaining -> standard full sign-out
- * - 1 remaining -> auto-switch straight into that remaining account
- * - 2+ remaining -> clear active selection and prompt the user to pick next account
+ * Enforces the Issue #270 single-account sign-out contract.
  */
 export function removeMobileAccountOnSignOut(
   store: MobileAccountStore,
@@ -273,54 +256,22 @@ export function removeMobileAccountOnSignOut(
     return { outcome: "signed_out", store: createEmptyMobileAccountStore() };
   }
   if (remaining.length === 1) {
-    const nextAccount = remaining[0];
     return {
       outcome: "auto_switched",
-      nextAccount,
-      store: {
-        activeUserId: nextAccount.userId,
-        accounts: remaining,
-      },
+      nextAccount: remaining[0],
+      store: { activeUserId: remaining[0].userId, accounts: remaining },
     };
   }
   return {
     outcome: "select_account",
     remainingAccounts: remaining,
-    store: {
-      activeUserId: null,
-      accounts: remaining,
-    },
+    store: { activeUserId: null, accounts: remaining },
   };
 }
 
 export function clearAllMobileAccounts(): MobileAccountStore {
   return createEmptyMobileAccountStore();
 }
-
-export type TokenSet = {
-  accessToken: string;
-  refreshToken: string | null;
-};
-
-export type SessionTokenStore = {
-  getAccessToken(): Promise<string | null>;
-  getRefreshToken(): Promise<string | null>;
-  setAccessToken(token: string): Promise<void>;
-  setRefreshToken(token: string): Promise<void>;
-  clearSessionTokens(): Promise<void>;
-};
-
-export type RefreshFailureReason =
-  | "no_refresh_token"
-  | "invalid_grant"
-  | "http_error"
-  | "network"
-  | "malformed_response"
-  | "stale_account";
-
-export type RefreshResult =
-  | { ok: true; tokens: TokenSet; rotatedRefreshToken: boolean; accountId?: string | null }
-  | { ok: false; reason: RefreshFailureReason; status?: number; accountId?: string | null };
 
 export type SwitchAccountErrorCode =
   | "account_not_found"
@@ -362,12 +313,6 @@ export function mapRefreshFailureToSwitchError(
   };
 }
 
-export type SessionRefreshController = {
-  refresh: (expectedAccountId?: string | null) => Promise<RefreshResult>;
-  /** Test/helper: whether a refresh is currently in flight. */
-  isRefreshing: () => boolean;
-};
-
 /** Formats a user-facing notice when an account's session expires and is cleared. */
 export function formatSessionExpiredMessage(email?: string | null): string {
   const trimmed = typeof email === "string" ? email.trim() : "";
@@ -377,225 +322,8 @@ export function formatSessionExpiredMessage(email?: string | null): string {
 }
 
 /**
- * Sign the user out only when the refresh token is missing or the issuer
- * rejected it (invalid / expired / reused). Transient network or 5xx must not.
+ * Sign the user out only when the refresh token is missing or rejected.
  */
 export function shouldSignOutAfterRefreshFailure(reason: RefreshFailureReason): boolean {
   return reason === "no_refresh_token" || reason === "invalid_grant";
-}
-
-function parseTokenError(data: unknown, status: number): RefreshFailureReason {
-  const err =
-    data && typeof data === "object" && "error" in data
-      ? String((data as { error: unknown }).error)
-      : "";
-  if (
-    status === 400 ||
-    status === 401 ||
-    err === "invalid_grant" ||
-    err === "invalid_token" ||
-    err === "expired_token"
-  ) {
-    return "invalid_grant";
-  }
-  return "http_error";
-}
-
-export async function refreshTokenPair(options: {
-  refreshToken: string | null | undefined;
-  tokenEndpoint: string;
-  clientId: string;
-  fetchImpl?: typeof fetch;
-}): Promise<RefreshResult> {
-  const refreshToken = options.refreshToken;
-  if (!refreshToken) {
-    return { ok: false, reason: "no_refresh_token" };
-  }
-
-  const fetchImpl = options.fetchImpl ?? fetch;
-  let res: Response;
-  try {
-    res = await fetchImpl(options.tokenEndpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: options.clientId,
-        refresh_token: refreshToken,
-      }).toString(),
-    });
-  } catch {
-    return { ok: false, reason: "network" };
-  }
-
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
-    return { ok: false, reason: "malformed_response", status: res.status };
-  }
-
-  if (!res.ok) {
-    return { ok: false, reason: parseTokenError(data, res.status), status: res.status };
-  }
-
-  const accessToken =
-    data && typeof data === "object" && "access_token" in data
-      ? (data as { access_token: unknown }).access_token
-      : null;
-  if (typeof accessToken !== "string" || !accessToken) {
-    return { ok: false, reason: "malformed_response", status: res.status };
-  }
-
-  const nextRefresh =
-    data && typeof data === "object" && "refresh_token" in data
-      ? (data as { refresh_token: unknown }).refresh_token
-      : undefined;
-  const rotatedRefreshToken = typeof nextRefresh === "string" && nextRefresh.length > 0;
-
-  return {
-    ok: true,
-    tokens: {
-      accessToken,
-      refreshToken: rotatedRefreshToken ? nextRefresh : refreshToken,
-    },
-    rotatedRefreshToken,
-  };
-}
-
-export type AccountRefreshTokenLookup = {
-  active: boolean;
-  refreshToken: string | null;
-};
-
-export function createSessionRefreshController(options: {
-  store: SessionTokenStore;
-  tokenEndpoint: string;
-  clientId: string;
-  fetchImpl?: typeof fetch;
-  getAccountId?: () => Promise<string | null>;
-  getRefreshTokenForAccount?: (accountId: string | null) => Promise<AccountRefreshTokenLookup>;
-  commitTokens?: (
-    tokens: TokenSet,
-    rotatedRefreshToken: boolean,
-    accountId: string | null,
-  ) => Promise<boolean>;
-}): SessionRefreshController {
-  let inflight: {
-    accountId: string | null | undefined;
-    promise: Promise<RefreshResult>;
-  } | null = null;
-
-  async function performRefresh(taggedAccountId: string | null | undefined): Promise<RefreshResult> {
-    const withAccount = <T extends RefreshResult>(result: T): T =>
-      taggedAccountId !== undefined ? { ...result, accountId: taggedAccountId } : result;
-
-    let refreshToken: string | null;
-    if (options.getRefreshTokenForAccount && taggedAccountId !== undefined) {
-      const lookup = await options.getRefreshTokenForAccount(taggedAccountId);
-      if (!lookup.active) {
-        return { ok: false, reason: "stale_account", accountId: taggedAccountId };
-      }
-      refreshToken = lookup.refreshToken;
-    } else {
-      if (options.getAccountId && taggedAccountId !== undefined) {
-        const activeBefore = await options.getAccountId();
-        if (activeBefore !== taggedAccountId) {
-          return { ok: false, reason: "stale_account", accountId: taggedAccountId };
-        }
-      }
-      refreshToken = await options.store.getRefreshToken();
-    }
-
-    const result = await refreshTokenPair({
-      refreshToken,
-      tokenEndpoint: options.tokenEndpoint,
-      clientId: options.clientId,
-      fetchImpl: options.fetchImpl,
-    });
-
-    if (!result.ok) {
-      if (options.getAccountId && taggedAccountId !== undefined) {
-        const activeAfter = await options.getAccountId();
-        if (activeAfter !== taggedAccountId) {
-          return { ok: false, reason: "stale_account", accountId: taggedAccountId };
-        }
-      }
-      return withAccount(result);
-    }
-
-    if (options.commitTokens) {
-      const committed = await options.commitTokens(
-        result.tokens,
-        result.rotatedRefreshToken,
-        taggedAccountId ?? null,
-      );
-      if (!committed) {
-        return { ok: false, reason: "stale_account", accountId: taggedAccountId ?? null };
-      }
-      return withAccount(result);
-    }
-
-    if (options.getAccountId && taggedAccountId !== undefined) {
-      const activeAfter = await options.getAccountId();
-      if (activeAfter !== taggedAccountId) {
-        return { ok: false, reason: "stale_account", accountId: taggedAccountId };
-      }
-    }
-
-    await options.store.setAccessToken(result.tokens.accessToken);
-    if (result.rotatedRefreshToken && result.tokens.refreshToken) {
-      await options.store.setRefreshToken(result.tokens.refreshToken);
-    }
-
-    const storedRefresh = result.rotatedRefreshToken
-      ? result.tokens.refreshToken
-      : await options.store.getRefreshToken();
-
-    return withAccount({
-      ok: true,
-      tokens: { accessToken: result.tokens.accessToken, refreshToken: storedRefresh },
-      rotatedRefreshToken: result.rotatedRefreshToken,
-    });
-  }
-
-  function refresh(expectedAccountId?: string | null): Promise<RefreshResult> {
-    if (expectedAccountId === undefined && !options.getAccountId) {
-      if (!inflight || inflight.accountId !== undefined) {
-        const promise = performRefresh(undefined).finally(() => {
-          if (inflight?.promise === promise) {
-            inflight = null;
-          }
-        });
-        inflight = { accountId: undefined, promise };
-      }
-      return inflight.promise;
-    }
-
-    return (async () => {
-      const resolvedAccountId =
-        expectedAccountId !== undefined
-          ? expectedAccountId
-          : options.getAccountId
-            ? await options.getAccountId()
-            : undefined;
-
-      if (inflight && inflight.accountId === resolvedAccountId) {
-        return inflight.promise;
-      }
-
-      const promise = performRefresh(resolvedAccountId).finally(() => {
-        if (inflight?.promise === promise) {
-          inflight = null;
-        }
-      });
-      inflight = { accountId: resolvedAccountId, promise };
-      return promise;
-    })();
-  }
-
-  return {
-    refresh,
-    isRefreshing: () => inflight != null,
-  };
 }

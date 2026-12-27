@@ -29,7 +29,7 @@ export type ParsedRecurrence =
       canonical: RecurrencePattern;
     };
 
-const UNIT_ALIASES: Record<string, CustomRecurrenceUnit> = {
+const UNIT_ALIASES: Readonly<Record<string, CustomRecurrenceUnit>> = {
   day: "days",
   days: "days",
   week: "weeks",
@@ -38,6 +38,29 @@ const UNIT_ALIASES: Record<string, CustomRecurrenceUnit> = {
   months: "months",
   year: "years",
   years: "years",
+};
+
+const CANONICAL_PRESETS: Readonly<Record<string, RecurrencePattern>> = {
+  "1:days": "daily",
+  "1:weeks": "weekly",
+  "2:weeks": "biweekly",
+  "1:months": "monthly",
+};
+
+const PRESET_PARSED_MAP: Readonly<Record<string, ParsedRecurrence>> = {
+  none: { kind: "none", canonical: "none" },
+  daily: { kind: "interval", interval: 1, unit: "days", canonical: "daily" },
+  weekly: { kind: "interval", interval: 1, unit: "weeks", canonical: "weekly" },
+  biweekly: { kind: "interval", interval: 2, unit: "weeks", canonical: "biweekly" },
+  monthly: { kind: "interval", interval: 1, unit: "months", canonical: "monthly" },
+};
+
+const RECURRENCE_LABELS: Readonly<Record<string, string>> = {
+  daily: "Daily",
+  weekly: "Weekly",
+  biweekly: "Bi-weekly",
+  monthly: "Monthly",
+  "every:1:years": "Yearly",
 };
 
 /** Normalizes an integer interval + unit into a canonical `RecurrencePattern`, or null if out of bounds. */
@@ -49,11 +72,7 @@ export function normalizeCustomRecurrence(
   if (!limits || !Number.isInteger(interval) || interval < limits.min || interval > limits.max) {
     return null;
   }
-  if (unit === "days" && interval === 1) return "daily";
-  if (unit === "weeks" && interval === 1) return "weekly";
-  if (unit === "weeks" && interval === 2) return "biweekly";
-  if (unit === "months" && interval === 1) return "monthly";
-  return `every:${interval}:${unit}`;
+  return CANONICAL_PRESETS[`${interval}:${unit}`] ?? `every:${interval}:${unit}`;
 }
 
 /** Parses any preset or `every:<N>:<unit>` recurrence string into canonical interval details. */
@@ -61,21 +80,14 @@ export function parseRecurrence(raw: unknown): ParsedRecurrence | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return null;
-
-  if (trimmed === "none") return { kind: "none", canonical: "none" };
-  if (trimmed === "daily") return { kind: "interval", interval: 1, unit: "days", canonical: "daily" };
-  if (trimmed === "weekly") return { kind: "interval", interval: 1, unit: "weeks", canonical: "weekly" };
-  if (trimmed === "biweekly") return { kind: "interval", interval: 2, unit: "weeks", canonical: "biweekly" };
-  if (trimmed === "monthly") return { kind: "interval", interval: 1, unit: "months", canonical: "monthly" };
+  if (trimmed in PRESET_PARSED_MAP) return PRESET_PARSED_MAP[trimmed];
 
   const match = /^every:(\d+):(days?|weeks?|months?|years?)$/.exec(trimmed);
   if (!match) return null;
   const interval = Number(match[1]);
   const unit = UNIT_ALIASES[match[2]];
-  if (!unit) return null;
-  const canonical = normalizeCustomRecurrence(interval, unit);
-  if (!canonical) return null;
-  return { kind: "interval", interval, unit, canonical };
+  const canonical = unit ? normalizeCustomRecurrence(interval, unit) : null;
+  return canonical ? { kind: "interval", interval, unit, canonical } : null;
 }
 
 /** Normalizes a recurrence input string to its canonical `RecurrencePattern`, or null if invalid. */
@@ -99,31 +111,18 @@ export function extractCustomRecurrenceParts(
   recurrence: string | null | undefined
 ): { interval: number; unit: CustomRecurrenceUnit } {
   const parsed = parseRecurrence(recurrence);
-  if (parsed && parsed.kind === "interval") {
-    return { interval: parsed.interval, unit: parsed.unit };
-  }
-  return { interval: 2, unit: "weeks" };
+  return parsed?.kind === "interval"
+    ? { interval: parsed.interval, unit: parsed.unit }
+    : { interval: 2, unit: "weeks" };
 }
 
 /** Human-readable badge/chip/button label for any recurrence pattern. */
 export function formatRecurrenceLabel(recurrence: string | null | undefined): string {
   const parsed = parseRecurrence(recurrence);
   if (!parsed || parsed.kind === "none") return "None";
-  switch (parsed.canonical) {
-    case "daily":
-      return "Daily";
-    case "weekly":
-      return "Weekly";
-    case "biweekly":
-      return "Bi-weekly";
-    case "monthly":
-      return "Monthly";
-    case "every:1:years":
-      return "Yearly";
-    default: {
-      const unitInfo = CUSTOM_RECURRENCE_LIMITS[parsed.unit];
-      const unitLabel = parsed.interval === 1 ? unitInfo.singularLabel : unitInfo.label;
-      return `Every ${parsed.interval} ${unitLabel}`;
-    }
-  }
+  const presetLabel = RECURRENCE_LABELS[parsed.canonical];
+  if (presetLabel) return presetLabel;
+  const unitInfo = CUSTOM_RECURRENCE_LIMITS[parsed.unit];
+  const unitLabel = parsed.interval === 1 ? unitInfo.singularLabel : unitInfo.label;
+  return `Every ${parsed.interval} ${unitLabel}`;
 }
