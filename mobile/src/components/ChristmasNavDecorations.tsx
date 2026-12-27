@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { Animated, Easing, StyleSheet, View } from "react-native";
-import Svg, { Circle, Ellipse, Path, Rect } from "react-native-svg";
+import React, { useEffect, useState } from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
+import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 
 export const ChristmasFrostTrim: React.FC = () => {
   return (
@@ -11,12 +11,7 @@ export const ChristmasFrostTrim: React.FC = () => {
       importantForAccessibility="no-hide-descendants"
       style={styles.frostTrimWrap}
     >
-      <Svg
-        width="100%"
-        height={16}
-        viewBox="0 0 360 16"
-        preserveAspectRatio="none"
-      >
+      <Svg width="100%" height={16} viewBox="0 0 360 16" preserveAspectRatio="none">
         <Path
           d="M0 0 H360 V5 C325 9 294 3 262 6 C230 9 200 3 168 6 C135 9 102 3 68 6 C38 9 18 4 0 5 Z"
           fill="rgba(224, 242, 254, 0.25)"
@@ -174,10 +169,7 @@ export interface ChristmasSnowmanProps {
   animate: boolean;
 }
 
-export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({
-  bounceSeq,
-  animate,
-}) => {
+export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({ bounceSeq, animate }) => {
   const [translateY] = useState(() => new Animated.Value(0));
   const [scale] = useState(() => new Animated.Value(1));
 
@@ -252,12 +244,7 @@ export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({
         <Circle cx={12.4} cy={8.5} r={0.65} fill="#0F172A" />
         <Path d="M11 9.4 L14 10 L11 10.6 Z" fill="#F59E0B" />
         <Rect x={7.4} y={12.4} width={7.2} height={2} rx={1} fill="#E11D48" />
-        <Path
-          d="M12.5 14 L14 17.2"
-          stroke="#DC2626"
-          strokeWidth={1.6}
-          strokeLinecap="round"
-        />
+        <Path d="M12.5 14 L14 17.2" stroke="#DC2626" strokeWidth={1.6} strokeLinecap="round" />
         <Circle cx={11} cy={18.8} r={5.5} fill="#F1F5F9" />
         <Circle cx={11} cy={17.2} r={0.7} fill="#16A34A" />
         <Circle cx={11} cy={19.8} r={0.7} fill="#16A34A" />
@@ -268,7 +255,7 @@ export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({
 
 const styles = StyleSheet.create({
   frostTrimWrap: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
@@ -276,21 +263,21 @@ const styles = StyleSheet.create({
     zIndex: 5,
   },
   sleighTrack: {
-    position: "absolute",
+    position: 'absolute',
     top: -17,
     left: 0,
     right: 0,
     height: 18,
-    overflow: "hidden",
+    overflow: 'hidden',
     zIndex: 10,
   },
   sleighActor: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
     left: 0,
   },
   snowmanCorner: {
-    position: "absolute",
+    position: 'absolute',
     top: -22,
     right: 14,
     zIndex: 12,

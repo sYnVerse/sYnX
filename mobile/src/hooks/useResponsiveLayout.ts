@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
-import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
-import type * as ExpoHinge from "expo-hinge";
+import { useEffect, useMemo, useState } from 'react';
+import { Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
+import type * as ExpoHinge from 'expo-hinge';
 
 export type HingeStatus = ExpoHinge.HingeStatus;
 export type HingeState = ExpoHinge.Hinge;
@@ -26,24 +26,24 @@ export interface UseResponsiveLayoutResult extends ResponsiveLayout {
   insets: EdgeInsets;
 }
 
-type ExpoHingeModule = Partial<Pick<typeof ExpoHinge, "getHinge" | "addHingeListener">>;
+type ExpoHingeModule = Partial<Pick<typeof ExpoHinge, 'getHinge' | 'addHingeListener'>>;
 
-const VALID_HINGE_STATUSES = new Set<string>(["closed", "partiallyOpen", "fullyOpen", "unknown"]);
+const VALID_HINGE_STATUSES = new Set<string>(['closed', 'partiallyOpen', 'fullyOpen', 'unknown']);
 
 /**
  * Normalizes both `{ hinge: { angle, status } }` (HingeChangeEvent) and
  * `{ angle, status }` (Hinge) payloads, returning `null` when unavailable or invalid.
  */
 export function normalizeHingePayload(payload: unknown): HingeState | null {
-  if (!payload || typeof payload !== "object") {
+  if (!payload || typeof payload !== 'object') {
     return null;
   }
-  const candidate = "hinge" in payload ? (payload as { hinge?: unknown }).hinge : payload;
-  if (!candidate || typeof candidate !== "object") {
+  const candidate = 'hinge' in payload ? (payload as { hinge?: unknown }).hinge : payload;
+  if (!candidate || typeof candidate !== 'object') {
     return null;
   }
   const { angle, status } = candidate as { angle?: unknown; status?: unknown };
-  if (typeof angle !== "number" || !Number.isFinite(angle) || typeof status !== "string") {
+  if (typeof angle !== 'number' || !Number.isFinite(angle) || typeof status !== 'string') {
     return null;
   }
   if (!VALID_HINGE_STATUSES.has(status)) {
@@ -53,11 +53,11 @@ export function normalizeHingePayload(payload: unknown): HingeState | null {
 }
 
 function loadExpoHinge(): ExpoHingeModule | null {
-  if (Platform.OS === "web") {
+  if (Platform.OS === 'web') {
     return null;
   }
   try {
-    return require("expo-hinge") as ExpoHingeModule;
+    return require('expo-hinge') as ExpoHingeModule;
   } catch {
     return null;
   }
@@ -82,7 +82,7 @@ export function computeResponsiveLayout({
 }: ComputeResponsiveLayoutInput): ResponsiveLayout {
   const isTwoPane = width >= 600;
   const isWideTablet = width >= 900;
-  const isTabletop = hinge?.status === "partiallyOpen" && width > height;
+  const isTabletop = hinge?.status === 'partiallyOpen' && width > height;
   const paneGap = isTwoPane ? 24 : 0;
 
   return {
@@ -134,7 +134,7 @@ export function useResponsiveLayout(deps?: {
 
   const layout = useMemo(
     () => computeResponsiveLayout({ width, height, hinge }),
-    [width, height, hinge]
+    [width, height, hinge],
   );
 
   return useMemo(
@@ -142,6 +142,6 @@ export function useResponsiveLayout(deps?: {
       ...layout,
       insets,
     }),
-    [layout, insets]
+    [layout, insets],
   );
 }

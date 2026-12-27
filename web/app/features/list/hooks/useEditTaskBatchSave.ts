@@ -1,6 +1,6 @@
-import { Fragment, createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFetcher } from "react-router";
-import type { Todo } from "@synx/backend/services/to-do-manager";
+import { Fragment, createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFetcher } from 'react-router';
+import type { Todo } from '@synx/backend/services/to-do-manager';
 import {
   isEditableTodoField,
   isNotFoundErrorPayload,
@@ -22,30 +22,26 @@ import {
   type RecoveredTaskDraft,
   type TodoBaseFields,
   type UpdateTodoInput,
-} from "@synx/shared";
-import {
-  readStoredValue,
-  useStoredValue,
-  writeStoredValueStrict,
-} from "~/client-storage";
-import type { GuestActionPayload } from "~/guest-context";
-import type { WebToastAction } from "../components/ui-bits";
+} from '@synx/shared';
+import { readStoredValue, useStoredValue, writeStoredValueStrict } from '~/client-storage';
+import type { GuestActionPayload } from '~/guest-context';
+import type { WebToastAction } from '../components/ui-bits';
 import {
   countWebRecoveredDraftsForSignOut,
   pruneExpiredDraftMap,
   purgeWebRecoveredDraftsOnSignOut,
-} from "../draft-recovery-storage";
-import { EDIT_TASK_BATCH_FETCHER_KEY } from "./useFetcherToast";
+} from '../draft-recovery-storage';
+import { EDIT_TASK_BATCH_FETCHER_KEY } from './useFetcherToast';
 
 export { countWebRecoveredDraftsForSignOut, purgeWebRecoveredDraftsOnSignOut };
 
 export function resolveRecoveredTodoForModal(
   fallbackTodo: Todo,
-  draft: RecoveredTaskDraft | null | undefined
+  draft: RecoveredTaskDraft | null | undefined,
 ): Todo {
   if (
     !draft ||
-    draft.kind === "inlineText" ||
+    draft.kind === 'inlineText' ||
     draft.todoId !== fallbackTodo.id ||
     !draft.serverTodo ||
     (draft.serverTodo.version ?? 1) < (fallbackTodo.version ?? 1)
@@ -69,12 +65,12 @@ export function resolveRecoveredTodoForModal(
 }
 
 function submitFetcherSafely(
-  submitFn: (payload: Record<string, string>, options: { method: "post" }) => unknown,
-  payload: Record<string, string>
+  submitFn: (payload: Record<string, string>, options: { method: 'post' }) => unknown,
+  payload: Record<string, string>,
 ): Promise<void> {
   try {
-    const result = submitFn(payload, { method: "post" });
-    if (result && typeof (result as Promise<void>).then === "function") {
+    const result = submitFn(payload, { method: 'post' });
+    if (result && typeof (result as Promise<void>).then === 'function') {
       return result as Promise<void>;
     }
     return Promise.resolve();
@@ -119,7 +115,7 @@ export interface BatchSubmissionSettlement {
 
 type SettledRecord = {
   seq: number;
-  outcome: "success" | "error" | "not_found";
+  outcome: 'success' | 'error' | 'not_found';
   dirtyFields: EditableTodoField[];
 };
 
@@ -130,16 +126,10 @@ type QueuedToastEntry = {
 
 interface BatchSaveSubmissionRunnerProps {
   submission: PendingBatchSubmission;
-  onSettled: (
-    submission: PendingBatchSubmission,
-    result: BatchSubmissionSettlement
-  ) => void;
+  onSettled: (submission: PendingBatchSubmission, result: BatchSubmissionSettlement) => void;
 }
 
-function BatchSaveSubmissionRunner({
-  submission,
-  onSettled,
-}: BatchSaveSubmissionRunnerProps) {
+function BatchSaveSubmissionRunner({ submission, onSettled }: BatchSaveSubmissionRunnerProps) {
   const fetcher = useFetcher<BatchSaveResponse>({
     key: submission.fetcherKey,
   });
@@ -163,13 +153,13 @@ function BatchSaveSubmissionRunner({
       () => {
         threwRef.current = true;
         setSubmitSettled(true);
-      }
+      },
     );
   }, [fetcher.submit, submission]);
 
   useEffect(() => {
     if (reportedRef.current) return;
-    if (!submitSettled || fetcher.state !== "idle") return;
+    if (!submitSettled || fetcher.state !== 'idle') return;
     reportedRef.current = true;
     onSettledRef.current(submission, {
       data: threwRef.current ? undefined : fetcher.data,
@@ -185,10 +175,7 @@ export function BatchSaveRunners({
   onSettled,
 }: {
   submissions: PendingBatchSubmission[];
-  onSettled: (
-    submission: PendingBatchSubmission,
-    result: BatchSubmissionSettlement
-  ) => void;
+  onSettled: (submission: PendingBatchSubmission, result: BatchSubmissionSettlement) => void;
 }) {
   if (submissions.length === 0) return null;
   return createElement(
@@ -199,8 +186,8 @@ export function BatchSaveRunners({
         key: submission.seq,
         submission,
         onSettled,
-      })
-    )
+      }),
+    ),
   );
 }
 
@@ -217,7 +204,7 @@ export interface UseEditTaskBatchSaveOptions {
       actions?: WebToastAction[];
       durationMs?: number | null;
       onClose?: () => void;
-    }
+    },
   ) => void;
   dismissToast: () => void;
   onReopenModal: (todoId: string) => void;
@@ -283,22 +270,15 @@ export function useEditTaskBatchSave({
   const parsedStoredResult = useMemo(
     () =>
       hydrated
-        ? parseRecoveredTaskDraftMap(
-            storedDraftsRaw,
-            referenceNow,
-            RECOVERED_DRAFT_TTL_MS
-          )
+        ? parseRecoveredTaskDraftMap(storedDraftsRaw, referenceNow, RECOVERED_DRAFT_TTL_MS)
         : { drafts: {} as Record<string, RecoveredTaskDraft>, pruned: false },
-    [hydrated, referenceNow, storedDraftsRaw]
+    [hydrated, referenceNow, storedDraftsRaw],
   );
 
   // Prune expired entries out of storage asynchronously when discovered on load.
   useEffect(() => {
     if (!hydrated || !parsedStoredResult.pruned) return;
-    writeStoredValueStrict(
-      storageKey,
-      serializeRecoveredTaskDraftMap(parsedStoredResult.drafts)
-    );
+    writeStoredValueStrict(storageKey, serializeRecoveredTaskDraftMap(parsedStoredResult.drafts));
   }, [hydrated, parsedStoredResult, storageKey]);
 
   const scopeDraftsByTodoId = useMemo(() => {
@@ -337,7 +317,7 @@ export function useEditTaskBatchSave({
 
   const draftCountsByList = useMemo(
     () => countRecoveredDraftsByList(scopeDraftsByTodoId, referenceNow),
-    [scopeDraftsByTodoId, referenceNow]
+    [scopeDraftsByTodoId, referenceNow],
   );
 
   const activeDraft = useMemo(() => {
@@ -359,11 +339,11 @@ export function useEditTaskBatchSave({
       const parsed = parseRecoveredTaskDraftMap(
         readStoredValue(targetStorageKey),
         Date.now(),
-        RECOVERED_DRAFT_TTL_MS
+        RECOVERED_DRAFT_TTL_MS,
       );
       return parsed.drafts[todoId];
     },
-    []
+    [],
   );
 
   const upsertDraft = useCallback(
@@ -371,7 +351,7 @@ export function useEditTaskBatchSave({
       const existingParsed = parseRecoveredTaskDraftMap(
         readStoredValue(targetStorageKey),
         Date.now(),
-        RECOVERED_DRAFT_TTL_MS
+        RECOVERED_DRAFT_TTL_MS,
       );
       const nextMap = pruneExpiredDraftMap({
         ...existingParsed.drafts,
@@ -379,7 +359,7 @@ export function useEditTaskBatchSave({
       });
       const wrote = writeStoredValueStrict(
         targetStorageKey,
-        serializeRecoveredTaskDraftMap(nextMap)
+        serializeRecoveredTaskDraftMap(nextMap),
       );
       setInMemoryDraftsByScope((prev) => {
         const currentScopeMap = prev[targetStorageKey] ?? {};
@@ -398,26 +378,29 @@ export function useEditTaskBatchSave({
         };
       });
     },
-    []
+    [],
   );
 
   const clearDraftForTodo = useCallback(
     (todoId: string, targetStorageKey: string = storageKeyRef.current) => {
       draftSeqByTodoRef.current.delete(todoId);
       recoveryToastQueueRef.current = recoveryToastQueueRef.current.filter(
-        (entry) => !(entry.todoId === todoId && entry.storageKey === targetStorageKey)
+        (entry) => !(entry.todoId === todoId && entry.storageKey === targetStorageKey),
       );
       const existingParsed = parseRecoveredTaskDraftMap(
         readStoredValue(targetStorageKey),
         Date.now(),
-        RECOVERED_DRAFT_TTL_MS
+        RECOVERED_DRAFT_TTL_MS,
       );
-      if (Object.prototype.hasOwnProperty.call(existingParsed.drafts, todoId) || existingParsed.pruned) {
+      if (
+        Object.prototype.hasOwnProperty.call(existingParsed.drafts, todoId) ||
+        existingParsed.pruned
+      ) {
         const nextMap = { ...existingParsed.drafts };
         delete nextMap[todoId];
         writeStoredValueStrict(
           targetStorageKey,
-          serializeRecoveredTaskDraftMap(pruneExpiredDraftMap(nextMap))
+          serializeRecoveredTaskDraftMap(pruneExpiredDraftMap(nextMap)),
         );
       }
       setInMemoryDraftsByScope((prev) => {
@@ -428,18 +411,15 @@ export function useEditTaskBatchSave({
         return { ...prev, [targetStorageKey]: nextScopeMap };
       });
     },
-    []
+    [],
   );
 
-  const showToastNowRef = useRef<
-    (draft: RecoveredTaskDraft, targetStorageKey: string) => void
-  >(() => {});
+  const showToastNowRef = useRef<(draft: RecoveredTaskDraft, targetStorageKey: string) => void>(
+    () => {},
+  );
 
   const promoteNextQueuedRecoveryToast = useCallback(() => {
-    if (
-      activeRecoveryToastTodoIdRef.current !== null ||
-      reopenHoldTodoIdRef.current !== null
-    ) {
+    if (activeRecoveryToastTodoIdRef.current !== null || reopenHoldTodoIdRef.current !== null) {
       return;
     }
     while (recoveryToastQueueRef.current.length > 0) {
@@ -475,7 +455,7 @@ export function useEditTaskBatchSave({
         promoteNextQueuedRecoveryToast();
       }
     },
-    [promoteNextQueuedRecoveryToast]
+    [promoteNextQueuedRecoveryToast],
   );
 
   const showRecoveryToastImmediately = useCallback(
@@ -489,8 +469,8 @@ export function useEditTaskBatchSave({
         actions: [
           {
             label: REOPEN_ACTION_LABEL,
-            testId: "toast-reopen",
-            variant: "primary",
+            testId: 'toast-reopen',
+            variant: 'primary',
             onClick: () => {
               if (activeRecoveryToastTodoIdRef.current === draft.todoId) {
                 activeRecoveryToastTodoIdRef.current = null;
@@ -504,11 +484,8 @@ export function useEditTaskBatchSave({
               }
               // Hold any queued recovery toast until the reopened editor closes.
               reopenHoldTodoIdRef.current = draft.todoId;
-              if (draft.kind === "inlineText") {
-                onReopenInlineRef.current(
-                  draft.todoId,
-                  draft.draftValues.text ?? ""
-                );
+              if (draft.kind === 'inlineText') {
+                onReopenInlineRef.current(draft.todoId, draft.draftValues.text ?? '');
               } else {
                 onReopenModalRef.current(draft.todoId);
               }
@@ -516,8 +493,8 @@ export function useEditTaskBatchSave({
           },
           {
             label: DISMISS_ACTION_LABEL,
-            testId: "toast-dismiss",
-            variant: "ghost",
+            testId: 'toast-dismiss',
+            variant: 'ghost',
             onClick: () => {
               if (activeRecoveryToastTodoIdRef.current === draft.todoId) {
                 activeRecoveryToastTodoIdRef.current = null;
@@ -531,11 +508,7 @@ export function useEditTaskBatchSave({
         ],
       });
     },
-    [
-      clearDraftForTodo,
-      promoteNextQueuedRecoveryToast,
-      showDeletedToastAndPromoteOnClose,
-    ]
+    [clearDraftForTodo, promoteNextQueuedRecoveryToast, showDeletedToastAndPromoteOnClose],
   );
 
   useEffect(() => {
@@ -548,7 +521,7 @@ export function useEditTaskBatchSave({
       const hasHold = reopenHoldTodoIdRef.current !== null;
       if ((activeId !== null && activeId !== draft.todoId) || hasHold) {
         const alreadyQueued = recoveryToastQueueRef.current.some(
-          (q) => q.todoId === draft.todoId && q.storageKey === targetStorageKey
+          (q) => q.todoId === draft.todoId && q.storageKey === targetStorageKey,
         );
         if (!alreadyQueued) {
           recoveryToastQueueRef.current.push({
@@ -560,7 +533,7 @@ export function useEditTaskBatchSave({
       }
       showRecoveryToastImmediately(draft, targetStorageKey);
     },
-    [showRecoveryToastImmediately]
+    [showRecoveryToastImmediately],
   );
 
   const clearRecoveredDraft = useCallback(
@@ -574,7 +547,7 @@ export function useEditTaskBatchSave({
       }
       promoteNextQueuedRecoveryToast();
     },
-    [activeDraft, clearDraftForTodo, promoteNextQueuedRecoveryToast]
+    [activeDraft, clearDraftForTodo, promoteNextQueuedRecoveryToast],
   );
 
   const presentRecoveryToastRef = useRef(presentRecoveryToast);
@@ -595,9 +568,7 @@ export function useEditTaskBatchSave({
   // Restore toast(s) once after hydration if recovered draft(s) survived a reload.
   useEffect(() => {
     if (!hydrated) return;
-    const allListDrafts = Object.values(draftsByTodoId).sort(
-      (a, b) => b.savedAt - a.savedAt
-    );
+    const allListDrafts = Object.values(draftsByTodoId).sort((a, b) => b.savedAt - a.savedAt);
     if (allListDrafts.length === 0) return;
 
     for (const candidate of allListDrafts) {
@@ -614,20 +585,14 @@ export function useEditTaskBatchSave({
   }, [hydrated, draftsByTodoId, storageKey]);
 
   const handleSubmissionSettled = useCallback(
-    (
-      submission: PendingBatchSubmission,
-      { data, threw }: BatchSubmissionSettlement
-    ) => {
-      setPendingSubmissions((prev) =>
-        prev.filter((item) => item.seq !== submission.seq)
-      );
+    (submission: PendingBatchSubmission, { data, threw }: BatchSubmissionSettlement) => {
+      setPendingSubmissions((prev) => prev.filter((item) => item.seq !== submission.seq));
 
       const { input } = submission;
       const todoId = input.todo.id;
       const history = settledHistoryByTodoRef.current.get(todoId) ?? [];
 
-      const releasedHold =
-        input.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === todoId;
+      const releasedHold = input.fromDraftSavedAt != null && reopenHoldTodoIdRef.current === todoId;
       if (releasedHold) {
         reopenHoldTodoIdRef.current = null;
       }
@@ -635,7 +600,7 @@ export function useEditTaskBatchSave({
       if (!threw && data?.success === true) {
         history.push({
           seq: submission.seq,
-          outcome: "success",
+          outcome: 'success',
           dirtyFields: input.dirtyFields,
         });
         settledHistoryByTodoRef.current.set(todoId, history);
@@ -644,14 +609,11 @@ export function useEditTaskBatchSave({
         if (existing) {
           const existingSeq = draftSeqByTodoRef.current.get(todoId) ?? 0;
           const resolvedReopen =
-            input.fromDraftSavedAt != null &&
-            existing.savedAt <= input.fromDraftSavedAt;
+            input.fromDraftSavedAt != null && existing.savedAt <= input.fromDraftSavedAt;
 
           if (resolvedReopen || submission.seq >= existingSeq) {
             const committedSet = new Set<EditableTodoField>(input.dirtyFields);
-            const remainingFields = existing.dirtyFields.filter(
-              (f) => !committedSet.has(f)
-            );
+            const remainingFields = existing.dirtyFields.filter((f) => !committedSet.has(f));
             const remainingDraft = resolvedReopen
               ? null
               : filterRecoveredDraftFields(existing, remainingFields);
@@ -685,7 +647,7 @@ export function useEditTaskBatchSave({
       if (!threw && isNotFoundErrorPayload(undefined, data)) {
         history.push({
           seq: submission.seq,
-          outcome: "not_found",
+          outcome: 'not_found',
           dirtyFields: input.dirtyFields,
         });
         settledHistoryByTodoRef.current.set(todoId, history);
@@ -700,7 +662,7 @@ export function useEditTaskBatchSave({
 
       history.push({
         seq: submission.seq,
-        outcome: "error",
+        outcome: 'error',
         dirtyFields: input.dirtyFields,
       });
       settledHistoryByTodoRef.current.set(todoId, history);
@@ -714,9 +676,7 @@ export function useEditTaskBatchSave({
           }
         }
       }
-      const remainingAllowedFields = input.dirtyFields.filter(
-        (f) => !newerSettledFields.has(f)
-      );
+      const remainingAllowedFields = input.dirtyFields.filter((f) => !newerSettledFields.has(f));
       if (remainingAllowedFields.length === 0) {
         if (releasedHold) {
           promoteNextToastRef.current();
@@ -725,16 +685,14 @@ export function useEditTaskBatchSave({
       }
 
       const isConflict = !threw && isVersionConflictPayload(data);
-      const rawConflicting = isConflict ? data.conflictingFields ?? [] : [];
+      const rawConflicting = isConflict ? (data.conflictingFields ?? []) : [];
       const filteredConflicting = rawConflicting.filter(isEditableTodoField);
       const conflictingFields =
-        isConflict && filteredConflicting.length === 0
-          ? input.dirtyFields
-          : filteredConflicting;
+        isConflict && filteredConflicting.length === 0 ? input.dirtyFields : filteredConflicting;
 
       const rawDraft: RecoveredTaskDraft = {
         version: 1,
-        kind: "modal",
+        kind: 'modal',
         todoId,
         listId: input.todo.listId,
         userId: submission.isGuest ? undefined : submission.userId,
@@ -754,10 +712,7 @@ export function useEditTaskBatchSave({
         savedAt: Date.now(),
       };
 
-      const filteredDraft = filterRecoveredDraftFields(
-        rawDraft,
-        remainingAllowedFields
-      );
+      const filteredDraft = filterRecoveredDraftFields(rawDraft, remainingAllowedFields);
       if (!filteredDraft) {
         if (releasedHold) {
           promoteNextToastRef.current();
@@ -786,7 +741,7 @@ export function useEditTaskBatchSave({
       }
       presentRecoveryToastRef.current(finalDraft, submission.storageKey);
     },
-    []
+    [],
   );
 
   const submitBatchSave = useCallback(
@@ -805,26 +760,26 @@ export function useEditTaskBatchSave({
           listId: input.todo.listId,
           ...(input.targetListId ? { targetListId: input.targetListId } : {}),
         };
-        if (input.dirtyFields.includes("text") && input.changes.text !== undefined) {
+        if (input.dirtyFields.includes('text') && input.changes.text !== undefined) {
           guestPayload.text = input.changes.text;
         }
-        if (input.dirtyFields.includes("priority") && input.changes.priority !== undefined) {
+        if (input.dirtyFields.includes('priority') && input.changes.priority !== undefined) {
           guestPayload.priority = input.changes.priority;
         }
-        if (input.dirtyFields.includes("reminderAt")) {
+        if (input.dirtyFields.includes('reminderAt')) {
           guestPayload.reminderAt = input.changes.reminderAt ?? null;
           if (input.updateRecurrenceAnchor === false) {
             guestPayload.updateRecurrenceAnchor = false;
           }
         }
-        if (input.dirtyFields.includes("recurrence") && input.changes.recurrence !== undefined) {
+        if (input.dirtyFields.includes('recurrence') && input.changes.recurrence !== undefined) {
           guestPayload.recurrence = input.changes.recurrence;
         }
-        if (input.dirtyFields.includes("durationMinutes")) {
+        if (input.dirtyFields.includes('durationMinutes')) {
           guestPayload.durationMinutes = input.changes.durationMinutes ?? null;
         }
 
-        const ok = onGuestAction("updateTodo", guestPayload) !== false;
+        const ok = onGuestAction('updateTodo', guestPayload) !== false;
         if (ok) {
           clearDraftForTodo(input.todo.id, targetStorageKey);
           if (activeRecoveryToastTodoIdRef.current === input.todo.id) {
@@ -837,7 +792,7 @@ export function useEditTaskBatchSave({
 
         const draft: RecoveredTaskDraft = {
           version: 1,
-          kind: "modal",
+          kind: 'modal',
           todoId: input.todo.id,
           listId: input.todo.listId,
           isGuest: true,
@@ -861,29 +816,29 @@ export function useEditTaskBatchSave({
       }
 
       const formPayload: Record<string, string> = {
-        intent: "updateTodo",
+        intent: 'updateTodo',
         id: input.todo.id,
         baseFields: JSON.stringify(input.baseFields),
       };
-      if (input.dirtyFields.includes("text") && input.changes.text !== undefined) {
+      if (input.dirtyFields.includes('text') && input.changes.text !== undefined) {
         formPayload.text = input.changes.text;
       }
-      if (input.dirtyFields.includes("priority") && input.changes.priority !== undefined) {
+      if (input.dirtyFields.includes('priority') && input.changes.priority !== undefined) {
         formPayload.priority = input.changes.priority;
       }
-      if (input.dirtyFields.includes("reminderAt")) {
+      if (input.dirtyFields.includes('reminderAt')) {
         formPayload.reminderAt =
-          input.changes.reminderAt != null ? String(input.changes.reminderAt) : "";
+          input.changes.reminderAt != null ? String(input.changes.reminderAt) : '';
         if (input.updateRecurrenceAnchor === false) {
-          formPayload.updateRecurrenceAnchor = "false";
+          formPayload.updateRecurrenceAnchor = 'false';
         }
       }
-      if (input.dirtyFields.includes("recurrence") && input.changes.recurrence !== undefined) {
+      if (input.dirtyFields.includes('recurrence') && input.changes.recurrence !== undefined) {
         formPayload.recurrence = input.changes.recurrence;
       }
-      if (input.dirtyFields.includes("durationMinutes")) {
+      if (input.dirtyFields.includes('durationMinutes')) {
         formPayload.durationMinutes =
-          input.changes.durationMinutes != null ? String(input.changes.durationMinutes) : "";
+          input.changes.durationMinutes != null ? String(input.changes.durationMinutes) : '';
       }
       if (input.targetListId) {
         formPayload.targetListId = input.targetListId;
@@ -912,7 +867,7 @@ export function useEditTaskBatchSave({
       promoteNextQueuedRecoveryToast,
       upsertDraft,
       userId,
-    ]
+    ],
   );
 
   const reportInlineRenameFailure = useCallback(
@@ -950,17 +905,17 @@ export function useEditTaskBatchSave({
       const isConflict = !isPersonalGuest && isVersionConflictPayload(data);
       const draft: RecoveredTaskDraft = {
         version: 1,
-        kind: "inlineText",
+        kind: 'inlineText',
         todoId: todo.id,
         listId: todo.listId,
         userId: isLoggedIn ? userId : undefined,
         isGuest: isPersonalGuest,
         isSubtask: Boolean(todo.parentId),
-        dirtyFields: ["text"],
+        dirtyFields: ['text'],
         draftValues: { text: draftText },
         baseFields: { text: baseText },
         isConflict,
-        conflictingFields: isConflict ? ["text"] : [],
+        conflictingFields: isConflict ? ['text'] : [],
         serverTodo: isConflict ? data.todo : undefined,
         savedAt: Date.now(),
       };
@@ -980,7 +935,7 @@ export function useEditTaskBatchSave({
       showDeletedToastAndPromoteOnClose,
       upsertDraft,
       userId,
-    ]
+    ],
   );
 
   const upsertActiveDraft = useCallback(
@@ -991,12 +946,10 @@ export function useEditTaskBatchSave({
         userId: isLoggedIn ? userId : undefined,
         isGuest: isPersonalGuest,
       };
-      hydratedPromptedKeysRef.current.add(
-        `${scopedDraft.todoId}:${scopedDraft.savedAt}`
-      );
+      hydratedPromptedKeysRef.current.add(`${scopedDraft.todoId}:${scopedDraft.savedAt}`);
       upsertDraft(scopedDraft, targetStorageKey);
     },
-    [isLoggedIn, isPersonalGuest, upsertDraft, userId]
+    [isLoggedIn, isPersonalGuest, upsertDraft, userId],
   );
 
   return {

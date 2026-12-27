@@ -1,10 +1,10 @@
-import { useSyncExternalStore } from "react";
-import type { Route } from "./+types/mobile.callback";
-import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import { useSyncExternalStore } from 'react';
+import type { Route } from './+types/mobile.callback';
+import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
 
-const ANDROID_PACKAGE_ID = "io.christran.synx";
-const CALLBACK_HOST = "synx.christran.io";
-const CALLBACK_PATH = "/mobile/callback";
+const ANDROID_PACKAGE_ID = 'io.christran.synx';
+const CALLBACK_HOST = 'synx.christran.io';
+const CALLBACK_PATH = '/mobile/callback';
 
 /**
  * Builds an Android Intent fallback URI targeting the exact sYnX App Link
@@ -13,23 +13,19 @@ const CALLBACK_PATH = "/mobile/callback";
 export function buildAndroidCallbackIntentUrl(search: string): string {
   const trimmed = search.trim();
   const normalizedSearch =
-    !trimmed || trimmed === "?"
-      ? ""
-      : trimmed.startsWith("?")
-        ? trimmed
-        : `?${trimmed}`;
+    !trimmed || trimmed === '?' ? '' : trimmed.startsWith('?') ? trimmed : `?${trimmed}`;
   return `intent://${CALLBACK_HOST}${CALLBACK_PATH}${normalizedSearch}#Intent;scheme=https;package=${ANDROID_PACKAGE_ID};end`;
 }
 
 /** Returns true when the browser user agent indicates an Android device. */
 export function isAndroidUserAgent(userAgent?: string | null): boolean {
-  return /android/i.test(userAgent ?? "");
+  return /android/i.test(userAgent ?? '');
 }
 
 const emptySubscribe = () => () => {};
 const getServerCallbackIntentUrl = (): string | null => null;
 export const getClientCallbackIntentUrl = (): string | null => {
-  if (typeof window === "undefined") return null;
+  if (typeof window === 'undefined') return null;
   if (!isAndroidUserAgent(window.navigator?.userAgent)) return null;
   return buildAndroidCallbackIntentUrl(window.location.search);
 };
@@ -39,13 +35,11 @@ export const getClientCallbackIntentUrl = (): string | null => {
  * Intentionally does NOT exchange the authorization code — the Expo app
  * completes the token exchange client-side with its code_verifier.
  */
-export const meta: Route.MetaFunction = () => [
-  { name: "referrer", content: "no-referrer" },
-];
+export const meta: Route.MetaFunction = () => [{ name: 'referrer', content: 'no-referrer' }];
 
 export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
-  const hasCode = Boolean(url.searchParams.get("code"));
+  const hasCode = Boolean(url.searchParams.get('code'));
 
   // Never log the full URL (may contain the auth code).
   console.log(`[mobile/callback] Pass-through hit; code present: ${hasCode}`);
@@ -54,10 +48,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     { ok: true },
     {
       headers: {
-        "Cache-Control": "no-store",
-        "Referrer-Policy": "no-referrer",
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
       },
-    }
+    },
   );
 }
 
@@ -66,17 +60,17 @@ export default function MobileCallback() {
   const intentUrl = useSyncExternalStore(
     emptySubscribe,
     getClientCallbackIntentUrl,
-    getServerCallbackIntentUrl
+    getServerCallbackIntentUrl,
   );
 
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-200 px-6 text-center gap-4">
       <h1 className="text-xl font-semibold text-slate-100">sYnX</h1>
       <p className="text-slate-400 text-sm max-w-sm">
-        Sign-in handoff complete. You can return to the sYnX Android app.{" "}
+        Sign-in handoff complete. You can return to the sYnX Android app.{' '}
         {intentUrl
-          ? "If the app did not open automatically, tap below or switch back to it manually."
-          : "If the app did not open automatically, switch back to it manually."}
+          ? 'If the app did not open automatically, tap below or switch back to it manually.'
+          : 'If the app did not open automatically, switch back to it manually.'}
       </p>
       {intentUrl ? (
         <a
@@ -92,11 +86,5 @@ export default function MobileCallback() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  return (
-    <RouteErrorBoundary
-      error={error}
-      routeId="mobile.callback"
-      preset="mobileCallback"
-    />
-  );
+  return <RouteErrorBoundary error={error} routeId="mobile.callback" preset="mobileCallback" />;
 }

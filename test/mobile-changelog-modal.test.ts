@@ -1,6 +1,6 @@
-import type { ComponentProps } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { ReleaseNote } from "../mobile/src/shared/changelog";
+import type { ComponentProps } from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { ReleaseNote } from '../mobile/src/shared/changelog';
 
 // Covers Issue #351: What's New modal symmetric vertical sizing, safe-area
 // inset responsiveness, pinned header/footer, and short/long ScrollView layout.
@@ -47,7 +47,7 @@ const mocks = vi.hoisted(() => {
     if (Array.isArray(style)) {
       return Object.assign({}, ...style.map(flattenStyle));
     }
-    if (typeof style === "object") {
+    if (typeof style === 'object') {
       return style as Record<string, any>;
     }
     return {};
@@ -60,7 +60,7 @@ const mocks = vi.hoisted(() => {
     TouchableOpacity,
     ScrollView,
     KeyboardAvoidingView,
-    Platform: { OS: "android" },
+    Platform: { OS: 'android' },
     useWindowDimensions: () => ({
       width: viewport.windowWidth,
       height: viewport.windowHeight,
@@ -70,7 +70,7 @@ const mocks = vi.hoisted(() => {
     StyleSheet: {
       create: <T>(styles: T) => styles,
       flatten: flattenStyle,
-      absoluteFill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+      absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
     },
   };
 
@@ -83,18 +83,18 @@ const mocks = vi.hoisted(() => {
   const themeContext = {
     useTheme: () => ({
       theme: {
-        bg: "#0F172A",
-        surface: "#1E293B",
-        cardBg: "#1E293B",
-        cardBorder: "rgba(255, 255, 255, 0.08)",
-        inputBorder: "rgba(255, 255, 255, 0.1)",
-        textPrimary: "#F8FAFC",
-        textMuted: "#94A3B8",
-        accent: "#6366F1",
-        accentLight: "rgba(99, 102, 241, 0.15)",
-        badgeSuccessBg: "rgba(16, 185, 129, 0.2)",
-        badgeSuccessFg: "#6EE7B7",
-        badgeSuccessBorder: "rgba(52, 211, 153, 0.45)",
+        bg: '#0F172A',
+        surface: '#1E293B',
+        cardBg: '#1E293B',
+        cardBorder: 'rgba(255, 255, 255, 0.08)',
+        inputBorder: 'rgba(255, 255, 255, 0.1)',
+        textPrimary: '#F8FAFC',
+        textMuted: '#94A3B8',
+        accent: '#6366F1',
+        accentLight: 'rgba(99, 102, 241, 0.15)',
+        badgeSuccessBg: 'rgba(16, 185, 129, 0.2)',
+        badgeSuccessFg: '#6EE7B7',
+        badgeSuccessBorder: 'rgba(52, 211, 153, 0.45)',
       },
     }),
   };
@@ -104,15 +104,15 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react = {
     default: {},
     ...jsxRuntime,
-    useId: () => "changelog-modal-id",
+    useId: () => 'changelog-modal-id',
     useEffect: () => {},
-    useSyncExternalStore: <T,>(
+    useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
-      getSnapshot: () => T
+      getSnapshot: () => T,
     ): T => getSnapshot(),
   };
 
@@ -128,30 +128,27 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
-vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
-vi.mock("lucide-react-native", () => mocks.lucide);
-vi.mock("../node_modules/lucide-react-native", () => mocks.lucide);
-vi.mock("../mobile/src/context/ThemeContext", () => mocks.themeContext);
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('react-native-safe-area-context', () => mocks.safeAreaContext);
+vi.mock('../node_modules/react-native-safe-area-context', () => mocks.safeAreaContext);
+vi.mock('lucide-react-native', () => mocks.lucide);
+vi.mock('../node_modules/lucide-react-native', () => mocks.lucide);
+vi.mock('../mobile/src/context/ThemeContext', () => mocks.themeContext);
 
-import {
-  ChangelogModal,
-  getChangelogModalLayout,
-} from "../mobile/src/components/ChangelogModal";
-import { MobileModal } from "../mobile/src/components/MobileModal";
-import { MOBILE_CHANGELOG } from "../mobile/src/constants/changelog";
+import { ChangelogModal, getChangelogModalLayout } from '../mobile/src/components/ChangelogModal';
+import { MobileModal } from '../mobile/src/components/MobileModal';
+import { MOBILE_CHANGELOG } from '../mobile/src/constants/changelog';
 
 const { View, TouchableOpacity, ScrollView, Modal } = mocks.reactNative;
 
@@ -160,9 +157,9 @@ type El = { type: unknown; props: Record<string, unknown>; key: unknown };
 function walk(node: unknown, visit: (el: El) => void): void {
   if (
     node == null ||
-    typeof node === "boolean" ||
-    typeof node === "string" ||
-    typeof node === "number"
+    typeof node === 'boolean' ||
+    typeof node === 'string' ||
+    typeof node === 'number'
   ) {
     return;
   }
@@ -183,12 +180,12 @@ function findAll(tree: unknown, pred: (el: El) => boolean): El[] {
 }
 
 function collectText(node: unknown): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join("");
-  if (node && typeof node === "object" && "props" in node) {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(collectText).join('');
+  if (node && typeof node === 'object' && 'props' in node) {
     return collectText((node as El).props?.children);
   }
-  return "";
+  return '';
 }
 
 function renderChangelogModal(props: Partial<ComponentProps<typeof ChangelogModal>> = {}) {
@@ -200,17 +197,15 @@ function renderChangelogModal(props: Partial<ComponentProps<typeof ChangelogModa
   }) as unknown as El;
   const modalTree =
     root.type === MobileModal
-      ? (MobileModal(
-          root.props as unknown as ComponentProps<typeof MobileModal>,
-        ) as unknown as El)
+      ? (MobileModal(root.props as unknown as ComponentProps<typeof MobileModal>) as unknown as El)
       : root;
   return { root, modalTree, onClose };
 }
 
 function press(el: El | undefined): void {
   const onPress = el?.props.onPress;
-  if (typeof onPress !== "function") {
-    throw new Error("Expected element to have an onPress handler");
+  if (typeof onPress !== 'function') {
+    throw new Error('Expected element to have an onPress handler');
   }
   onPress();
 }
@@ -221,8 +216,8 @@ beforeEach(() => {
   mocks.viewport.insets = { top: 36, bottom: 24, left: 0, right: 0 };
 });
 
-describe("getChangelogModalLayout (#351)", () => {
-  it("expands to ~80% of usable viewport height with symmetric top and bottom buffers on gesture-nav Android", () => {
+describe('getChangelogModalLayout (#351)', () => {
+  it('expands to ~80% of usable viewport height with symmetric top and bottom buffers on gesture-nav Android', () => {
     const layout = getChangelogModalLayout({
       windowHeight: 840,
       insetTop: 36,
@@ -243,7 +238,7 @@ describe("getChangelogModalLayout (#351)", () => {
     expect(remainingBuffer).toBe(78);
   });
 
-  it("respects Android 3-button navigation bar insets without compressing modal below 75% of usable height", () => {
+  it('respects Android 3-button navigation bar insets without compressing modal below 75% of usable height', () => {
     const layout = getChangelogModalLayout({
       windowHeight: 800,
       insetTop: 24,
@@ -257,7 +252,7 @@ describe("getChangelogModalLayout (#351)", () => {
     expect(16 + layout.marginBottom).toBe(48);
   });
 
-  it("scales proportionally between compact and tall Android screens", () => {
+  it('scales proportionally between compact and tall Android screens', () => {
     const compact = getChangelogModalLayout({
       windowHeight: 640,
       insetTop: 24,
@@ -274,7 +269,7 @@ describe("getChangelogModalLayout (#351)", () => {
     expect(tall.maxHeight).toBeGreaterThan(compact.maxHeight);
   });
 
-  it("handles zero or negative insets while preserving MobileModal overlay padding", () => {
+  it('handles zero or negative insets while preserving MobileModal overlay padding', () => {
     const layout = getChangelogModalLayout({
       windowHeight: 800,
       insetTop: 0,
@@ -288,14 +283,14 @@ describe("getChangelogModalLayout (#351)", () => {
   });
 });
 
-describe("ChangelogModal layout and rendering (#351)", () => {
-  it("renders long changelogs with pinned header/footer, expanded maxHeight, and visible vertical scroll indicator", () => {
+describe('ChangelogModal layout and rendering (#351)', () => {
+  it('renders long changelogs with pinned header/footer, expanded maxHeight, and visible vertical scroll indicator', () => {
     mocks.viewport.windowHeight = 900;
     mocks.viewport.insets = { top: 40, bottom: 48, left: 0, right: 0 };
 
     const { root, modalTree } = renderChangelogModal();
     expect(root.type).toBe(MobileModal);
-    expect(root.props.presentation).toBe("center");
+    expect(root.props.presentation).toBe('center');
     expect(root.props.statusBarTranslucent).toBe(true);
 
     const contentStyle = mocks.flattenStyle(root.props.contentStyle);
@@ -324,7 +319,7 @@ describe("ChangelogModal layout and rendering (#351)", () => {
     expect(mocks.flattenStyle(headerEl.props.style).flexShrink).toBe(0);
     expect(mocks.flattenStyle(footerEl.props.style).flexShrink).toBe(0);
     expect(collectText(headerEl)).toContain("What's new?");
-    expect(collectText(footerEl)).toContain("Got it!");
+    expect(collectText(footerEl)).toContain('Got it!');
 
     // ScrollView sizes flexibly without a hardcoded pixel maxHeight cap or flex: 1 collapse.
     const scrollStyle = mocks.flattenStyle(scrollEl.props.style);
@@ -345,14 +340,12 @@ describe("ChangelogModal layout and rendering (#351)", () => {
     expect(modalTree.props.statusBarTranslucent).toBe(true);
   });
 
-  it("renders short changelogs cleanly without collapsing ScrollView or forcing tall dead space", () => {
+  it('renders short changelogs cleanly without collapsing ScrollView or forcing tall dead space', () => {
     const shortReleases: ReleaseNote[] = [
       {
-        version: "v5.0.0",
-        date: "2026-12-10",
-        changes: [
-          { type: "NEW", text: "Single short entry." },
-        ],
+        version: 'v5.0.0',
+        date: '2026-12-10',
+        changes: [{ type: 'NEW', text: 'Single short entry.' }],
       },
     ];
 
@@ -368,11 +361,11 @@ describe("ChangelogModal layout and rendering (#351)", () => {
     expect(scrollStyle.flex).toBeUndefined();
     expect(scrollStyle.flexGrow).toBe(0);
     expect(scrollStyle.flexShrink).toBe(1);
-    expect(collectText(scrollEl)).toContain("v5.0.0");
-    expect(collectText(scrollEl)).toContain("Single short entry.");
+    expect(collectText(scrollEl)).toContain('v5.0.0');
+    expect(collectText(scrollEl)).toContain('Single short entry.');
   });
 
-  it("updates modal sizing when window dimensions and safe-area insets change", () => {
+  it('updates modal sizing when window dimensions and safe-area insets change', () => {
     mocks.viewport.windowHeight = 640;
     mocks.viewport.insets = { top: 24, bottom: 48, left: 0, right: 0 };
     const compact = renderChangelogModal();
@@ -384,13 +377,13 @@ describe("ChangelogModal layout and rendering (#351)", () => {
     expect(mocks.flattenStyle(tall.root.props.contentStyle).maxHeight).toBe(710);
   });
 
-  it("keeps backdrop outside-tap dismissal, close button, and Got it button wired", () => {
+  it('keeps backdrop outside-tap dismissal, close button, and Got it button wired', () => {
     const { modalTree, onClose } = renderChangelogModal();
     const touchables = findAll(modalTree, (el) => el.type === TouchableOpacity);
 
-    const backdrop = touchables.find((el) => el.props.accessibilityLabel === "Dismiss");
-    const closeBtn = touchables.find((el) => el.props.accessibilityLabel === "Close");
-    const gotItBtn = touchables.find((el) => el.props.accessibilityLabel === "Got it");
+    const backdrop = touchables.find((el) => el.props.accessibilityLabel === 'Dismiss');
+    const closeBtn = touchables.find((el) => el.props.accessibilityLabel === 'Close');
+    const gotItBtn = touchables.find((el) => el.props.accessibilityLabel === 'Got it');
 
     expect(backdrop).toBeDefined();
     expect(closeBtn).toBeDefined();

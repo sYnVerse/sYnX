@@ -1,7 +1,7 @@
-export { ListSyncDO } from "../backend/durable-objects/list-sync-do";
+export { ListSyncDO } from '../backend/durable-objects/list-sync-do';
 
 export default {
   async fetch() {
-    return new Response("OK");
-  }
+    return new Response('OK');
+  },
 };

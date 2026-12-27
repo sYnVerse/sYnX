@@ -1,4 +1,4 @@
-export const DEFAULT_PRODUCTION_API_URL = "https://synx.christran.io";
+export const DEFAULT_PRODUCTION_API_URL = 'https://synx.christran.io';
 
 export interface DevTestAuthConfig {
   enabled: boolean;
@@ -10,17 +10,17 @@ export interface DevTestAuthConfig {
  * can never redirect traffic to remote or non-loopback endpoints.
  */
 export function isAllowedLoopbackApiUrl(rawUrl: string | undefined | null): boolean {
-  if (!rawUrl || typeof rawUrl !== "string") return false;
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
   try {
     const url = new URL(rawUrl.trim());
-    if (url.protocol !== "http:") return false;
+    if (url.protocol !== 'http:') return false;
     const host = url.hostname.toLowerCase();
     return (
-      host === "127.0.0.1" ||
-      host === "localhost" ||
-      host === "::1" ||
-      host === "[::1]" ||
-      host.endsWith(".localhost")
+      host === '127.0.0.1' ||
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.localhost')
     );
   } catch {
     return false;
@@ -31,8 +31,8 @@ export function resolveDevTestAuthConfig(input: {
   allowDevTestAuth?: string;
   apiUrl?: string;
 }): DevTestAuthConfig {
-  if (input.allowDevTestAuth === "true" && isAllowedLoopbackApiUrl(input.apiUrl)) {
-    const normalized = input.apiUrl!.trim().replace(/\/+$/, "");
+  if (input.allowDevTestAuth === 'true' && isAllowedLoopbackApiUrl(input.apiUrl)) {
+    const normalized = input.apiUrl!.trim().replace(/\/+$/, '');
     return {
       enabled: true,
       apiBaseUrl: normalized,

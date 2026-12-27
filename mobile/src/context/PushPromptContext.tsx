@@ -1,15 +1,8 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { AppState } from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
-import { NotificationSoftAsk } from "../components/NotificationSoftAsk";
-import { CalendarAccessSoftAsk } from "../components/CalendarAccessSoftAsk";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { NotificationSoftAsk } from '../components/NotificationSoftAsk';
+import { CalendarAccessSoftAsk } from '../components/CalendarAccessSoftAsk';
 import {
   clearSoftAskDeclined,
   getPushPermissionStatus,
@@ -19,8 +12,8 @@ import {
   registerPushTokenIfPermitted,
   requestAndRegisterPush,
   shouldShowSoftAsk,
-} from "../services/notifications";
-import { setPushRegistrationHandler } from "../services/accountSwitchBridge";
+} from '../services/notifications';
+import { setPushRegistrationHandler } from '../services/accountSwitchBridge';
 import {
   checkCalendarPermissions,
   clearCalendarSoftAskDeclined,
@@ -30,17 +23,11 @@ import {
   shouldShowCalendarSoftAsk,
   syncAllTasksToNativeCalendar,
   turnOffCalendarSyncFromPrompt,
-} from "../services/calendar";
-import { collectCachedTasks } from "../services/calendarReconcile";
-import { getCachedListName } from "../services/listNames";
-import {
-  isChangelogSettled,
-  waitUntilChangelogSettled,
-} from "../services/changelogSeen";
-import {
-  isWelcomeSettled,
-  waitUntilWelcomeSettled,
-} from "../services/welcomeTutorial";
+} from '../services/calendar';
+import { collectCachedTasks } from '../services/calendarReconcile';
+import { getCachedListName } from '../services/listNames';
+import { isChangelogSettled, waitUntilChangelogSettled } from '../services/changelogSeen';
+import { isWelcomeSettled, waitUntilWelcomeSettled } from '../services/welcomeTutorial';
 
 export { isChangelogSettled };
 
@@ -61,10 +48,7 @@ interface PushPromptProviderProps {
   children: React.ReactNode;
 }
 
-export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
-  enabled,
-  children,
-}) => {
+export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({ enabled, children }) => {
   const queryClient = useQueryClient();
   const [showSoftAsk, setShowSoftAsk] = useState(false);
   const [showCalendarSoftAsk, setShowCalendarSoftAsk] = useState(false);
@@ -86,7 +70,7 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
 
   const refreshPushRegistration = useCallback(async () => {
     const status = await getPushPermissionStatus();
-    if (status === "granted") {
+    if (status === 'granted') {
       await registerPushTokenIfPermitted();
     }
   }, []);
@@ -96,15 +80,18 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
     return () => setPushRegistrationHandler(null);
   }, []);
 
-  const openSoftAskIfNeeded = useCallback(async (opts?: { contextualReminder?: boolean }) => {
-    if (busyRef.current || showSoftAsk) return;
-    const ok = await shouldShowSoftAsk({ contextualReminder: opts?.contextualReminder });
-    if (!ok) return;
-    if (opts?.contextualReminder) {
-      await markContextualReminderNudgeShown();
-    }
-    setShowSoftAsk(true);
-  }, [showSoftAsk]);
+  const openSoftAskIfNeeded = useCallback(
+    async (opts?: { contextualReminder?: boolean }) => {
+      if (busyRef.current || showSoftAsk) return;
+      const ok = await shouldShowSoftAsk({ contextualReminder: opts?.contextualReminder });
+      if (!ok) return;
+      if (opts?.contextualReminder) {
+        await markContextualReminderNudgeShown();
+      }
+      setShowSoftAsk(true);
+    },
+    [showSoftAsk],
+  );
 
   useEffect(() => {
     if (!enabled) {
@@ -126,13 +113,13 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
       if (cancelled) return;
 
       const status = await getPushPermissionStatus();
-      if (status === "granted") {
+      if (status === 'granted') {
         await registerPushTokenIfPermitted();
       }
 
       let showingPush = false;
       // blocked / denied permanently → never soft-ask
-      if (status !== "granted" && status !== "blocked") {
+      if (status !== 'granted' && status !== 'blocked') {
         const should = await shouldShowSoftAsk();
         if (!cancelled && should) {
           showingPush = true;
@@ -163,10 +150,10 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
       return;
     }
     appStateRef.current = AppState.currentState;
-    const subscription = AppState.addEventListener("change", async (nextState) => {
+    const subscription = AppState.addEventListener('change', async (nextState) => {
       const prev = appStateRef.current;
       appStateRef.current = nextState;
-      if ((prev !== "inactive" && prev !== "background") || nextState !== "active") {
+      if ((prev !== 'inactive' && prev !== 'background') || nextState !== 'active') {
         return;
       }
 
@@ -183,7 +170,9 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
         await clearCalendarSoftAskDeclined();
         const cached = collectCachedTasks(queryClient);
         if (cached.length > 0) {
-          await syncAllTasksToNativeCalendar(cached, (listId) => getCachedListName(queryClient, listId));
+          await syncAllTasksToNativeCalendar(cached, (listId) =>
+            getCachedListName(queryClient, listId),
+          );
         }
         return;
       }
@@ -249,7 +238,9 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
         awaitingSettingsReturnRef.current = false;
         const cached = collectCachedTasks(queryClient);
         if (cached.length > 0) {
-          await syncAllTasksToNativeCalendar(cached, (listId) => getCachedListName(queryClient, listId));
+          await syncAllTasksToNativeCalendar(cached, (listId) =>
+            getCachedListName(queryClient, listId),
+          );
         }
       } else if (!result.openedSettings) {
         awaitingSettingsReturnRef.current = false;
@@ -277,11 +268,7 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({
   return (
     <PushPromptContext.Provider value={{ maybeAskOnReminder, refreshPushRegistration }}>
       {children}
-      <NotificationSoftAsk
-        visible={showSoftAsk}
-        onEnable={handleEnable}
-        onNotNow={handleNotNow}
-      />
+      <NotificationSoftAsk visible={showSoftAsk} onEnable={handleEnable} onNotNow={handleNotNow} />
       <CalendarAccessSoftAsk
         visible={showCalendarSoftAsk}
         onTurnOn={handleCalendarTurnOn}

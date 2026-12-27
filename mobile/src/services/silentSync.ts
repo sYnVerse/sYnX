@@ -1,12 +1,12 @@
-import * as Notifications from "expo-notifications";
-import type { QueryClient } from "@tanstack/react-query";
-import { callMobileApi } from "../api/callMobileApi";
+import * as Notifications from 'expo-notifications';
+import type { QueryClient } from '@tanstack/react-query';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   executeWithAccountAuth,
   getActiveAccountId,
   resolveAccountRequestAuth,
   type AccountRequestAuth,
-} from "../api/client";
+} from '../api/client';
 import {
   API_ENDPOINTS,
   REMINDER_NOTIFICATION_ID_PREFIX,
@@ -21,31 +21,31 @@ import {
   type SilentSyncReminderSnapshot,
   type TodoItem,
   type TodoList,
-} from "../shared";
+} from '../shared';
 import {
   purgeDeletedListTasksFromNativeCalendar,
   reconcileTasksWithNativeCalendar,
-} from "./calendar";
-import { getCachedListName } from "./listNames";
-import { readOfflineOutboxOps } from "./offlineOutbox";
-import { syncAllWidgets } from "./widgetSync";
+} from './calendar';
+import { getCachedListName } from './listNames';
+import { readOfflineOutboxOps } from './offlineOutbox';
+import { syncAllWidgets } from './widgetSync';
 
 const SILENT_SYNC_FETCH_TIMEOUT_MS = 8000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function parseFiniteTimestamp(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (value instanceof Date && Number.isFinite(value.getTime())) return value.getTime();
-  if (typeof value === "string" && value.trim().length > 0) {
+  if (typeof value === 'string' && value.trim().length > 0) {
     const num = Number(value.trim());
     if (Number.isFinite(num)) return num;
     const parsedDate = Date.parse(value);
@@ -58,7 +58,7 @@ function extractNotificationData(content: unknown): Record<string, unknown> | nu
   const contentObj = asRecord(content);
   if (!contentObj) return null;
   let data = asRecord(contentObj.data);
-  if (typeof contentObj.dataString === "string") {
+  if (typeof contentObj.dataString === 'string') {
     try {
       const parsed = asRecord(JSON.parse(contentObj.dataString));
       if (parsed) {
@@ -84,7 +84,7 @@ function extractTriggerTimestampMs(trigger: unknown): number | null {
 function toReminderSnapshot(
   identifier: string,
   content: unknown,
-  trigger?: unknown
+  trigger?: unknown,
 ): SilentSyncReminderSnapshot | null {
   const data = extractNotificationData(content);
   let todoId = nonEmptyString(data?.todoId);
@@ -93,9 +93,7 @@ function toReminderSnapshot(
   }
   if (!todoId) return null;
 
-  const expectedReminderAt = parseFiniteTimestamp(
-    data?.expectedReminderAt ?? data?.reminderAt
-  );
+  const expectedReminderAt = parseFiniteTimestamp(data?.expectedReminderAt ?? data?.reminderAt);
   const kind = nonEmptyString(data?.kind);
   const type = nonEmptyString(data?.type);
 
@@ -105,9 +103,8 @@ function toReminderSnapshot(
     accountUserId: nonEmptyString(data?.accountUserId),
     ...(expectedReminderAt !== null ? { expectedReminderAt } : {}),
     triggerTimestampMs: extractTriggerTimestampMs(trigger),
-    isSilentSync: type === "sync_list",
-    isSystemUpdate:
-      kind === "ota_update" || kind === "native_update" || kind === "subtask_prompt",
+    isSilentSync: type === 'sync_list',
+    isSystemUpdate: kind === 'ota_update' || kind === 'native_update' || kind === 'subtask_prompt',
   };
 }
 
@@ -124,13 +121,13 @@ function flattenTodos(todos: readonly TodoItem[]): TodoItem[] {
 
 function collectCachedTaskIdsForList(
   queryClient: QueryClient | undefined,
-  listId: string
+  listId: string,
 ): Set<string> | undefined {
   if (!queryClient) return undefined;
   const ids = new Set<string>();
   const lists = [
-    queryClient.getQueryData<TodoItem[]>(["todos", listId]),
-    queryClient.getQueryData<TodoItem[]>(["active_list_todos_preview", listId]),
+    queryClient.getQueryData<TodoItem[]>(['todos', listId]),
+    queryClient.getQueryData<TodoItem[]>(['active_list_todos_preview', listId]),
   ];
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
@@ -153,7 +150,7 @@ type SilentSyncFetchResult = {
 
 async function fetchListAndTodosForSync(
   listId: string,
-  accountAuth: AccountRequestAuth
+  accountAuth: AccountRequestAuth,
 ): Promise<SilentSyncFetchResult | null> {
   let listMeta: TodoList | null = null;
   try {
@@ -161,10 +158,10 @@ async function fetchListAndTodosForSync(
       callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId), undefined, {
         timeout: SILENT_SYNC_FETCH_TIMEOUT_MS,
         ...(extra ?? {}),
-      })
+      }),
     );
     const maybeList = listRes?.data?.list as TodoList | undefined;
-    if (maybeList && typeof maybeList.id === "string") {
+    if (maybeList && typeof maybeList.id === 'string') {
       listMeta = maybeList;
     }
   } catch (err) {
@@ -183,7 +180,7 @@ async function fetchListAndTodosForSync(
       callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.list(listId), undefined, {
         timeout: SILENT_SYNC_FETCH_TIMEOUT_MS,
         ...(extra ?? {}),
-      })
+      }),
     );
     const todos = todosRes?.data?.todos;
     if (!Array.isArray(todos)) return null;
@@ -207,31 +204,31 @@ async function fetchListAndTodosForSync(
 function syncListsQueryCaches(
   queryClient: QueryClient,
   listId: string,
-  opts: { removed: boolean; listMeta: TodoList | null }
+  opts: { removed: boolean; listMeta: TodoList | null },
 ): void {
-  const entries = queryClient.getQueriesData<TodoList[]>({ queryKey: ["lists"] });
+  const entries = queryClient.getQueriesData<TodoList[]>({ queryKey: ['lists'] });
   for (const [queryKey, rows] of entries) {
     if (!Array.isArray(rows)) continue;
     if (opts.removed) {
       queryClient.setQueryData<TodoList[]>(
         queryKey,
-        rows.filter((l) => l.id !== listId)
+        rows.filter((l) => l.id !== listId),
       );
       continue;
     }
     const meta = opts.listMeta;
     if (!meta) continue;
-    const isArchivedBucket = queryKey[1] === "archived";
+    const isArchivedBucket = queryKey[1] === 'archived';
     const isArchived = Boolean(meta.isArchived);
     if ((isArchived && !isArchivedBucket) || (!isArchived && isArchivedBucket)) {
       queryClient.setQueryData<TodoList[]>(
         queryKey,
-        rows.filter((l) => l.id !== listId)
+        rows.filter((l) => l.id !== listId),
       );
     } else if (rows.some((l) => l.id === listId)) {
       queryClient.setQueryData<TodoList[]>(
         queryKey,
-        rows.map((l) => (l.id === listId ? { ...l, ...meta } : l))
+        rows.map((l) => (l.id === listId ? { ...l, ...meta } : l)),
       );
     }
   }
@@ -256,7 +253,7 @@ const activeSyncByScope = new Map<string, ActiveSyncEntry>();
 function patchTodoInTodosList(
   todos: readonly TodoItem[],
   todoId: string,
-  updater: (item: TodoItem) => TodoItem
+  updater: (item: TodoItem) => TodoItem,
 ): TodoItem[] {
   return todos.map((item) => {
     if (item.id === todoId) return updater(item);
@@ -278,7 +275,7 @@ function applyPendingOutboxOpsToFetchedTodos(
     accountUserId?: string;
     todoById: ReadonlyMap<string, TodoItem>;
     cachedTodoIds?: ReadonlySet<string>;
-  }
+  },
 ): TodoItem[] {
   const scoped = ops.filter((op) => {
     if (op.accountUserId && opts.accountUserId && op.accountUserId !== opts.accountUserId) {
@@ -294,7 +291,7 @@ function applyPendingOutboxOpsToFetchedTodos(
   let next = todos;
   for (const op of reconcileOutboxOps(scoped)) {
     next = patchTodoInTodosList(next, op.todoId, (item) => {
-      if (op.kind === "complete") {
+      if (op.kind === 'complete') {
         if (
           isRecurring(item.recurrence) &&
           op.expectedReminderAt !== undefined &&
@@ -325,13 +322,13 @@ async function applySilentSyncQueryCacheUpdates(
   ping: SilentSyncPushData,
   resolvedAccountUserId: string | undefined,
   fetched: SilentSyncFetchResult,
-  todoById: ReadonlyMap<string, TodoItem>
+  todoById: ReadonlyMap<string, TodoItem>,
 ): Promise<void> {
   if (fetched.listRemoved) {
-    queryClient.removeQueries({ queryKey: ["todos", ping.listId] });
-    queryClient.removeQueries({ queryKey: ["active_list_todos_preview", ping.listId] });
-    queryClient.removeQueries({ queryKey: ["list_meta", ping.listId] });
-    queryClient.removeQueries({ queryKey: ["delete-requests", ping.listId] });
+    queryClient.removeQueries({ queryKey: ['todos', ping.listId] });
+    queryClient.removeQueries({ queryKey: ['active_list_todos_preview', ping.listId] });
+    queryClient.removeQueries({ queryKey: ['list_meta', ping.listId] });
+    queryClient.removeQueries({ queryKey: ['delete-requests', ping.listId] });
   } else {
     const cachedTodoIds = collectCachedTaskIdsForList(queryClient, ping.listId);
     const outboxOps = await readOfflineOutboxOps().catch(() => []);
@@ -347,26 +344,24 @@ async function applySilentSyncQueryCacheUpdates(
       cachedTodoIds,
     });
 
-    queryClient.setQueryData(["todos", ping.listId], todosForCache);
+    queryClient.setQueryData(['todos', ping.listId], todosForCache);
     if (fetched.listMeta) {
-      queryClient.setQueryData(["list_meta", ping.listId], fetched.listMeta);
+      queryClient.setQueryData(['list_meta', ping.listId], fetched.listMeta);
     }
-    if (
-      queryClient.getQueryData(["active_list_todos_preview", ping.listId]) !== undefined
-    ) {
-      queryClient.setQueryData(["active_list_todos_preview", ping.listId], todosForCache);
+    if (queryClient.getQueryData(['active_list_todos_preview', ping.listId]) !== undefined) {
+      queryClient.setQueryData(['active_list_todos_preview', ping.listId], todosForCache);
     }
   }
   syncListsQueryCaches(queryClient, ping.listId, {
     removed: fetched.listRemoved,
     listMeta: fetched.listMeta,
   });
-  void queryClient.invalidateQueries({ queryKey: ["lists"] });
+  void queryClient.invalidateQueries({ queryKey: ['lists'] });
 }
 
 async function executeSilentSyncPing(
   ping: SilentSyncPushData,
-  getQueryClient: () => QueryClient | undefined
+  getQueryClient: () => QueryClient | undefined,
 ): Promise<boolean> {
   const accountAuth = await resolveAccountRequestAuth(ping.accountUserId);
   if (accountAuth.isNonActiveAccount && !accountAuth.headers?.Authorization) {
@@ -390,15 +385,15 @@ async function executeSilentSyncPing(
 
   try {
     if (
-      typeof Notifications.getPresentedNotificationsAsync === "function" &&
-      typeof Notifications.dismissNotificationAsync === "function"
+      typeof Notifications.getPresentedNotificationsAsync === 'function' &&
+      typeof Notifications.dismissNotificationAsync === 'function'
     ) {
       const presented = await Notifications.getPresentedNotificationsAsync();
       for (const item of presented) {
         const snapshot = toReminderSnapshot(
-          item.request?.identifier ?? "",
+          item.request?.identifier ?? '',
           item.request?.content,
-          item.request?.trigger
+          item.request?.trigger,
         );
         if (!snapshot) continue;
         if (
@@ -422,12 +417,12 @@ async function executeSilentSyncPing(
 
   try {
     if (
-      typeof Notifications.getAllScheduledNotificationsAsync === "function" &&
-      typeof Notifications.cancelScheduledNotificationAsync === "function"
+      typeof Notifications.getAllScheduledNotificationsAsync === 'function' &&
+      typeof Notifications.cancelScheduledNotificationAsync === 'function'
     ) {
       const scheduled = await Notifications.getAllScheduledNotificationsAsync();
       for (const req of scheduled) {
-        const snapshot = toReminderSnapshot(req.identifier ?? "", req.content, req.trigger);
+        const snapshot = toReminderSnapshot(req.identifier ?? '', req.content, req.trigger);
         if (!snapshot) continue;
         if (
           shouldCancelScheduledReminderOnSync(snapshot, {
@@ -453,7 +448,7 @@ async function executeSilentSyncPing(
     await purgeDeletedListTasksFromNativeCalendar(
       ping.listId,
       fetched.listRemoved ? null : liveTaskIds,
-      knownListTaskIds
+      knownListTaskIds,
     ).catch(() => 0);
 
     if (!fetched.listRemoved && fetched.todos.length > 0) {
@@ -477,7 +472,7 @@ async function executeSilentSyncPing(
           ping,
           accountAuth.accountUserId,
           fetched,
-          todoById
+          todoById,
         );
         await syncAllWidgets(targetQueryClient).catch(() => {});
         continue;
@@ -503,12 +498,12 @@ async function executeSilentSyncPing(
  */
 export async function handleSilentSyncPing(
   rawEventOrData: unknown,
-  queryClient?: QueryClient
+  queryClient?: QueryClient,
 ): Promise<boolean> {
   const ping = extractSilentSyncPushData(rawEventOrData);
   if (!ping) return false;
 
-  const scopeKey = `${ping.accountUserId ?? ""}::${ping.listId}`;
+  const scopeKey = `${ping.accountUserId ?? ''}::${ping.listId}`;
   const active = activeSyncByScope.get(scopeKey);
   if (active) {
     if (queryClient) {

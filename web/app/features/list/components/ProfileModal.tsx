@@ -1,22 +1,14 @@
-import { Suspense } from "react";
-import { Await, href } from "react-router";
-import { ProfileAvatar } from "~/components/profile-avatar";
-import { GoogleTasksSettingsCard } from "./GoogleTasksSettingsCard";
-import { getProfileLabel } from "~/profile-label";
-import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
-import { WebModal } from "~/components/WebModal";
-import { WEB_VERSION } from "~/constants/changelog";
-import {
-  MCP_CLAUDE_CODE_COMMAND,
-  MCP_ENDPOINT_URL,
-  MCP_VSCODE_INSTALL_URL,
-} from "~/constants/mcp";
-import type { WebAccountSummary } from "@synx/backend/services/account-vault.server";
-import {
-  PHONE_CARRIERS,
-  describeTimeZone,
-  isValidTimeZone,
-} from "@synx/shared";
+import { Suspense } from 'react';
+import { Await, href } from 'react-router';
+import { ProfileAvatar } from '~/components/profile-avatar';
+import { GoogleTasksSettingsCard } from './GoogleTasksSettingsCard';
+import { getProfileLabel } from '~/profile-label';
+import { SignOutConfirmModal, useSignOutConfirm } from '~/components/SignOutConfirmModal';
+import { WebModal } from '~/components/WebModal';
+import { WEB_VERSION } from '~/constants/changelog';
+import { MCP_CLAUDE_CODE_COMMAND, MCP_ENDPOINT_URL, MCP_VSCODE_INSTALL_URL } from '~/constants/mcp';
+import type { WebAccountSummary } from '@synx/backend/services/account-vault.server';
+import { PHONE_CARRIERS, describeTimeZone, isValidTimeZone } from '@synx/shared';
 
 interface SettingsData {
   avatarUrl?: string | null;
@@ -41,7 +33,10 @@ interface ProfileModalProps {
     initials: string;
   };
   settings?: SettingsData;
-  providerProfile?: Promise<{ avatarUrl: string | null; suggestedDisplayName: string | null } | null>;
+  providerProfile?: Promise<{
+    avatarUrl: string | null;
+    suggestedDisplayName: string | null;
+  } | null>;
   displayNameInput: string;
   setDisplayNameInput: (name: string) => void;
   email: string;
@@ -147,7 +142,7 @@ export function ProfileModal({
   const activeSummary: WebAccountSummary = {
     userId,
     email,
-    displayName: displayNameInput.trim() || settings?.displayName || "sYnX user",
+    displayName: displayNameInput.trim() || settings?.displayName || 'sYnX user',
     avatarUrl: settings?.avatarUrl ?? null,
   };
   const accountsList: WebAccountSummary[] = !isLoggedIn
@@ -161,11 +156,11 @@ export function ProfileModal({
   return (
     <>
       <WebModal
-      open={isProfileOpen}
-      onRequestClose={requestCloseProfile}
-      layout="scroll"
-      panelClassName="max-w-md w-full shadow-2xl p-6 relative overflow-hidden"
-    >
+        open={isProfileOpen}
+        onRequestClose={requestCloseProfile}
+        layout="scroll"
+        panelClassName="max-w-md w-full shadow-2xl p-6 relative overflow-hidden"
+      >
         {/* Glow design */}
         <div className="absolute -top-24 -right-24 w-48 h-48 bg-themeAccentFrom/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -173,7 +168,13 @@ export function ProfileModal({
           onClick={requestCloseProfile}
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-200 transition-colors bg-transparent cursor-pointer"
         >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <svg
+            className="w-5 h-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
@@ -214,28 +215,42 @@ export function ProfileModal({
             </ProfileAvatar>
           )}
           <h3 className="text-base font-bold text-slate-200 font-display">
-            {displayNameInput.trim() || settings?.displayName || "sYnX user"}
+            {displayNameInput.trim() || settings?.displayName || 'sYnX user'}
           </h3>
           <p className="text-xs text-slate-400 mt-0.5 truncate max-w-full">{email}</p>
           <div className="flex items-center gap-1.5 mt-1 bg-white/[0.03] border border-white/[0.06] rounded-lg px-2.5 py-1">
-            <span className="text-[10px] font-mono text-slate-400 select-all">User ID: {userId}</span>
+            <span className="text-[10px] font-mono text-slate-400 select-all">
+              User ID: {userId}
+            </span>
             <button
               onClick={() => {
                 navigator.clipboard.writeText(userId);
-                showToast("✓ Copied User ID!");
+                showToast('✓ Copied User ID!');
               }}
               className="text-slate-500 hover:text-themeAccentText transition-colors bg-transparent"
               title="Copy User ID"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+              <svg
+                className="w-3.5 h-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"
+                />
               </svg>
             </button>
           </div>
         </div>
 
         {/* Display name */}
-        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Display name</h4>
+        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          Display name
+        </h4>
         <div className="mb-6">
           {pendingNameSuggestion && !displayNameInput.trim() && (
             <div
@@ -243,7 +258,8 @@ export function ProfileModal({
               className="mb-2.5 rounded-lg border border-themeAccentRing/30 bg-themeAccentBg p-3 text-left"
             >
               <p className="text-xs text-slate-200">
-                Use <span className="font-semibold">&ldquo;{pendingNameSuggestion}&rdquo;</span> as your display name? It will be visible to people you share lists with.
+                Use <span className="font-semibold">&ldquo;{pendingNameSuggestion}&rdquo;</span> as
+                your display name? It will be visible to people you share lists with.
               </p>
               <div className="mt-2 flex gap-2">
                 <button
@@ -279,7 +295,9 @@ export function ProfileModal({
         {/* Home time zone (repeating reminders) */}
         {isLoggedIn && (
           <>
-            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Home time zone</h4>
+            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+              Home time zone
+            </h4>
             <div className="mb-6">
               <input
                 type="text"
@@ -307,42 +325,60 @@ export function ProfileModal({
                 </button>
               )}
               <p className="text-[10px] text-slate-500 mt-1.5">
-                Repeating tasks stay at the same local time in this zone, even when the clocks change.
-                {isValidTimeZone(homeTimeZoneInput.trim()) ? ` Currently ${describeTimeZone(homeTimeZoneInput.trim())}.` : ""}
+                Repeating tasks stay at the same local time in this zone, even when the clocks
+                change.
+                {isValidTimeZone(homeTimeZoneInput.trim())
+                  ? ` Currently ${describeTimeZone(homeTimeZoneInput.trim())}.`
+                  : ''}
               </p>
             </div>
           </>
         )}
 
         {/* Statistics */}
-        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Usage Metrics</h4>
+        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          Usage Metrics
+        </h4>
         <div className="grid grid-cols-3 gap-2.5 mb-6">
           <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-3 text-center">
             <div className="text-lg font-extrabold text-themeAccentText">{stats.totalLists}</div>
-            <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Lists</div>
+            <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+              Lists
+            </div>
           </div>
           <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-3 text-center">
             <div className="text-lg font-extrabold text-themeAccentText">{stats.totalTasks}</div>
-            <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Tasks</div>
+            <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+              Tasks
+            </div>
           </div>
           <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-3 text-center">
             <div className="text-lg font-extrabold text-themeAccentText">
-              {stats.totalTasks > 0 ? Math.round((stats.completedTasks / stats.totalTasks) * 100) : 0}%
+              {stats.totalTasks > 0
+                ? Math.round((stats.completedTasks / stats.totalTasks) * 100)
+                : 0}
+              %
             </div>
             <div className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Done</div>
           </div>
         </div>
 
         {/* Theme Picker */}
-        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Color Themes</h4>
+        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          Color Themes
+        </h4>
         <div className="grid grid-cols-2 gap-2 mb-6">
           {[
-            { id: "midnight", name: "Midnight Indigo", bg: "bg-[#020617] border-indigo-500/50" },
-            { id: "emerald", name: "Emerald Forest", bg: "bg-emerald-950 border-emerald-500/50" },
-            { id: "sunset", name: "Sunset Rose", bg: "bg-stone-900 border-rose-500/50" },
-            { id: "cyberpunk", name: "Cyberpunk Neon", bg: "bg-black border-pink-500/50" },
-            { id: "pastel", name: "Light Pastel", bg: "bg-amber-50 border-indigo-500/50" },
-            { id: "christmas", name: "Christmas (Winter Night)", bg: "bg-[#09141C] border-rose-500/70" },
+            { id: 'midnight', name: 'Midnight Indigo', bg: 'bg-[#020617] border-indigo-500/50' },
+            { id: 'emerald', name: 'Emerald Forest', bg: 'bg-emerald-950 border-emerald-500/50' },
+            { id: 'sunset', name: 'Sunset Rose', bg: 'bg-stone-900 border-rose-500/50' },
+            { id: 'cyberpunk', name: 'Cyberpunk Neon', bg: 'bg-black border-pink-500/50' },
+            { id: 'pastel', name: 'Light Pastel', bg: 'bg-amber-50 border-indigo-500/50' },
+            {
+              id: 'christmas',
+              name: 'Christmas (Winter Night)',
+              bg: 'bg-[#09141C] border-rose-500/70',
+            },
           ].map((t) => (
             <button
               key={t.id}
@@ -350,9 +386,10 @@ export function ProfileModal({
               data-testid={`theme-option-${t.id}`}
               onClick={() => changeTheme(t.id)}
               className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all duration-200 text-left cursor-pointer
-                ${theme === t.id
-                  ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText shadow-md"
-                  : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                ${
+                  theme === t.id
+                    ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText shadow-md'
+                    : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
                 }`}
             >
               <span className={`w-3.5 h-3.5 rounded-full border ${t.bg} flex-shrink-0`} />
@@ -361,15 +398,15 @@ export function ProfileModal({
           ))}
         </div>
 
-        {theme === "christmas" && setFestiveAnimationsEnabled && (
+        {theme === 'christmas' && setFestiveAnimationsEnabled && (
           <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-4 mb-6 text-xs">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="font-semibold text-slate-300">Festive animations</p>
                 <p className="text-[10px] text-slate-500">
                   {prefersReducedMotion
-                    ? "Paused automatically because OS Reduce Motion is enabled"
-                    : "Falling snow, sleigh glide, snowman bounce, and check-off sparkles"}
+                    ? 'Paused automatically because OS Reduce Motion is enabled'
+                    : 'Falling snow, sleigh glide, snowman bounce, and check-off sparkles'}
                 </p>
               </div>
               <button
@@ -380,17 +417,21 @@ export function ProfileModal({
                 data-testid="festive-animations-toggle"
                 onClick={() => setFestiveAnimationsEnabled(!festiveAnimationsEnabled)}
                 className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none relative shrink-0
-                  ${festiveAnimationsEnabled ? "bg-themeAccentFrom" : "bg-slate-800"}`}
+                  ${festiveAnimationsEnabled ? 'bg-themeAccentFrom' : 'bg-slate-800'}`}
               >
-                <div className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
-                  ${festiveAnimationsEnabled ? "translate-x-4" : "translate-x-0"}`} />
+                <div
+                  className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
+                  ${festiveAnimationsEnabled ? 'translate-x-4' : 'translate-x-0'}`}
+                />
               </button>
             </div>
           </div>
         )}
 
         {/* Task Input */}
-        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Task Input</h4>
+        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          Task Input
+        </h4>
         <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-4 mb-6 text-xs">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -407,10 +448,12 @@ export function ProfileModal({
               data-testid="smart-quick-add-toggle"
               onClick={() => setSmartQuickAddEnabled(!smartQuickAddEnabled)}
               className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none relative shrink-0
-                ${smartQuickAddEnabled ? "bg-themeAccentFrom" : "bg-slate-800"}`}
+                ${smartQuickAddEnabled ? 'bg-themeAccentFrom' : 'bg-slate-800'}`}
             >
-              <div className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
-                ${smartQuickAddEnabled ? "translate-x-4" : "translate-x-0"}`} />
+              <div
+                className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
+                ${smartQuickAddEnabled ? 'translate-x-4' : 'translate-x-0'}`}
+              />
             </button>
           </div>
           {isLoggedIn && setArchiveSuggestionsEnabled && (
@@ -429,10 +472,12 @@ export function ProfileModal({
                 data-testid="archive-suggestions-toggle"
                 onClick={() => setArchiveSuggestionsEnabled(!archiveSuggestionsEnabled)}
                 className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none relative shrink-0
-                  ${archiveSuggestionsEnabled ? "bg-themeAccentFrom" : "bg-slate-800"}`}
+                  ${archiveSuggestionsEnabled ? 'bg-themeAccentFrom' : 'bg-slate-800'}`}
               >
-                <div className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
-                  ${archiveSuggestionsEnabled ? "translate-x-4" : "translate-x-0"}`} />
+                <div
+                  className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
+                  ${archiveSuggestionsEnabled ? 'translate-x-4' : 'translate-x-0'}`}
+                />
               </button>
             </div>
           )}
@@ -440,25 +485,27 @@ export function ProfileModal({
 
         {/* Notification Settings */}
         <div className="mb-6">
-          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Notification Channels</h4>
+          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+            Notification Channels
+          </h4>
           {isLoggedIn ? (
             <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-4 flex flex-col gap-4 text-xs">
               {/* Email Channel */}
               <div className="flex items-center justify-between">
                 <div>
                   <p className="font-semibold text-slate-300">Email Notifications</p>
-                  <p className="text-[10px] text-slate-500">
-                    Receive alerts at {email}
-                  </p>
+                  <p className="text-[10px] text-slate-500">Receive alerts at {email}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setEmailEnabled(!emailEnabled)}
                   className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none relative
-                    ${emailEnabled ? "bg-themeAccentFrom" : "bg-slate-800"}`}
+                    ${emailEnabled ? 'bg-themeAccentFrom' : 'bg-slate-800'}`}
                 >
-                  <div className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
-                    ${emailEnabled ? "translate-x-4" : "translate-x-0"}`} />
+                  <div
+                    className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
+                    ${emailEnabled ? 'translate-x-4' : 'translate-x-0'}`}
+                  />
                 </button>
               </div>
 
@@ -475,10 +522,12 @@ export function ProfileModal({
                     type="button"
                     onClick={() => setSmsEnabled(!smsEnabled)}
                     className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none relative
-                      ${smsEnabled ? "bg-themeAccentFrom" : "bg-slate-800"}`}
+                      ${smsEnabled ? 'bg-themeAccentFrom' : 'bg-slate-800'}`}
                   >
-                    <div className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
-                      ${smsEnabled ? "translate-x-4" : "translate-x-0"}`} />
+                    <div
+                      className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
+                      ${smsEnabled ? 'translate-x-4' : 'translate-x-0'}`}
+                    />
                   </button>
                 </div>
                 {smsEnabled && (
@@ -491,7 +540,9 @@ export function ProfileModal({
                         type="tel"
                         placeholder="10-digit number"
                         value={phoneInput}
-                        onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, "").substring(0, 10))}
+                        onChange={(e) =>
+                          setPhoneInput(e.target.value.replace(/\D/g, '').substring(0, 10))
+                        }
                         className="w-full text-xs bg-transparent text-slate-350 px-3 py-2 focus:outline-none"
                         required
                         pattern="[0-9]{10}"
@@ -504,9 +555,22 @@ export function ProfileModal({
                         onChange={(e) => setPhoneCarrier(e.target.value)}
                         className="w-full rounded-lg bg-slate-950 border border-white/[0.08] text-slate-400 text-xs px-3 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 appearance-none bg-slate-955"
                       >
-                        <option value="" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>-- Mobile Carrier (Optional / Twilio) --</option>
+                        <option
+                          value=""
+                          className="bg-slate-900 text-slate-100"
+                          style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}
+                        >
+                          -- Mobile Carrier (Optional / Twilio) --
+                        </option>
                         {PHONE_CARRIERS.map((carrier) => (
-                          <option key={carrier.id} value={carrier.id} className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>{carrier.label}</option>
+                          <option
+                            key={carrier.id}
+                            value={carrier.id}
+                            className="bg-slate-900 text-slate-100"
+                            style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}
+                          >
+                            {carrier.label}
+                          </option>
                         ))}
                       </select>
                     </div>
@@ -527,10 +591,12 @@ export function ProfileModal({
                     type="button"
                     onClick={() => setDiscordEnabled(!discordEnabled)}
                     className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none relative
-                      ${discordEnabled ? "bg-themeAccentFrom" : "bg-slate-800"}`}
+                      ${discordEnabled ? 'bg-themeAccentFrom' : 'bg-slate-800'}`}
                   >
-                    <div className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
-                      ${discordEnabled ? "translate-x-4" : "translate-x-0"}`} />
+                    <div
+                      className={`w-4 h-4 bg-white rounded-full transition-transform duration-200
+                      ${discordEnabled ? 'translate-x-4' : 'translate-x-0'}`}
+                    />
                   </button>
                 </div>
                 {discordEnabled && (
@@ -561,7 +627,7 @@ export function ProfileModal({
                 Sign in to configure Email, SMS, and Discord task notifications.
               </p>
               <a
-                href={href("/login")}
+                href={href('/login')}
                 className="mt-1 inline-block text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl px-4 py-2 transition-all shadow-md active:scale-[0.98]"
               >
                 Sign In
@@ -610,7 +676,7 @@ export function ProfileModal({
                 }
 
                 return (
-                  <form key={account.userId} method="post" action={href("/accounts/switch")}>
+                  <form key={account.userId} method="post" action={href('/accounts/switch')}>
                     <input type="hidden" name="targetUserId" value={account.userId} />
                     <button
                       type="submit"
@@ -638,7 +704,7 @@ export function ProfileModal({
 
               {accountsList.length < MAX_ACCOUNTS ? (
                 <a
-                  href={`${href("/login")}?addAccount=1`}
+                  href={`${href('/login')}?addAccount=1`}
                   data-testid="add-account-btn"
                   className="block w-full text-center text-xs font-semibold text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors"
                 >
@@ -667,7 +733,8 @@ export function ProfileModal({
           data-testid="mcp-settings-card"
         >
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Connect Claude Code, VS Code, Cursor, or Gemini CLI over Streamable HTTP with sYnID OAuth 2.1.
+            Connect Claude Code, VS Code, Cursor, or Gemini CLI over Streamable HTTP with sYnID
+            OAuth 2.1.
           </p>
           <div className="flex items-center gap-1.5 bg-slate-950 border border-white/[0.08] rounded-lg px-2.5 py-2">
             <code className="text-[11px] font-mono text-emerald-300 truncate flex-1 select-all">
@@ -677,7 +744,7 @@ export function ProfileModal({
               type="button"
               onClick={() => {
                 navigator.clipboard?.writeText(MCP_ENDPOINT_URL).catch(() => {});
-                showToast("✓ Copied MCP endpoint URL!");
+                showToast('✓ Copied MCP endpoint URL!');
               }}
               className="text-[10px] font-semibold text-slate-300 hover:text-themeAccentText bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded px-2 py-1 shrink-0 transition-colors cursor-pointer"
             >
@@ -695,7 +762,7 @@ export function ProfileModal({
               type="button"
               onClick={() => {
                 navigator.clipboard?.writeText(MCP_CLAUDE_CODE_COMMAND).catch(() => {});
-                showToast("✓ Copied Claude Code command!");
+                showToast('✓ Copied Claude Code command!');
               }}
               className="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-1.5 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
             >
@@ -717,7 +784,9 @@ export function ProfileModal({
         />
 
         {/* Controls */}
-        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Options</h4>
+        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+          Options
+        </h4>
         <div className="space-y-2">
           <button
             type="button"
@@ -741,8 +810,18 @@ export function ProfileModal({
             className="w-full flex items-center justify-between text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.05] rounded-xl px-4 py-3 transition-all duration-200"
           >
             <span className="flex items-center gap-2">
-              <svg className="w-4 h-4 text-themeAccentText" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              <svg
+                className="w-4 h-4 text-themeAccentText"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                />
               </svg>
               Export All Lists (JSON)
             </span>
@@ -774,8 +853,18 @@ export function ProfileModal({
               className="w-full flex items-center justify-between text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.05] rounded-xl px-4 py-3 transition-all duration-200 cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <svg className="w-4 h-4 text-themeAccentText" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                <svg
+                  className="w-4 h-4 text-themeAccentText"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                  />
                 </svg>
                 Export Completions (CSV)
               </span>
@@ -804,7 +893,7 @@ export function ProfileModal({
           {isLoggedIn ? (
             <>
               <form
-                action={href("/logout")}
+                action={href('/logout')}
                 method="post"
                 className="w-full"
                 onSubmit={(e) => handleSignOutSubmit(e)}
@@ -815,8 +904,18 @@ export function ProfileModal({
                   className="w-full flex items-center justify-between text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/20 rounded-xl px-4 py-3 transition-all duration-200 cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                      />
                     </svg>
                     Sign Out
                   </span>
@@ -825,7 +924,7 @@ export function ProfileModal({
               </form>
               {accountsList.length >= 2 && (
                 <form
-                  action={href("/logout")}
+                  action={href('/logout')}
                   method="post"
                   className="w-full"
                   onSubmit={(e) => handleSignOutSubmit(e, { all: true })}
@@ -837,19 +936,31 @@ export function ProfileModal({
                     className="w-full flex items-center justify-between text-xs font-semibold text-rose-300 hover:text-rose-200 bg-rose-500/5 hover:bg-rose-500/15 border border-rose-500/20 rounded-xl px-4 py-2.5 transition-all duration-200 cursor-pointer"
                   >
                     <span>Sign out of all accounts</span>
-                    <span className="text-[10px] text-rose-300/80">All ({accountsList.length})</span>
+                    <span className="text-[10px] text-rose-300/80">
+                      All ({accountsList.length})
+                    </span>
                   </button>
                 </form>
               )}
             </>
           ) : (
             <a
-              href={href("/login")}
+              href={href('/login')}
               className="w-full flex items-center justify-between text-xs font-semibold text-themeAccentText hover:text-themeAccentText bg-themeAccentBg hover:bg-themeAccentBg/20 border border-themeAccentRing/20 rounded-xl px-4 py-3 transition-all duration-200 cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                  />
                 </svg>
                 Sign In to Save Indefinitely
               </span>

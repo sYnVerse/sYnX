@@ -2,25 +2,29 @@ import {
   RescheduleOverdueSchema,
   computeRescheduledReminderAt,
   getSmartViewBounds,
-} from "@synx/shared";
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { computeListAccess, prepareListAccess, type ListRow } from "../../services/api-helpers.server";
+} from '@synx/shared';
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import {
+  computeListAccess,
+  prepareListAccess,
+  type ListRow,
+} from '../../services/api-helpers.server';
 import {
   buildArchivedListMap,
   prepareGetArchivedListMap,
   prepareGetArchivedListMapForLists,
   type ArchivedListRow,
-} from "../../services/list-archives.server";
-import { prepareListSharedWithMe } from "../../services/shared-lists.server";
-import { batchTriple, executeD1Reads } from "../../services/d1-batch.server";
+} from '../../services/list-archives.server';
+import { prepareListSharedWithMe } from '../../services/shared-lists.server';
+import { batchTriple, executeD1Reads } from '../../services/d1-batch.server';
 import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+} from '../../services/list-sync-broadcast.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 
 interface OverdueTodoRow {
   id: string;
@@ -60,26 +64,26 @@ async function loadOverdueForSingleList(params: {
              SELECT 1 FROM lists
              WHERE id = ?
                AND (owner_id = ? OR share_mode = 'public_edit')
-           )`
+           )`,
       )
-      .bind(listId, startOfToday, listId, userId)
+      .bind(listId, startOfToday, listId, userId),
   );
   const access = computeListAccess(listRows[0] ?? null, userId);
   if (!access.list) {
-    return { ok: false, response: Response.json({ error: "List not found" }, { status: 404 }) };
+    return { ok: false, response: Response.json({ error: 'List not found' }, { status: 404 }) };
   }
   if (!access.canEdit) {
     return {
       ok: false,
-      response: Response.json({ error: "Edit permission denied for list" }, { status: 403 }),
+      response: Response.json({ error: 'Edit permission denied for list' }, { status: 403 }),
     };
   }
   if (archivedRows.length > 0) {
     return {
       ok: false,
       response: Response.json(
-        { error: "Cannot reschedule overdue tasks in an archived list" },
-        { status: 400 }
+        { error: 'Cannot reschedule overdue tasks in an archived list' },
+        { status: 400 },
       ),
     };
   }
@@ -102,14 +106,14 @@ async function loadOverdueAcrossEditableLists(params: {
     ArchivedListRow
   >(
     db,
-    db.prepare("SELECT * FROM lists WHERE owner_id = ?").bind(userId),
+    db.prepare('SELECT * FROM lists WHERE owner_id = ?').bind(userId),
     prepareListSharedWithMe(db, userId),
-    prepareGetArchivedListMap(db, userId)
+    prepareGetArchivedListMap(db, userId),
   );
   const candidateLists: ListRow[] = [...ownedRows];
   const ownedIds = new Set(candidateLists.map((l) => l.id));
   for (const row of sharedRows) {
-    if (!ownedIds.has(row.id) && row.share_mode === "public_edit") {
+    if (!ownedIds.has(row.id) && row.share_mode === 'public_edit') {
       candidateLists.push(row);
     }
   }
@@ -122,7 +126,7 @@ async function loadOverdueAcrossEditableLists(params: {
   const overdueStmts: D1PreparedStatement[] = [];
   for (let i = 0; i < editableListIds.length; i += LIST_QUERY_CHUNK_SIZE) {
     const chunk = editableListIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
+    const placeholders = chunk.map(() => '?').join(', ');
     overdueStmts.push(
       db
         .prepare(
@@ -131,9 +135,9 @@ async function loadOverdueAcrossEditableLists(params: {
            WHERE list_id IN (${placeholders})
              AND completed = 0
              AND reminder_at IS NOT NULL
-             AND reminder_at < ?`
+             AND reminder_at < ?`,
         )
-        .bind(...chunk, startOfToday)
+        .bind(...chunk, startOfToday),
     );
   }
   const overdueRows = await executeD1Reads<OverdueTodoRow>(db, overdueStmts);
@@ -141,8 +145,8 @@ async function loadOverdueAcrossEditableLists(params: {
 }
 
 export async function action({ request, context }: ApiRouteArgs) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
@@ -150,7 +154,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const bodyResult = await parseJsonBody(request, RescheduleOverdueSchema);
@@ -200,7 +204,7 @@ export async function action({ request, context }: ApiRouteArgs) {
         Number(row.reminder_at),
         target,
         nowMs,
-        timeZone
+        timeZone,
       );
       return db
         .prepare(
@@ -217,15 +221,15 @@ export async function action({ request, context }: ApiRouteArgs) {
              AND list_id = ?
              AND completed = 0
              AND reminder_at IS NOT NULL
-             AND reminder_at < ?`
+             AND reminder_at < ?`,
         )
         .bind(nextReminderAt, user.userId, row.id, row.list_id, startOfToday);
     });
 
     const bumpStatements: D1PreparedStatement[] = affectedListIds.map((affectedListId) =>
       db
-        .prepare("UPDATE lists SET revision = COALESCE(revision, 0) + 1 WHERE id = ?")
-        .bind(affectedListId)
+        .prepare('UPDATE lists SET revision = COALESCE(revision, 0) + 1 WHERE id = ?')
+        .bind(affectedListId),
     );
 
     const batchResults = await db.batch([...updateStatements, ...bumpStatements]);
@@ -234,7 +238,7 @@ export async function action({ request, context }: ApiRouteArgs) {
     const changedListIdSet = new Set<string>();
     for (let i = 0; i < overdueRows.length; i++) {
       const changes = Number(
-        (batchResults[i] as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0
+        (batchResults[i] as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0,
       );
       if (changes > 0) {
         updatedCount += changes;
@@ -242,8 +246,7 @@ export async function action({ request, context }: ApiRouteArgs) {
       }
     }
 
-    const updatedListIds =
-      changedListIdSet.size > 0 ? Array.from(changedListIdSet) : [];
+    const updatedListIds = changedListIdSet.size > 0 ? Array.from(changedListIdSet) : [];
     const actorClientId = getRequestClientId(request);
     const actorDeviceId = getRequestDeviceId(request);
 
@@ -255,8 +258,8 @@ export async function action({ request, context }: ApiRouteArgs) {
         shareMode: listRow?.share_mode,
         actorClientId,
         actorDeviceId,
-        reason: "overdue_rescheduled",
-        pushUrgency: "high",
+        reason: 'overdue_rescheduled',
+        pushUrgency: 'high',
       });
     }
 
@@ -267,9 +270,9 @@ export async function action({ request, context }: ApiRouteArgs) {
     });
   } catch (err: unknown) {
     return internalServerError(
-      "todos.reschedule-overdue",
-      "Failed to reschedule overdue tasks",
-      err
+      'todos.reschedule-overdue',
+      'Failed to reschedule overdue tasks',
+      err,
     );
   }
 }

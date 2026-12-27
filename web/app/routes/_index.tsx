@@ -1,20 +1,19 @@
-import type { Route } from "./+types/_index";
-import { useEffect } from "react";
-import { href, useLoaderData, useLocation, useNavigate } from "react-router";
-import { shouldSuppressGuestImportPromptForSearch } from "~/features/list/guest-import-dismissal";
-import { parseSafeRedirectTo } from "@synx/backend/services/auth.server";
-import { getRequestWebAuth } from "@synx/backend/services/auth-context.server";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { findFirstActiveOwnedListId } from "@synx/backend/services/list-archives.server";
-import { loader as listLoader } from "~/features/list/loader.server";
-import { action as listAction } from "~/features/list/action.server";
-import { canAccessList, getActiveListAccess } from "~/features/list/actions/access.server";
-import TodoPage from "~/features/list/TodoPage";
-import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
-import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
+import type { Route } from './+types/_index';
+import { useEffect } from 'react';
+import { href, useLoaderData, useLocation, useNavigate } from 'react-router';
+import { shouldSuppressGuestImportPromptForSearch } from '~/features/list/guest-import-dismissal';
+import { parseSafeRedirectTo } from '@synx/backend/services/auth.server';
+import { getRequestWebAuth } from '@synx/backend/services/auth-context.server';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
+import { findFirstActiveOwnedListId } from '@synx/backend/services/list-archives.server';
+import { loader as listLoader } from '~/features/list/loader.server';
+import { action as listAction } from '~/features/list/action.server';
+import { canAccessList, getActiveListAccess } from '~/features/list/actions/access.server';
+import TodoPage from '~/features/list/TodoPage';
+import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
+import { SITE_URL, buildDefaultMeta } from '~/lib/seo';
 
-export const meta: Route.MetaFunction = () =>
-  buildDefaultMeta({ canonicalUrl: `${SITE_URL}/` });
+export const meta: Route.MetaFunction = () => buildDefaultMeta({ canonicalUrl: `${SITE_URL}/` });
 
 const UUID_PATH_PATTERN =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -26,18 +25,18 @@ function stripPathSegment(path: string, prefix: string): string | undefined {
 
 function extractListIdFromRedirectTo(redirectTo: string | undefined): string | undefined {
   if (!redirectTo) return undefined;
-  if (redirectTo.startsWith("/list/")) {
-    return stripPathSegment(redirectTo, "/list/");
+  if (redirectTo.startsWith('/list/')) {
+    return stripPathSegment(redirectTo, '/list/');
   }
-  if (redirectTo.startsWith("/")) {
-    const candidate = stripPathSegment(redirectTo, "/");
+  if (redirectTo.startsWith('/')) {
+    const candidate = stripPathSegment(redirectTo, '/');
     return candidate && UUID_PATH_PATTERN.test(candidate) ? candidate : undefined;
   }
   return undefined;
 }
 
 function normalizeLocationPathname(location: string): string {
-  if (!location.startsWith("http://") && !location.startsWith("https://")) {
+  if (!location.startsWith('http://') && !location.startsWith('https://')) {
     return location;
   }
   try {
@@ -50,11 +49,11 @@ function normalizeLocationPathname(location: string): string {
 function extractListIdFromLocation(location: string | null | undefined): string | undefined {
   if (!location) return undefined;
   const path = normalizeLocationPathname(location);
-  if (path.startsWith("/list/")) {
-    return stripPathSegment(path, "/list/");
+  if (path.startsWith('/list/')) {
+    return stripPathSegment(path, '/list/');
   }
-  if (path.startsWith("/")) {
-    return stripPathSegment(path, "/");
+  if (path.startsWith('/')) {
+    return stripPathSegment(path, '/');
   }
   return undefined;
 }
@@ -74,11 +73,7 @@ function resolveNextRedirectListId(
   return null;
 }
 
-function buildFallbackIndexData(
-  userId: string,
-  isLoggedIn: boolean,
-  activeListId: string,
-) {
+function buildFallbackIndexData(userId: string, isLoggedIn: boolean, activeListId: string) {
   return {
     userId,
     email: null,
@@ -86,10 +81,10 @@ function buildFallbackIndexData(
     settings: {
       emailEnabled: false,
       smsEnabled: false,
-      phoneNumber: "",
-      phoneCarrier: "",
-      discordWebhookUrl: "",
-      displayName: "You",
+      phoneNumber: '',
+      phoneCarrier: '',
+      discordWebhookUrl: '',
+      displayName: 'You',
       displayNameSet: false,
       timeZone: null,
       avatarUrl: null,
@@ -107,29 +102,37 @@ function buildFallbackIndexData(
   };
 }
 
-async function findPrimaryListId(db: D1Database | undefined, userId: string): Promise<string | undefined> {
+async function findPrimaryListId(
+  db: D1Database | undefined,
+  userId: string,
+): Promise<string | undefined> {
   if (!db) return undefined;
   try {
     return (await findFirstActiveOwnedListId(db, userId)) ?? undefined;
   } catch (e) {
-    console.error("Failed to resolve primary list in _index:", e);
+    console.error('Failed to resolve primary list in _index:', e);
     return undefined;
   }
 }
 
-async function getPrimaryListId(db: D1Database | undefined, userId: string): Promise<string | undefined> {
+async function getPrimaryListId(
+  db: D1Database | undefined,
+  userId: string,
+): Promise<string | undefined> {
   const existing = await findPrimaryListId(db, userId);
   if (existing) return existing;
   if (!db) return undefined;
   try {
     const defaultListId = crypto.randomUUID();
     await db
-      .prepare("INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl) VALUES (?, ?, ?, ?, ?)")
-      .bind(defaultListId, "My Tasks", userId, Date.now(), null)
+      .prepare(
+        'INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl) VALUES (?, ?, ?, ?, ?)',
+      )
+      .bind(defaultListId, 'My Tasks', userId, Date.now(), null)
       .run();
     return defaultListId;
   } catch (e) {
-    console.error("Failed to resolve primary list in _index:", e);
+    console.error('Failed to resolve primary list in _index:', e);
     return undefined;
   }
 }
@@ -140,7 +143,7 @@ async function resolveActiveListIdForIndex(request: Request, context: unknown): 
 
   // 1. Check redirectTo query param, honoring it only if the user can access it
   const url = new URL(request.url);
-  const safeRedirectTo = parseSafeRedirectTo(url.searchParams.get("redirectTo"));
+  const safeRedirectTo = parseSafeRedirectTo(url.searchParams.get('redirectTo'));
   const requestedListId = extractListIdFromRedirectTo(safeRedirectTo);
   if (requestedListId && env.DB) {
     const access = await getActiveListAccess(env.DB, requestedListId, userId, isLoggedIn);
@@ -160,7 +163,7 @@ async function resolveActiveListIdForIndex(request: Request, context: unknown): 
 }
 
 async function followListLoaderRedirects(
-  args: { request: Request; context: Route.LoaderArgs["context"] },
+  args: { request: Request; context: Route.LoaderArgs['context'] },
   initialId: string,
   primaryListId: string | undefined,
 ): Promise<{ result: unknown; activeListId: string }> {
@@ -177,7 +180,7 @@ async function followListLoaderRedirects(
       return { result, activeListId: currentId };
     }
     const nextId = resolveNextRedirectListId(
-      result.headers.get("Location"),
+      result.headers.get('Location'),
       currentId,
       primaryListId,
     );
@@ -192,10 +195,10 @@ function buildIndexForwardSearch(search: string): string {
   const params = new URLSearchParams(search);
   const forward = new URLSearchParams();
   if (shouldSuppressGuestImportPromptForSearch(search)) {
-    forward.set("switched", "1");
+    forward.set('switched', '1');
   }
-  if (params.get("accountLimit") === "1") {
-    forward.set("accountLimit", "1");
+  if (params.get('accountLimit') === '1') {
+    forward.set('accountLimit', '1');
   }
   return forward.toString();
 }
@@ -206,7 +209,7 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
   const db = env.DB;
 
   const url = new URL(request.url);
-  const safeRedirectTo = parseSafeRedirectTo(url.searchParams.get("redirectTo"));
+  const safeRedirectTo = parseSafeRedirectTo(url.searchParams.get('redirectTo'));
   const requestedListId = extractListIdFromRedirectTo(safeRedirectTo);
   const primaryListId = isLoggedIn && db ? await getPrimaryListId(db, userId) : undefined;
   const initialId = requestedListId || primaryListId || userId;
@@ -246,7 +249,7 @@ export default function Index() {
     if (!shouldRedirectToList || !activeListId) return;
     // Softly sync client-side route without triggering a document navigation
     const qs = buildIndexForwardSearch(location.search);
-    const target = href("/:id", { id: activeListId });
+    const target = href('/:id', { id: activeListId });
     navigate(qs ? `${target}?${qs}` : target, { replace: true });
   }, [navigate, shouldRedirectToList, activeListId, location.search]);
 

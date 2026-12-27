@@ -3,11 +3,11 @@ import {
   type ListActivityAction,
   type ListActivityActorType,
   type ListActivityEntry,
-} from "@synx/shared";
-import { sanitizeMcpClientId, sanitizeMcpClientName } from "./auth.server";
-import { isGuestId } from "./guest-access.server";
-import { resolveDisplayName } from "./user-profile.server";
-import { batchPair } from "./d1-batch.server";
+} from '@synx/shared';
+import { sanitizeMcpClientId, sanitizeMcpClientName } from './auth.server';
+import { isGuestId } from './guest-access.server';
+import { resolveDisplayName } from './user-profile.server';
+import { batchPair } from './d1-batch.server';
 
 export const LIST_ACTIVITY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const LIST_ACTIVITY_DEFAULT_LIMIT = 50;
@@ -44,8 +44,8 @@ export function clientMetaFromRequest(request: Request | null | undefined): {
   userAgent: string | null;
 } {
   if (!request) return { clientIp: null, userAgent: null };
-  const ip = request.headers.get("CF-Connecting-IP");
-  const ua = request.headers.get("User-Agent") || "";
+  const ip = request.headers.get('CF-Connecting-IP');
+  const ua = request.headers.get('User-Agent') || '';
   return {
     clientIp: ip && ip.trim() ? ip.trim() : null,
     userAgent: ua ? ua.slice(0, USER_AGENT_MAX) : null,
@@ -53,38 +53,41 @@ export function clientMetaFromRequest(request: Request | null | undefined): {
 }
 
 export function resolveActorType(actorId: string, isOwner: boolean): ListActivityActorType {
-  if (isOwner) return "owner";
-  if (isGuestId(actorId)) return "guest";
-  return "collaborator";
+  if (isOwner) return 'owner';
+  if (isGuestId(actorId)) return 'guest';
+  return 'collaborator';
 }
 
 export function trimActivitySummary(raw: string | null | undefined): string | null {
   if (raw == null) return null;
-  const trimmed = String(raw).trim().replace(/\s+/g, " ");
+  const trimmed = String(raw).trim().replace(/\s+/g, ' ');
   if (!trimmed) return null;
   return trimmed.length > SUMMARY_MAX ? `${trimmed.slice(0, SUMMARY_MAX - 1)}…` : trimmed;
 }
 
 function sanitizeActorClientId(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const cleaned = raw.trim().replace(/[^a-zA-Z0-9._:-]/g, "_").slice(0, ACTOR_CLIENT_ID_MAX);
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .trim()
+    .replace(/[^a-zA-Z0-9._:-]/g, '_')
+    .slice(0, ACTOR_CLIENT_ID_MAX);
   return cleaned.length > 0 ? cleaned : null;
 }
 
 function resolveMcpAttributionSuffix(
   actorClientId: string | null | undefined,
-  mcpClientName: string | null | undefined
+  mcpClientName: string | null | undefined,
 ): string {
   const safeClientName = sanitizeMcpClientName(mcpClientName);
   if (safeClientName) {
     return `(via MCP: ${safeClientName})`;
   }
   const safeActorClientId = sanitizeActorClientId(actorClientId);
-  if (safeActorClientId?.startsWith("mcp:")) {
+  if (safeActorClientId?.startsWith('mcp:')) {
     const idLabel = sanitizeMcpClientId(safeActorClientId.slice(4));
-    return idLabel ? `(via MCP: ${idLabel})` : "(via MCP)";
+    return idLabel ? `(via MCP: ${idLabel})` : '(via MCP)';
   }
-  return safeActorClientId === "mcp" ? "(via MCP)" : "";
+  return safeActorClientId === 'mcp' ? '(via MCP)' : '';
 }
 
 /**
@@ -95,14 +98,14 @@ function resolveMcpAttributionSuffix(
 export function formatActivitySummaryWithAttribution(
   rawSummary: string | null | undefined,
   actorClientId: string | null | undefined,
-  mcpClientName: string | null | undefined
+  mcpClientName: string | null | undefined,
 ): string | null {
   const suffix = resolveMcpAttributionSuffix(actorClientId, mcpClientName);
   if (!suffix) {
     return trimActivitySummary(rawSummary);
   }
 
-  const base = rawSummary == null ? "" : String(rawSummary).trim().replace(/\s+/g, " ");
+  const base = rawSummary == null ? '' : String(rawSummary).trim().replace(/\s+/g, ' ');
   const boundedSuffix = suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
   if (!base) {
     return boundedSuffix;
@@ -112,22 +115,21 @@ export function formatActivitySummaryWithAttribution(
   if (maxBase <= 0) {
     return boundedSuffix;
   }
-  const boundedBase =
-    base.length > maxBase ? `${base.slice(0, Math.max(0, maxBase - 1))}…` : base;
+  const boundedBase = base.length > maxBase ? `${base.slice(0, Math.max(0, maxBase - 1))}…` : base;
   return `${boundedBase} ${suffix}`;
 }
 
 export function guestActorShortId(actorId: string): string {
   // guest_<uuid> → first 8 of the uuid
-  const rest = actorId.startsWith("guest_") ? actorId.slice("guest_".length) : actorId;
+  const rest = actorId.startsWith('guest_') ? actorId.slice('guest_'.length) : actorId;
   return rest.slice(0, 8);
 }
 
 function resolveActivityRequestMeta(
   shareMode: string | null | undefined,
-  input: LogListActivityInput
+  input: LogListActivityInput,
 ): { clientIp: string | null; userAgent: string | null } {
-  if (!shareMode || shareMode === "private") {
+  if (!shareMode || shareMode === 'private') {
     return { clientIp: null, userAgent: null };
   }
   if (input.request) {
@@ -138,15 +140,15 @@ function resolveActivityRequestMeta(
 
 async function resolveLogListPolicy(
   db: D1Database,
-  input: LogListActivityInput
+  input: LogListActivityInput,
 ): Promise<{ shareMode: string; skipSurpriseClaim: boolean } | null> {
-  const isClaimEvent = input.action === "gift_claimed" || input.action === "gift_unclaimed";
+  const isClaimEvent = input.action === 'gift_claimed' || input.action === 'gift_unclaimed';
   if (input.shareMode != null && !isClaimEvent) {
     return { shareMode: input.shareMode, skipSurpriseClaim: false };
   }
 
   const row = await db
-    .prepare("SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ?")
+    .prepare('SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ?')
     .bind(input.listId)
     .first<{
       share_mode: string | null;
@@ -158,7 +160,7 @@ async function resolveLogListPolicy(
   const isWishlist = Boolean(row.is_wishlist ?? 0);
   const hideClaimsFromOwner = Boolean(row.hide_claims_from_owner ?? 1);
   return {
-    shareMode: input.shareMode ?? (row.share_mode || "private"),
+    shareMode: input.shareMode ?? (row.share_mode || 'private'),
     skipSurpriseClaim: isClaimEvent && isWishlist && hideClaimsFromOwner,
   };
 }
@@ -168,10 +170,7 @@ async function resolveLogListPolicy(
  * and user-agent metadata. Never throws; never blocks the caller's success path
  * (callers may still await it after the mutation).
  */
-export async function logListActivity(
-  db: D1Database,
-  input: LogListActivityInput
-): Promise<void> {
+export async function logListActivity(db: D1Database, input: LogListActivityInput): Promise<void> {
   try {
     const policy = await resolveLogListPolicy(db, input);
     if (!policy || policy.skipSurpriseClaim) {
@@ -184,14 +183,14 @@ export async function logListActivity(
     const formattedSummary = formatActivitySummaryWithAttribution(
       input.summary,
       safeActorClientId,
-      input.mcpClientName
+      input.mcpClientName,
     );
 
     await db
       .prepare(
         `INSERT INTO list_activity
            (id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID(),
@@ -204,22 +203,22 @@ export async function logListActivity(
         meta.clientIp,
         meta.userAgent,
         formattedSummary,
-        Date.now()
+        Date.now(),
       )
       .run();
   } catch (e) {
-    console.error("[list-activity] Failed to write activity log:", e);
+    console.error('[list-activity] Failed to write activity log:', e);
   }
 }
 
 /** Delete activity rows older than 90 days. Returns how many rows were removed. */
 export async function pruneOldListActivity(
   db: D1Database,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<number> {
   const cutoff = now - LIST_ACTIVITY_RETENTION_MS;
   const result = await db
-    .prepare("DELETE FROM list_activity WHERE created_at < ?")
+    .prepare('DELETE FROM list_activity WHERE created_at < ?')
     .bind(cutoff)
     .run();
   return result.meta?.changes ?? 0;
@@ -227,13 +226,13 @@ export async function pruneOldListActivity(
 
 async function fetchOwnerActivityBatch(
   db: D1Database,
-  query: { listId: string; ownerId: string; limit: number; before: number | null }
+  query: { listId: string; ownerId: string; limit: number; before: number | null },
 ): Promise<{
   list: { id: string; name: string; owner_id: string; share_mode: string | null } | null;
   rows: ActivityRow[];
 }> {
   const listStmt = db
-    .prepare("SELECT id, name, owner_id, share_mode FROM lists WHERE id = ?")
+    .prepare('SELECT id, name, owner_id, share_mode FROM lists WHERE id = ?')
     .bind(query.listId);
   // Gate activity rows on ownership in SQL so non-owners never scan list_activity.
   const activityStmt =
@@ -245,7 +244,7 @@ async function fetchOwnerActivityBatch(
              WHERE list_id = ? AND created_at < ?
                AND EXISTS (SELECT 1 FROM lists WHERE id = ? AND owner_id = ?)
              ORDER BY created_at DESC
-             LIMIT ?`
+             LIMIT ?`,
           )
           .bind(query.listId, query.before, query.listId, query.ownerId, query.limit)
       : db
@@ -255,7 +254,7 @@ async function fetchOwnerActivityBatch(
              WHERE list_id = ?
                AND EXISTS (SELECT 1 FROM lists WHERE id = ? AND owner_id = ?)
              ORDER BY created_at DESC
-             LIMIT ?`
+             LIMIT ?`,
           )
           .bind(query.listId, query.listId, query.ownerId, query.limit);
 
@@ -270,31 +269,28 @@ export async function listActivityForOwner(
   db: D1Database,
   listId: string,
   ownerId: string,
-  options: { limit?: number; before?: number | null } = {}
+  options: { limit?: number; before?: number | null } = {},
 ): Promise<
-  | { kind: "ok"; entries: ListActivityEntryWithClient[]; listName: string }
-  | { kind: "forbidden"; error: string }
-  | { kind: "not_found"; error: string }
+  | { kind: 'ok'; entries: ListActivityEntryWithClient[]; listName: string }
+  | { kind: 'forbidden'; error: string }
+  | { kind: 'not_found'; error: string }
 > {
   const limit = Math.min(
     Math.max(1, options.limit ?? LIST_ACTIVITY_DEFAULT_LIMIT),
-    LIST_ACTIVITY_MAX_LIMIT
+    LIST_ACTIVITY_MAX_LIMIT,
   );
-  const before = options.before != null && Number.isFinite(options.before) ? Number(options.before) : null;
+  const before =
+    options.before != null && Number.isFinite(options.before) ? Number(options.before) : null;
 
   const { list, rows } = await fetchOwnerActivityBatch(db, { listId, ownerId, limit, before });
   if (!list) {
-    return { kind: "not_found", error: "List not found" };
+    return { kind: 'not_found', error: 'List not found' };
   }
   if (list.owner_id !== ownerId) {
-    return { kind: "forbidden", error: "Only the list owner can view activity" };
+    return { kind: 'forbidden', error: 'Only the list owner can view activity' };
   }
   const signedInIds = [
-    ...new Set(
-      rows
-        .filter((r) => r.actor_type !== "guest")
-        .map((r) => r.actor_id)
-    ),
+    ...new Set(rows.filter((r) => r.actor_type !== 'guest').map((r) => r.actor_id)),
   ];
   const labels = await resolveActorLabels(db, signedInIds);
 
@@ -307,16 +303,16 @@ export async function listActivityForOwner(
     actorId: r.actor_id,
     actorClientId: r.actor_client_id ?? null,
     actorLabel:
-      r.actor_type === "guest"
+      r.actor_type === 'guest'
         ? `Guest · ${guestActorShortId(r.actor_id)}`
-        : labels.get(r.actor_id) || "sYnX user",
+        : labels.get(r.actor_id) || 'sYnX user',
     clientIp: r.client_ip,
     userAgent: r.user_agent,
     summary: r.summary,
     createdAt: Number(r.created_at),
   }));
 
-  return { kind: "ok", entries, listName: list.name };
+  return { kind: 'ok', entries, listName: list.name };
 }
 
 type ActivityRow = {
@@ -334,23 +330,20 @@ type ActivityRow = {
 };
 
 /** Prefer display name; fall back to email for signed-in actors. */
-async function resolveActorLabels(
-  db: D1Database,
-  userIds: string[]
-): Promise<Map<string, string>> {
+async function resolveActorLabels(db: D1Database, userIds: string[]): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   if (userIds.length === 0) return map;
-  const placeholders = userIds.map(() => "?").join(",");
+  const placeholders = userIds.map(() => '?').join(',');
   const { results } = await db
     .prepare(
-      `SELECT user_id, display_name, email FROM user_settings WHERE user_id IN (${placeholders})`
+      `SELECT user_id, display_name, email FROM user_settings WHERE user_id IN (${placeholders})`,
     )
     .bind(...userIds)
     .all<{ user_id: string; display_name: string | null; email: string | null }>();
 
   for (const row of results || []) {
-    const name = typeof row.display_name === "string" ? row.display_name.trim() : "";
-    const email = typeof row.email === "string" ? row.email.trim() : "";
+    const name = typeof row.display_name === 'string' ? row.display_name.trim() : '';
+    const email = typeof row.email === 'string' ? row.email.trim() : '';
     map.set(row.user_id, name || email || resolveDisplayName(null));
   }
   for (const id of userIds) {
@@ -361,14 +354,14 @@ async function resolveActorLabels(
 
 /** Convenience summary for delete-request activity rows. */
 export function deleteRequestActivitySummary(
-  targetType: "task" | "list" | "clear_completed",
-  targetLabel?: string | null
+  targetType: 'task' | 'list' | 'clear_completed',
+  targetLabel?: string | null,
 ): string {
-  if (targetType === "task") {
-    return trimActivitySummary(targetLabel ? `Task: ${targetLabel}` : "Task") || "Task";
+  if (targetType === 'task') {
+    return trimActivitySummary(targetLabel ? `Task: ${targetLabel}` : 'Task') || 'Task';
   }
-  if (targetType === "clear_completed") return "Clear completed tasks";
-  return "Entire list";
+  if (targetType === 'clear_completed') return 'Clear completed tasks';
+  return 'Entire list';
 }
 
 export { describeListActivityAction };

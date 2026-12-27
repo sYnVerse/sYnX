@@ -11,5 +11,5 @@ export {
   formatListRowTitleAndEmoji,
   formatListRowMeta,
   buildListPreviewTasks,
-} from "../shared/mobile-ux";
-export { formatReminderPillLabel } from "../shared/reminder-time";
+} from '../shared/mobile-ux';
+export { formatReminderPillLabel } from '../shared/reminder-time';

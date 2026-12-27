@@ -1,17 +1,17 @@
-import { AppState, Platform } from "react-native";
-import type { QueryClient } from "@tanstack/react-query";
-import { API_ENDPOINTS, type TodoItem } from "../shared";
-import { callMobileApi } from "../api/callMobileApi";
-import { secureSessionStore } from "../api/client";
+import { AppState, Platform } from 'react-native';
+import type { QueryClient } from '@tanstack/react-query';
+import { API_ENDPOINTS, type TodoItem } from '../shared';
+import { callMobileApi } from '../api/callMobileApi';
+import { secureSessionStore } from '../api/client';
 import {
   getListIdsWithSyncedEvents,
   isCalendarSyncEnabled,
   reconcileTasksWithNativeCalendar,
-} from "./calendar";
-import { getCachedListName } from "./listNames";
+} from './calendar';
+import { getCachedListName } from './listNames';
 
 // Query keys that hold a list's tasks.
-const TODO_QUERY_KEYS = ["todos", "active_list_todos_preview"];
+const TODO_QUERY_KEYS = ['todos', 'active_list_todos_preview'];
 // Don't refetch lists for the calendar more often than this when the app comes back.
 const FOREGROUND_REFRESH_MIN_INTERVAL_MS = 60 * 1000;
 
@@ -19,14 +19,14 @@ let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
 let lastForegroundRefresh = 0;
 
 /** Every task the app currently has cached, across all lists. */
-export function collectCachedTasks(queryClient: Pick<QueryClient, "getQueriesData">): TodoItem[] {
+export function collectCachedTasks(queryClient: Pick<QueryClient, 'getQueriesData'>): TodoItem[] {
   const byId = new Map<string, TodoItem>();
   for (const key of TODO_QUERY_KEYS) {
     for (const [, tasks] of queryClient.getQueriesData<TodoItem[]>({ queryKey: [key] })) {
       if (!Array.isArray(tasks)) continue;
       // The full list query ("todos") wins over the preview when both are cached.
       for (const task of tasks) {
-        if (key === "todos" || !byId.has(task.id)) byId.set(task.id, task);
+        if (key === 'todos' || !byId.has(task.id)) byId.set(task.id, task);
       }
     }
   }
@@ -39,7 +39,7 @@ export function collectCachedTasks(queryClient: Pick<QueryClient, "getQueriesDat
  */
 export async function reconcileCalendarFromCache(queryClient: QueryClient): Promise<number> {
   return reconcileTasksWithNativeCalendar(collectCachedTasks(queryClient), (listId) =>
-    getCachedListName(queryClient, listId)
+    getCachedListName(queryClient, listId),
   );
 }
 
@@ -56,15 +56,15 @@ export async function refreshListsWithSyncedEvents(queryClient: QueryClient): Pr
   await Promise.allSettled(
     listIds.map((listId) =>
       queryClient.fetchQuery({
-        queryKey: ["todos", listId],
+        queryKey: ['todos', listId],
         queryFn: async () => {
           const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId));
           return res.data.todos as TodoItem[];
         },
         staleTime: 30 * 1000,
         retry: false,
-      })
-    )
+      }),
+    ),
   );
 }
 
@@ -82,7 +82,7 @@ function scheduleReconcile(queryClient: QueryClient): void {
  * - when the app returns to the foreground, after refreshing lists with synced events.
  */
 export function startCalendarReconcileService(queryClient: QueryClient): () => void {
-  if (Platform.OS === "web") return () => {};
+  if (Platform.OS === 'web') return () => {};
 
   const runForegroundRefresh = () => {
     const now = Date.now();
@@ -98,13 +98,13 @@ export function startCalendarReconcileService(queryClient: QueryClient): () => v
 
   runForegroundRefresh();
 
-  const appStateSub = AppState.addEventListener("change", (nextState) => {
-    if (nextState === "active") runForegroundRefresh();
+  const appStateSub = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') runForegroundRefresh();
   });
 
   const queryCacheUnsub = queryClient.getQueryCache().subscribe((event) => {
     if (
-      event?.type === "updated" &&
+      event?.type === 'updated' &&
       Array.isArray(event.query.queryKey) &&
       TODO_QUERY_KEYS.includes(String(event.query.queryKey[0]))
     ) {

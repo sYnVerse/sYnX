@@ -7,14 +7,14 @@ appId: io.christran.synx
     stopApp: false
 
 - extendedWaitUntil:
-    visible: "Completed (1)"
+    visible: 'Completed (1)'
     timeout: 25000
-- assertVisible: "Widget Task One"
-- assertVisible: "Widget Task Three"
-- assertNotVisible: "Widget Task Two"
+- assertVisible: 'Widget Task One'
+- assertVisible: 'Widget Task Three'
+- assertNotVisible: 'Widget Task Two'
 
-- tapOn: "Completed (1)"
+- tapOn: 'Completed (1)'
 - extendedWaitUntil:
-    visible: "Widget Task Two"
+    visible: 'Widget Task Two'
     timeout: 10000
-- assertVisible: "Widget Task Two"
+- assertVisible: 'Widget Task Two'

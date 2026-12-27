@@ -1,11 +1,7 @@
-import * as Sentry from "@sentry/react-router/cloudflare";
-import type {
-  EntryContext,
-  HandleErrorFunction,
-  RouterContextProvider,
-} from "react-router";
-import { isRouteErrorResponse, ServerRouter } from "react-router";
-import { renderToReadableStream } from "react-dom/server";
+import * as Sentry from '@sentry/react-router/cloudflare';
+import type { EntryContext, HandleErrorFunction, RouterContextProvider } from 'react-router';
+import { isRouteErrorResponse, ServerRouter } from 'react-router';
+import { renderToReadableStream } from 'react-dom/server';
 
 export const streamTimeout = 5_000;
 
@@ -22,7 +18,7 @@ export default function handleRequest(
   routerContext: EntryContext,
   loadContext: RouterContextProvider,
 ) {
-  if (request.method.toUpperCase() === "HEAD") {
+  if (request.method.toUpperCase() === 'HEAD') {
     return new Response(null, {
       status: responseStatusCode,
       headers: responseHeaders,

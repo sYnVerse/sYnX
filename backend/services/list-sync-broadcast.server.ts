@@ -3,46 +3,50 @@ import {
   X_SYNX_DEVICE_ID_HEADER,
   type ShareMode,
   type UserChannelServerEvent,
-} from "@synx/shared";
-import type { ListSyncDO } from "../durable-objects/list-sync-do";
+} from '@synx/shared';
+import type { ListSyncDO } from '../durable-objects/list-sync-do';
 import {
   dispatchSilentSyncPush,
   hasSilentSyncPushConfig,
   resolveSilentSyncUrgency,
   type SyncPushUrgencyOption,
-} from "./sync-push.server";
-import {
-  scheduleGoogleTasksPushForList,
-} from "./google-tasks-push.server";
-import type { GoogleTasksEnv } from "./google-tasks-core.server";
-import type { ApnsEnv } from "./apns.server";
+} from './sync-push.server';
+import { scheduleGoogleTasksPushForList } from './google-tasks-push.server';
+import type { GoogleTasksEnv } from './google-tasks-core.server';
+import type { ApnsEnv } from './apns.server';
 
-type WaitUntilContext = {
-  waitUntil?: (promise: Promise<unknown>) => void;
-} | null | undefined;
+type WaitUntilContext =
+  | {
+      waitUntil?: (promise: Promise<unknown>) => void;
+    }
+  | null
+  | undefined;
 
-type SyncEnv = (ApnsEnv & {
-  DB?: D1Database;
-  LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
-  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
-  GOOGLE_TASKS_CLIENT_ID?: string;
-  GOOGLE_TASKS_CLIENT_SECRET?: string;
-  GOOGLE_TASKS_TOKEN_KEY?: string;
-  GOOGLE_TASKS_REDIRECT_URI?: string;
-}) | null | undefined;
+type SyncEnv =
+  | (ApnsEnv & {
+      DB?: D1Database;
+      LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO>;
+      FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+      GOOGLE_TASKS_CLIENT_ID?: string;
+      GOOGLE_TASKS_CLIENT_SECRET?: string;
+      GOOGLE_TASKS_TOKEN_KEY?: string;
+      GOOGLE_TASKS_REDIRECT_URI?: string;
+    })
+  | null
+  | undefined;
 
 function runInWaitUntil(ctx: WaitUntilContext, task: Promise<unknown>): void {
   const guarded = task.catch((err) => {
-    console.error("[ListSync] Best-effort broadcast failed:", err);
+    console.error('[ListSync] Best-effort broadcast failed:', err);
   });
-  if (ctx && typeof ctx.waitUntil === "function") {
+  if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(guarded);
   }
 }
 
 export function getListSyncStub(
   env: SyncEnv,
-  channelName: string
+  channelName: string,
 ): DurableObjectStub<ListSyncDO> | null {
   const ns = env?.LIST_SYNC_DO;
   if (!ns) return null;
@@ -57,7 +61,7 @@ export function getListSyncStub(
 export function cloneSanitizedSyncUpgradeHeaders(incoming: Headers): Headers {
   const headers = new Headers(incoming);
   for (const name of [...headers.keys()]) {
-    if (name.toLowerCase().startsWith("x-sync-")) {
+    if (name.toLowerCase().startsWith('x-sync-')) {
       headers.delete(name);
     }
   }
@@ -71,8 +75,8 @@ export function cloneSanitizedSyncUpgradeHeaders(incoming: Headers): Headers {
 export function getRequestClientId(request: Request, formData?: FormData | null): string | null {
   const headerVal = request.headers.get(X_SYNX_CLIENT_ID_HEADER)?.trim();
   if (headerVal) return headerVal.slice(0, 128);
-  const formVal = formData?.get("clientId") ?? formData?.get("_clientId");
-  if (typeof formVal === "string" && formVal.trim()) {
+  const formVal = formData?.get('clientId') ?? formData?.get('_clientId');
+  if (typeof formVal === 'string' && formVal.trim()) {
     return formVal.trim().slice(0, 128);
   }
   return null;
@@ -89,16 +93,19 @@ export function getRequestDeviceId(request: Request): string | null {
 export const MAX_USER_CHANNEL_FANOUT = 25;
 
 const COLLABORATOR_USER_CHANNEL_REASONS = new Set([
-  "list_created",
-  "list_renamed",
-  "list_category_changed",
-  "list_archived",
-  "list_unarchived",
-  "list_deleted",
-  "share_mode_changed",
+  'list_created',
+  'list_renamed',
+  'list_category_changed',
+  'list_archived',
+  'list_unarchived',
+  'list_deleted',
+  'share_mode_changed',
 ]);
 
-function buildCappedUserRecipients(ownerId: string, extraUserIds: readonly string[] = []): Set<string> {
+function buildCappedUserRecipients(
+  ownerId: string,
+  extraUserIds: readonly string[] = [],
+): Set<string> {
   const recipients = new Set<string>();
   if (ownerId) {
     recipients.add(ownerId);
@@ -114,17 +121,19 @@ function buildCappedUserRecipients(ownerId: string, extraUserIds: readonly strin
 async function listCollaboratorUserIds(
   db: D1Database,
   listId: string,
-  limit: number = MAX_USER_CHANNEL_FANOUT
+  limit: number = MAX_USER_CHANNEL_FANOUT,
 ): Promise<string[]> {
   try {
     const safeLimit = Math.max(1, Math.min(MAX_USER_CHANNEL_FANOUT, Math.floor(limit)));
     const { results } = await db
-      .prepare("SELECT user_id FROM shared_list_access WHERE list_id = ? ORDER BY opened_at DESC LIMIT ?")
+      .prepare(
+        'SELECT user_id FROM shared_list_access WHERE list_id = ? ORDER BY opened_at DESC LIMIT ?',
+      )
       .bind(listId, safeLimit)
       .all<{ user_id: string }>();
     return (results || []).map((r) => r.user_id).filter(Boolean);
   } catch (err) {
-    console.error("[ListSync] Failed to query shared_list_access:", err);
+    console.error('[ListSync] Failed to query shared_list_access:', err);
     return [];
   }
 }
@@ -132,25 +141,25 @@ async function listCollaboratorUserIds(
 export async function getListCollaboratorUserIds(
   db: D1Database | undefined,
   listId: string,
-  shareMode?: string | null
+  shareMode?: string | null,
 ): Promise<string[]> {
   if (!db || !listId) return [];
-  if (shareMode === "private") return [];
+  if (shareMode === 'private') return [];
   return listCollaboratorUserIds(db, listId, MAX_USER_CHANNEL_FANOUT);
 }
 
 async function resolveListMetadata(
   db: D1Database,
-  listId: string
+  listId: string,
 ): Promise<{ ownerId: string; shareMode: ShareMode; revision: number } | null> {
   const row = await db
-    .prepare("SELECT owner_id, share_mode, revision FROM lists WHERE id = ?")
+    .prepare('SELECT owner_id, share_mode, revision FROM lists WHERE id = ?')
     .bind(listId)
     .first<{ owner_id: string; share_mode: string | null; revision: number | null }>();
   if (!row) return null;
-  const rawMode = row.share_mode || "private";
+  const rawMode = row.share_mode || 'private';
   const shareMode: ShareMode =
-    rawMode === "public_edit" || rawMode === "public_read" ? rawMode : "private";
+    rawMode === 'public_edit' || rawMode === 'public_read' ? rawMode : 'private';
   return {
     ownerId: row.owner_id,
     shareMode,
@@ -169,7 +178,7 @@ export interface BroadcastListUpdateOptions {
   /** Controls two-tier Stage 3 silent FCM urgency ("high" = 15s, "normal" = 60s, "none" = skip). */
   pushUrgency?: SyncPushUrgencyOption;
   /** Optional extra user-channel event (e.g. `delete_requests_changed`) sent alongside `lists_changed`. */
-  userEventType?: "lists_changed" | "delete_requests_changed";
+  userEventType?: 'lists_changed' | 'delete_requests_changed';
   /** Skip broadcasting to `user:{userId}` channels (when only task order/content changed? No, counts can change). */
   skipUserBroadcast?: boolean;
   /** Override whether `shared_list_access` visitors receive a user-channel ping (defaults to list-level changes only). */
@@ -180,23 +189,17 @@ export interface BroadcastListUpdateOptions {
 
 function hasGoogleTasksConfig(env: SyncEnv): boolean {
   return Boolean(
-    env?.GOOGLE_TASKS_CLIENT_ID &&
-    env.GOOGLE_TASKS_CLIENT_SECRET &&
-    env.GOOGLE_TASKS_TOKEN_KEY
+    env?.GOOGLE_TASKS_CLIENT_ID && env.GOOGLE_TASKS_CLIENT_SECRET && env.GOOGLE_TASKS_TOKEN_KEY,
   );
 }
 
 function hasAnySyncTarget(env: SyncEnv): boolean {
   if (!env) return false;
-  return Boolean(
-    env.LIST_SYNC_DO ||
-    hasSilentSyncPushConfig(env) ||
-    hasGoogleTasksConfig(env)
-  );
+  return Boolean(env.LIST_SYNC_DO || hasSilentSyncPushConfig(env) || hasGoogleTasksConfig(env));
 }
 
 function toShareMode(raw: string | null | undefined): ShareMode | undefined {
-  if (raw === "private" || raw === "public_read" || raw === "public_edit") {
+  if (raw === 'private' || raw === 'public_read' || raw === 'public_edit') {
     return raw;
   }
   return undefined;
@@ -209,21 +212,21 @@ function enqueueUserListChangedBroadcasts(
     listId: string;
     reason?: string;
     actorClientId?: string | null;
-    userEventType?: "lists_changed" | "delete_requests_changed";
+    userEventType?: 'lists_changed' | 'delete_requests_changed';
   },
-  tasks: Promise<unknown>[]
+  tasks: Promise<unknown>[],
 ): void {
-  const eventType = options.userEventType ?? "lists_changed";
+  const eventType = options.userEventType ?? 'lists_changed';
   const actorClientId = options.actorClientId ?? null;
   for (const userId of recipients) {
     if (!userId) continue;
     const userStub = getListSyncStub(env, `user:${userId}`);
     if (!userStub) continue;
     const event: UserChannelServerEvent =
-      eventType === "delete_requests_changed"
-        ? { type: "delete_requests_changed", listId: options.listId, actorClientId }
+      eventType === 'delete_requests_changed'
+        ? { type: 'delete_requests_changed', listId: options.listId, actorClientId }
         : {
-            type: "lists_changed",
+            type: 'lists_changed',
             listId: options.listId,
             reason: options.reason,
             actorClientId,
@@ -239,9 +242,9 @@ function enqueueSilentSyncPush(
     revision: number;
     recipients: Set<string>;
     actorDeviceId?: string | null;
-    urgency: "high" | "normal";
+    urgency: 'high' | 'normal';
   },
-  tasks: Promise<unknown>[]
+  tasks: Promise<unknown>[],
 ): void {
   if (!hasSilentSyncPushConfig(env) || params.recipients.size === 0) return;
   tasks.push(
@@ -251,20 +254,19 @@ function enqueueSilentSyncPush(
       recipientUserIds: [...params.recipients],
       actorDeviceId: params.actorDeviceId ?? null,
       urgency: params.urgency,
-    })
+    }),
   );
 }
 
 async function resolveBroadcastMeta(
   env: NonNullable<SyncEnv>,
-  options: BroadcastListUpdateOptions
+  options: BroadcastListUpdateOptions,
 ): Promise<{ ownerId?: string; shareMode?: ShareMode; revision: number } | null> {
   let ownerId = options.ownerId;
   let shareMode = toShareMode(options.shareMode);
   let revision = options.revision;
 
-  const missingMeta =
-    ownerId === undefined || shareMode === undefined || revision === undefined;
+  const missingMeta = ownerId === undefined || shareMode === undefined || revision === undefined;
   if (missingMeta && env.DB) {
     const meta = await resolveListMetadata(env.DB, options.listId);
     if (!meta) return null;
@@ -279,7 +281,7 @@ async function resolveBroadcastMeta(
 function buildFilteredRecipients(
   ownerId: string,
   extraUserIds: readonly string[],
-  excludeUserId?: string | null
+  excludeUserId?: string | null,
 ): Set<string> {
   const recipients = buildCappedUserRecipients(ownerId, extraUserIds);
   if (excludeUserId) {
@@ -291,7 +293,7 @@ function buildFilteredRecipients(
 async function runBroadcastListUpdate(
   ctx: WaitUntilContext,
   env: NonNullable<SyncEnv>,
-  options: BroadcastListUpdateOptions
+  options: BroadcastListUpdateOptions,
 ): Promise<void> {
   const meta = await resolveBroadcastMeta(env, options);
   if (!meta) return;
@@ -307,16 +309,15 @@ async function runBroadcastListUpdate(
         actorClientId: options.actorClientId ?? null,
         reason: options.reason,
         ...(options.excludeUserId ? { excludeUserId: options.excludeUserId } : {}),
-      })
+      }),
     );
   }
 
   const pushUrgency = resolveSilentSyncUrgency(options.reason, options.pushUrgency);
-  const canPush = pushUrgency !== "none" && Boolean(ownerId) && hasSilentSyncPushConfig(env);
+  const canPush = pushUrgency !== 'none' && Boolean(ownerId) && hasSilentSyncPushConfig(env);
   const shouldUserBroadcast = !options.skipUserBroadcast && Boolean(ownerId);
   const includeCollaborators =
-    options.includeCollaborators ??
-    COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? "");
+    options.includeCollaborators ?? COLLABORATOR_USER_CHANNEL_REASONS.has(options.reason ?? '');
 
   const collaborators = await loadCollaboratorsIfNeeded(env, {
     listId: options.listId,
@@ -329,7 +330,7 @@ async function runBroadcastListUpdate(
     const userRecipients = buildFilteredRecipients(
       ownerId,
       includeCollaborators ? collaborators : [],
-      options.excludeUserId
+      options.excludeUserId,
     );
     enqueueUserListChangedBroadcasts(env, userRecipients, options, tasks);
   }
@@ -345,7 +346,7 @@ async function runBroadcastListUpdate(
         actorDeviceId: options.actorDeviceId,
         urgency: pushUrgency,
       },
-      tasks
+      tasks,
     );
   }
 
@@ -367,9 +368,9 @@ async function loadCollaboratorsIfNeeded(
     shareMode?: ShareMode;
     needForUsers: boolean;
     needForPush: boolean;
-  }
+  },
 ): Promise<string[]> {
-  if (!env.DB || !params.shareMode || params.shareMode === "private") {
+  if (!env.DB || !params.shareMode || params.shareMode === 'private') {
     return [];
   }
   if (!params.needForUsers && !params.needForPush) {
@@ -386,7 +387,7 @@ async function loadCollaboratorsIfNeeded(
 export function broadcastListUpdate(
   ctx: WaitUntilContext,
   env: SyncEnv,
-  options: BroadcastListUpdateOptions
+  options: BroadcastListUpdateOptions,
 ): void {
   if (!env || !options.listId || !hasAnySyncTarget(env)) return;
   runInWaitUntil(ctx, runBroadcastListUpdate(ctx, env, options));
@@ -402,7 +403,7 @@ export function broadcastListShareModeChange(
     revision: number;
     actorClientId?: string | null;
     actorDeviceId?: string | null;
-  }
+  },
 ): void {
   if (!env || !options.listId || !hasAnySyncTarget(env)) return;
 
@@ -424,9 +425,9 @@ export function broadcastListShareModeChange(
                 listId: options.listId,
                 revision: options.revision,
                 actorClientId: options.actorClientId ?? null,
-                reason: "share_mode_changed",
-              })
-            )
+                reason: 'share_mode_changed',
+              }),
+            ),
         );
       }
 
@@ -440,10 +441,10 @@ export function broadcastListShareModeChange(
         recipients,
         {
           listId: options.listId,
-          reason: "share_mode_changed",
+          reason: 'share_mode_changed',
           actorClientId: options.actorClientId,
         },
-        tasks
+        tasks,
       );
       enqueueSilentSyncPush(
         env,
@@ -452,13 +453,13 @@ export function broadcastListShareModeChange(
           revision: options.revision,
           recipients,
           actorDeviceId: options.actorDeviceId,
-          urgency: options.shareMode === "private" ? "high" : "normal",
+          urgency: options.shareMode === 'private' ? 'high' : 'normal',
         },
-        tasks
+        tasks,
       );
 
       await Promise.allSettled(tasks);
-    })()
+    })(),
   );
 }
 
@@ -471,7 +472,7 @@ export function broadcastListDeleted(
     collaboratorUserIds?: string[];
     actorClientId?: string | null;
     actorDeviceId?: string | null;
-  }
+  },
 ): void {
   if (!env || !options.listId || !hasAnySyncTarget(env)) return;
 
@@ -486,17 +487,17 @@ export function broadcastListDeleted(
 
       const recipients = buildCappedUserRecipients(
         options.ownerId,
-        options.collaboratorUserIds ?? []
+        options.collaboratorUserIds ?? [],
       );
       enqueueUserListChangedBroadcasts(
         env,
         recipients,
         {
           listId: options.listId,
-          reason: "list_deleted",
+          reason: 'list_deleted',
           actorClientId: options.actorClientId,
         },
-        tasks
+        tasks,
       );
       enqueueSilentSyncPush(
         env,
@@ -505,13 +506,13 @@ export function broadcastListDeleted(
           revision: 0,
           recipients,
           actorDeviceId: options.actorDeviceId,
-          urgency: "high",
+          urgency: 'high',
         },
-        tasks
+        tasks,
       );
 
       await Promise.allSettled(tasks);
-    })()
+    })(),
   );
 }
 
@@ -519,7 +520,7 @@ export function broadcastUserEvent(
   ctx: WaitUntilContext,
   env: SyncEnv,
   userId: string,
-  event: Exclude<UserChannelServerEvent, { type: "connected" } | { type: "session_revoked" }>
+  event: Exclude<UserChannelServerEvent, { type: 'connected' } | { type: 'session_revoked' }>,
 ): void {
   if (!env?.LIST_SYNC_DO || !userId) return;
   const userStub = getListSyncStub(env, `user:${userId}`);
@@ -542,7 +543,7 @@ export function broadcastUserListArchiveChange(
     revision?: number;
     actorClientId?: string | null;
     actorDeviceId?: string | null;
-  }
+  },
 ): void {
   if (!env || !options.userId || !options.listId) return;
   const tasks: Promise<unknown>[] = [];
@@ -550,11 +551,11 @@ export function broadcastUserListArchiveChange(
   if (userStub) {
     tasks.push(
       userStub.broadcastUser({
-        type: "list_archived",
+        type: 'list_archived',
         listId: options.listId,
         archived: options.archived,
         actorClientId: options.actorClientId ?? null,
-      })
+      }),
     );
   }
   if (hasSilentSyncPushConfig(env)) {
@@ -564,8 +565,8 @@ export function broadcastUserListArchiveChange(
         revision: options.revision ?? 0,
         recipientUserIds: [options.userId],
         actorDeviceId: options.actorDeviceId ?? null,
-        urgency: "normal",
-      })
+        urgency: 'normal',
+      }),
     );
   }
   if (tasks.length === 0) return;
@@ -576,25 +577,25 @@ async function listUserSyncListIds(db: D1Database, userId: string): Promise<stri
   const ids = new Set<string>();
   try {
     const owned = await db
-      .prepare("SELECT id FROM lists WHERE owner_id = ?")
+      .prepare('SELECT id FROM lists WHERE owner_id = ?')
       .bind(userId)
       .all<{ id: string }>();
     for (const row of owned.results || []) {
       if (row.id) ids.add(row.id);
     }
   } catch (err) {
-    console.error("[ListSync] Failed to query user owned lists on session revoke:", err);
+    console.error('[ListSync] Failed to query user owned lists on session revoke:', err);
   }
   try {
     const shared = await db
-      .prepare("SELECT list_id FROM shared_list_access WHERE user_id = ?")
+      .prepare('SELECT list_id FROM shared_list_access WHERE user_id = ?')
       .bind(userId)
       .all<{ list_id: string }>();
     for (const row of shared.results || []) {
       if (row.list_id) ids.add(row.list_id);
     }
   } catch (err) {
-    console.error("[ListSync] Failed to query user shared lists on session revoke:", err);
+    console.error('[ListSync] Failed to query user shared lists on session revoke:', err);
   }
   return [...ids];
 }
@@ -613,7 +614,7 @@ export function broadcastSessionRevoked(
   ctx: WaitUntilContext,
   env: SyncEnv,
   userId: string,
-  options?: { sessionId?: string | null; reason?: string }
+  options?: { sessionId?: string | null; reason?: string },
 ): void {
   if (!env?.LIST_SYNC_DO || !userId) return;
 
@@ -640,6 +641,6 @@ export function broadcastSessionRevoked(
         }
       }
       await Promise.allSettled(tasks);
-    })()
+    })(),
   );
 }

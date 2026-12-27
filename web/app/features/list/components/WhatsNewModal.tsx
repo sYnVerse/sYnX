@@ -1,7 +1,7 @@
-import { WEB_CHANGELOG, WEB_VERSION } from "~/constants/changelog";
-import { sortChangelogItems } from "@synx/shared";
-import { WebModal } from "~/components/WebModal";
-import { ChristmasSnowflakeIcon } from "./ChristmasDecorations";
+import { WEB_CHANGELOG, WEB_VERSION } from '~/constants/changelog';
+import { sortChangelogItems } from '@synx/shared';
+import { WebModal } from '~/components/WebModal';
+import { ChristmasSnowflakeIcon } from './ChristmasDecorations';
 
 interface WhatsNewModalProps {
   isChangelogOpen: boolean;
@@ -46,7 +46,13 @@ export function WhatsNewModal({
           aria-label="Close what's new"
           className="text-slate-400 hover:text-slate-200 transition-colors bg-transparent cursor-pointer"
         >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <svg
+            className="w-5 h-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
@@ -55,7 +61,7 @@ export function WhatsNewModal({
       {/* Changes list */}
       <div className="max-h-[55vh] overflow-y-auto pr-1 space-y-5 custom-scrollbar mb-5">
         {WEB_CHANGELOG.map((release) => {
-          const isChristmasRelease = release.version === "v7.4.0";
+          const isChristmasRelease = release.version === 'v7.4.0';
           return (
             <div key={release.version} className="space-y-2">
               <div className="flex items-center gap-2 border-b border-white/[0.04] pb-1">
@@ -103,11 +109,11 @@ export function WhatsNewModal({
                   <div key={i} className="flex items-start gap-2.5 text-xs">
                     <span
                       className={`inline-flex items-center justify-center shrink-0 w-11 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide text-center ${
-                        item.type === "NEW"
-                          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                          : item.type === "IMPR"
-                          ? "bg-sky-500/20 text-sky-400 border border-sky-500/30"
-                          : "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                        item.type === 'NEW'
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : item.type === 'IMPR'
+                            ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                            : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                       }`}
                     >
                       {item.type}

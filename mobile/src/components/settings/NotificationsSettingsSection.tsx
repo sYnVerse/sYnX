@@ -1,19 +1,16 @@
-import React from "react";
-import { View, Text, Switch, TextInput, TouchableOpacity, ActivityIndicator } from "react-native";
-import { Bell, ChevronRight, ExternalLink, Smartphone } from "lucide-react-native";
-import { useTheme } from "../../context/ThemeContext";
-import { openAppSystemSettings } from "../../services/notifications";
-import {
-  formatReminderSnoozeLabel,
-  REMINDER_SNOOZE_PRESET_MINUTES,
-} from "../../shared";
-import { PhoneCarrierPickerModal } from "../PhoneCarrierPickerModal";
+import React from 'react';
+import { View, Text, Switch, TextInput, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { Bell, ChevronRight, ExternalLink, Smartphone } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { openAppSystemSettings } from '../../services/notifications';
+import { formatReminderSnoozeLabel, REMINDER_SNOOZE_PRESET_MINUTES } from '../../shared';
+import { PhoneCarrierPickerModal } from '../PhoneCarrierPickerModal';
 import {
   useNotificationsSettings,
   type NotificationChannelsState,
   type SettingsSectionActions,
-} from "../../hooks/settings/useNotificationsSettings";
-import { settingsStyles as styles } from "./settingsStyles";
+} from '../../hooks/settings/useNotificationsSettings';
+import { settingsStyles as styles } from './settingsStyles';
 
 export interface NotificationsSettingsSectionProps {
   initialChannels: NotificationChannelsState;
@@ -77,7 +74,9 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
       {/* Subsection 1: Device Notifications */}
       <View style={styles.sectionHeader}>
         <Smartphone size={16} color={theme.accent} />
-        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Device Notifications</Text>
+        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+          Device Notifications
+        </Text>
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
@@ -99,21 +98,26 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
           )}
         </View>
 
-        {(pushStatus === "blocked" || pushStatus === "denied") && (
+        {(pushStatus === 'blocked' || pushStatus === 'denied') && (
           <View style={{ marginTop: 8 }}>
             <Text style={[styles.hint, { color: theme.textMuted, marginBottom: 8 }]}>
-              {pushStatus === "blocked"
-                ? "Notifications are blocked for sYnX. Enable them in system settings to receive reminders."
-                : "Notifications are off. You can enable them here or in system settings."}
+              {pushStatus === 'blocked'
+                ? 'Notifications are blocked for sYnX. Enable them in system settings to receive reminders.'
+                : 'Notifications are off. You can enable them here or in system settings.'}
             </Text>
             <TouchableOpacity
-              style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
+              style={[
+                styles.linkBtn,
+                { borderColor: theme.inputBorder, backgroundColor: theme.inputBg },
+              ]}
               onPress={() => openAppSystemSettings()}
               accessibilityRole="button"
               accessibilityLabel="Open system settings"
             >
               <ExternalLink size={14} color={theme.accent} />
-              <Text style={[styles.linkBtnText, { color: theme.accent }]}>Open system settings</Text>
+              <Text style={[styles.linkBtnText, { color: theme.accent }]}>
+                Open system settings
+              </Text>
             </TouchableOpacity>
           </View>
         )}
@@ -125,7 +129,8 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
           {snoozeBusy ? <ActivityIndicator size="small" color={theme.accent} /> : null}
         </View>
         <Text style={[styles.hint, { color: theme.textMuted, marginBottom: 10 }]}>
-          Delay reminder notifications by {formatReminderSnoozeLabel(snoozeMinutes)} when you tap Snooze.
+          Delay reminder notifications by {formatReminderSnoozeLabel(snoozeMinutes)} when you tap
+          Snooze.
         </Text>
 
         <View
@@ -269,7 +274,11 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
             <TextInput
               style={[
                 styles.input,
-                { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                {
+                  color: theme.textPrimary,
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                },
               ]}
               placeholder="e.g. +12345678901"
               placeholderTextColor={theme.inputPlaceholder}
@@ -296,7 +305,10 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
               accessibilityLabel={`Phone carrier: ${carrierLabel}. Change`}
             >
               <Text
-                style={[styles.calendarTargetName, { color: theme.textPrimary, flex: 1, marginTop: 0 }]}
+                style={[
+                  styles.calendarTargetName,
+                  { color: theme.textPrimary, flex: 1, marginTop: 0 },
+                ]}
                 numberOfLines={1}
               >
                 {carrierLabel}
@@ -318,7 +330,11 @@ export const NotificationsSettingsSection: React.FC<NotificationsSettingsSection
         <TextInput
           style={[
             styles.input,
-            { color: theme.textPrimary, backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+            {
+              color: theme.textPrimary,
+              backgroundColor: theme.inputBg,
+              borderColor: theme.inputBorder,
+            },
           ]}
           placeholder="https://discord.com/api/webhooks/..."
           placeholderTextColor={theme.inputPlaceholder}

@@ -1,5 +1,5 @@
-import { StyleSheet } from "react-native";
-import { typography, spacing, MIN_TOUCH_TARGET } from "../../theme/theme";
+import { StyleSheet } from 'react-native';
+import { typography, spacing, MIN_TOUCH_TARGET } from '../../theme/theme';
 
 export const settingsStyles = StyleSheet.create({
   container: {
@@ -9,7 +9,7 @@ export const settingsStyles = StyleSheet.create({
   },
   twoPaneContainer: {
     flex: 1,
-    flexDirection: "row",
+    flexDirection: 'row',
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
@@ -22,15 +22,15 @@ export const settingsStyles = StyleSheet.create({
     flex: 1,
   },
   subHeader: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
     paddingVertical: 8,
     marginBottom: 4,
   },
   backBtn: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
     paddingVertical: 6,
     paddingHorizontal: 10,
@@ -40,16 +40,16 @@ export const settingsStyles = StyleSheet.create({
   },
   backBtnText: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   subHeaderTitle: {
     fontSize: typography.lg,
-    fontWeight: "700",
+    fontWeight: '700',
     flex: 1,
   },
   accountHubCard: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
     padding: spacing.md,
     borderRadius: 20,
@@ -63,7 +63,7 @@ export const settingsStyles = StyleSheet.create({
   },
   accountHubName: {
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   accountHubEmail: {
     fontSize: typography.xs,
@@ -72,7 +72,7 @@ export const settingsStyles = StyleSheet.create({
   menuCard: {
     borderRadius: 20,
     borderWidth: 1,
-    overflow: "hidden",
+    overflow: 'hidden',
     marginBottom: 14,
     elevation: 3,
     shadowOffset: { width: 0, height: 4 },
@@ -80,8 +80,8 @@ export const settingsStyles = StyleSheet.create({
     shadowRadius: 10,
   },
   menuRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: 14,
     gap: 12,
@@ -91,8 +91,8 @@ export const settingsStyles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   menuRowBody: {
     flex: 1,
@@ -100,7 +100,7 @@ export const settingsStyles = StyleSheet.create({
   },
   menuRowTitle: {
     fontSize: typography.md,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   menuRowSummary: {
     fontSize: typography.xs,
@@ -118,17 +118,17 @@ export const settingsStyles = StyleSheet.create({
   },
   menuBadgeText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     marginVertical: 10,
   },
   sectionTitle: {
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   card: {
     padding: spacing.md,
@@ -142,7 +142,7 @@ export const settingsStyles = StyleSheet.create({
   },
   subLabel: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
     letterSpacing: 0.5,
     marginBottom: 8,
   },
@@ -157,7 +157,7 @@ export const settingsStyles = StyleSheet.create({
     lineHeight: 20,
   },
   suggestionActions: {
-    flexDirection: "row",
+    flexDirection: 'row',
     gap: 8,
     marginTop: 10,
   },
@@ -166,15 +166,15 @@ export const settingsStyles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 12,
     minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
+    justifyContent: 'center',
   },
   suggestionBtnText: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   accountRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
   accountText: {
@@ -186,9 +186,9 @@ export const settingsStyles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   avatarImage: {
     width: 48,
@@ -196,11 +196,11 @@ export const settingsStyles = StyleSheet.create({
   },
   avatarInitials: {
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   accountEmail: {
     fontSize: typography.lg,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   accountId: {
     fontSize: typography.xs,
@@ -211,8 +211,8 @@ export const settingsStyles = StyleSheet.create({
     marginBottom: 16,
   },
   themeOption: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     padding: 12,
     borderRadius: 14,
     borderWidth: 1,
@@ -228,28 +228,28 @@ export const settingsStyles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    overflow: "hidden",
-    flexDirection: "row",
+    overflow: 'hidden',
+    flexDirection: 'row',
   },
   systemHalf: {
     flex: 1,
-    height: "100%",
+    height: '100%',
   },
   themeOptionText: {
     flex: 1,
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   switchRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     paddingVertical: 8,
     minHeight: MIN_TOUCH_TARGET,
   },
   label: {
     fontSize: typography.sm,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   hint: {
     fontSize: typography.xs,
@@ -268,8 +268,8 @@ export const settingsStyles = StyleSheet.create({
     marginBottom: 12,
   },
   linkBtn: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -278,13 +278,13 @@ export const settingsStyles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
   },
   linkBtnText: {
-    fontWeight: "700",
+    fontWeight: '700',
     fontSize: typography.sm,
   },
   logoutBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 14,
     borderRadius: 16,
     marginTop: 12,
@@ -293,9 +293,9 @@ export const settingsStyles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET + 4,
   },
   logoutText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   logoutAllBtn: {
     marginTop: 4,
@@ -303,19 +303,19 @@ export const settingsStyles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: 16,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 12,
     paddingHorizontal: 16,
   },
   logoutAllText: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   switcherRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
@@ -324,7 +324,7 @@ export const settingsStyles = StyleSheet.create({
   },
   switcherTitle: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   switcherEmail: {
     fontSize: typography.xs,
@@ -336,18 +336,18 @@ export const settingsStyles = StyleSheet.create({
     borderRadius: 999,
   },
   activeBadgeText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   switchLabel: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   calendarTargetRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     padding: 12,
     borderRadius: 12,
     borderWidth: 1,
@@ -356,12 +356,12 @@ export const settingsStyles = StyleSheet.create({
   },
   calendarTargetName: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
     marginTop: 2,
   },
   changeBadge: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -370,7 +370,7 @@ export const settingsStyles = StyleSheet.create({
   },
   changeBadgeText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   calendarGuidanceCard: {
     marginTop: 12,
@@ -385,14 +385,14 @@ export const settingsStyles = StyleSheet.create({
     borderWidth: 1,
   },
   guidanceHeader: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     marginBottom: 6,
   },
   guidanceTitle: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   guidanceText: {
     fontSize: typography.xs,
@@ -409,9 +409,9 @@ export const settingsStyles = StyleSheet.create({
     lineHeight: 16,
   },
   openCalendarBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     paddingVertical: 9,
     paddingHorizontal: 14,
@@ -420,22 +420,22 @@ export const settingsStyles = StyleSheet.create({
   },
   openCalendarBtnText: {
     fontSize: typography.sm,
-    fontWeight: "700",
-    color: "#FFFFFF",
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   aboutDivider: {
     height: 1,
     marginVertical: 12,
   },
   snoozeHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
   snoozePresetRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   snoozePresetChip: {
@@ -444,16 +444,16 @@ export const settingsStyles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     minHeight: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   snoozePresetText: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   snoozeCustomRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     marginTop: 6,
   },
@@ -466,17 +466,17 @@ export const settingsStyles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     minHeight: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   snoozeApplyBtnText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   snoozeErrorText: {
     fontSize: typography.xs,
-    fontWeight: "600",
+    fontWeight: '600',
     marginTop: 6,
   },
   diagContainer: {
@@ -487,21 +487,21 @@ export const settingsStyles = StyleSheet.create({
     marginBottom: 10,
   },
   diagRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   diagLabel: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   diagValue: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   emergencyBanner: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     borderRadius: 8,
     borderWidth: 1,
@@ -510,13 +510,13 @@ export const settingsStyles = StyleSheet.create({
   },
   emergencyBannerText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
     flex: 1,
   },
   updateActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     paddingVertical: 10,
     paddingHorizontal: 14,
@@ -525,6 +525,6 @@ export const settingsStyles = StyleSheet.create({
   },
   updateActionBtnText: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

@@ -1,12 +1,12 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager } from "../../services/to-do-manager";
-import { getTodoWithListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { TodoManager } from '../../services/to-do-manager';
+import { getTodoWithListAccess, mapTodoConcurrencyError } from '../../services/api-helpers.server';
 
-export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -14,25 +14,25 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const todoId = params.id;
   if (!todoId) {
-    return Response.json({ error: "Todo ID is required" }, { status: 400 });
+    return Response.json({ error: 'Todo ID is required' }, { status: 400 });
   }
 
   const { todo: todoRow, access } = await getTodoWithListAccess<{ list_id: string }>(
     db,
     todoId,
     user.userId,
-    "t.list_id"
+    't.list_id',
   );
   if (!todoRow) {
-    return Response.json({ error: "Todo not found" }, { status: 404 });
+    return Response.json({ error: 'Todo not found' }, { status: 404 });
   }
   if (!access.canEdit) {
-    return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
+    return Response.json({ error: 'Edit permission denied for list' }, { status: 403 });
   }
 
   const manager = new TodoManager(db, todoRow.list_id);

@@ -1,4 +1,4 @@
-import type { ListActionHandler } from "./context";
+import type { ListActionHandler } from './context';
 import {
   handleAcceptSuggestedDisplayName,
   handleApproveDeleteRequest,
@@ -11,7 +11,7 @@ import {
   handleSetArchiveSuggestions,
   handleSetTimeZone,
   handleUpdateSettings,
-} from "./account.server";
+} from './account.server';
 import {
   handleCancelStartTask,
   handleClearCompleted,
@@ -23,7 +23,7 @@ import {
   handleStartTask,
   handleToggleTask,
   handleUndoRepeatTask,
-} from "./tasks.server";
+} from './tasks.server';
 import {
   handleMarkReminderSent,
   handleUpdateDuration,
@@ -32,7 +32,7 @@ import {
   handleUpdateReminder,
   handleUpdateText,
   handleUpdateTodoFields,
-} from "./task-fields.server";
+} from './task-fields.server';
 import {
   handleArchiveList,
   handleCreateList,
@@ -42,7 +42,7 @@ import {
   handleUpdateListCategory,
   handleUpdateShareMode,
   handleUpdateWishlistSettings,
-} from "./lists.server";
+} from './lists.server';
 
 export const ACCOUNT_INTENTS: Record<string, ListActionHandler> = {
   listActivity: handleListActivity,

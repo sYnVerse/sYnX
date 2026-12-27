@@ -1,6 +1,6 @@
-import * as Clipboard from "expo-clipboard";
-import * as Device from "expo-device";
-import { triggerErrorHaptic, triggerImpactHaptic } from "./feedback";
+import * as Clipboard from 'expo-clipboard';
+import * as Device from 'expo-device';
+import { triggerErrorHaptic, triggerImpactHaptic } from './feedback';
 
 export interface CopyToClipboardOptions {
   label?: string;
@@ -11,7 +11,7 @@ export interface CopyToClipboardOptions {
 
 export async function copyToClipboard(
   text: string,
-  options?: CopyToClipboardOptions
+  options?: CopyToClipboardOptions,
 ): Promise<boolean> {
   if (!text.trim()) {
     return false;
@@ -27,9 +27,7 @@ export async function copyToClipboard(
       return false;
     }
     triggerImpactHaptic(hapticsEnabled);
-    options?.showSuccess?.(
-      options.label ? `${options.label} copied` : "Copied to clipboard"
-    );
+    options?.showSuccess?.(options.label ? `${options.label} copied` : 'Copied to clipboard');
     return true;
   } catch {
     triggerErrorHaptic(hapticsEnabled);
@@ -41,7 +39,7 @@ export async function copyToClipboard(
 export async function readFromClipboard(): Promise<string | null> {
   try {
     const text = await Clipboard.getStringAsync();
-    return typeof text === "string" ? text : null;
+    return typeof text === 'string' ? text : null;
   } catch {
     return null;
   }
@@ -67,9 +65,9 @@ export interface AppDiagnosticsInput {
 }
 
 function cleanDiagPart(value?: string | null): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.toLowerCase() === "unknown") return null;
+  if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
   return trimmed;
 }
 
@@ -91,11 +89,11 @@ export function formatAppDiagnostics(input: AppDiagnosticsInput): string {
   const nativeBuild = cleanDiagPart(input.nativeBuildVersion);
   const nativeLine = nativeBuild ? `${nativeVersion} (${nativeBuild})` : nativeVersion;
 
-  const channel = cleanDiagPart(input.channel) ?? "embedded";
-  const runtime = cleanDiagPart(input.runtimeVersion) ?? "embedded";
+  const channel = cleanDiagPart(input.channel) ?? 'embedded';
+  const runtime = cleanDiagPart(input.runtimeVersion) ?? 'embedded';
   const activeUpdate = input.isEmbeddedLaunch
-    ? "Embedded Bundle"
-    : `OTA (${cleanDiagPart(input.updateId) ?? "Unknown"})`;
+    ? 'Embedded Bundle'
+    : `OTA (${cleanDiagPart(input.updateId) ?? 'Unknown'})`;
 
   const lines: string[] = [
     `App Version: ${input.appVersion}`,
@@ -106,7 +104,7 @@ export function formatAppDiagnostics(input: AppDiagnosticsInput): string {
   ];
 
   if (input.isEmergencyLaunch) {
-    lines.push("Safe Mode: Embedded build loaded after launch crash");
+    lines.push('Safe Mode: Embedded build loaded after launch crash');
   }
 
   const manufacturer = cleanDiagPart(input.device?.manufacturer);
@@ -114,16 +112,16 @@ export function formatAppDiagnostics(input: AppDiagnosticsInput): string {
   const osName = cleanDiagPart(input.device?.osName);
   const osVersion = cleanDiagPart(input.device?.osVersion);
 
-  let hardware = "";
+  let hardware = '';
   if (manufacturer && modelName) {
     hardware = modelName.toLowerCase().startsWith(manufacturer.toLowerCase())
       ? modelName
       : `${manufacturer} ${modelName}`;
   } else {
-    hardware = manufacturer ?? modelName ?? "";
+    hardware = manufacturer ?? modelName ?? '';
   }
 
-  const os = [osName, osVersion].filter(Boolean).join(" ");
+  const os = [osName, osVersion].filter(Boolean).join(' ');
 
   if (hardware && os) {
     lines.push(`Device: ${hardware} (${os})`);
@@ -133,5 +131,5 @@ export function formatAppDiagnostics(input: AppDiagnosticsInput): string {
     lines.push(`Device: ${os}`);
   }
 
-  return lines.join("\n");
+  return lines.join('\n');
 }

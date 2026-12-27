@@ -1,10 +1,19 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Await, Link, href, useFetcher, useLoaderData, useLocation, useNavigate, useRevalidator } from "react-router";
-import { readStoredValue, useStoredValue, writeStoredValue } from "~/client-storage";
-import { GuestContext } from "~/guest-context";
-import { getProfileLabel } from "~/profile-label";
-import { WEB_VERSION } from "~/constants/changelog";
-import { callWebApi } from "~/lib/api-client";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Await,
+  Link,
+  href,
+  useFetcher,
+  useLoaderData,
+  useLocation,
+  useNavigate,
+  useRevalidator,
+} from 'react-router';
+import { readStoredValue, useStoredValue, writeStoredValue } from '~/client-storage';
+import { GuestContext } from '~/guest-context';
+import { getProfileLabel } from '~/profile-label';
+import { WEB_VERSION } from '~/constants/changelog';
+import { callWebApi } from '~/lib/api-client';
 import {
   API_ENDPOINTS,
   ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY,
@@ -45,84 +54,84 @@ import {
   type SmartViewTask,
   type SubtaskCompletionAction,
   type TimeStatsResponse,
-} from "@synx/shared";
-import { MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
-import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
+} from '@synx/shared';
+import { MAX_LIST_NAME_LENGTH } from '@synx/shared/write-limits';
+import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
 import {
   completeSmartViewTask,
   saveSmartViewBatchEdit,
   toggleSmartViewTimer,
   type SmartViewBatchSaveInput,
-} from "./smart-view-actions";
+} from './smart-view-actions';
 
-import type { loader as listLoader } from "./loader.server";
-import { useEditTaskFetcherToasts, useFetcherToast } from "./hooks/useFetcherToast";
+import type { loader as listLoader } from './loader.server';
+import { useEditTaskFetcherToasts, useFetcherToast } from './hooks/useFetcherToast';
 import {
   BatchSaveRunners,
   resolveRecoveredTodoForModal,
   useEditTaskBatchSave,
-} from "./hooks/useEditTaskBatchSave";
-import { useGuestLists } from "./hooks/useGuestLists";
-import { useProfileSettings } from "./hooks/useProfileSettings";
-import { useListDialogs } from "./hooks/useListDialogs";
-import { useVisibleTodos, type Filter } from "./hooks/useVisibleTodos";
-import { useBrowserReminders } from "./hooks/useBrowserReminders";
-import { useWebMcpTools } from "./hooks/useWebMcpTools";
-import { useSubtaskCompletionPrompt } from "./hooks/useSubtaskCompletionPrompt";
-import { useRealtimeSync } from "./hooks/useRealtimeSync";
-import { useGoogleTasksWebIntegration } from "./hooks/useGoogleTasksWebIntegration";
+} from './hooks/useEditTaskBatchSave';
+import { useGuestLists } from './hooks/useGuestLists';
+import { useProfileSettings } from './hooks/useProfileSettings';
+import { useListDialogs } from './hooks/useListDialogs';
+import { useVisibleTodos, type Filter } from './hooks/useVisibleTodos';
+import { useBrowserReminders } from './hooks/useBrowserReminders';
+import { useWebMcpTools } from './hooks/useWebMcpTools';
+import { useSubtaskCompletionPrompt } from './hooks/useSubtaskCompletionPrompt';
+import { useRealtimeSync } from './hooks/useRealtimeSync';
+import { useGoogleTasksWebIntegration } from './hooks/useGoogleTasksWebIntegration';
 
-import { shouldAutoOpenChangelog } from "./changelog-visibility";
-import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
-import { WebModal } from "~/components/WebModal";
+import { shouldAutoOpenChangelog } from './changelog-visibility';
+import { UnsavedChangesModal } from '~/components/UnsavedChangesModal';
+import { WebModal } from '~/components/WebModal';
 
 const CalendarView = lazy(() =>
-  import("~/components/calendar-view").then((m) => ({ default: m.CalendarView }))
+  import('~/components/calendar-view').then((m) => ({ default: m.CalendarView })),
 );
 const EditTaskModal = lazy(() =>
-  import("~/components/calendar/EditTaskModal").then((m) => ({ default: m.EditTaskModal }))
+  import('~/components/calendar/EditTaskModal').then((m) => ({ default: m.EditTaskModal })),
 );
 const ProfileModal = lazy(() =>
-  import("./components/ProfileModal").then((m) => ({ default: m.ProfileModal }))
+  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
 );
 const ActivityLogModal = lazy(() =>
-  import("./components/ActivityLogModal").then((m) => ({ default: m.ActivityLogModal }))
+  import('./components/ActivityLogModal').then((m) => ({ default: m.ActivityLogModal })),
 );
 const WhatsNewModal = lazy(() =>
-  import("./components/WhatsNewModal").then((m) => ({ default: m.WhatsNewModal }))
+  import('./components/WhatsNewModal').then((m) => ({ default: m.WhatsNewModal })),
 );
 const KeyboardShortcutsModal = lazy(() =>
-  import("./components/KeyboardShortcutsModal").then((m) => ({
+  import('./components/KeyboardShortcutsModal').then((m) => ({
     default: m.KeyboardShortcutsModal,
-  }))
+  })),
 );
 const GlobalSearchModal = lazy(() =>
-  import("./components/GlobalSearchModal").then((m) => ({ default: m.GlobalSearchModal }))
+  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
 );
 const SmartViewPanel = lazy(() =>
-  import("./components/SmartViewPanel").then((m) => ({ default: m.SmartViewPanel }))
+  import('./components/SmartViewPanel').then((m) => ({ default: m.SmartViewPanel })),
 );
 const TimeInsightsPanel = lazy(() =>
-  import("./components/TimeInsightsPanel").then((m) => ({ default: m.TimeInsightsPanel }))
+  import('./components/TimeInsightsPanel').then((m) => ({ default: m.TimeInsightsPanel })),
 );
 const ListDialogs = lazy(() =>
-  import("./components/ListDialogs").then((m) => ({ default: m.ListDialogs }))
+  import('./components/ListDialogs').then((m) => ({ default: m.ListDialogs })),
 );
 const WishlistItemModal = lazy(() =>
-  import("./components/WishlistItemModal").then((m) => ({ default: m.WishlistItemModal }))
+  import('./components/WishlistItemModal').then((m) => ({ default: m.WishlistItemModal })),
 );
 const GuestImportModal = lazy(() =>
-  import("./components/GuestImportModal").then((m) => ({ default: m.GuestImportModal }))
+  import('./components/GuestImportModal').then((m) => ({ default: m.GuestImportModal })),
 );
 const SubtaskCompletionModal = lazy(() =>
-  import("./components/SubtaskCompletionModal").then((m) => ({
+  import('./components/SubtaskCompletionModal').then((m) => ({
     default: m.SubtaskCompletionModal,
-  }))
+  })),
 );
 const BulkDeleteConfirmModal = lazy(() =>
-  import("./components/BulkDeleteConfirmModal").then((m) => ({
+  import('./components/BulkDeleteConfirmModal').then((m) => ({
     default: m.BulkDeleteConfirmModal,
-  }))
+  })),
 );
 import {
   UnsavedChangesProvider,
@@ -130,7 +139,7 @@ import {
   useIsCurrentlyDirty,
   useUnsavedChangesBlocker,
   useUnsavedChangesWarning,
-} from "~/hooks/useUnsavedChangesGuard";
+} from '~/hooks/useUnsavedChangesGuard';
 import {
   CompletedSectionToggle,
   Confetti,
@@ -138,15 +147,12 @@ import {
   ProgressRing,
   Toast,
   type WebToastAction,
-} from "./components/ui-bits";
-import { TodoItem } from "./components/TodoItem";
-import { Sidebar } from "./components/Sidebar";
-import { CreateTaskForm } from "./components/CreateTaskForm";
-import { TaskToolbar } from "./components/TaskToolbar";
-import {
-  ChristmasSnowOverlay,
-  FrostSnowdriftTrim,
-} from "./components/ChristmasDecorations";
+} from './components/ui-bits';
+import { TodoItem } from './components/TodoItem';
+import { Sidebar } from './components/Sidebar';
+import { CreateTaskForm } from './components/CreateTaskForm';
+import { TaskToolbar } from './components/TaskToolbar';
+import { ChristmasSnowOverlay, FrostSnowdriftTrim } from './components/ChristmasDecorations';
 import {
   CHRISTMAS_THEME_ID,
   FESTIVE_ANIMATIONS_STORAGE_KEY,
@@ -155,22 +161,22 @@ import {
   shouldRunFestiveAnimations,
   useDocumentHidden,
   usePrefersReducedMotion,
-} from "./christmas-theme";
-import { StickyActiveTimerBar } from "./components/StickyActiveTimerBar";
-import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { WishlistItemCard } from "./components/WishlistItemCard";
-import type { WishlistItemDraft } from "./components/WishlistItemModal";
-import { BulkActionBar } from "./components/BulkActionBar";
-import type { BulkDeleteSummary } from "./components/BulkDeleteConfirmModal";
-import { useTaskSelection } from "./hooks/useTaskSelection";
+} from './christmas-theme';
+import { StickyActiveTimerBar } from './components/StickyActiveTimerBar';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { WishlistItemCard } from './components/WishlistItemCard';
+import type { WishlistItemDraft } from './components/WishlistItemModal';
+import { BulkActionBar } from './components/BulkActionBar';
+import type { BulkDeleteSummary } from './components/BulkDeleteConfirmModal';
+import { useTaskSelection } from './hooks/useTaskSelection';
 import {
   createPendingBulkDeleteController,
   executeBatchTodoAction,
   formatBatchResultToast,
   type AggregatedBatchResult,
   type BatchActionPayload,
-} from "./batch-actions";
-import { GUEST_STORAGE_KEY } from "./guest-lists";
+} from './batch-actions';
+import { GUEST_STORAGE_KEY } from './guest-lists';
 import {
   GUEST_IMPORT_DISMISSED_KEY,
   computeGuestListsSignature,
@@ -179,13 +185,13 @@ import {
   removeImportedGuestLists,
   shouldSuppressGuestImportPromptForSearch,
   withDismissedImportSignature,
-} from "./guest-import-dismissal";
+} from './guest-import-dismissal';
 import {
   buildOpenInAppHref,
   buildUrlWithView,
   parseUrlView,
   type UrlViewParam,
-} from "./url-view-state";
+} from './url-view-state';
 
 function TodoPageNavigationGuard() {
   const hasUnsavedChanges = useHasUnsavedChanges();
@@ -215,11 +221,7 @@ export default function TodoPage({
   );
 }
 
-function TodoPageContent({
-  isIndexRedirecting = false,
-}: {
-  isIndexRedirecting?: boolean;
-}) {
+function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: boolean }) {
   const {
     userId,
     email,
@@ -300,7 +302,7 @@ function TodoPageContent({
     const zone = getLocalTimeZone();
     if (!zone) return;
     initTimeZoneSent.current = true;
-    submitTimeZoneFetcher({ intent: "initTimeZone", timeZone: zone }, { method: "post" });
+    submitTimeZoneFetcher({ intent: 'initTimeZone', timeZone: zone }, { method: 'post' });
   }, [isLoggedIn, isIndexRedirecting, settings?.timeZone, submitTimeZoneFetcher]);
 
   const {
@@ -332,7 +334,7 @@ function TodoPageContent({
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const { activeSmartView, activeTimeInsights } = useMemo(
     () => parseUrlView(location.search),
-    [location.search]
+    [location.search],
   );
   const setUrlView = useCallback(
     (nextView: UrlViewParam | null) => {
@@ -340,12 +342,12 @@ function TodoPageContent({
         location.pathname,
         location.search,
         nextView,
-        location.hash
+        location.hash,
       );
       if (targetUrl === `${location.pathname}${location.search}${location.hash}`) return;
       navigate(targetUrl);
     },
-    [location.hash, location.pathname, location.search, navigate]
+    [location.hash, location.pathname, location.search, navigate],
   );
   const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
   const [forgottenTimerPrompt, setForgottenTimerPrompt] = useState<{
@@ -368,29 +370,29 @@ function TodoPageContent({
   } | null>(null);
   const listNameInputRef = useRef<HTMLInputElement>(null);
 
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>('all');
   // The list's Completed section starts collapsed, isn't remembered, and
   // collapses again when another list is opened.
   const [completedOpenListId, setCompletedOpenListId] = useState<string | null>(null);
-  const [newPriority, setNewPriority] = useState<"low" | "medium" | "high" | "none">("none");
+  const [newPriority, setNewPriority] = useState<'low' | 'medium' | 'high' | 'none'>('none');
   const [newDurationMinutes, setNewDurationMinutes] = useState<number | null>(null);
   const [showDurationPicker, setShowDurationPicker] = useState<boolean>(false);
-  const [reminderMode, setReminderMode] = useState<"none" | "duration" | "specific">("none");
+  const [reminderMode, setReminderMode] = useState<'none' | 'duration' | 'specific'>('none');
   const [reminderDuration, setReminderDuration] = useState<number>(5);
-  const [reminderDateTime, setReminderDateTime] = useState<string>("");
+  const [reminderDateTime, setReminderDateTime] = useState<string>('');
   const [showReminderPanel, setShowReminderPanel] = useState<boolean>(false);
 
   const [toast, setToast] = useState<{
     message: string;
     visible: boolean;
     actions?: WebToastAction[];
-  }>({ message: "", visible: false });
+  }>({ message: '', visible: false });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   // The changelog opens by itself once per new version for returning users
   // (after hydration), or when the user opens it from the menu.
-  const [lastSeenChangelog, setLastSeenChangelog] = useStoredValue("last_seen_changelog_version");
+  const [lastSeenChangelog, setLastSeenChangelog] = useStoredValue('last_seen_changelog_version');
   const [isChangelogOpenedManually, setIsChangelogOpenedManually] = useState(false);
   const isChangelogOpen =
     isChangelogOpenedManually ||
@@ -410,19 +412,19 @@ function TodoPageContent({
   }, [hydrated, isIndexRedirecting, lastSeenChangelog, setLastSeenChangelog]);
 
   const [dismissedGuestImportsRaw, setDismissedGuestImportsRaw] = useStoredValue(
-    GUEST_IMPORT_DISMISSED_KEY
+    GUEST_IMPORT_DISMISSED_KEY,
   );
   const [suppressGuestImportOnSwitch] = useState(() =>
-    shouldSuppressGuestImportPromptForSearch(location.search)
+    shouldSuppressGuestImportPromptForSearch(location.search),
   );
 
   const guestImportSignature = useMemo(
     () => computeGuestListsSignature(importableGuestLists),
-    [importableGuestLists]
+    [importableGuestLists],
   );
   const dismissedGuestImportSig = useMemo(
     () => (isLoggedIn ? getDismissedImportSignature(dismissedGuestImportsRaw, userId) : null),
-    [dismissedGuestImportsRaw, isLoggedIn, userId]
+    [dismissedGuestImportsRaw, isLoggedIn, userId],
   );
   const isGuestImportOpen =
     hydrated &&
@@ -439,22 +441,22 @@ function TodoPageContent({
       withDismissedImportSignature(
         readStoredValue(GUEST_IMPORT_DISMISSED_KEY),
         userId,
-        guestImportSignature
-      )
+        guestImportSignature,
+      ),
     );
   };
 
   const handleImportSelectedGuestLists = (selectedIds: string[]) => {
-    if (!isLoggedIn || guestImportFetcher.state !== "idle") return;
+    if (!isLoggedIn || guestImportFetcher.state !== 'idle') return;
     const selectedSet = new Set(selectedIds);
     const chosen = importableGuestLists.filter((g) => selectedSet.has(g.id));
     if (chosen.length === 0) return;
 
     pendingGuestImportUserRef.current = userId;
     const form = new FormData();
-    form.append("intent", "migrateGuestLists");
-    form.append("guestLists", JSON.stringify(chosen));
-    guestImportFetcher.submit(form, { method: "post" });
+    form.append('intent', 'migrateGuestLists');
+    form.append('guestLists', JSON.stringify(chosen));
+    guestImportFetcher.submit(form, { method: 'post' });
   };
 
   const handleCloseChangelog = () => {
@@ -462,26 +464,26 @@ function TodoPageContent({
     setIsChangelogOpenedManually(false);
   };
 
-  const [savedViewMode, setSavedViewMode] = useStoredValue("synx_view_mode");
-  const viewMode: "list" | "calendar" = savedViewMode === "calendar" ? "calendar" : "list";
+  const [savedViewMode, setSavedViewMode] = useStoredValue('synx_view_mode');
+  const viewMode: 'list' | 'calendar' = savedViewMode === 'calendar' ? 'calendar' : 'list';
 
-  const changeViewMode = (mode: "list" | "calendar") => {
+  const changeViewMode = (mode: 'list' | 'calendar') => {
     setSavedViewMode(mode);
   };
 
   // UX additions: theme, search, sort, share popup
-  const [savedTheme, setSavedTheme] = useStoredValue("synx_theme");
+  const [savedTheme, setSavedTheme] = useStoredValue('synx_theme');
   const theme = resolveWebTheme(savedTheme);
   const isChristmasTheme = theme === CHRISTMAS_THEME_ID;
   const [savedFestiveAnimations, setSavedFestiveAnimations] = useStoredValue(
-    FESTIVE_ANIMATIONS_STORAGE_KEY
+    FESTIVE_ANIMATIONS_STORAGE_KEY,
   );
   const festiveAnimationsEnabled = resolveFestiveAnimationsEnabled(savedFestiveAnimations);
   const setFestiveAnimationsEnabled = useCallback(
     (enabled: boolean) => {
-      setSavedFestiveAnimations(enabled ? "true" : "false");
+      setSavedFestiveAnimations(enabled ? 'true' : 'false');
     },
-    [setSavedFestiveAnimations]
+    [setSavedFestiveAnimations],
   );
   const prefersReducedMotion = usePrefersReducedMotion();
   const isDocumentHidden = useDocumentHidden();
@@ -496,11 +498,11 @@ function TodoPageContent({
       setSnowmanBounceSeq((s) => s + 1);
     }
   }, [festiveAnimationsActive]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
   // Each list remembers its "Sort by" choice in this browser (Reminder Time
   // until one is picked). The server render and hydration use the default.
   const [savedSortBy, setSavedSortBy] = useStoredValue(
-    taskSortStorageKey(effectiveActiveListId || "")
+    taskSortStorageKey(effectiveActiveListId || ''),
   );
   const sortBy = resolveTaskSortMode(DEFAULT_TASK_SORT_MODE, savedSortBy);
   const [showSharePopover, setShowSharePopover] = useState(false);
@@ -518,8 +520,8 @@ function TodoPageContent({
   // Skip while routes/_index is transiently redirecting to /$id so tests wait for the settled route.
   useEffect(() => {
     if (!hydrated || isIndexRedirecting) return;
-    document.documentElement.setAttribute("data-theme", theme);
-    document.documentElement.setAttribute("data-hydrated", "true");
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-hydrated', 'true');
   }, [hydrated, isIndexRedirecting, theme]);
 
   const changeTheme = (newTheme: string) => {
@@ -532,8 +534,8 @@ function TodoPageContent({
         setShowSharePopover(false);
       }
     }
-    if (showSharePopover) document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    if (showSharePopover) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showSharePopover]);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -554,7 +556,7 @@ function TodoPageContent({
         actions?: WebToastAction[];
         durationMs?: number | null;
         onClose?: () => void;
-      }
+      },
     ) => {
       toastOnCloseRef.current = options?.onClose;
       setToast({ message, visible: true, actions: options?.actions });
@@ -563,9 +565,7 @@ function TodoPageContent({
         toastTimerRef.current = null;
         return;
       }
-      const duration =
-        options?.durationMs ??
-        (message.startsWith("Couldn't save") ? 4000 : 2200);
+      const duration = options?.durationMs ?? (message.startsWith("Couldn't save") ? 4000 : 2200);
       toastTimerRef.current = setTimeout(() => {
         toastTimerRef.current = null;
         const onClose = toastOnCloseRef.current;
@@ -574,7 +574,7 @@ function TodoPageContent({
         onClose?.();
       }, duration);
     },
-    []
+    [],
   );
 
   const showToastRef = useRef(showToast);
@@ -583,24 +583,24 @@ function TodoPageContent({
   });
 
   useEffect(() => {
-    if (isIndexRedirecting || typeof window === "undefined") return;
+    if (isIndexRedirecting || typeof window === 'undefined') return;
     const params = new URLSearchParams(location.search);
     const hasSwitched = shouldSuppressGuestImportPromptForSearch(location.search);
-    const hasAccountLimit = params.get("accountLimit") === "1";
+    const hasAccountLimit = params.get('accountLimit') === '1';
     if (!hasSwitched && !hasAccountLimit) return;
 
     if (hasAccountLimit) {
-      showToastRef.current("You can sign in to up to 5 accounts at once.", { durationMs: 4000 });
+      showToastRef.current('You can sign in to up to 5 accounts at once.', { durationMs: 4000 });
     }
-    params.delete("switched");
-    params.delete("accountLimit");
+    params.delete('switched');
+    params.delete('accountLimit');
     const qs = params.toString();
-    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
-    window.history.replaceState(window.history.state, "", nextUrl);
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', nextUrl);
   }, [isIndexRedirecting, location.search]);
 
   useEffect(() => {
-    const isBusy = guestImportFetcher.state !== "idle";
+    const isBusy = guestImportFetcher.state !== 'idle';
     const wasBusy = prevGuestImportBusyRef.current;
     prevGuestImportBusyRef.current = isBusy;
     if (!wasBusy || isBusy) return;
@@ -623,20 +623,19 @@ function TodoPageContent({
           withDismissedImportSignature(
             readStoredValue(GUEST_IMPORT_DISMISSED_KEY),
             submittedUserId,
-            nextSig
-          )
+            nextSig,
+          ),
         );
       }
       showToastRef.current(
         confirmedIds.length === 1
-          ? "✓ Imported 1 guest list"
-          : `✓ Imported ${confirmedIds.length} guest lists`
+          ? '✓ Imported 1 guest list'
+          : `✓ Imported ${confirmedIds.length} guest lists`,
       );
     } else {
-      showToastRef.current(
-        data?.error || "Couldn't import your guest lists. Please try again.",
-        { durationMs: 4000 }
-      );
+      showToastRef.current(data?.error || "Couldn't import your guest lists. Please try again.", {
+        durationMs: 4000,
+      });
     }
   }, [guestImportFetcher.state, guestImportFetcher.data, setDismissedGuestImportsRaw]);
 
@@ -720,15 +719,15 @@ function TodoPageContent({
   });
 
   // Inline List Title Edit State (Main Panel Header)
-  const activeListName = activeListMeta?.name || "My Tasks";
-  const activeListShareMode: "private" | "public_read" | "public_edit" =
-    activeListMeta?.share_mode === "public_read" || activeListMeta?.share_mode === "public_edit"
+  const activeListName = activeListMeta?.name || 'My Tasks';
+  const activeListShareMode: 'private' | 'public_read' | 'public_edit' =
+    activeListMeta?.share_mode === 'public_read' || activeListMeta?.share_mode === 'public_edit'
       ? activeListMeta.share_mode
-      : "private";
+      : 'private';
   const isOwner = activeListMeta ? activeListMeta.owner_id === userId : false;
   const activeIsWishlist = Boolean(activeListMeta?.is_wishlist);
-  const effectiveViewMode: "list" | "calendar" = activeIsWishlist ? "list" : viewMode;
-  const effectiveFilter: Filter = activeIsWishlist ? "all" : filter;
+  const effectiveViewMode: 'list' | 'calendar' = activeIsWishlist ? 'list' : viewMode;
+  const effectiveFilter: Filter = activeIsWishlist ? 'all' : filter;
   const activeHideClaimsFromOwner =
     activeListMeta?.hide_claims_from_owner === undefined ||
     activeListMeta?.hide_claims_from_owner === null
@@ -739,7 +738,7 @@ function TodoPageContent({
   const pendingWishlistToastRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (createFetcher.state !== "idle" || !pendingWishlistToastRef.current) return;
+    if (createFetcher.state !== 'idle' || !pendingWishlistToastRef.current) return;
     const msg = pendingWishlistToastRef.current;
     pendingWishlistToastRef.current = null;
     if (!createFetcher.data?.error && !createFetcher.data?.pendingApproval) {
@@ -750,18 +749,17 @@ function TodoPageContent({
   const ownDisplayName = settings?.displayNameSet ? settings?.displayName : null;
   const canEdit =
     isOwner ||
-    (isLoggedIn && activeListShareMode === "public_edit") ||
+    (isLoggedIn && activeListShareMode === 'public_edit') ||
     (!isLoggedIn && !isSharedServerList) ||
     !activeListMeta;
-
 
   const handleSaveWishlistItem = useCallback(
     (draft: WishlistItemDraft) => {
       if (!isLoggedIn && !isSharedServerList) {
         if (draft.id) {
-          showToast("Sign in to edit wishlist gift details across devices.");
+          showToast('Sign in to edit wishlist gift details across devices.');
         } else {
-          handleGuestAction("create", {
+          handleGuestAction('create', {
             text: draft.text,
             itemUrl: draft.itemUrl || null,
             itemPrice: draft.itemPrice || null,
@@ -773,7 +771,7 @@ function TodoPageContent({
       }
       const payload: Record<string, string> = draft.id
         ? {
-            intent: "updateTodo",
+            intent: 'updateTodo',
             id: draft.id,
             text: draft.text,
             itemUrl: draft.itemUrl,
@@ -782,28 +780,28 @@ function TodoPageContent({
             itemNotes: draft.itemNotes,
           }
         : {
-            intent: "create",
+            intent: 'create',
             text: draft.text,
-            priority: "none",
-            recurrence: "none",
+            priority: 'none',
+            recurrence: 'none',
             itemUrl: draft.itemUrl,
             itemPrice: draft.itemPrice,
             itemImageUrl: draft.itemImageUrl,
             itemNotes: draft.itemNotes,
           };
-      pendingWishlistToastRef.current = draft.id ? "✓ Gift updated" : "✓ Gift added";
-      createFetcher.submit(payload, { method: "post" });
+      pendingWishlistToastRef.current = draft.id ? '✓ Gift updated' : '✓ Gift added';
+      createFetcher.submit(payload, { method: 'post' });
     },
-    [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast]
+    [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast],
   );
 
   const handleClaimWishlistItem = useCallback(
     async (todoId: string, name: string | null): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify({ name }),
         });
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -811,68 +809,66 @@ function TodoPageContent({
           if (res.status === 409) {
             revalidator.revalidate();
           }
-          return { ok: false, error: data.error || "Could not claim gift" };
+          return { ok: false, error: data.error || 'Could not claim gift' };
         }
-        showToast("✓ Gift claimed!");
+        showToast('✓ Gift claimed!');
         revalidator.revalidate();
         return { ok: true };
       } catch {
-        return { ok: false, error: "Network error — please try again." };
+        return { ok: false, error: 'Network error — please try again.' };
       }
     },
-    [revalidator, showToast]
+    [revalidator, showToast],
   );
 
   const handleUnclaimWishlistItem = useCallback(
     async (todoId: string): Promise<{ ok: boolean; error?: string }> => {
       try {
         const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
-          method: "DELETE",
-          credentials: "include",
+          method: 'DELETE',
+          credentials: 'include',
         });
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
-          return { ok: false, error: data.error || "Could not unclaim gift" };
+          return { ok: false, error: data.error || 'Could not unclaim gift' };
         }
-        showToast("Gift unclaimed");
+        showToast('Gift unclaimed');
         revalidator.revalidate();
         return { ok: true };
       } catch {
-        return { ok: false, error: "Network error — please try again." };
+        return { ok: false, error: 'Network error — please try again.' };
       }
     },
-    [revalidator, showToast]
+    [revalidator, showToast],
   );
 
   const handleDeleteWishlistItem = useCallback(
     (todo: Todo) => {
       if (!isLoggedIn && !isSharedServerList) {
-        handleGuestAction("delete", { id: todo.id });
+        handleGuestAction('delete', { id: todo.id });
         return;
       }
       if (todo.pendingDelete) {
-        showToast("A delete request is already waiting for the owner.");
+        showToast('A delete request is already waiting for the owner.');
         return;
       }
       const needsApproval =
         isLoggedIn && !isOwner && isSharedServerList && todo.canDeleteDirectly === false;
-      pendingWishlistToastRef.current = needsApproval ? null : "Gift removed";
-      createFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
+      pendingWishlistToastRef.current = needsApproval ? null : 'Gift removed';
+      createFetcher.submit({ intent: 'delete', id: todo.id }, { method: 'post' });
     },
-    [createFetcher, handleGuestAction, isLoggedIn, isOwner, isSharedServerList, showToast]
+    [createFetcher, handleGuestAction, isLoggedIn, isOwner, isSharedServerList, showToast],
   );
 
   const activeListPendingDeletes = useMemo(
     () =>
-      (pendingDeleteRequests as PendingDeleteRequest[]).filter(
-        (r) => r.listId === activeListId
-      ),
-    [pendingDeleteRequests, activeListId]
+      (pendingDeleteRequests as PendingDeleteRequest[]).filter((r) => r.listId === activeListId),
+    [pendingDeleteRequests, activeListId],
   );
   const pendingClearCompleted = activeListPendingDeletes.some(
-    (r) => r.targetType === "clear_completed"
+    (r) => r.targetType === 'clear_completed',
   );
-  const pendingListDelete = activeListPendingDeletes.some((r) => r.targetType === "list");
+  const pendingListDelete = activeListPendingDeletes.some((r) => r.targetType === 'list');
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleInput, setTitleInput] = useState(activeListName);
@@ -892,12 +888,12 @@ function TodoPageContent({
   }
 
   // Sync to-do create fetcher
-  const isCreating = createFetcher.state !== "idle";
+  const isCreating = createFetcher.state !== 'idle';
   const prevIsCreating = useRef(isCreating);
   const keepFocusAfterCreateRef = useRef(false);
   useEffect(() => {
     if (prevIsCreating.current && !isCreating) {
-      if (inputRef.current) inputRef.current.value = "";
+      if (inputRef.current) inputRef.current.value = '';
       const shouldKeepFocus = keepFocusAfterCreateRef.current;
       keepFocusAfterCreateRef.current = false;
       if (shouldKeepFocus) {
@@ -916,9 +912,9 @@ function TodoPageContent({
         inputRef.current?.blur();
       }
       // Reset reminder & duration states
-      setReminderMode("none");
+      setReminderMode('none');
       setReminderDuration(5);
-      setReminderDateTime("");
+      setReminderDateTime('');
       setShowReminderPanel(false);
       setNewDurationMinutes(null);
       setShowDurationPicker(false);
@@ -928,11 +924,11 @@ function TodoPageContent({
 
   // Sync new list fetcher
   const isCreatingList =
-    listFetcher.state !== "idle" && listFetcher.formData?.get("intent") === "createList";
+    listFetcher.state !== 'idle' && listFetcher.formData?.get('intent') === 'createList';
   const prevIsCreatingList = useRef(isCreatingList);
   useEffect(() => {
     if (prevIsCreatingList.current && !isCreatingList) {
-      if (listNameInputRef.current) listNameInputRef.current.value = "";
+      if (listNameInputRef.current) listNameInputRef.current.value = '';
     }
     prevIsCreatingList.current = isCreatingList;
   }, [isCreatingList]);
@@ -978,7 +974,7 @@ function TodoPageContent({
         parentId: t.parentId ?? null,
         createdAt: t.createdAt,
         canEdit: true,
-      }))
+      })),
     );
   }, [isLoggedIn, lists, serverSmartViewTodos]);
 
@@ -988,28 +984,28 @@ function TodoPageContent({
     const updateNow = () => setSmartViewNow(Date.now());
     const intervalId = window.setInterval(updateNow, 60_000);
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === 'visible') {
         updateNow();
       }
     };
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
   const smartViewCounts = useMemo(
     () => getSmartViewCounts(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
-    [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
+    [smartViewNow, smartViewSourceTodos, smartViewTimeZone],
   );
   const smartViewGroups = useMemo(
     () => groupSmartViewTasks(smartViewSourceTodos, smartViewNow, smartViewTimeZone),
-    [smartViewNow, smartViewSourceTodos, smartViewTimeZone]
+    [smartViewNow, smartViewSourceTodos, smartViewTimeZone],
   );
 
   const runSignedInSmartViewComplete = async (
     task: SmartViewTask,
-    subtaskAction?: SubtaskCompletionAction
+    subtaskAction?: SubtaskCompletionAction,
   ) => {
     await completeSmartViewTask(
       task,
@@ -1035,17 +1031,14 @@ function TodoPageContent({
           });
         },
       },
-      subtaskAction
+      subtaskAction,
     );
   };
 
   const handleSmartViewToggleComplete = async (task: SmartViewTask) => {
     if (task.canEdit === false) return;
     if (!isLoggedIn) {
-      if (
-        !task.completed &&
-        shouldPromptSubtaskCompletion(task, true, smartViewSourceTodos)
-      ) {
+      if (!task.completed && shouldPromptSubtaskCompletion(task, true, smartViewSourceTodos)) {
         const incompleteSubtasks = getIncompleteSubtasks(task, smartViewSourceTodos);
         const pendingDeleteCount = incompleteSubtasks.filter((s) => s.pendingDelete).length;
         setSmartViewSubtaskPrompt({
@@ -1058,7 +1051,7 @@ function TodoPageContent({
       if (!task.completed) {
         triggerSnowmanBounce();
       }
-      handleGuestAction("setCompleted", {
+      handleGuestAction('setCompleted', {
         id: task.id,
         listId: task.listId,
         completed: !task.completed,
@@ -1069,14 +1062,14 @@ function TodoPageContent({
   };
 
   const handleConfirmSmartViewSubtaskCompletion = async (
-    subtaskAction: SubtaskCompletionAction
+    subtaskAction: SubtaskCompletionAction,
   ) => {
     const prompt = smartViewSubtaskPrompt;
     if (!prompt) return;
     setSmartViewSubtaskPrompt(null);
     if (!isLoggedIn) {
       triggerSnowmanBounce();
-      handleGuestAction("setCompleted", {
+      handleGuestAction('setCompleted', {
         id: prompt.task.id,
         listId: prompt.task.listId,
         completed: true,
@@ -1087,17 +1080,14 @@ function TodoPageContent({
     await runSignedInSmartViewComplete(prompt.task, subtaskAction);
   };
 
-  const handleSmartViewQuickSchedule = async (
-    task: SmartViewTask,
-    target: QuickScheduleTarget
-  ) => {
+  const handleSmartViewQuickSchedule = async (task: SmartViewTask, target: QuickScheduleTarget) => {
     if (task.canEdit === false || !canSetReminders) return;
     if (quickSchedulingIds.has(task.id)) return;
     const reminderAt = computeQuickScheduleReminderAt(target, Date.now(), smartViewTimeZone);
     const targetLabel =
-      target === "today" ? "Today" : target === "tomorrow" ? "Tomorrow" : "Next week";
+      target === 'today' ? 'Today' : target === 'tomorrow' ? 'Tomorrow' : 'Next week';
     if (!isLoggedIn) {
-      handleGuestAction("updateReminder", {
+      handleGuestAction('updateReminder', {
         id: task.id,
         listId: task.listId,
         reminderAt,
@@ -1115,7 +1105,7 @@ function TodoPageContent({
         return;
       }
       setServerSmartViewTodos((prev) =>
-        prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t))
+        prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t)),
       );
       setSmartViewRefreshSeq((s) => s + 1);
       revalidator.revalidate();
@@ -1136,9 +1126,9 @@ function TodoPageContent({
     setTimerNow(nowMs);
     if (!isLoggedIn) {
       if (task.startedAt != null) {
-        handleGuestAction("cancelStart", { id: task.id, listId: task.listId });
+        handleGuestAction('cancelStart', { id: task.id, listId: task.listId });
       } else {
-        handleGuestAction("start", { id: task.id, listId: task.listId, startedAt: nowMs });
+        handleGuestAction('start', { id: task.id, listId: task.listId, startedAt: nowMs });
       }
       return;
     }
@@ -1169,18 +1159,18 @@ function TodoPageContent({
 
   const handleRescheduleOverdue = async (
     target: OverdueRescheduleTarget,
-    scopedListId?: string
+    scopedListId?: string,
   ) => {
     if (isReschedulingOverdue) return;
-    const targetLabel = target === "today" ? "Today" : "Tomorrow";
+    const targetLabel = target === 'today' ? 'Today' : 'Tomorrow';
 
     if (!isLoggedIn) {
       if (isSharedServerList) return;
       const count = rescheduleOverdue(target, scopedListId);
       showToast(
         count > 0
-          ? `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
-          : "No overdue tasks to reschedule"
+          ? `Rescheduled ${count} overdue task${count === 1 ? '' : 's'} to ${targetLabel}`
+          : 'No overdue tasks to reschedule',
       );
       return;
     }
@@ -1205,8 +1195,8 @@ function TodoPageContent({
       revalidator.revalidate();
       showToast(
         count > 0
-          ? `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
-          : "No overdue tasks to reschedule"
+          ? `Rescheduled ${count} overdue task${count === 1 ? '' : 's'} to ${targetLabel}`
+          : 'No overdue tasks to reschedule',
       );
     } catch {
       showToast("Couldn't reschedule overdue tasks");
@@ -1219,17 +1209,11 @@ function TodoPageContent({
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
 
-  const taskParam = location.search
-    ? new URLSearchParams(location.search).get("task")
-    : null;
+  const taskParam = location.search ? new URLSearchParams(location.search).get('task') : null;
   const [handledTaskParam, setHandledTaskParam] = useState<string | null>(null);
   if (!taskParam && handledTaskParam !== null) {
     setHandledTaskParam(null);
-  } else if (
-    taskParam &&
-    taskParam !== handledTaskParam &&
-    todos.some((t) => t.id === taskParam)
-  ) {
+  } else if (taskParam && taskParam !== handledTaskParam && todos.some((t) => t.id === taskParam)) {
     setHandledTaskParam(taskParam);
     setDetailsTodoId(taskParam);
   }
@@ -1237,22 +1221,26 @@ function TodoPageContent({
   useEffect(() => {
     if (!taskParam || handledTaskParam !== taskParam) return;
     const params = new URLSearchParams(location.search);
-    params.delete("task");
+    params.delete('task');
     const nextSearch = params.toString();
-    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, {
+    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, {
       replace: true,
     });
   }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
 
   const urlDeepLinkParams = useMemo(() => {
     if (isIndexRedirecting || !location.search) {
-      return { q: null as string | null, date: null as string | null, action: null as string | null };
+      return {
+        q: null as string | null,
+        date: null as string | null,
+        action: null as string | null,
+      };
     }
     const params = new URLSearchParams(location.search);
     return {
-      q: params.get("q"),
-      date: params.get("date"),
-      action: params.get("action"),
+      q: params.get('q'),
+      date: params.get('date'),
+      action: params.get('action'),
     };
   }, [isIndexRedirecting, location.search]);
 
@@ -1260,7 +1248,7 @@ function TodoPageContent({
   const currentDeepLinkKey =
     urlDeepLinkParams.q !== null ||
     urlDeepLinkParams.date !== null ||
-    urlDeepLinkParams.action === "newTask"
+    urlDeepLinkParams.action === 'newTask'
       ? `${location.pathname}|${location.search}`
       : null;
 
@@ -1272,7 +1260,7 @@ function TodoPageContent({
       setSearchQuery(urlDeepLinkParams.q.trim());
     }
     if (urlDeepLinkParams.date && isValidDeepLinkDate(urlDeepLinkParams.date)) {
-      setReminderMode("specific");
+      setReminderMode('specific');
       setReminderDateTime(`${urlDeepLinkParams.date.trim()}T09:00`);
     }
   }
@@ -1282,25 +1270,25 @@ function TodoPageContent({
     const params = new URLSearchParams(location.search);
     let changed = false;
 
-    if (params.has("q")) {
-      params.delete("q");
+    if (params.has('q')) {
+      params.delete('q');
       changed = true;
     }
-    if (params.has("date")) {
-      params.delete("date");
+    if (params.has('date')) {
+      params.delete('date');
       changed = true;
     }
-    if (params.get("action") === "newTask") {
+    if (params.get('action') === 'newTask') {
       setTimeout(() => {
         inputRef.current?.focus();
       }, 0);
-      params.delete("action");
+      params.delete('action');
       changed = true;
     }
 
     if (changed) {
       const nextSearch = params.toString();
-      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}${location.hash}`, {
+      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`, {
         replace: true,
       });
     }
@@ -1321,7 +1309,7 @@ function TodoPageContent({
         activeTimeInsights,
         detailsTodoId,
       }),
-    [activeSmartView, activeTimeInsights, detailsTodoId, effectiveActiveListId]
+    [activeSmartView, activeTimeInsights, detailsTodoId, effectiveActiveListId],
   );
 
   const handleAdjustForgottenDuration = useCallback(
@@ -1331,7 +1319,7 @@ function TodoPageContent({
       try {
         const res = await callWebApi(
           API_ENDPOINTS.completions.updateDuration(forgottenTimerPrompt.completionId),
-          { body: { durationMinutes } }
+          { body: { durationMinutes } },
         );
         if (!res.ok) {
           showToast("Couldn't update logged duration");
@@ -1342,8 +1330,8 @@ function TodoPageContent({
         revalidator.revalidate();
         showToast(
           durationMinutes === null
-            ? "Cleared logged duration"
-            : `Updated logged duration to ${durationMinutes}m`
+            ? 'Cleared logged duration'
+            : `Updated logged duration to ${durationMinutes}m`,
         );
       } catch {
         showToast("Couldn't update logged duration");
@@ -1351,7 +1339,7 @@ function TodoPageContent({
         setForgottenTimerSaving(false);
       }
     },
-    [forgottenTimerPrompt, forgottenTimerSaving, revalidator, showToast]
+    [forgottenTimerPrompt, forgottenTimerSaving, revalidator, showToast],
   );
 
   const submitCompletionAction = completionActionFetcher.submit;
@@ -1381,68 +1369,63 @@ function TodoPageContent({
       }
       const actions: WebToastAction[] = [];
       const needsQuickPick = Boolean(
-        isLoggedIn && completion && completion.durationSeconds === null
+        isLoggedIn && completion && completion.durationSeconds === null,
       );
       if (needsQuickPick && completion) {
         for (const mins of QUICK_PICK_DURATION_MINUTES) {
-          const label = mins === 60 ? "1h" : `${mins}m`;
+          const label = mins === 60 ? '1h' : `${mins}m`;
           actions.push({
             label,
             testId: `toast-duration-${mins}`,
-            variant: "primary",
+            variant: 'primary',
             onClick: () => {
               submitCompletionAction(
                 {
-                  intent: "setCompletionDuration",
+                  intent: 'setCompletionDuration',
                   completionId: completion.id,
                   durationMinutes: String(mins),
                 },
-                { method: "post" }
+                { method: 'post' },
               );
               showToast(`✓ Logged ${label}`);
             },
           });
         }
         actions.push({
-          label: "Skip",
-          testId: "toast-duration-skip",
-          variant: "ghost",
+          label: 'Skip',
+          testId: 'toast-duration-skip',
+          variant: 'ghost',
           onClick: () => dismissToast(),
         });
       }
       if (rescheduled && isLoggedIn && completion) {
         actions.push({
-          label: "Undo",
-          testId: "toast-undo-repeat",
-          variant: "ghost",
+          label: 'Undo',
+          testId: 'toast-undo-repeat',
+          variant: 'ghost',
           onClick: () => {
             submitCompletionAction(
               {
-                intent: "undoRepeat",
+                intent: 'undoRepeat',
                 id: todo.id,
                 completionId: completion.id,
               },
-              { method: "post" }
+              { method: 'post' },
             );
-            showToast("↩ Undid completion");
+            showToast('↩ Undid completion');
           },
         });
       }
 
       if (rescheduled && todo.reminderAt) {
         const baseMsg = formatRescheduledToast(todo.reminderAt);
-        const message = needsQuickPick
-          ? `${baseMsg} · How long did it take?`
-          : baseMsg;
-        showToast(
-          message,
-          actions.length > 0 ? { actions, durationMs: 6500 } : undefined
-        );
+        const message = needsQuickPick ? `${baseMsg} · How long did it take?` : baseMsg;
+        showToast(message, actions.length > 0 ? { actions, durationMs: 6500 } : undefined);
       } else if (needsQuickPick) {
-        showToast("How long did it take?", { actions, durationMs: 6500 });
+        showToast('How long did it take?', { actions, durationMs: 6500 });
       }
     },
-    [isLoggedIn, submitCompletionAction, showToast, dismissToast, triggerSnowmanBounce]
+    [isLoggedIn, submitCompletionAction, showToast, dismissToast, triggerSnowmanBounce],
   );
 
   const {
@@ -1463,26 +1446,24 @@ function TodoPageContent({
 
   const todosWithOptimisticReorder = useMemo(() => {
     if (
-      reorderFetcher.state === "idle" ||
-      reorderFetcher.formData?.get("intent") !== "reorderTasks"
+      reorderFetcher.state === 'idle' ||
+      reorderFetcher.formData?.get('intent') !== 'reorderTasks'
     ) {
       return listTodosWithSubtaskAction;
     }
-    const rawIds = reorderFetcher.formData.get("orderedIds");
-    if (typeof rawIds !== "string") return listTodosWithSubtaskAction;
+    const rawIds = reorderFetcher.formData.get('orderedIds');
+    if (typeof rawIds !== 'string') return listTodosWithSubtaskAction;
     try {
       const parsedIds = JSON.parse(rawIds) as unknown;
       if (!Array.isArray(parsedIds)) return listTodosWithSubtaskAction;
-      const parentIdRaw = reorderFetcher.formData.get("parentId");
+      const parentIdRaw = reorderFetcher.formData.get('parentId');
       const targetParentId =
-        typeof parentIdRaw === "string" && parentIdRaw.trim() !== ""
-          ? parentIdRaw.trim()
-          : null;
+        typeof parentIdRaw === 'string' && parentIdRaw.trim() !== '' ? parentIdRaw.trim() : null;
       return (
         applyOptimisticReorder(
           listTodosWithSubtaskAction,
-          parsedIds.filter((x): x is string => typeof x === "string"),
-          targetParentId
+          parsedIds.filter((x): x is string => typeof x === 'string'),
+          targetParentId,
         ) ?? listTodosWithSubtaskAction
       );
     } catch {
@@ -1491,14 +1472,12 @@ function TodoPageContent({
   }, [listTodosWithSubtaskAction, reorderFetcher.state, reorderFetcher.formData]);
 
   const [pendingBulkDeleteHiddenIds, setPendingBulkDeleteHiddenIds] = useState<Set<string>>(
-    () => new Set()
+    () => new Set(),
   );
-  const [pendingBulkDeleteController] = useState(() =>
-    createPendingBulkDeleteController()
-  );
+  const [pendingBulkDeleteController] = useState(() => createPendingBulkDeleteController());
   const pendingBulkDeleteControllerRef = useRef(pendingBulkDeleteController);
   const [committedBulkDeleteIds, setCommittedBulkDeleteIds] = useState<Set<string>>(
-    () => new Set()
+    () => new Set(),
   );
   const [prevTrackedTodos, setPrevTrackedTodos] = useState(todosWithOptimisticReorder);
   const [prevTrackedSmartGroups, setPrevTrackedSmartGroups] = useState(smartViewGroups);
@@ -1548,7 +1527,7 @@ function TodoPageContent({
     return todosWithOptimisticReorder.filter(
       (t) =>
         !pendingBulkDeleteHiddenIds.has(t.id) &&
-        (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
+        (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId)),
     );
   }, [todosWithOptimisticReorder, pendingBulkDeleteHiddenIds]);
 
@@ -1564,7 +1543,12 @@ function TodoPageContent({
     activeCount,
     progress,
     clearCompletedNeedsApproval,
-  } = useVisibleTodos({ todos: todosWithoutPendingBulkDelete, filter: effectiveFilter, searchQuery, sortBy });
+  } = useVisibleTodos({
+    todos: todosWithoutPendingBulkDelete,
+    filter: effectiveFilter,
+    searchQuery,
+    sortBy,
+  });
 
   const completedSectionOpen = completedOpenListId === effectiveActiveListId;
   const isActiveListArchived = Boolean(isLoggedIn && activeListMeta?.archived_at);
@@ -1576,7 +1560,7 @@ function TodoPageContent({
     return group.filter(
       (t) =>
         !pendingBulkDeleteHiddenIds.has(t.id) &&
-        (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
+        (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId)),
     );
   }, [activeSmartView, smartViewGroups, pendingBulkDeleteHiddenIds]);
 
@@ -1587,18 +1571,22 @@ function TodoPageContent({
         : smartViewSourceTodos.filter(
             (t) =>
               !pendingBulkDeleteHiddenIds.has(t.id) &&
-              (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId))
+              (!t.parentId || !pendingBulkDeleteHiddenIds.has(t.parentId)),
           );
     return groupSubtasksByParentId(filtered);
   }, [smartViewSourceTodos, pendingBulkDeleteHiddenIds]);
 
   const selectableVisibleIds = useMemo(() => {
     if (activeSmartView) {
-      return visibleSmartViewTasks
-        .filter((t) => t.canEdit !== false)
-        .map((t) => t.id);
+      return visibleSmartViewTasks.filter((t) => t.canEdit !== false).map((t) => t.id);
     }
-    if (activeIsWishlist || activeTimeInsights || effectiveViewMode !== "list" || !canEdit || isActiveListArchived) {
+    if (
+      activeIsWishlist ||
+      activeTimeInsights ||
+      effectiveViewMode !== 'list' ||
+      !canEdit ||
+      isActiveListArchived
+    ) {
       return [];
     }
     const ids: string[] = [];
@@ -1660,9 +1648,9 @@ function TodoPageContent({
       return true;
     },
     onNavigateTask: (direction) => {
-      if (typeof document === "undefined") return;
+      if (typeof document === 'undefined') return;
       const items = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]')
+        document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]'),
       );
       if (items.length === 0) return;
       const activeEl = document.activeElement as HTMLElement | null;
@@ -1670,7 +1658,7 @@ function TodoPageContent({
         ? items.findIndex((el) => el === activeEl || el.contains(activeEl))
         : -1;
       const nextIndex =
-        direction === "next"
+        direction === 'next'
           ? currentIndex < 0 || currentIndex >= items.length - 1
             ? 0
             : currentIndex + 1
@@ -1679,7 +1667,7 @@ function TodoPageContent({
             : currentIndex - 1;
       const target = items[nextIndex];
       target?.focus();
-      target?.scrollIntoView?.({ block: "nearest" });
+      target?.scrollIntoView?.({ block: 'nearest' });
     },
     onToggleCheatSheet: () => {
       setShowKeyboardShortcuts((prev) => !prev);
@@ -1694,13 +1682,12 @@ function TodoPageContent({
   });
 
   const detailsTodo = detailsTodoId
-    ? optimisticTodos.find((t) => t.id === detailsTodoId) ?? null
+    ? (optimisticTodos.find((t) => t.id === detailsTodoId) ?? null)
     : null;
   const detailsSubtasks = detailsTodo
     ? detailsTodo.parentId
       ? []
-      : subtasksMap[detailsTodo.id] ||
-        optimisticTodos.filter((t) => t.parentId === detailsTodo.id)
+      : subtasksMap[detailsTodo.id] || optimisticTodos.filter((t) => t.parentId === detailsTodo.id)
     : [];
 
   const [timerNow, setTimerNow] = useState(0);
@@ -1715,7 +1702,7 @@ function TodoPageContent({
       if (t.startedAt != null && !t.completed) {
         byId.set(t.id, {
           ...t,
-          listName: listNameById.get(t.listId) ?? "",
+          listName: listNameById.get(t.listId) ?? '',
         });
       }
     }
@@ -1736,9 +1723,7 @@ function TodoPageContent({
       const now = Date.now();
       setTimerNow(now);
       const delay =
-        timerTickIntervalMs === 1_000
-          ? 1_000 - (now % 1_000) + 50
-          : 60_000 - (now % 60_000) + 50;
+        timerTickIntervalMs === 1_000 ? 1_000 - (now % 1_000) + 50 : 60_000 - (now % 60_000) + 50;
       timerId = window.setTimeout(tick, delay);
     };
     timerId = window.setTimeout(tick, 0);
@@ -1748,12 +1733,12 @@ function TodoPageContent({
   }, [hasRunningTimer, timerTickIntervalMs]);
 
   useEffect(() => {
-    if (!isLoggedIn || activeSmartView !== "today") return;
+    if (!isLoggedIn || activeSmartView !== 'today') return;
     const controller = new AbortController();
     let cancelled = false;
     const tz = getLocalTimeZone();
-    const params = new URLSearchParams({ range: "7d" });
-    if (tz) params.set("tz", tz);
+    const params = new URLSearchParams({ range: '7d' });
+    if (tz) params.set('tz', tz);
     callWebApi(API_ENDPOINTS.stats.time(params), { signal: controller.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
       .then((data) => {
@@ -1777,9 +1762,7 @@ function TodoPageContent({
   useEditTaskFetcherToasts(showToast);
 
   const handleDismissInlineDraft = useCallback((todoId: string) => {
-    setReopenInlineDraft((prev) =>
-      prev && prev.todoId === todoId ? null : prev
-    );
+    setReopenInlineDraft((prev) => (prev && prev.todoId === todoId ? null : prev));
   }, []);
 
   const {
@@ -1831,8 +1814,7 @@ function TodoPageContent({
     activeListId: effectiveActiveListId,
     activeListRevision: activeListMeta?.revision,
     isSharedServerList,
-    hasQueuedSaves:
-      pendingSubmissions.length > 0 || Object.keys(recoveredDrafts).length > 0,
+    hasQueuedSaves: pendingSubmissions.length > 0 || Object.keys(recoveredDrafts).length > 0,
     onExternalSyncReason: handleExternalSyncReason,
   });
 
@@ -1840,52 +1822,48 @@ function TodoPageContent({
     (todoId: string) => {
       clearRecoveredDraft(todoId);
       notifyReopenedEditorClosed(todoId);
-      setReopenInlineDraft((prev) =>
-        prev && prev.todoId === todoId ? null : prev
-      );
+      setReopenInlineDraft((prev) => (prev && prev.todoId === todoId ? null : prev));
     },
-    [clearRecoveredDraft, notifyReopenedEditorClosed]
+    [clearRecoveredDraft, notifyReopenedEditorClosed],
   );
 
   const handleInlineRenameFailure = useCallback(
     (payload: Parameters<typeof reportInlineRenameFailure>[0]) => {
-      setReopenInlineDraft((prev) =>
-        prev && prev.todoId === payload.todo.id ? null : prev
-      );
+      setReopenInlineDraft((prev) => (prev && prev.todoId === payload.todo.id ? null : prev));
       reportInlineRenameFailure(payload);
     },
-    [reportInlineRenameFailure]
+    [reportInlineRenameFailure],
   );
 
   const handleReorderTasks = useCallback(
     (orderedIds: string[], parentId?: string | null) => {
       if (!canEdit || orderedIds.length === 0) return;
       if (!isLoggedIn && !isSharedServerList) {
-        handleGuestAction("reorderTasks", { orderedIds, parentId: parentId ?? null });
+        handleGuestAction('reorderTasks', { orderedIds, parentId: parentId ?? null });
         return;
       }
       const submitData: Record<string, string> = {
-        intent: "reorderTasks",
+        intent: 'reorderTasks',
         orderedIds: JSON.stringify(orderedIds),
       };
       if (parentId) {
         submitData.parentId = parentId;
       }
-      reorderFetcher.submit(submitData, { method: "post" });
+      reorderFetcher.submit(submitData, { method: 'post' });
     },
-    [canEdit, isLoggedIn, isSharedServerList, handleGuestAction, reorderFetcher]
+    [canEdit, isLoggedIn, isSharedServerList, handleGuestAction, reorderFetcher],
   );
 
   const handleExportData = () => {
     const dataStr =
-      "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(lists, null, 2));
-    const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `synx_backup_${userId}.json`);
+      'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(lists, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute('href', dataStr);
+    downloadAnchor.setAttribute('download', `synx_backup_${userId}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
-    showToast("✓ Exported all list data!");
+    showToast('✓ Exported all list data!');
   };
 
   const handleExportCompletionsCsv = async () => {
@@ -1896,18 +1874,18 @@ function TodoPageContent({
         return;
       }
       const csvText = await response.text();
-      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
       const blobUrl = URL.createObjectURL(blob);
-      const downloadAnchor = document.createElement("a");
-      downloadAnchor.setAttribute("href", blobUrl);
-      downloadAnchor.setAttribute("download", `synx_completions_${userId}.csv`);
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute('href', blobUrl);
+      downloadAnchor.setAttribute('download', `synx_completions_${userId}.csv`);
       document.body.appendChild(downloadAnchor);
       downloadAnchor.click();
       downloadAnchor.remove();
       URL.revokeObjectURL(blobUrl);
-      showToast("✓ Exported completion log (CSV)!");
+      showToast('✓ Exported completion log (CSV)!');
     } catch (err) {
-      console.error("Failed to export completion CSV:", err);
+      console.error('Failed to export completion CSV:', err);
       showToast("Couldn't export completions");
     }
   };
@@ -1916,7 +1894,7 @@ function TodoPageContent({
     if (titleInput.trim() && titleInput.trim() !== activeListName) {
       if (!isLoggedIn && !isSharedServerList) {
         // Guest lists live in localStorage, same as the sidebar rename.
-        handleGuestAction("renameList", {
+        handleGuestAction('renameList', {
           listId: effectiveActiveListId,
           newName: titleInput.trim(),
         });
@@ -1924,8 +1902,8 @@ function TodoPageContent({
         return;
       }
       listFetcher.submit(
-        { intent: "renameList", listId: activeListId || "", newName: titleInput.trim() },
-        { method: "post" }
+        { intent: 'renameList', listId: activeListId || '', newName: titleInput.trim() },
+        { method: 'post' },
       );
     }
     setIsEditingTitle(false);
@@ -1967,16 +1945,13 @@ function TodoPageContent({
     hasSharedAccess: isLoggedIn && isSharedServerList,
   });
   const [savedDismissedArchivePrompts, setSavedDismissedArchivePrompts] = useStoredValue(
-    ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY
+    ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY,
   );
   const dismissedArchivePrompts = useMemo(
     () => parseDismissedArchivePrompts(savedDismissedArchivePrompts),
-    [savedDismissedArchivePrompts]
+    [savedDismissedArchivePrompts],
   );
-  const isListNowCompleted = useMemo(
-    () => isListCompleted(optimisticTodos),
-    [optimisticTodos]
-  );
+  const isListNowCompleted = useMemo(() => isListCompleted(optimisticTodos), [optimisticTodos]);
   const archiveStateSettled = Boolean(hydrated && !isIndexRedirecting && effectiveActiveListId);
   const [archivePromptListId, setArchivePromptListId] = useState<string | null>(null);
   const [prevArchiveCheck, setPrevArchiveCheck] = useState<{
@@ -2029,8 +2004,8 @@ function TodoPageContent({
     if (dismissedArchivePrompts.has(effectiveActiveListId)) {
       setSavedDismissedArchivePrompts(
         serializeDismissedArchivePrompts(
-          clearArchivePromptDismissed(dismissedArchivePrompts, effectiveActiveListId)
-        )
+          clearArchivePromptDismissed(dismissedArchivePrompts, effectiveActiveListId),
+        ),
       );
     }
   }, [
@@ -2046,8 +2021,8 @@ function TodoPageContent({
     setArchivePromptListId(null);
     setSavedDismissedArchivePrompts(
       serializeDismissedArchivePrompts(
-        markArchivePromptDismissed(dismissedArchivePrompts, effectiveActiveListId)
-      )
+        markArchivePromptDismissed(dismissedArchivePrompts, effectiveActiveListId),
+      ),
     );
   };
 
@@ -2059,24 +2034,18 @@ function TodoPageContent({
     if (dismissedArchivePrompts.has(targetListId)) {
       setSavedDismissedArchivePrompts(
         serializeDismissedArchivePrompts(
-          clearArchivePromptDismissed(dismissedArchivePrompts, targetListId)
-        )
+          clearArchivePromptDismissed(dismissedArchivePrompts, targetListId),
+        ),
       );
     }
-    listFetcher.submit(
-      { intent: "archiveList", listId: targetListId },
-      { method: "post" }
-    );
-    showToast("✓ List archived");
+    listFetcher.submit({ intent: 'archiveList', listId: targetListId }, { method: 'post' });
+    showToast('✓ List archived');
   };
 
   const handleUnarchiveList = (targetListId: string) => {
     if (!isLoggedIn || !targetListId) return;
-    listFetcher.submit(
-      { intent: "unarchiveList", listId: targetListId },
-      { method: "post" }
-    );
-    showToast("✓ List unarchived");
+    listFetcher.submit({ intent: 'unarchiveList', listId: targetListId }, { method: 'post' });
+    showToast('✓ List unarchived');
   };
 
   const showArchivePrompt =
@@ -2090,8 +2059,7 @@ function TodoPageContent({
   const editableLists = lists
     .filter(
       (l) =>
-        !l.archived_at &&
-        (!isLoggedIn || l.owner_id === userId || l.share_mode === "public_edit")
+        !l.archived_at && (!isLoggedIn || l.owner_id === userId || l.share_mode === 'public_edit'),
     )
     .map((l) => ({ id: l.id, name: l.name }));
 
@@ -2132,10 +2100,10 @@ function TodoPageContent({
   } | null>(null);
 
   const prevSelectionContextRef = useRef<string>(
-    `${effectiveActiveListId ?? ""}|${activeSmartView ?? ""}|${activeTimeInsights}|${viewMode}`
+    `${effectiveActiveListId ?? ''}|${activeSmartView ?? ''}|${activeTimeInsights}|${viewMode}`,
   );
   useEffect(() => {
-    const nextKey = `${effectiveActiveListId ?? ""}|${activeSmartView ?? ""}|${activeTimeInsights}|${viewMode}`;
+    const nextKey = `${effectiveActiveListId ?? ''}|${activeSmartView ?? ''}|${activeTimeInsights}|${viewMode}`;
     if (prevSelectionContextRef.current !== nextKey) {
       prevSelectionContextRef.current = nextKey;
       exitSelectionMode();
@@ -2143,13 +2111,7 @@ function TodoPageContent({
         void pendingBulkDeleteControllerRef.current.flush({ keepalive: false });
       }
     }
-  }, [
-    effectiveActiveListId,
-    activeSmartView,
-    activeTimeInsights,
-    viewMode,
-    exitSelectionMode,
-  ]);
+  }, [effectiveActiveListId, activeSmartView, activeTimeInsights, viewMode, exitSelectionMode]);
 
   useEffect(() => {
     const flushPendingBulkDelete = () => {
@@ -2157,14 +2119,14 @@ function TodoPageContent({
         void pendingBulkDeleteControllerRef.current.flush({ keepalive: true });
       }
     };
-    if (typeof window === "undefined") {
+    if (typeof window === 'undefined') {
       return flushPendingBulkDelete;
     }
-    window.addEventListener("beforeunload", flushPendingBulkDelete);
-    window.addEventListener("pagehide", flushPendingBulkDelete);
+    window.addEventListener('beforeunload', flushPendingBulkDelete);
+    window.addEventListener('pagehide', flushPendingBulkDelete);
     return () => {
-      window.removeEventListener("beforeunload", flushPendingBulkDelete);
-      window.removeEventListener("pagehide", flushPendingBulkDelete);
+      window.removeEventListener('beforeunload', flushPendingBulkDelete);
+      window.removeEventListener('pagehide', flushPendingBulkDelete);
       flushPendingBulkDelete();
     };
   }, []);
@@ -2172,14 +2134,14 @@ function TodoPageContent({
   const executeBatchMutation = useCallback(
     async (
       payload: BatchActionPayload,
-      options?: { keepalive?: boolean }
+      options?: { keepalive?: boolean },
     ): Promise<AggregatedBatchResult> => {
       if (!isLoggedIn && !isSharedServerList) {
         return batchAction(payload);
       }
       return executeBatchTodoAction(payload, { keepalive: options?.keepalive });
     },
-    [isLoggedIn, isSharedServerList, batchAction]
+    [isLoggedIn, isSharedServerList, batchAction],
   );
 
   const refreshAfterBatch = useCallback(() => {
@@ -2194,10 +2156,10 @@ function TodoPageContent({
     setIsBulkSubmitting(true);
     try {
       const result = await executeBatchMutation({
-        action: "complete",
+        action: 'complete',
         ids: selectedIdList,
         completed: true,
-        source: "web",
+        source: 'web',
       });
 
       if (result.openSubtasksConflicts.length > 0 && !result.failedError) {
@@ -2237,23 +2199,17 @@ function TodoPageContent({
       try {
         const conflictIds = pending.conflicts.map((c) => c.id);
         const followUp = await executeBatchMutation({
-          action: "complete",
+          action: 'complete',
           ids: conflictIds,
           completed: true,
           subtaskAction,
-          source: "web",
+          source: 'web',
         });
 
         const merged: AggregatedBatchResult = {
           ...pending.partialResult,
-          completedIds: [
-            ...pending.partialResult.completedIds,
-            ...followUp.completedIds,
-          ],
-          rescheduledIds: [
-            ...pending.partialResult.rescheduledIds,
-            ...followUp.rescheduledIds,
-          ],
+          completedIds: [...pending.partialResult.completedIds, ...followUp.completedIds],
+          rescheduledIds: [...pending.partialResult.rescheduledIds, ...followUp.rescheduledIds],
           alreadyCompletedIds: [
             ...pending.partialResult.alreadyCompletedIds,
             ...followUp.alreadyCompletedIds,
@@ -2276,7 +2232,7 @@ function TodoPageContent({
       refreshAfterBatch,
       showToast,
       exitSelectionMode,
-    ]
+    ],
   );
 
   const handleBulkSubtaskConflictCancel = useCallback(() => {
@@ -2284,10 +2240,7 @@ function TodoPageContent({
     setPendingBulkSubtaskConflicts(null);
     if (!pending) return;
     const { partialResult } = pending;
-    if (
-      partialResult.completedIds.length > 0 ||
-      partialResult.rescheduledIds.length > 0
-    ) {
+    if (partialResult.completedIds.length > 0 || partialResult.rescheduledIds.length > 0) {
       showToast(formatBatchResultToast(partialResult));
       exitSelectionMode();
     }
@@ -2299,7 +2252,7 @@ function TodoPageContent({
       setIsBulkSubmitting(true);
       try {
         const result = await executeBatchMutation({
-          action: "reschedule",
+          action: 'reschedule',
           ids: selectedIdList,
           reminderAt,
           updateRecurrenceAnchor: false,
@@ -2320,7 +2273,7 @@ function TodoPageContent({
       refreshAfterBatch,
       showToast,
       exitSelectionMode,
-    ]
+    ],
   );
 
   const handleBulkMoveToList = useCallback(
@@ -2329,7 +2282,7 @@ function TodoPageContent({
       setIsBulkSubmitting(true);
       try {
         const result = await executeBatchMutation({
-          action: "move",
+          action: 'move',
           ids: selectedIdList,
           targetListId,
         });
@@ -2349,7 +2302,7 @@ function TodoPageContent({
       refreshAfterBatch,
       showToast,
       exitSelectionMode,
-    ]
+    ],
   );
 
   const handleRequestBulkDelete = useCallback(() => {
@@ -2387,11 +2340,7 @@ function TodoPageContent({
         } else {
           requestDeleteCount += 1;
         }
-        if (
-          todo &&
-          !todo.parentId &&
-          optimisticTodos.some((other) => other.parentId === todo.id)
-        ) {
+        if (todo && !todo.parentId && optimisticTodos.some((other) => other.parentId === todo.id)) {
           parentWithSubtasksCount += 1;
         }
       }
@@ -2446,8 +2395,8 @@ function TodoPageContent({
       onRestore: restoreHidden,
       onCommit: async (commitIds, { keepalive }) => {
         const result = await executeBatchMutation(
-          { action: "delete", ids: commitIds },
-          { keepalive }
+          { action: 'delete', ids: commitIds },
+          { keepalive },
         );
         if (keepalive) return;
 
@@ -2490,28 +2439,25 @@ function TodoPageContent({
     const { directDeleteCount, requestDeleteCount } = confirmState.summary;
     const undoToastMessage =
       directDeleteCount > 0 && requestDeleteCount > 0
-        ? `Deleting ${directDeleteCount} ${directDeleteCount === 1 ? "task" : "tasks"} and sending ${requestDeleteCount} delete ${requestDeleteCount === 1 ? "request" : "requests"}`
+        ? `Deleting ${directDeleteCount} ${directDeleteCount === 1 ? 'task' : 'tasks'} and sending ${requestDeleteCount} delete ${requestDeleteCount === 1 ? 'request' : 'requests'}`
         : requestDeleteCount > 0
-          ? `Sending ${requestDeleteCount} delete ${requestDeleteCount === 1 ? "request" : "requests"}`
-          : `Deleted ${directDeleteCount} ${directDeleteCount === 1 ? "task" : "tasks"}`;
+          ? `Sending ${requestDeleteCount} delete ${requestDeleteCount === 1 ? 'request' : 'requests'}`
+          : `Deleted ${directDeleteCount} ${directDeleteCount === 1 ? 'task' : 'tasks'}`;
 
-    showToast(
-      undoToastMessage,
-      {
-        durationMs: 5000,
-        actions: [
-          {
-            label: "Undo",
-            testId: "toast-undo-bulk-delete",
-            onClick: () => {
-              pendingBulkDeleteControllerRef.current?.undo();
-              dismissToast();
-              showToast("↩ Restored tasks");
-            },
+    showToast(undoToastMessage, {
+      durationMs: 5000,
+      actions: [
+        {
+          label: 'Undo',
+          testId: 'toast-undo-bulk-delete',
+          onClick: () => {
+            pendingBulkDeleteControllerRef.current?.undo();
+            dismissToast();
+            showToast('↩ Restored tasks');
           },
-        ],
-      }
-    );
+        },
+      ],
+    });
   }, [
     bulkDeleteConfirmState,
     exitSelectionMode,
@@ -2528,10 +2474,7 @@ function TodoPageContent({
         {showConfetti && <Confetti />}
 
         {/* Winter Night Falling Snow */}
-        <ChristmasSnowOverlay
-          active={festiveAnimationsActive}
-          paused={isDocumentHidden}
-        />
+        <ChristmasSnowOverlay active={festiveAnimationsActive} paused={isDocumentHidden} />
 
         {/* ── Ambient Gradient Blobs ─────────────────────────── */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -2544,8 +2487,8 @@ function TodoPageContent({
           data-testid="mobile-topbar"
           className={`docked:hidden shrink-0 flex items-center justify-between px-4 py-2 full:py-3 bg-themeSidebar border-b border-themeBorder relative z-20 ${
             isChristmasTheme
-              ? "backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
-              : ""
+              ? 'backdrop-blur-md border-sky-200/20 shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]'
+              : ''
           }`}
         >
           {isChristmasTheme && (
@@ -2553,30 +2496,58 @@ function TodoPageContent({
           )}
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center shadow-lg">
-              <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+              <svg
+                className="w-4 h-4 text-white"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
+                />
               </svg>
             </div>
-            <span className="font-extrabold text-lg text-slate-200 tracking-tight font-display">sYnX</span>
+            <span className="font-extrabold text-lg text-slate-200 tracking-tight font-display">
+              sYnX
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <a
               href={openInAppHref}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-themeAccentFrom/20 border border-themeAccentFrom/40 text-themeAccentText hover:bg-themeAccentFrom/30 text-xs font-semibold transition-all shadow-sm"
             >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              <svg
+                className="w-3.5 h-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
+                />
               </svg>
               Open in App
             </a>
             <button
               type="button"
               onClick={() => setIsSidebarOpen((o) => !o)}
-              aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+              aria-label={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
               aria-expanded={isSidebarOpen}
               className="text-slate-300 p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]"
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
                 {isSidebarOpen ? (
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 ) : (
@@ -2622,7 +2593,7 @@ function TodoPageContent({
           smartViewCounts={smartViewCounts}
           activeTimeInsights={activeTimeInsights}
           onSelectTimeInsights={(active) => {
-            setUrlView(active ? "insights" : null);
+            setUrlView(active ? 'insights' : null);
           }}
           isChristmasTheme={isChristmasTheme}
           festiveAnimationsActive={festiveAnimationsActive}
@@ -2663,17 +2634,20 @@ function TodoPageContent({
                               <div className="min-w-0 text-xs text-slate-200">
                                 <span className="font-semibold">Delete {summary}</span>
                                 {!onThisList && (
-                                  <span className="text-slate-400"> on &ldquo;{req.listName}&rdquo;</span>
+                                  <span className="text-slate-400">
+                                    {' '}
+                                    on &ldquo;{req.listName}&rdquo;
+                                  </span>
                                 )}
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 <button
                                   type="button"
-                                  disabled={deleteRequestFetcher.state !== "idle"}
+                                  disabled={deleteRequestFetcher.state !== 'idle'}
                                   onClick={() =>
                                     deleteRequestFetcher.submit(
-                                      { intent: "approveDeleteRequest", requestId: req.id },
-                                      { method: "post" }
+                                      { intent: 'approveDeleteRequest', requestId: req.id },
+                                      { method: 'post' },
                                     )
                                   }
                                   className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-themeAccentFrom/90 hover:bg-themeAccentTo text-white transition-colors disabled:opacity-50"
@@ -2682,11 +2656,11 @@ function TodoPageContent({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={deleteRequestFetcher.state !== "idle"}
+                                  disabled={deleteRequestFetcher.state !== 'idle'}
                                   onClick={() =>
                                     deleteRequestFetcher.submit(
-                                      { intent: "declineDeleteRequest", requestId: req.id },
-                                      { method: "post" }
+                                      { intent: 'declineDeleteRequest', requestId: req.id },
+                                      { method: 'post' },
                                     )
                                   }
                                   className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 transition-colors disabled:opacity-50"
@@ -2716,8 +2690,8 @@ function TodoPageContent({
             data-testid="list-header"
             className={`shrink-0 mb-3 full:mb-6 flex flex-row items-center justify-between gap-3 full:gap-4 min-w-0 relative ${
               isChristmasTheme
-                ? "rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-4 py-3 full:px-5 full:py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]"
-                : "border-b border-white/[0.04] pb-3 full:pb-6"
+                ? 'rounded-2xl bg-[#122533]/75 backdrop-blur-md border border-sky-200/20 px-4 py-3 full:px-5 full:py-4 overflow-hidden shadow-[inset_0_1px_0_rgba(186,230,253,0.18)]'
+                : 'border-b border-white/[0.04] pb-3 full:pb-6'
             }`}
           >
             {isChristmasTheme && (
@@ -2734,8 +2708,8 @@ function TodoPageContent({
                     onChange={(e) => setTitleInput(e.target.value)}
                     onBlur={handleTitleSubmit}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") handleTitleSubmit();
-                      if (e.key === "Escape") {
+                      if (e.key === 'Enter') handleTitleSubmit();
+                      if (e.key === 'Escape') {
                         setTitleInput(activeListName);
                         setIsEditingTitle(false);
                       }
@@ -2748,7 +2722,13 @@ function TodoPageContent({
                     onClick={handleTitleSubmit}
                     className="bg-themeAccentFrom hover:bg-themeAccentTo text-white rounded-lg p-1.5"
                   >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                    >
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
                   </button>
@@ -2767,8 +2747,18 @@ function TodoPageContent({
                       >
                         <span>{activeListName}</span>
                         {/* Always shown on touch screens; revealed on hover or keyboard focus elsewhere. */}
-                        <svg className="w-4 h-4 text-slate-500 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                        <svg
+                          className="w-4 h-4 text-slate-500 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                          />
                         </svg>
                       </button>
                     ) : (
@@ -2776,34 +2766,39 @@ function TodoPageContent({
                     )}
                   </h1>
 
-                  {activeListMeta?.category && (() => {
-                    const cat = activeListMeta.category;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isOwner && cat) {
-                            setListToEditCategory({
-                              id: activeListMeta.id,
-                              name: activeListMeta.name,
-                              category: cat,
-                              is_wishlist: activeListMeta.is_wishlist,
-                              hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
-                            });
-                            const isPreset = isPresetCategory(cat);
-                            setEditCategorySelection(isPreset ? cat : "Custom");
-                            setEditCustomCategoryInput(isPreset ? "" : cat);
-                          }
-                        }}
-                        className={`text-xs px-2.5 py-0.5 rounded-full border border-themeAccentRing/30 bg-themeAccentBg text-themeAccentText font-semibold flex items-center gap-1 transition-all ${
-                          isOwner ? "hover:border-themeAccentRing cursor-pointer" : "cursor-default"
-                        }`}
-                        title={isOwner ? "Edit Category Tag" : undefined}
-                      >
-                        <span>{getCategoryTagEmoji(cat)} {cat}</span>
-                      </button>
-                    );
-                  })()}
+                  {activeListMeta?.category &&
+                    (() => {
+                      const cat = activeListMeta.category;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isOwner && cat) {
+                              setListToEditCategory({
+                                id: activeListMeta.id,
+                                name: activeListMeta.name,
+                                category: cat,
+                                is_wishlist: activeListMeta.is_wishlist,
+                                hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
+                              });
+                              const isPreset = isPresetCategory(cat);
+                              setEditCategorySelection(isPreset ? cat : 'Custom');
+                              setEditCustomCategoryInput(isPreset ? '' : cat);
+                            }
+                          }}
+                          className={`text-xs px-2.5 py-0.5 rounded-full border border-themeAccentRing/30 bg-themeAccentBg text-themeAccentText font-semibold flex items-center gap-1 transition-all ${
+                            isOwner
+                              ? 'hover:border-themeAccentRing cursor-pointer'
+                              : 'cursor-default'
+                          }`}
+                          title={isOwner ? 'Edit Category Tag' : undefined}
+                        >
+                          <span>
+                            {getCategoryTagEmoji(cat)} {cat}
+                          </span>
+                        </button>
+                      );
+                    })()}
 
                   {!activeListMeta?.category && isOwner && (
                     <button
@@ -2815,8 +2810,8 @@ function TodoPageContent({
                           is_wishlist: activeListMeta.is_wishlist,
                           hide_claims_from_owner: activeListMeta.hide_claims_from_owner,
                         });
-                        setEditCategorySelection("");
-                        setEditCustomCategoryInput("");
+                        setEditCategorySelection('');
+                        setEditCustomCategoryInput('');
                       }}
                       className="text-[10px] px-2 py-0.5 rounded-full border border-dashed border-white/10 text-slate-400 hover:text-slate-200 hover:border-white/20 transition-all cursor-pointer opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100"
                     >
@@ -2829,7 +2824,8 @@ function TodoPageContent({
                         data-testid="wishlist-header-badge"
                         className="text-[11px] px-2.5 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold"
                       >
-                        🎁 Wishlist{isOwner && activeHideClaimsFromOwner ? " · Surprise Mode ON" : ""}
+                        🎁 Wishlist
+                        {isOwner && activeHideClaimsFromOwner ? ' · Surprise Mode ON' : ''}
                       </span>
                       {isOwner && (
                         <button
@@ -2848,17 +2844,18 @@ function TodoPageContent({
                 {!isOwner && activeListMeta?.owner_display_name
                   ? `Shared by ${activeListMeta.owner_display_name}`
                   : activeCount === 0 && totalCount > 0
-                    ? "🎉 All tasks completed!"
-                    : `${activeCount} task${activeCount !== 1 ? "s" : ""} remaining`}
+                    ? '🎉 All tasks completed!'
+                    : `${activeCount} task${activeCount !== 1 ? 's' : ''} remaining`}
                 {!isOwner && activeListMeta?.owner_display_name
-                  ? ` · ${activeCount} task${activeCount !== 1 ? "s" : ""} remaining`
+                  ? ` · ${activeCount} task${activeCount !== 1 ? 's' : ''} remaining`
                   : null}
               </p>
             </div>
 
             <div className="flex items-center gap-2 full:gap-3 flex-shrink-0 self-center full:self-auto">
-              {canArchive && effectiveActiveListId && (
-                isActiveListArchived ? (
+              {canArchive &&
+                effectiveActiveListId &&
+                (isActiveListArchived ? (
                   <button
                     type="button"
                     data-testid="active-list-unarchive-button"
@@ -2876,13 +2873,22 @@ function TodoPageContent({
                     onClick={() => handleArchiveList(effectiveActiveListId)}
                     className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] text-slate-300 hover:text-themeAccentText hover:border-themeAccentRing/40 transition-colors cursor-pointer"
                   >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                    <svg
+                      className="w-3.5 h-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"
+                      />
                     </svg>
                     <span className="hidden full:inline">Archive</span>
                   </button>
-                )
-              )}
+                ))}
               <ProgressRing percent={progress.percent} />
             </div>
           </header>
@@ -2939,7 +2945,7 @@ function TodoPageContent({
                 onBack={() => setUrlView(null)}
                 onExportCsv={handleExportCompletionsCsv}
                 onJumpToList={(targetId) => {
-                  navigate(href("/:id", { id: targetId }));
+                  navigate(href('/:id', { id: targetId }));
                 }}
                 refreshSignal={smartViewRefreshSeq}
               />
@@ -2947,359 +2953,385 @@ function TodoPageContent({
           ) : activeSmartView ? (
             <Suspense fallback={null}>
               <SmartViewPanel
-              kind={activeSmartView}
-              tasks={visibleSmartViewTasks}
-              subtasksByParentId={subtasksByParentId}
-              isLoading={smartViewLoading}
-              timerNow={timerNow || undefined}
-              nowMs={smartViewNow}
-              timeZone={smartViewTimeZone}
-              canSetReminders={canSetReminders}
-              loggedTodaySeconds={loggedTodaySeconds}
-              onBack={() => setUrlView(null)}
-              onJumpToList={(targetId) => {
-                navigate(href("/:id", { id: targetId }));
-              }}
-              onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
-              onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
-              onEditTask={(task) => setEditingSmartViewTodo(task)}
-              onQuickSchedule={(task, target) => void handleSmartViewQuickSchedule(task, target)}
-              quickSchedulingIds={quickSchedulingIds}
-              onRescheduleOverdue={
-                canSetReminders ? (target) => void handleRescheduleOverdue(target) : undefined
-              }
-              isReschedulingOverdue={isReschedulingOverdue}
-              isSelectionMode={isSelectionMode}
-              selectedIds={selectedIds}
-              selectedCount={selectedCount}
-              isAllSelected={isAllSelected}
-              onEnterSelectionMode={() => enterSelectionMode()}
-              onExitSelectionMode={exitSelectionMode}
-              onSelectAll={selectAll}
-              onDeselectAll={deselectAll}
-              onToggleSelect={toggleSelect}
-              recoveredDrafts={recoveredDrafts}
-              festiveSparklesEnabled={festiveAnimationsActive}
-            />
+                kind={activeSmartView}
+                tasks={visibleSmartViewTasks}
+                subtasksByParentId={subtasksByParentId}
+                isLoading={smartViewLoading}
+                timerNow={timerNow || undefined}
+                nowMs={smartViewNow}
+                timeZone={smartViewTimeZone}
+                canSetReminders={canSetReminders}
+                loggedTodaySeconds={loggedTodaySeconds}
+                onBack={() => setUrlView(null)}
+                onJumpToList={(targetId) => {
+                  navigate(href('/:id', { id: targetId }));
+                }}
+                onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
+                onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
+                onEditTask={(task) => setEditingSmartViewTodo(task)}
+                onQuickSchedule={(task, target) => void handleSmartViewQuickSchedule(task, target)}
+                quickSchedulingIds={quickSchedulingIds}
+                onRescheduleOverdue={
+                  canSetReminders ? (target) => void handleRescheduleOverdue(target) : undefined
+                }
+                isReschedulingOverdue={isReschedulingOverdue}
+                isSelectionMode={isSelectionMode}
+                selectedIds={selectedIds}
+                selectedCount={selectedCount}
+                isAllSelected={isAllSelected}
+                onEnterSelectionMode={() => enterSelectionMode()}
+                onExitSelectionMode={exitSelectionMode}
+                onSelectAll={selectAll}
+                onDeselectAll={deselectAll}
+                onToggleSelect={toggleSelect}
+                recoveredDrafts={recoveredDrafts}
+                festiveSparklesEnabled={festiveAnimationsActive}
+              />
             </Suspense>
           ) : (
             <>
-          {/* Create Task Form / View Only Banner */}
-          {activeIsWishlist ? (
-            !canEdit && !isLoggedIn && isSharedServerList && activeListShareMode === "public_edit" ? (
-              <p className="shrink-0 mb-2.5 text-xs text-slate-400">
-                Want to add or edit gifts on this wishlist?{" "}
-                <a
-                  href={
-                    activeListMeta?.id && !activeListMeta.id.startsWith("guest_")
-                      ? `${href("/login")}?redirectTo=${encodeURIComponent(href("/:id", { id: activeListMeta.id }))}`
-                      : href("/login")
-                  }
-                  className="font-semibold text-indigo-300 hover:text-white underline"
-                >
-                  Sign in
-                </a>
-              </p>
-            ) : null
-          ) : (
-          <CreateTaskForm
-            canEdit={canEdit}
-            isLoggedIn={isLoggedIn}
-            isSharedServerList={isSharedServerList}
-            activeListMeta={activeListMeta}
-            createFetcher={createFetcher}
-            inputRef={inputRef}
-            keepFocusAfterCreateRef={keepFocusAfterCreateRef}
-            isCreating={isCreating}
-            newPriority={newPriority}
-            setNewPriority={setNewPriority}
-            newDurationMinutes={newDurationMinutes}
-            setNewDurationMinutes={setNewDurationMinutes}
-            showDurationPicker={showDurationPicker}
-            setShowDurationPicker={setShowDurationPicker}
-            reminderMode={reminderMode}
-            setReminderMode={setReminderMode}
-            reminderDuration={reminderDuration}
-            setReminderDuration={setReminderDuration}
-            reminderDateTime={reminderDateTime}
-            setReminderDateTime={setReminderDateTime}
-            showReminderPanel={showReminderPanel}
-            setShowReminderPanel={setShowReminderPanel}
-            canSetReminders={canSetReminders}
-            smartQuickAddEnabled={smartQuickAddEnabled}
-            availableLists={editableLists}
-            handleGuestAction={handleGuestAction}
-            showToast={showToast}
-          />
-          )}
+              {/* Create Task Form / View Only Banner */}
+              {activeIsWishlist ? (
+                !canEdit &&
+                !isLoggedIn &&
+                isSharedServerList &&
+                activeListShareMode === 'public_edit' ? (
+                  <p className="shrink-0 mb-2.5 text-xs text-slate-400">
+                    Want to add or edit gifts on this wishlist?{' '}
+                    <a
+                      href={
+                        activeListMeta?.id && !activeListMeta.id.startsWith('guest_')
+                          ? `${href('/login')}?redirectTo=${encodeURIComponent(href('/:id', { id: activeListMeta.id }))}`
+                          : href('/login')
+                      }
+                      className="font-semibold text-indigo-300 hover:text-white underline"
+                    >
+                      Sign in
+                    </a>
+                  </p>
+                ) : null
+              ) : (
+                <CreateTaskForm
+                  canEdit={canEdit}
+                  isLoggedIn={isLoggedIn}
+                  isSharedServerList={isSharedServerList}
+                  activeListMeta={activeListMeta}
+                  createFetcher={createFetcher}
+                  inputRef={inputRef}
+                  keepFocusAfterCreateRef={keepFocusAfterCreateRef}
+                  isCreating={isCreating}
+                  newPriority={newPriority}
+                  setNewPriority={setNewPriority}
+                  newDurationMinutes={newDurationMinutes}
+                  setNewDurationMinutes={setNewDurationMinutes}
+                  showDurationPicker={showDurationPicker}
+                  setShowDurationPicker={setShowDurationPicker}
+                  reminderMode={reminderMode}
+                  setReminderMode={setReminderMode}
+                  reminderDuration={reminderDuration}
+                  setReminderDuration={setReminderDuration}
+                  reminderDateTime={reminderDateTime}
+                  setReminderDateTime={setReminderDateTime}
+                  showReminderPanel={showReminderPanel}
+                  setShowReminderPanel={setShowReminderPanel}
+                  canSetReminders={canSetReminders}
+                  smartQuickAddEnabled={smartQuickAddEnabled}
+                  availableLists={editableLists}
+                  handleGuestAction={handleGuestAction}
+                  showToast={showToast}
+                />
+              )}
 
-          {/* Toolbar (Filters, Search, Sort & Actions) */}
-          <TaskToolbar
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
-            sortBy={sortBy}
-            setSavedSortBy={setSavedSortBy}
-            filter={effectiveFilter}
-            setFilter={setFilter}
-            totalCount={totalCount}
-            activeCount={activeCount}
-            completedCount={completedCount}
-            viewMode={effectiveViewMode}
-            changeViewMode={changeViewMode}
-            pendingClearCompleted={pendingClearCompleted}
-            clearFetcher={clearFetcher}
-            isLoggedIn={isLoggedIn}
-            isSharedServerList={isSharedServerList}
-            handleGuestAction={handleGuestAction}
-            isOwner={isOwner}
-            canEdit={canEdit}
-            clearCompletedNeedsApproval={clearCompletedNeedsApproval}
-            activeListShareMode={activeListShareMode}
-            setShowActivityModal={setShowActivityModal}
-            showSharePopover={showSharePopover}
-            setShowSharePopover={setShowSharePopover}
-            sharePopoverRef={sharePopoverRef}
-            listFetcher={listFetcher}
-            activeListId={activeListId}
-            ownDisplayName={ownDisplayName}
-            showToast={showToast}
-            searchInputRef={searchInputRef}
-            isSelectionMode={activeIsWishlist ? false : isSelectionMode}
-            hasSelectableTasks={activeIsWishlist ? false : selectableVisibleIds.length > 0}
-            selectedCount={selectedCount}
-            isAllSelected={isAllSelected}
-            onEnterSelectionMode={() => enterSelectionMode()}
-            onExitSelectionMode={exitSelectionMode}
-            onSelectAll={selectAll}
-            onDeselectAll={deselectAll}
-            isWishlist={activeIsWishlist}
-            hideClaimsFromOwner={activeHideClaimsFromOwner}
-            onAddWishlistItem={
-              activeIsWishlist && canEdit && !isActiveListArchived
-                ? () => {
-                    setEditingWishlistTodo(null);
-                    setWishlistModalOpen(true);
-                  }
-                : undefined
-            }
-          />
-
-          {/* Inline Overdue Triage Banner */}
-          {!activeIsWishlist && activeOverdueCount > 0 && (
-            <div
-              data-testid="list-overdue-triage-banner"
-              className="shrink-0 mb-2.5 full:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 full:px-3.5 full:py-2 text-xs"
-            >
-              <span className="font-semibold text-rose-200">
-                {activeOverdueCount} overdue
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={isReschedulingOverdue}
-                  onClick={() => void handleRescheduleOverdue("today", effectiveActiveListId)}
-                  data-testid="list-overdue-move-today"
-                  className="font-semibold px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-500/30 disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  Move to Today
-                </button>
-                <button
-                  type="button"
-                  disabled={isReschedulingOverdue}
-                  onClick={() => void handleRescheduleOverdue("tomorrow", effectiveActiveListId)}
-                  data-testid="list-overdue-move-tomorrow"
-                  className="font-semibold px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.1] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  Tomorrow
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Todo List Area */}
-          <div className="flex-1 min-h-0 mb-6 flex flex-col">
-            {effectiveViewMode === "calendar" ? (
-              <Suspense fallback={null}>
-                <CalendarView
-                todos={optimisticTodos}
-                activeListId={activeListId || ""}
+              {/* Toolbar (Filters, Search, Sort & Actions) */}
+              <TaskToolbar
+                searchQuery={searchQuery}
+                setSearchQuery={setSearchQuery}
+                sortBy={sortBy}
+                setSavedSortBy={setSavedSortBy}
+                filter={effectiveFilter}
+                setFilter={setFilter}
+                totalCount={totalCount}
+                activeCount={activeCount}
+                completedCount={completedCount}
+                viewMode={effectiveViewMode}
+                changeViewMode={changeViewMode}
+                pendingClearCompleted={pendingClearCompleted}
+                clearFetcher={clearFetcher}
+                isLoggedIn={isLoggedIn}
+                isSharedServerList={isSharedServerList}
+                handleGuestAction={handleGuestAction}
+                isOwner={isOwner}
                 canEdit={canEdit}
-                onNotify={showToast}
-                onBeforeSetCompleted={maybePromptForCompletion}
-                onOpenSubtasksError={promptForOpenSubtasks}
-                onTaskCompleted={handleTaskCompletedFeedback}
-                completionStatsByTodoId={completionStatsByTodoId}
-                timerNow={timerNow}
-                onTimerTick={setTimerNow}
-                smartQuickAddEnabled={smartQuickAddEnabled}
-                onBatchSave={submitBatchSave}
-                recoveredDraft={recoveredDraft}
-                recoveredDrafts={recoveredDrafts}
-                onAutoSaveDraft={upsertActiveDraft}
-                onDiscardDraft={clearRecoveredDraft}
-                availableLists={editableLists}
-                allListsUnscheduledCount={smartViewCounts.unscheduled}
-                onOpenAllListsUnscheduled={() => {
-                  if (isLoggedIn && serverSmartViewTodos.length === 0) {
-                    setSmartViewLoading(true);
-                  }
-                  setUrlView("unscheduled");
-                }}
+                clearCompletedNeedsApproval={clearCompletedNeedsApproval}
+                activeListShareMode={activeListShareMode}
+                setShowActivityModal={setShowActivityModal}
+                showSharePopover={showSharePopover}
+                setShowSharePopover={setShowSharePopover}
+                sharePopoverRef={sharePopoverRef}
+                listFetcher={listFetcher}
+                activeListId={activeListId}
+                ownDisplayName={ownDisplayName}
+                showToast={showToast}
+                searchInputRef={searchInputRef}
+                isSelectionMode={activeIsWishlist ? false : isSelectionMode}
+                hasSelectableTasks={activeIsWishlist ? false : selectableVisibleIds.length > 0}
+                selectedCount={selectedCount}
+                isAllSelected={isAllSelected}
+                onEnterSelectionMode={() => enterSelectionMode()}
+                onExitSelectionMode={exitSelectionMode}
+                onSelectAll={selectAll}
+                onDeselectAll={deselectAll}
+                isWishlist={activeIsWishlist}
+                hideClaimsFromOwner={activeHideClaimsFromOwner}
+                onAddWishlistItem={
+                  activeIsWishlist && canEdit && !isActiveListArchived
+                    ? () => {
+                        setEditingWishlistTodo(null);
+                        setWishlistModalOpen(true);
+                      }
+                    : undefined
+                }
               />
-              </Suspense>
-            ) : visibleParents.length === 0 && totalCount === 0 ? (
-              <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
-                {activeIsWishlist ? (
-                  <div className="flex flex-col items-center justify-center text-center py-14 px-6 gap-2">
-                    <span className="text-3xl select-none" aria-hidden="true">🎁</span>
-                    <p className="text-sm font-semibold text-slate-300">No gifts on this wishlist yet.</p>
-                    {canEdit && !isActiveListArchived && (
-                      <p className="text-xs text-slate-500">Tap Add Gift above to add your first idea.</p>
+
+              {/* Inline Overdue Triage Banner */}
+              {!activeIsWishlist && activeOverdueCount > 0 && (
+                <div
+                  data-testid="list-overdue-triage-banner"
+                  className="shrink-0 mb-2.5 full:mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 full:px-3.5 full:py-2 text-xs"
+                >
+                  <span className="font-semibold text-rose-200">{activeOverdueCount} overdue</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isReschedulingOverdue}
+                      onClick={() => void handleRescheduleOverdue('today', effectiveActiveListId)}
+                      data-testid="list-overdue-move-today"
+                      className="font-semibold px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-500/30 disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      Move to Today
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isReschedulingOverdue}
+                      onClick={() =>
+                        void handleRescheduleOverdue('tomorrow', effectiveActiveListId)
+                      }
+                      data-testid="list-overdue-move-tomorrow"
+                      className="font-semibold px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.1] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      Tomorrow
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Todo List Area */}
+              <div className="flex-1 min-h-0 mb-6 flex flex-col">
+                {effectiveViewMode === 'calendar' ? (
+                  <Suspense fallback={null}>
+                    <CalendarView
+                      todos={optimisticTodos}
+                      activeListId={activeListId || ''}
+                      canEdit={canEdit}
+                      onNotify={showToast}
+                      onBeforeSetCompleted={maybePromptForCompletion}
+                      onOpenSubtasksError={promptForOpenSubtasks}
+                      onTaskCompleted={handleTaskCompletedFeedback}
+                      completionStatsByTodoId={completionStatsByTodoId}
+                      timerNow={timerNow}
+                      onTimerTick={setTimerNow}
+                      smartQuickAddEnabled={smartQuickAddEnabled}
+                      onBatchSave={submitBatchSave}
+                      recoveredDraft={recoveredDraft}
+                      recoveredDrafts={recoveredDrafts}
+                      onAutoSaveDraft={upsertActiveDraft}
+                      onDiscardDraft={clearRecoveredDraft}
+                      availableLists={editableLists}
+                      allListsUnscheduledCount={smartViewCounts.unscheduled}
+                      onOpenAllListsUnscheduled={() => {
+                        if (isLoggedIn && serverSmartViewTodos.length === 0) {
+                          setSmartViewLoading(true);
+                        }
+                        setUrlView('unscheduled');
+                      }}
+                    />
+                  </Suspense>
+                ) : visibleParents.length === 0 && totalCount === 0 ? (
+                  <div className="flex-1 overflow-y-auto scrollbar-thin flex flex-col justify-center">
+                    {activeIsWishlist ? (
+                      <div className="flex flex-col items-center justify-center text-center py-14 px-6 gap-2">
+                        <span className="text-3xl select-none" aria-hidden="true">
+                          🎁
+                        </span>
+                        <p className="text-sm font-semibold text-slate-300">
+                          No gifts on this wishlist yet.
+                        </p>
+                        {canEdit && !isActiveListArchived && (
+                          <p className="text-xs text-slate-500">
+                            Tap Add Gift above to add your first idea.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <EmptyState />
                     )}
                   </div>
+                ) : visibleParents.length === 0 ? (
+                  <div className="text-center py-12 text-slate-500 text-xs">
+                    {activeIsWishlist
+                      ? 'No matching gifts in this wishlist.'
+                      : `No ${filter === 'active' ? 'active' : 'completed'} tasks in this list.`}
+                  </div>
                 ) : (
-                  <EmptyState />
+                  <ul className="space-y-2 flex-1 overflow-y-auto pr-1 scrollbar-thin">
+                    {activeParents.map((todo) => {
+                      if (activeIsWishlist) {
+                        return (
+                          <WishlistItemCard
+                            key={todo.id}
+                            todo={todo}
+                            isOwner={isOwner}
+                            canEdit={canEdit && !isActiveListArchived}
+                            isWishlistSurpriseMode={activeHideClaimsFromOwner}
+                            onEdit={(t) => {
+                              setEditingWishlistTodo(t as Todo);
+                              setWishlistModalOpen(true);
+                            }}
+                            onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                            onClaim={handleClaimWishlistItem}
+                            onUnclaim={handleUnclaimWishlistItem}
+                          />
+                        );
+                      }
+                      const upInfo = canMoveTaskInDirection(activeParents, todo.id, 'up', sortBy);
+                      const downInfo = canMoveTaskInDirection(
+                        activeParents,
+                        todo.id,
+                        'down',
+                        sortBy,
+                      );
+                      return (
+                        <TodoItem
+                          key={todo.id}
+                          todo={todo}
+                          subtasks={subtasksMap[todo.id] || []}
+                          canEdit={canEdit}
+                          hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(
+                            recoveredDrafts,
+                            todo.id,
+                          )}
+                          recoveredDrafts={recoveredDrafts}
+                          onAutoSaveInlineDraft={upsertActiveDraft}
+                          onNotify={showToast}
+                          onBeforeSetCompleted={maybePromptForCompletion}
+                          onOpenSubtasksError={promptForOpenSubtasks}
+                          onTaskCompleted={handleTaskCompletedFeedback}
+                          onOpenDetails={(t) => setDetailsTodoId(t.id)}
+                          reopenInlineDraft={reopenInlineDraft}
+                          onInlineRenameFailure={handleInlineRenameFailure}
+                          onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
+                          onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
+                          completionStatsByTodoId={completionStatsByTodoId}
+                          timerNow={timerNow}
+                          onTimerTick={setTimerNow}
+                          nowMs={smartViewNow}
+                          timeZone={smartViewTimeZone}
+                          searchQuery={searchQuery}
+                          sortBy={sortBy}
+                          canMoveUp={upInfo.canMove}
+                          canMoveDown={downInfo.canMove}
+                          onMoveUp={() =>
+                            upInfo.orderedIds && handleReorderTasks(upInfo.orderedIds)
+                          }
+                          onMoveDown={() =>
+                            downInfo.orderedIds && handleReorderTasks(downInfo.orderedIds)
+                          }
+                          onReorderSubtasks={(parentId, orderedIds) =>
+                            handleReorderTasks(orderedIds, parentId)
+                          }
+                          isSelectionMode={isSelectionMode}
+                          isSelected={selectedIds.has(todo.id)}
+                          selectedIds={selectedIds}
+                          onToggleSelect={toggleSelect}
+                          festiveSparklesEnabled={festiveAnimationsActive}
+                          onFestiveCelebrate={triggerSnowmanBounce}
+                        />
+                      );
+                    })}
+                    {activeIsWishlist ? (
+                      completedParents.map((todo) => (
+                        <WishlistItemCard
+                          key={todo.id}
+                          todo={todo}
+                          isOwner={isOwner}
+                          canEdit={canEdit && !isActiveListArchived}
+                          isWishlistSurpriseMode={activeHideClaimsFromOwner}
+                          onEdit={(t) => {
+                            setEditingWishlistTodo(t as Todo);
+                            setWishlistModalOpen(true);
+                          }}
+                          onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                          onClaim={handleClaimWishlistItem}
+                          onUnclaim={handleUnclaimWishlistItem}
+                        />
+                      ))
+                    ) : (
+                      <>
+                        {completedParents.length > 0 && (
+                          <li className="list-none flex">
+                            <CompletedSectionToggle
+                              count={completedParents.length}
+                              expanded={completedSectionOpen}
+                              onToggle={() =>
+                                setCompletedOpenListId(
+                                  completedSectionOpen ? null : (effectiveActiveListId ?? null),
+                                )
+                              }
+                              itemLabel="tasks"
+                            />
+                          </li>
+                        )}
+                        {completedSectionOpen &&
+                          completedParents.map((todo) => (
+                            <TodoItem
+                              key={todo.id}
+                              todo={todo}
+                              subtasks={subtasksMap[todo.id] || []}
+                              canEdit={canEdit}
+                              hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(
+                                recoveredDrafts,
+                                todo.id,
+                              )}
+                              recoveredDrafts={recoveredDrafts}
+                              onAutoSaveInlineDraft={upsertActiveDraft}
+                              onNotify={showToast}
+                              onBeforeSetCompleted={maybePromptForCompletion}
+                              onOpenSubtasksError={promptForOpenSubtasks}
+                              onTaskCompleted={handleTaskCompletedFeedback}
+                              onOpenDetails={(t) => setDetailsTodoId(t.id)}
+                              reopenInlineDraft={reopenInlineDraft}
+                              onInlineRenameFailure={handleInlineRenameFailure}
+                              onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
+                              onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
+                              completionStatsByTodoId={completionStatsByTodoId}
+                              timerNow={timerNow}
+                              onTimerTick={setTimerNow}
+                              nowMs={smartViewNow}
+                              timeZone={smartViewTimeZone}
+                              searchQuery={searchQuery}
+                              isSelectionMode={isSelectionMode}
+                              isSelected={selectedIds.has(todo.id)}
+                              selectedIds={selectedIds}
+                              onToggleSelect={toggleSelect}
+                              festiveSparklesEnabled={festiveAnimationsActive}
+                              onFestiveCelebrate={triggerSnowmanBounce}
+                            />
+                          ))}
+                      </>
+                    )}
+                  </ul>
                 )}
               </div>
-            ) : visibleParents.length === 0 ? (
-              <div className="text-center py-12 text-slate-500 text-xs">
-                {activeIsWishlist
-                  ? "No matching gifts in this wishlist."
-                  : `No ${filter === "active" ? "active" : "completed"} tasks in this list.`}
-              </div>
-            ) : (
-              <ul className="space-y-2 flex-1 overflow-y-auto pr-1 scrollbar-thin">
-                {activeParents.map((todo) => {
-                  if (activeIsWishlist) {
-                    return (
-                      <WishlistItemCard
-                        key={todo.id}
-                        todo={todo}
-                        isOwner={isOwner}
-                        canEdit={canEdit && !isActiveListArchived}
-                        isWishlistSurpriseMode={activeHideClaimsFromOwner}
-                        onEdit={(t) => {
-                          setEditingWishlistTodo(t as Todo);
-                          setWishlistModalOpen(true);
-                        }}
-                        onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
-                        onClaim={handleClaimWishlistItem}
-                        onUnclaim={handleUnclaimWishlistItem}
-                      />
-                    );
-                  }
-                  const upInfo = canMoveTaskInDirection(activeParents, todo.id, "up", sortBy);
-                  const downInfo = canMoveTaskInDirection(activeParents, todo.id, "down", sortBy);
-                  return (
-                    <TodoItem
-                      key={todo.id}
-                      todo={todo}
-                      subtasks={subtasksMap[todo.id] || []}
-                      canEdit={canEdit}
-                      hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
-                      recoveredDrafts={recoveredDrafts}
-                      onAutoSaveInlineDraft={upsertActiveDraft}
-                      onNotify={showToast}
-                      onBeforeSetCompleted={maybePromptForCompletion}
-                      onOpenSubtasksError={promptForOpenSubtasks}
-                      onTaskCompleted={handleTaskCompletedFeedback}
-                      onOpenDetails={(t) => setDetailsTodoId(t.id)}
-                      reopenInlineDraft={reopenInlineDraft}
-                      onInlineRenameFailure={handleInlineRenameFailure}
-                      onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
-                      onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
-                      completionStatsByTodoId={completionStatsByTodoId}
-                      timerNow={timerNow}
-                      onTimerTick={setTimerNow}
-                      nowMs={smartViewNow}
-                      timeZone={smartViewTimeZone}
-                      searchQuery={searchQuery}
-                      sortBy={sortBy}
-                      canMoveUp={upInfo.canMove}
-                      canMoveDown={downInfo.canMove}
-                      onMoveUp={() => upInfo.orderedIds && handleReorderTasks(upInfo.orderedIds)}
-                      onMoveDown={() => downInfo.orderedIds && handleReorderTasks(downInfo.orderedIds)}
-                      onReorderSubtasks={(parentId, orderedIds) =>
-                        handleReorderTasks(orderedIds, parentId)
-                      }
-                      isSelectionMode={isSelectionMode}
-                      isSelected={selectedIds.has(todo.id)}
-                      selectedIds={selectedIds}
-                      onToggleSelect={toggleSelect}
-                      festiveSparklesEnabled={festiveAnimationsActive}
-                      onFestiveCelebrate={triggerSnowmanBounce}
-                    />
-                  );
-                })}
-                {activeIsWishlist ? (
-                  completedParents.map((todo) => (
-                    <WishlistItemCard
-                      key={todo.id}
-                      todo={todo}
-                      isOwner={isOwner}
-                      canEdit={canEdit && !isActiveListArchived}
-                      isWishlistSurpriseMode={activeHideClaimsFromOwner}
-                      onEdit={(t) => {
-                        setEditingWishlistTodo(t as Todo);
-                        setWishlistModalOpen(true);
-                      }}
-                      onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
-                      onClaim={handleClaimWishlistItem}
-                      onUnclaim={handleUnclaimWishlistItem}
-                    />
-                  ))
-                ) : (
-                  <>
-                {completedParents.length > 0 && (
-                  <li className="list-none flex">
-                    <CompletedSectionToggle
-                      count={completedParents.length}
-                      expanded={completedSectionOpen}
-                      onToggle={() =>
-                        setCompletedOpenListId(completedSectionOpen ? null : effectiveActiveListId ?? null)
-                      }
-                      itemLabel="tasks"
-                    />
-                  </li>
-                )}
-                {completedSectionOpen &&
-                  completedParents.map((todo) => (
-                    <TodoItem
-                      key={todo.id}
-                      todo={todo}
-                      subtasks={subtasksMap[todo.id] || []}
-                      canEdit={canEdit}
-                      hasUnsavedDraft={hasNonExpiredRecoveredDraftForTodo(recoveredDrafts, todo.id)}
-                      recoveredDrafts={recoveredDrafts}
-                      onAutoSaveInlineDraft={upsertActiveDraft}
-                      onNotify={showToast}
-                      onBeforeSetCompleted={maybePromptForCompletion}
-                      onOpenSubtasksError={promptForOpenSubtasks}
-                      onTaskCompleted={handleTaskCompletedFeedback}
-                      onOpenDetails={(t) => setDetailsTodoId(t.id)}
-                      reopenInlineDraft={reopenInlineDraft}
-                      onInlineRenameFailure={handleInlineRenameFailure}
-                      onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
-                      onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
-                      completionStatsByTodoId={completionStatsByTodoId}
-                      timerNow={timerNow}
-                      onTimerTick={setTimerNow}
-                      nowMs={smartViewNow}
-                      timeZone={smartViewTimeZone}
-                      searchQuery={searchQuery}
-                      isSelectionMode={isSelectionMode}
-                      isSelected={selectedIds.has(todo.id)}
-                      selectedIds={selectedIds}
-                      onToggleSelect={toggleSelect}
-                      festiveSparklesEnabled={festiveAnimationsActive}
-                      onFestiveCelebrate={triggerSnowmanBounce}
-                    />
-                  ))}
-                  </>
-                )}
-              </ul>
-            )}
-          </div>
             </>
           )}
 
@@ -3375,72 +3407,72 @@ function TodoPageContent({
 
         {/* ── Profile and Statistics Modal ─────────────────── */}
         {isProfileOpen && (
-        <Suspense fallback={null}>
-        <ProfileModal
-          isProfileOpen={isProfileOpen}
-          requestCloseProfile={requestCloseProfile}
-          profileLabel={profileLabel}
-          settings={settings}
-          providerProfile={providerProfile}
-          displayNameInput={displayNameInput}
-          setDisplayNameInput={setDisplayNameInput}
-          email={email}
-          userId={userId}
-          showToast={showToast}
-          pendingNameSuggestion={pendingNameSuggestion}
-          acceptNameSuggestion={acceptNameSuggestion}
-          dismissNameSuggestion={dismissNameSuggestion}
-          isLoggedIn={isLoggedIn}
-          signedInAccounts={signedInAccounts}
-          homeTimeZoneInput={homeTimeZoneInput}
-          setHomeTimeZoneInput={setHomeTimeZoneInput}
-          timeZoneOptions={timeZoneOptions}
-          browserTimeZone={browserTimeZone || ""}
-          stats={stats}
-          theme={theme}
-          changeTheme={changeTheme}
-          festiveAnimationsEnabled={festiveAnimationsEnabled}
-          setFestiveAnimationsEnabled={setFestiveAnimationsEnabled}
-          prefersReducedMotion={prefersReducedMotion}
-          emailEnabled={emailEnabled}
-          setEmailEnabled={setEmailEnabled}
-          smsEnabled={smsEnabled}
-          setSmsEnabled={setSmsEnabled}
-          phoneInput={phoneInput}
-          setPhoneInput={setPhoneInput}
-          phoneCarrier={phoneCarrier}
-          setPhoneCarrier={setPhoneCarrier}
-          discordEnabled={discordEnabled}
-          setDiscordEnabled={setDiscordEnabled}
-          discordInput={discordInput}
-          setDiscordInput={setDiscordInput}
-          handleSaveSettings={handleSaveSettings}
-          setIsProfileOpen={setIsProfileOpen}
-          setIsChangelogOpenedManually={setIsChangelogOpenedManually}
-          handleExportData={handleExportData}
-          handleExportCompletionsCsv={handleExportCompletionsCsv}
-          smartQuickAddEnabled={smartQuickAddEnabled}
-          setSmartQuickAddEnabled={setSmartQuickAddEnabled}
-          archiveSuggestionsEnabled={archiveSuggestionsEnabled}
-          setArchiveSuggestionsEnabled={setArchiveSuggestionsEnabled}
-          onOpenKeyboardShortcuts={() => {
-            setIsProfileOpen(false);
-            setShowKeyboardShortcuts(true);
-          }}
-          onOpenTimeInsights={() => {
-            setUrlView("insights");
-          }}
-        />
-        </Suspense>
+          <Suspense fallback={null}>
+            <ProfileModal
+              isProfileOpen={isProfileOpen}
+              requestCloseProfile={requestCloseProfile}
+              profileLabel={profileLabel}
+              settings={settings}
+              providerProfile={providerProfile}
+              displayNameInput={displayNameInput}
+              setDisplayNameInput={setDisplayNameInput}
+              email={email}
+              userId={userId}
+              showToast={showToast}
+              pendingNameSuggestion={pendingNameSuggestion}
+              acceptNameSuggestion={acceptNameSuggestion}
+              dismissNameSuggestion={dismissNameSuggestion}
+              isLoggedIn={isLoggedIn}
+              signedInAccounts={signedInAccounts}
+              homeTimeZoneInput={homeTimeZoneInput}
+              setHomeTimeZoneInput={setHomeTimeZoneInput}
+              timeZoneOptions={timeZoneOptions}
+              browserTimeZone={browserTimeZone || ''}
+              stats={stats}
+              theme={theme}
+              changeTheme={changeTheme}
+              festiveAnimationsEnabled={festiveAnimationsEnabled}
+              setFestiveAnimationsEnabled={setFestiveAnimationsEnabled}
+              prefersReducedMotion={prefersReducedMotion}
+              emailEnabled={emailEnabled}
+              setEmailEnabled={setEmailEnabled}
+              smsEnabled={smsEnabled}
+              setSmsEnabled={setSmsEnabled}
+              phoneInput={phoneInput}
+              setPhoneInput={setPhoneInput}
+              phoneCarrier={phoneCarrier}
+              setPhoneCarrier={setPhoneCarrier}
+              discordEnabled={discordEnabled}
+              setDiscordEnabled={setDiscordEnabled}
+              discordInput={discordInput}
+              setDiscordInput={setDiscordInput}
+              handleSaveSettings={handleSaveSettings}
+              setIsProfileOpen={setIsProfileOpen}
+              setIsChangelogOpenedManually={setIsChangelogOpenedManually}
+              handleExportData={handleExportData}
+              handleExportCompletionsCsv={handleExportCompletionsCsv}
+              smartQuickAddEnabled={smartQuickAddEnabled}
+              setSmartQuickAddEnabled={setSmartQuickAddEnabled}
+              archiveSuggestionsEnabled={archiveSuggestionsEnabled}
+              setArchiveSuggestionsEnabled={setArchiveSuggestionsEnabled}
+              onOpenKeyboardShortcuts={() => {
+                setIsProfileOpen(false);
+                setShowKeyboardShortcuts(true);
+              }}
+              onOpenTimeInsights={() => {
+                setUrlView('insights');
+              }}
+            />
+          </Suspense>
         )}
 
         {showKeyboardShortcuts && (
-        <Suspense fallback={null}>
-        <KeyboardShortcutsModal
-          open={showKeyboardShortcuts}
-          onClose={() => setShowKeyboardShortcuts(false)}
-        />
-        </Suspense>
+          <Suspense fallback={null}>
+            <KeyboardShortcutsModal
+              open={showKeyboardShortcuts}
+              onClose={() => setShowKeyboardShortcuts(false)}
+            />
+          </Suspense>
         )}
 
         <WebModal
@@ -3463,9 +3495,9 @@ function TodoPageContent({
                   Timer ran for {formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)}
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  Adjust logged time for{" "}
-                  <strong className="text-slate-200">{forgottenTimerPrompt.taskText}</strong>{" "}
-                  if you left the timer running.
+                  Adjust logged time for{' '}
+                  <strong className="text-slate-200">{forgottenTimerPrompt.taskText}</strong> if you
+                  left the timer running.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -3498,7 +3530,7 @@ function TodoPageContent({
                     onClick={() => void handleAdjustForgottenDuration(mins)}
                     className="text-xs font-semibold px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-slate-200 cursor-pointer"
                   >
-                    {mins === 60 ? "1h" : `${mins}m`}
+                    {mins === 60 ? '1h' : `${mins}m`}
                   </button>
                 ))}
                 <button
@@ -3515,309 +3547,311 @@ function TodoPageContent({
         </WebModal>
 
         {showGlobalSearch && (
-        <Suspense fallback={null}>
-        <GlobalSearchModal
-          open={showGlobalSearch}
-          onClose={() => setShowGlobalSearch(false)}
-          isLoggedIn={isLoggedIn}
-          lists={lists
-            .filter((l) => !l.archived_at)
-            .map((l) => ({ id: l.id, name: l.name }))}
-          guestTodos={
-            !isLoggedIn
-              ? lists.flatMap((l) =>
-                  (l.todos || []).map((t) => ({
-                    id: t.id,
-                    listId: l.id,
-                    listName: l.name,
-                    text: t.text,
-                    completed: t.completed,
-                    priority: t.priority,
-                    parentId: t.parentId,
-                    reminderAt: t.reminderAt,
-                  }))
-                )
-              : []
-          }
-          activeListName={activeListName}
-          canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
-          onSelectList={(targetId) => {
-            navigate(href("/:id", { id: targetId }));
-          }}
-          onSelectTask={(todo) => {
-            if (todo.listId === effectiveActiveListId) {
-              if (activeSmartView || activeTimeInsights) {
-                setUrlView(null);
+          <Suspense fallback={null}>
+            <GlobalSearchModal
+              open={showGlobalSearch}
+              onClose={() => setShowGlobalSearch(false)}
+              isLoggedIn={isLoggedIn}
+              lists={lists.filter((l) => !l.archived_at).map((l) => ({ id: l.id, name: l.name }))}
+              guestTodos={
+                !isLoggedIn
+                  ? lists.flatMap((l) =>
+                      (l.todos || []).map((t) => ({
+                        id: t.id,
+                        listId: l.id,
+                        listName: l.name,
+                        text: t.text,
+                        completed: t.completed,
+                        priority: t.priority,
+                        parentId: t.parentId,
+                        reminderAt: t.reminderAt,
+                      })),
+                    )
+                  : []
               }
-              setDetailsTodoId(todo.id);
-            } else {
-              navigate(`${href("/:id", { id: todo.listId })}?task=${encodeURIComponent(todo.id)}`);
-            }
-          }}
-          onQuickAdd={(text) => {
-            if (!canEdit || !effectiveActiveListId) return;
-            if (!isLoggedIn && !isSharedServerList) {
-              handleGuestAction("create", {
-                id: crypto.randomUUID(),
-                listId: effectiveActiveListId,
-                text,
-                priority: "none",
-                recurrence: "none",
-              });
-              return;
-            }
-            createFetcher.submit(
-              {
-                intent: "create",
-                text,
-                priority: "none",
-                recurrence: "none",
-              },
-              { method: "post" }
-            );
-          }}
-        />
-        </Suspense>
+              activeListName={activeListName}
+              canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
+              onSelectList={(targetId) => {
+                navigate(href('/:id', { id: targetId }));
+              }}
+              onSelectTask={(todo) => {
+                if (todo.listId === effectiveActiveListId) {
+                  if (activeSmartView || activeTimeInsights) {
+                    setUrlView(null);
+                  }
+                  setDetailsTodoId(todo.id);
+                } else {
+                  navigate(
+                    `${href('/:id', { id: todo.listId })}?task=${encodeURIComponent(todo.id)}`,
+                  );
+                }
+              }}
+              onQuickAdd={(text) => {
+                if (!canEdit || !effectiveActiveListId) return;
+                if (!isLoggedIn && !isSharedServerList) {
+                  handleGuestAction('create', {
+                    id: crypto.randomUUID(),
+                    listId: effectiveActiveListId,
+                    text,
+                    priority: 'none',
+                    recurrence: 'none',
+                  });
+                  return;
+                }
+                createFetcher.submit(
+                  {
+                    intent: 'create',
+                    text,
+                    priority: 'none',
+                    recurrence: 'none',
+                  },
+                  { method: 'post' },
+                );
+              }}
+            />
+          </Suspense>
         )}
 
         {/* ── Owner Activity Log Modal ──────────────────────── */}
         {showActivityModal && (
-        <Suspense fallback={null}>
-        <ActivityLogModal
-          showActivityModal={showActivityModal}
-          setShowActivityModal={setShowActivityModal}
-          listActivity={loaderListActivity}
-          activityFetcher={activityFetcher}
-          activeListId={activeListId}
-        />
-        </Suspense>
+          <Suspense fallback={null}>
+            <ActivityLogModal
+              showActivityModal={showActivityModal}
+              setShowActivityModal={setShowActivityModal}
+              listActivity={loaderListActivity}
+              activityFetcher={activityFetcher}
+              activeListId={activeListId}
+            />
+          </Suspense>
         )}
 
         {/* ── What's New / Version Log Modal ─────────────────── */}
         {isChangelogOpen && (
-        <Suspense fallback={null}>
-        <WhatsNewModal
-          isChangelogOpen={isChangelogOpen}
-          handleCloseChangelog={handleCloseChangelog}
-          isChristmasTheme={isChristmasTheme}
-          onEnableChristmasTheme={() => changeTheme(CHRISTMAS_THEME_ID)}
-        />
-        </Suspense>
+          <Suspense fallback={null}>
+            <WhatsNewModal
+              isChangelogOpen={isChangelogOpen}
+              handleCloseChangelog={handleCloseChangelog}
+              isChristmasTheme={isChristmasTheme}
+              onEnableChristmasTheme={() => changeTheme(CHRISTMAS_THEME_ID)}
+            />
+          </Suspense>
         )}
 
         {/* ── Modals / Dialogs ───────────────────────────────── */}
-        {(showUnsavedPrompt || Boolean(listToRename) || Boolean(listToDelete) || isCreateListOpen || Boolean(listToEditCategory)) && (
-        <Suspense fallback={null}>
-        <ListDialogs
-          showUnsavedPrompt={showUnsavedPrompt}
-          setShowUnsavedPrompt={setShowUnsavedPrompt}
-          resetSettings={resetSettings}
-          setIsProfileOpen={setIsProfileOpen}
-          handleSaveSettings={handleSaveSettings}
-          listToRename={listToRename}
-          setListToRename={setListToRename}
-          renameInput={renameInput}
-          setRenameInput={setRenameInput}
-          renameListInputRef={renameListInputRef}
-          isLoggedIn={isLoggedIn}
-          isSharedServerList={isSharedServerList}
-          handleGuestAction={handleGuestAction}
-          listFetcher={listFetcher}
-          listToDelete={listToDelete}
-          setListToDelete={setListToDelete}
-          lists={lists}
-          userId={userId}
-          guestLists={guestLists}
-          navigate={navigate}
-          isCreateListOpen={isCreateListOpen}
-          setIsCreateListOpen={setIsCreateListOpen}
-          createListInputRef={createListInputRef}
-          newListInput={newListInput}
-          setNewListInput={setNewListInput}
-          newListCategory={newListCategory}
-          setNewListCategory={setNewListCategory}
-          customCategoryInput={customCategoryInput}
-          setCustomCategoryInput={setCustomCategoryInput}
-          listToEditCategory={listToEditCategory}
-          setListToEditCategory={setListToEditCategory}
-          editCategorySelection={editCategorySelection}
-          setEditCategorySelection={setEditCategorySelection}
-          editCustomCategoryInput={editCustomCategoryInput}
-          setEditCustomCategoryInput={setEditCustomCategoryInput}
-          editCategoryInputRef={editCategoryInputRef}
-        />
-        </Suspense>
+        {(showUnsavedPrompt ||
+          Boolean(listToRename) ||
+          Boolean(listToDelete) ||
+          isCreateListOpen ||
+          Boolean(listToEditCategory)) && (
+          <Suspense fallback={null}>
+            <ListDialogs
+              showUnsavedPrompt={showUnsavedPrompt}
+              setShowUnsavedPrompt={setShowUnsavedPrompt}
+              resetSettings={resetSettings}
+              setIsProfileOpen={setIsProfileOpen}
+              handleSaveSettings={handleSaveSettings}
+              listToRename={listToRename}
+              setListToRename={setListToRename}
+              renameInput={renameInput}
+              setRenameInput={setRenameInput}
+              renameListInputRef={renameListInputRef}
+              isLoggedIn={isLoggedIn}
+              isSharedServerList={isSharedServerList}
+              handleGuestAction={handleGuestAction}
+              listFetcher={listFetcher}
+              listToDelete={listToDelete}
+              setListToDelete={setListToDelete}
+              lists={lists}
+              userId={userId}
+              guestLists={guestLists}
+              navigate={navigate}
+              isCreateListOpen={isCreateListOpen}
+              setIsCreateListOpen={setIsCreateListOpen}
+              createListInputRef={createListInputRef}
+              newListInput={newListInput}
+              setNewListInput={setNewListInput}
+              newListCategory={newListCategory}
+              setNewListCategory={setNewListCategory}
+              customCategoryInput={customCategoryInput}
+              setCustomCategoryInput={setCustomCategoryInput}
+              listToEditCategory={listToEditCategory}
+              setListToEditCategory={setListToEditCategory}
+              editCategorySelection={editCategorySelection}
+              setEditCategorySelection={setEditCategorySelection}
+              editCustomCategoryInput={editCustomCategoryInput}
+              setEditCustomCategoryInput={setEditCustomCategoryInput}
+              editCategoryInputRef={editCategoryInputRef}
+            />
+          </Suspense>
         )}
 
         {wishlistModalOpen && (
-        <Suspense fallback={null}>
-        <WishlistItemModal
-          open={wishlistModalOpen}
-          editingTodo={editingWishlistTodo}
-          isLoggedIn={isLoggedIn}
-          onClose={() => {
-            setWishlistModalOpen(false);
-            setEditingWishlistTodo(null);
-          }}
-          onSave={handleSaveWishlistItem}
-        />
-        </Suspense>
+          <Suspense fallback={null}>
+            <WishlistItemModal
+              open={wishlistModalOpen}
+              editingTodo={editingWishlistTodo}
+              isLoggedIn={isLoggedIn}
+              onClose={() => {
+                setWishlistModalOpen(false);
+                setEditingWishlistTodo(null);
+              }}
+              onSave={handleSaveWishlistItem}
+            />
+          </Suspense>
         )}
 
         {subtaskPromptState && (
-        <Suspense fallback={null}>
-        <SubtaskCompletionModal
-          prompt={subtaskPromptState}
-          onConfirm={confirmSubtaskCompletion}
-          onCancel={cancelSubtaskCompletion}
-        />
-        </Suspense>
+          <Suspense fallback={null}>
+            <SubtaskCompletionModal
+              prompt={subtaskPromptState}
+              onConfirm={confirmSubtaskCompletion}
+              onCancel={cancelSubtaskCompletion}
+            />
+          </Suspense>
         )}
 
         {pendingBulkSubtaskConflicts && (
           <Suspense fallback={null}>
-          <SubtaskCompletionModal
-            prompt={{
-              todo: {
-                id: pendingBulkSubtaskConflicts.conflicts[0].id,
-                listId: effectiveActiveListId ?? "",
-                text: pendingBulkSubtaskConflicts.conflicts[0].text,
-                completed: false,
-                priority: "none",
-                createdAt: 0,
-              },
-              incompleteCount: pendingBulkSubtaskConflicts.conflicts.reduce(
-                (sum, c) => sum + c.openSubtaskCount,
-                0
-              ),
-              pendingDeleteCount: pendingBulkSubtaskConflicts.conflicts.reduce(
-                (sum, c) => sum + c.pendingDeleteCount,
-                0
-              ),
-            }}
-            titleOverride={
-              pendingBulkSubtaskConflicts.conflicts.length > 1
-                ? `Complete ${pendingBulkSubtaskConflicts.conflicts.length} tasks with open subtasks?`
-                : undefined
-            }
-            onConfirm={(action) => void handleBulkSubtaskConflictConfirm(action)}
-            onCancel={handleBulkSubtaskConflictCancel}
-          />
+            <SubtaskCompletionModal
+              prompt={{
+                todo: {
+                  id: pendingBulkSubtaskConflicts.conflicts[0].id,
+                  listId: effectiveActiveListId ?? '',
+                  text: pendingBulkSubtaskConflicts.conflicts[0].text,
+                  completed: false,
+                  priority: 'none',
+                  createdAt: 0,
+                },
+                incompleteCount: pendingBulkSubtaskConflicts.conflicts.reduce(
+                  (sum, c) => sum + c.openSubtaskCount,
+                  0,
+                ),
+                pendingDeleteCount: pendingBulkSubtaskConflicts.conflicts.reduce(
+                  (sum, c) => sum + c.pendingDeleteCount,
+                  0,
+                ),
+              }}
+              titleOverride={
+                pendingBulkSubtaskConflicts.conflicts.length > 1
+                  ? `Complete ${pendingBulkSubtaskConflicts.conflicts.length} tasks with open subtasks?`
+                  : undefined
+              }
+              onConfirm={(action) => void handleBulkSubtaskConflictConfirm(action)}
+              onCancel={handleBulkSubtaskConflictCancel}
+            />
           </Suspense>
         )}
 
         {smartViewSubtaskPrompt && (
           <Suspense fallback={null}>
-          <SubtaskCompletionModal
-            prompt={{
-              todo: {
-                id: smartViewSubtaskPrompt.task.id,
-                listId: smartViewSubtaskPrompt.task.listId,
-                text: smartViewSubtaskPrompt.task.text,
-                completed: smartViewSubtaskPrompt.task.completed,
-                priority: (smartViewSubtaskPrompt.task.priority as Todo["priority"]) ?? "none",
-                createdAt: smartViewSubtaskPrompt.task.createdAt ?? 0,
-              },
-              incompleteCount: smartViewSubtaskPrompt.openSubtaskCount,
-              pendingDeleteCount: smartViewSubtaskPrompt.pendingDeleteCount,
-            }}
-            onConfirm={(action) => void handleConfirmSmartViewSubtaskCompletion(action)}
-            onCancel={() => setSmartViewSubtaskPrompt(null)}
-          />
+            <SubtaskCompletionModal
+              prompt={{
+                todo: {
+                  id: smartViewSubtaskPrompt.task.id,
+                  listId: smartViewSubtaskPrompt.task.listId,
+                  text: smartViewSubtaskPrompt.task.text,
+                  completed: smartViewSubtaskPrompt.task.completed,
+                  priority: (smartViewSubtaskPrompt.task.priority as Todo['priority']) ?? 'none',
+                  createdAt: smartViewSubtaskPrompt.task.createdAt ?? 0,
+                },
+                incompleteCount: smartViewSubtaskPrompt.openSubtaskCount,
+                pendingDeleteCount: smartViewSubtaskPrompt.pendingDeleteCount,
+              }}
+              onConfirm={(action) => void handleConfirmSmartViewSubtaskCompletion(action)}
+              onCancel={() => setSmartViewSubtaskPrompt(null)}
+            />
           </Suspense>
         )}
 
         {bulkDeleteConfirmState && (
-        <Suspense fallback={null}>
-        <BulkDeleteConfirmModal
-          open={Boolean(bulkDeleteConfirmState)}
-          summary={bulkDeleteConfirmState?.summary ?? null}
-          isSubmitting={isBulkSubmitting}
-          onConfirm={handleConfirmBulkDelete}
-          onCancel={() => setBulkDeleteConfirmState(null)}
-        />
-        </Suspense>
-        )}
-
-        {isGuestImportOpen && (
-        <Suspense fallback={null}>
-        <GuestImportModal
-          open={isGuestImportOpen}
-          lists={importableGuestLists}
-          isImporting={guestImportFetcher.state !== "idle"}
-          onImportSelected={handleImportSelectedGuestLists}
-          onSkip={handleSkipGuestImport}
-        />
-        </Suspense>
-        )}
-
-        {detailsTodo && (() => {
-          const detailsDraft = recoveredDrafts[detailsTodo.id] ?? null;
-          return (
-            <Suspense fallback={null}>
-            <EditTaskModal
-              todo={resolveRecoveredTodoForModal(detailsTodo, detailsDraft)}
-              canEdit={canEdit}
-              subtasks={detailsSubtasks}
-              completionStats={completionStatsByTodoId?.[detailsTodo.id]}
-              timerNow={timerNow}
-              onTimerTick={setTimerNow}
-              onNotify={showToast}
-              onOpenTodo={(id) => {
-                notifyReopenedEditorClosed(detailsTodo.id);
-                setDetailsTodoId(id);
-              }}
-              onBatchSave={submitBatchSave}
-              recoveredDraft={detailsDraft}
-              onAutoSaveDraft={upsertActiveDraft}
-              onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
-              availableLists={editableLists}
-              onClose={() => {
-                setDetailsTodoId(null);
-                notifyReopenedEditorClosed(detailsTodo.id);
-              }}
-            />
-            </Suspense>
-          );
-        })()}
-
-        {editingSmartViewTodo && (
           <Suspense fallback={null}>
-          <EditTaskModal
-            todo={{
-              id: editingSmartViewTodo.id,
-              listId: editingSmartViewTodo.listId,
-              text: editingSmartViewTodo.text,
-              completed: editingSmartViewTodo.completed,
-              priority: (editingSmartViewTodo.priority as Todo["priority"]) ?? "none",
-              recurrence: (editingSmartViewTodo.recurrence as Todo["recurrence"]) ?? "none",
-              recurrenceAnchorAt: editingSmartViewTodo.recurrenceAnchorAt ?? undefined,
-              reminderAt: editingSmartViewTodo.reminderAt ?? undefined,
-              reminderUserId: editingSmartViewTodo.reminderUserId ?? undefined,
-              durationMinutes: editingSmartViewTodo.durationMinutes ?? undefined,
-              startedAt: editingSmartViewTodo.startedAt ?? undefined,
-              parentId: editingSmartViewTodo.parentId ?? undefined,
-              createdAt: editingSmartViewTodo.createdAt ?? 0,
-              version: editingSmartViewTodo.version ?? undefined,
-            }}
-            canEdit={editingSmartViewTodo.canEdit !== false}
-            timerNow={timerNow}
-            onTimerTick={setTimerNow}
-            onNotify={showToast}
-            availableLists={editableLists}
-            recoveredDraft={recoveredDrafts[editingSmartViewTodo.id] ?? null}
-            onAutoSaveDraft={upsertActiveDraft}
-            onDiscardDraft={() => clearRecoveredDraft(editingSmartViewTodo.id)}
-            onBatchSave={(input) => void handleSmartViewBatchSave(input)}
-            onClose={() => setEditingSmartViewTodo(null)}
-          />
+            <BulkDeleteConfirmModal
+              open={Boolean(bulkDeleteConfirmState)}
+              summary={bulkDeleteConfirmState?.summary ?? null}
+              isSubmitting={isBulkSubmitting}
+              onConfirm={handleConfirmBulkDelete}
+              onCancel={() => setBulkDeleteConfirmState(null)}
+            />
           </Suspense>
         )}
 
-        <BatchSaveRunners
-          submissions={pendingSubmissions}
-          onSettled={handleSubmissionSettled}
-        />
+        {isGuestImportOpen && (
+          <Suspense fallback={null}>
+            <GuestImportModal
+              open={isGuestImportOpen}
+              lists={importableGuestLists}
+              isImporting={guestImportFetcher.state !== 'idle'}
+              onImportSelected={handleImportSelectedGuestLists}
+              onSkip={handleSkipGuestImport}
+            />
+          </Suspense>
+        )}
+
+        {detailsTodo &&
+          (() => {
+            const detailsDraft = recoveredDrafts[detailsTodo.id] ?? null;
+            return (
+              <Suspense fallback={null}>
+                <EditTaskModal
+                  todo={resolveRecoveredTodoForModal(detailsTodo, detailsDraft)}
+                  canEdit={canEdit}
+                  subtasks={detailsSubtasks}
+                  completionStats={completionStatsByTodoId?.[detailsTodo.id]}
+                  timerNow={timerNow}
+                  onTimerTick={setTimerNow}
+                  onNotify={showToast}
+                  onOpenTodo={(id) => {
+                    notifyReopenedEditorClosed(detailsTodo.id);
+                    setDetailsTodoId(id);
+                  }}
+                  onBatchSave={submitBatchSave}
+                  recoveredDraft={detailsDraft}
+                  onAutoSaveDraft={upsertActiveDraft}
+                  onDiscardDraft={() => clearRecoveredDraft(detailsTodo.id)}
+                  availableLists={editableLists}
+                  onClose={() => {
+                    setDetailsTodoId(null);
+                    notifyReopenedEditorClosed(detailsTodo.id);
+                  }}
+                />
+              </Suspense>
+            );
+          })()}
+
+        {editingSmartViewTodo && (
+          <Suspense fallback={null}>
+            <EditTaskModal
+              todo={{
+                id: editingSmartViewTodo.id,
+                listId: editingSmartViewTodo.listId,
+                text: editingSmartViewTodo.text,
+                completed: editingSmartViewTodo.completed,
+                priority: (editingSmartViewTodo.priority as Todo['priority']) ?? 'none',
+                recurrence: (editingSmartViewTodo.recurrence as Todo['recurrence']) ?? 'none',
+                recurrenceAnchorAt: editingSmartViewTodo.recurrenceAnchorAt ?? undefined,
+                reminderAt: editingSmartViewTodo.reminderAt ?? undefined,
+                reminderUserId: editingSmartViewTodo.reminderUserId ?? undefined,
+                durationMinutes: editingSmartViewTodo.durationMinutes ?? undefined,
+                startedAt: editingSmartViewTodo.startedAt ?? undefined,
+                parentId: editingSmartViewTodo.parentId ?? undefined,
+                createdAt: editingSmartViewTodo.createdAt ?? 0,
+                version: editingSmartViewTodo.version ?? undefined,
+              }}
+              canEdit={editingSmartViewTodo.canEdit !== false}
+              timerNow={timerNow}
+              onTimerTick={setTimerNow}
+              onNotify={showToast}
+              availableLists={editableLists}
+              recoveredDraft={recoveredDrafts[editingSmartViewTodo.id] ?? null}
+              onAutoSaveDraft={upsertActiveDraft}
+              onDiscardDraft={() => clearRecoveredDraft(editingSmartViewTodo.id)}
+              onBatchSave={(input) => void handleSmartViewBatchSave(input)}
+              onClose={() => setEditingSmartViewTodo(null)}
+            />
+          </Suspense>
+        )}
+
+        <BatchSaveRunners submissions={pendingSubmissions} onSettled={handleSubmissionSettled} />
 
         {isSubtaskCompletionSlowPending && (
           <div
@@ -3830,32 +3864,38 @@ function TodoPageContent({
         )}
 
         {/* One-time display name offer outside Profile (Profile shows it inline). */}
-        {isLoggedIn && pendingNameSuggestion && !isAnyModalOpen && !subtaskPromptState && !smartViewSubtaskPrompt && !detailsTodo && (
-          <div
-            role="status"
-            className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left"
-          >
-            <p className="text-xs text-slate-200 leading-relaxed">
-              Use <span className="font-semibold">&ldquo;{pendingNameSuggestion}&rdquo;</span> as your display name? It will be visible to people you share lists with.
-            </p>
-            <div className="mt-2.5 flex gap-2">
-              <button
-                type="button"
-                onClick={() => acceptNameSuggestion(pendingNameSuggestion)}
-                className="text-[11px] font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-md px-2.5 py-1 transition-colors cursor-pointer"
-              >
-                Use this name
-              </button>
-              <button
-                type="button"
-                onClick={dismissNameSuggestion}
-                className="text-[11px] font-semibold text-slate-400 hover:text-slate-200 rounded-md px-2.5 py-1 border border-white/10 transition-colors cursor-pointer bg-transparent"
-              >
-                No thanks
-              </button>
+        {isLoggedIn &&
+          pendingNameSuggestion &&
+          !isAnyModalOpen &&
+          !subtaskPromptState &&
+          !smartViewSubtaskPrompt &&
+          !detailsTodo && (
+            <div
+              role="status"
+              className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left"
+            >
+              <p className="text-xs text-slate-200 leading-relaxed">
+                Use <span className="font-semibold">&ldquo;{pendingNameSuggestion}&rdquo;</span> as
+                your display name? It will be visible to people you share lists with.
+              </p>
+              <div className="mt-2.5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => acceptNameSuggestion(pendingNameSuggestion)}
+                  className="text-[11px] font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                >
+                  Use this name
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissNameSuggestion}
+                  className="text-[11px] font-semibold text-slate-400 hover:text-slate-200 rounded-md px-2.5 py-1 border border-white/10 transition-colors cursor-pointer bg-transparent"
+                >
+                  No thanks
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         {syncStatusText && (
           <div

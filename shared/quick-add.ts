@@ -1,11 +1,11 @@
-import type { PriorityLevel, RecurrencePattern } from "./index";
+import type { PriorityLevel, RecurrencePattern } from './index';
 import {
   nextDayOfMonthWallClock,
   nextWeekdayWallClock,
   parseBaseDayParts,
   resolveChronoDateResult,
   type CalendarDateParts,
-} from "./quick-add-date";
+} from './quick-add-date';
 import {
   buildCleanedTitle,
   findDurationMatch,
@@ -17,19 +17,17 @@ import {
   normalizeDismissedSet,
   type QuickAddMatch,
   type QuickAddMatchKind,
-} from "./quick-add-matchers";
-import { getLocalTimeZone, isValidTimeZone, toWallClock } from "./time-zone";
+} from './quick-add-matchers';
+import { getLocalTimeZone, isValidTimeZone, toWallClock } from './time-zone';
 
 export type { QuickAddMatch, QuickAddMatchKind };
 
-export const TASK_INPUT_PLACEHOLDER_DEFAULT = "What needs to be done?";
+export const TASK_INPUT_PLACEHOLDER_DEFAULT = 'What needs to be done?';
 export const TASK_INPUT_PLACEHOLDER_SMART_ADD =
-  "What needs to be done? (e.g. tomorrow 3pm high priority)";
+  'What needs to be done? (e.g. tomorrow 3pm high priority)';
 
 export function getTaskInputPlaceholder(smartEnabled: boolean): string {
-  return smartEnabled
-    ? TASK_INPUT_PLACEHOLDER_SMART_ADD
-    : TASK_INPUT_PLACEHOLDER_DEFAULT;
+  return smartEnabled ? TASK_INPUT_PLACEHOLDER_SMART_ADD : TASK_INPUT_PLACEHOLDER_DEFAULT;
 }
 
 export interface QuickAddFeatures {
@@ -65,7 +63,10 @@ export interface QuickAddListCandidate {
 }
 
 function normalizeListLookupName(name: string): string {
-  return name.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ');
 }
 
 /**
@@ -74,15 +75,13 @@ function normalizeListLookupName(name: string): string {
  */
 export function resolveQuickAddTargetListId(
   listHint: string | null | undefined,
-  availableLists: readonly QuickAddListCandidate[] | null | undefined
+  availableLists: readonly QuickAddListCandidate[] | null | undefined,
 ): string | null {
   if (!listHint || !availableLists?.length) return null;
   const trimmedHint = listHint.trim();
   if (!trimmedHint) return null;
 
-  const activeLists = availableLists.filter(
-    (l) => l.archivedAt == null && l.archived_at == null
-  );
+  const activeLists = availableLists.filter((l) => l.archivedAt == null && l.archived_at == null);
   if (activeLists.length === 0) return null;
 
   const lowerHint = trimmedHint.toLowerCase();
@@ -90,9 +89,7 @@ export function resolveQuickAddTargetListId(
   if (exact) return exact.id;
 
   const normalizedHint = normalizeListLookupName(trimmedHint);
-  const normalized = activeLists.find(
-    (l) => normalizeListLookupName(l.name) === normalizedHint
-  );
+  const normalized = activeLists.find((l) => normalizeListLookupName(l.name) === normalizedHint);
   return normalized ? normalized.id : null;
 }
 
@@ -108,7 +105,7 @@ export interface QuickAddResult {
 }
 
 const OUT_OF_SCOPE_RECURRENCE_SOURCE =
-  "(?:^|(?<=[\\s({,]))every\\s+(?:weekday|\\d+\\s+(?:days?|weeks?|months?|years?))(?=$|[\\s)\\]},.!?;:])";
+  '(?:^|(?<=[\\s({,]))every\\s+(?:weekday|\\d+\\s+(?:days?|weeks?|months?|years?))(?=$|[\\s)\\]},.!?;:])';
 
 interface DateResolutionInput {
   text: string;
@@ -124,7 +121,7 @@ interface DateResolutionInput {
 
 function alignReminderToRecurrence(
   input: DateResolutionInput,
-  found: { reminderAt: number; hasExplicitDate: boolean } | null
+  found: { reminderAt: number; hasExplicitDate: boolean } | null,
 ): number | null {
   const { now, zone, defaultHour, recurrenceDayOfMonth, recurrenceWeekday } = input;
   if (!found) {
@@ -156,8 +153,8 @@ function extractDateMatch(input: DateResolutionInput): {
 } {
   // Mask out-of-scope recurrence phrases so substrings like "weekday" aren't parsed as dates.
   const dateWorkChars = [...input.workChars];
-  const currentWork = dateWorkChars.join("");
-  const outOfScopeRegex = new RegExp(OUT_OF_SCOPE_RECURRENCE_SOURCE, "gi");
+  const currentWork = dateWorkChars.join('');
+  const outOfScopeRegex = new RegExp(OUT_OF_SCOPE_RECURRENCE_SOURCE, 'gi');
   let ignored: RegExpExecArray | null;
   while ((ignored = outOfScopeRegex.exec(currentWork)) !== null) {
     maskSpan(dateWorkChars, ignored.index, ignored.index + ignored[0].length);
@@ -165,7 +162,7 @@ function extractDateMatch(input: DateResolutionInput): {
 
   const found = resolveChronoDateResult({
     text: input.text,
-    workText: dateWorkChars.join(""),
+    workText: dateWorkChars.join(''),
     now: input.now,
     zone: input.zone,
     defaultHour: input.defaultHour,
@@ -181,7 +178,7 @@ function extractDateMatch(input: DateResolutionInput): {
 
 function createEmptyQuickAddResult(text: string): QuickAddResult {
   return {
-    title: text ? text.trim() : "",
+    title: text ? text.trim() : '',
     reminderAt: null,
     recurrence: null,
     priority: null,
@@ -197,18 +194,13 @@ function recordMatch(matches: QuickAddMatch[], workChars: string[], match: Quick
   maskSpan(workChars, match.start, match.end);
 }
 
-export function parseQuickAdd(
-  text: string,
-  options: ParseQuickAddOptions = {}
-): QuickAddResult {
+export function parseQuickAdd(text: string, options: ParseQuickAddOptions = {}): QuickAddResult {
   const empty = createEmptyQuickAddResult(text);
   if (!text?.trim() || options.features?.enabled === false) return empty;
 
   const now = options.now ?? Date.now();
   const defaultHour = options.defaultHour ?? 9;
-  const zone = isValidTimeZone(options.timeZone)
-    ? options.timeZone
-    : (getLocalTimeZone() ?? "UTC");
+  const zone = isValidTimeZone(options.timeZone) ? options.timeZone : (getLocalTimeZone() ?? 'UTC');
   const dismissed = normalizeDismissedSet(options.dismissed);
   const features = options.features ?? {};
   const baseDayCal = parseBaseDayParts(options.baseDay, zone);
@@ -221,22 +213,22 @@ export function parseQuickAdd(
   let tags: string[] = [];
 
   if (features.list !== false) {
-    const found = findListTagMatches(workChars.join(""), dismissed);
+    const found = findListTagMatches(workChars.join(''), dismissed);
     listHint = found.listHint;
     tags = found.tags;
     for (const m of found.matches) recordMatch(matches, workChars, m);
   }
 
   const priorityFound =
-    features.priority !== false ? findPriorityMatch(workChars.join(""), dismissed) : null;
+    features.priority !== false ? findPriorityMatch(workChars.join(''), dismissed) : null;
   if (priorityFound) recordMatch(matches, workChars, priorityFound.match);
 
   const durationFound =
-    features.duration !== false ? findDurationMatch(workChars.join(""), dismissed) : null;
+    features.duration !== false ? findDurationMatch(workChars.join(''), dismissed) : null;
   if (durationFound) recordMatch(matches, workChars, durationFound.match);
 
   const recurrenceFound =
-    features.recurrence !== false ? findRecurrenceMatch(workChars.join(""), dismissed) : null;
+    features.recurrence !== false ? findRecurrenceMatch(workChars.join(''), dismissed) : null;
   if (recurrenceFound) recordMatch(matches, workChars, recurrenceFound.match);
 
   const dateFound =

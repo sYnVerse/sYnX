@@ -1,12 +1,12 @@
-import { useState, type RefObject } from "react";
-import { href, type FetcherWithComponents } from "react-router";
-import type { GuestActionPayload } from "~/guest-context";
-import { MAX_CATEGORY_LENGTH, MAX_LIST_NAME_LENGTH } from "@synx/shared/write-limits";
-import { PRESET_CATEGORIES } from "@synx/shared";
-import { WebModal } from "~/components/WebModal";
-import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
-import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
-import type { GuestList } from "../guest-lists";
+import { useState, type RefObject } from 'react';
+import { href, type FetcherWithComponents } from 'react-router';
+import type { GuestActionPayload } from '~/guest-context';
+import { MAX_CATEGORY_LENGTH, MAX_LIST_NAME_LENGTH } from '@synx/shared/write-limits';
+import { PRESET_CATEGORIES } from '@synx/shared';
+import { WebModal } from '~/components/WebModal';
+import { UnsavedChangesModal } from '~/components/UnsavedChangesModal';
+import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
+import type { GuestList } from '../guest-lists';
 
 interface ListDialogsProps {
   showUnsavedPrompt: boolean;
@@ -57,7 +57,7 @@ interface ListDialogsProps {
       category?: string | null;
       is_wishlist?: number | boolean | null;
       hide_claims_from_owner?: number | boolean | null;
-    } | null
+    } | null,
   ) => void;
   editCategorySelection: string;
   setEditCategorySelection: (val: string | ((curr: string) => string)) => void;
@@ -67,8 +67,8 @@ interface ListDialogsProps {
 }
 
 function resolveCategoryValue(selection: string, customInput: string): string {
-  if (selection === "Custom") return customInput.trim() || "Custom";
-  return selection || "";
+  if (selection === 'Custom') return customInput.trim() || 'Custom';
+  return selection || '';
 }
 
 export function ListDialogs({
@@ -133,7 +133,7 @@ export function ListDialogs({
         listToEditCategory.hide_claims_from_owner === undefined ||
           listToEditCategory.hide_claims_from_owner === null
           ? true
-          : Boolean(listToEditCategory.hide_claims_from_owner)
+          : Boolean(listToEditCategory.hide_claims_from_owner),
       );
     }
   }
@@ -156,13 +156,13 @@ export function ListDialogs({
   const editDirty =
     !!listToEditCategory &&
     (resolveCategoryValue(editCategorySelection, editCustomCategoryInput) !==
-      (listToEditCategory.category || "") ||
+      (listToEditCategory.category || '') ||
       editIsWishlist !== initialEditIsWishlist ||
       editHideClaims !== initialEditHideClaims);
 
   const clearListDialogsDirty = useRegisterUnsavedChanges(
-    "list-dialogs",
-    renameDirty || createDirty || editDirty
+    'list-dialogs',
+    renameDirty || createDirty || editDirty,
   );
 
   const requestCloseRename = () => {
@@ -178,8 +178,8 @@ export function ListDialogs({
       setShowCreateDiscard(true);
       return;
     }
-    setNewListInput("");
-    setCustomCategoryInput("");
+    setNewListInput('');
+    setCustomCategoryInput('');
     setIsCreateListOpen(false);
   };
 
@@ -192,8 +192,8 @@ export function ListDialogs({
   };
 
   const closeCreateClean = () => {
-    setNewListInput("");
-    setCustomCategoryInput("");
+    setNewListInput('');
+    setCustomCategoryInput('');
     setNewIsWishlist(false);
     setNewHideClaims(true);
     setIsCreateListOpen(false);
@@ -207,28 +207,26 @@ export function ListDialogs({
     const effectiveIsWishlist = newIsWishlist;
     if (!isLoggedIn) {
       const newId = crypto.randomUUID();
-      handleGuestAction("createList", {
+      handleGuestAction('createList', {
         id: newId,
         name: trimmedName,
         category: finalCategory,
-        ...(effectiveIsWishlist
-          ? { isWishlist: true, hideClaimsFromOwner: newHideClaims }
-          : {}),
+        ...(effectiveIsWishlist ? { isWishlist: true, hideClaimsFromOwner: newHideClaims } : {}),
       });
       closeCreateClean();
       clearListDialogsDirty();
-      navigate(href("/:id", { id: newId }));
+      navigate(href('/:id', { id: newId }));
     } else {
       const payload: Record<string, string> = {
-        intent: "createList",
+        intent: 'createList',
         listName: trimmedName,
         category: finalCategory,
       };
       if (effectiveIsWishlist) {
-        payload.isWishlist = "true";
-        payload.hideClaimsFromOwner = newHideClaims ? "true" : "false";
+        payload.isWishlist = 'true';
+        payload.hideClaimsFromOwner = newHideClaims ? 'true' : 'false';
       }
-      listFetcher.submit(payload, { method: "post" });
+      listFetcher.submit(payload, { method: 'post' });
       closeCreateClean();
     }
   };
@@ -238,11 +236,11 @@ export function ListDialogs({
     if (!listToRename || !trimmedName) return;
 
     if (!isLoggedIn && !isSharedServerList) {
-      handleGuestAction("renameList", { listId: listToRename.id, newName: trimmedName });
+      handleGuestAction('renameList', { listId: listToRename.id, newName: trimmedName });
     } else {
       listFetcher.submit(
-        { intent: "renameList", listId: listToRename.id, newName: trimmedName },
-        { method: "post" }
+        { intent: 'renameList', listId: listToRename.id, newName: trimmedName },
+        { method: 'post' },
       );
     }
     setListToRename(null);
@@ -255,7 +253,7 @@ export function ListDialogs({
     const wishlistSettingsChanged =
       editIsWishlist !== initialEditIsWishlist || editHideClaims !== initialEditHideClaims;
     if (!isLoggedIn) {
-      handleGuestAction("updateListCategory", {
+      handleGuestAction('updateListCategory', {
         id: listToEditCategory.id,
         category: finalCategory,
         ...(wishlistSettingsChanged
@@ -264,15 +262,15 @@ export function ListDialogs({
       });
     } else {
       const payload: Record<string, string> = {
-        intent: "updateListCategory",
+        intent: 'updateListCategory',
         listId: listToEditCategory.id,
         category: finalCategory,
       };
       if (wishlistSettingsChanged) {
-        payload.isWishlist = editIsWishlist ? "true" : "false";
-        payload.hideClaimsFromOwner = editHideClaims ? "true" : "false";
+        payload.isWishlist = editIsWishlist ? 'true' : 'false';
+        payload.hideClaimsFromOwner = editHideClaims ? 'true' : 'false';
       }
-      listFetcher.submit(payload, { method: "post" });
+      listFetcher.submit(payload, { method: 'post' });
     }
     setListToEditCategory(null);
   };
@@ -290,9 +288,12 @@ export function ListDialogs({
         role="dialog"
         aria-modal="true"
       >
-        <h3 className="text-base font-bold text-slate-100 font-display mb-2">Unsaved Notification Settings</h3>
+        <h3 className="text-base font-bold text-slate-100 font-display mb-2">
+          Unsaved Notification Settings
+        </h3>
         <p className="text-xs text-slate-400 mb-6">
-          You have unsaved changes to your notification preferences. Would you like to save or discard your changes before exiting?
+          You have unsaved changes to your notification preferences. Would you like to save or
+          discard your changes before exiting?
         </p>
         <div className="flex flex-col sm:flex-row gap-2 justify-end">
           <button
@@ -383,69 +384,78 @@ export function ListDialogs({
       />
 
       {/* ── Delete List Dialog Modal (explicit choice) ───── */}
-      {listToDelete && (() => {
-        const deletingOwned =
-          !isLoggedIn ||
-          lists.find((l) => l.id === listToDelete.id)?.owner_id === userId;
-        return (
-          <WebModal
-            open
-            onRequestClose={() => setListToDelete(null)}
-            dismissible={false}
-            panelClassName="max-w-sm w-full p-6"
-            role="dialog"
-            aria-modal="true"
-          >
-            <h3 className="text-base font-bold text-slate-200 mb-2 font-display">
-              {deletingOwned ? "Delete this list?" : "Request list deletion?"}
-            </h3>
-            <p className="text-xs text-slate-400 mb-5">
-              {deletingOwned ? (
-                <>
-                  Are you sure you want to delete <span className="text-rose-400 font-semibold">&quot;{listToDelete.name}&quot;</span>? This will permanently delete all tasks inside this list. This action is irreversible.
-                </>
-              ) : (
-                <>
-                  Ask the owner to delete <span className="text-rose-400 font-semibold">&quot;{listToDelete.name}&quot;</span>? They&apos;ll need to approve before the list is removed.
-                </>
-              )}
-            </p>
-            <div className="flex gap-2.5 justify-end">
-              <button
-                type="button"
-                onClick={() => setListToDelete(null)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.05] rounded-xl transition-all duration-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isLoggedIn && !isSharedServerList) {
-                    handleGuestAction("deleteList", { listId: listToDelete.id });
-                    const remaining = guestLists.filter((l) => l.id !== listToDelete.id);
-                    if (remaining.length > 0) {
-                      navigate(href("/:id", { id: remaining[0].id }));
+      {listToDelete &&
+        (() => {
+          const deletingOwned =
+            !isLoggedIn || lists.find((l) => l.id === listToDelete.id)?.owner_id === userId;
+          return (
+            <WebModal
+              open
+              onRequestClose={() => setListToDelete(null)}
+              dismissible={false}
+              panelClassName="max-w-sm w-full p-6"
+              role="dialog"
+              aria-modal="true"
+            >
+              <h3 className="text-base font-bold text-slate-200 mb-2 font-display">
+                {deletingOwned ? 'Delete this list?' : 'Request list deletion?'}
+              </h3>
+              <p className="text-xs text-slate-400 mb-5">
+                {deletingOwned ? (
+                  <>
+                    Are you sure you want to delete{' '}
+                    <span className="text-rose-400 font-semibold">
+                      &quot;{listToDelete.name}&quot;
+                    </span>
+                    ? This will permanently delete all tasks inside this list. This action is
+                    irreversible.
+                  </>
+                ) : (
+                  <>
+                    Ask the owner to delete{' '}
+                    <span className="text-rose-400 font-semibold">
+                      &quot;{listToDelete.name}&quot;
+                    </span>
+                    ? They&apos;ll need to approve before the list is removed.
+                  </>
+                )}
+              </p>
+              <div className="flex gap-2.5 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setListToDelete(null)}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-slate-200 bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.05] rounded-xl transition-all duration-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isLoggedIn && !isSharedServerList) {
+                      handleGuestAction('deleteList', { listId: listToDelete.id });
+                      const remaining = guestLists.filter((l) => l.id !== listToDelete.id);
+                      if (remaining.length > 0) {
+                        navigate(href('/:id', { id: remaining[0].id }));
+                      } else {
+                        navigate(href('/:id', { id: userId }));
+                      }
+                      setListToDelete(null);
                     } else {
-                      navigate(href("/:id", { id: userId }));
+                      listFetcher.submit(
+                        { intent: 'deleteList', listId: listToDelete.id },
+                        { method: 'post' },
+                      );
+                      setListToDelete(null);
                     }
-                    setListToDelete(null);
-                  } else {
-                    listFetcher.submit(
-                      { intent: "deleteList", listId: listToDelete.id },
-                      { method: "post" }
-                    );
-                    setListToDelete(null);
-                  }
-                }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow-lg transition-all duration-200"
-              >
-                {deletingOwned ? "Delete List" : "Send request"}
-              </button>
-            </div>
-          </WebModal>
-        );
-      })()}
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow-lg transition-all duration-200"
+                >
+                  {deletingOwned ? 'Delete List' : 'Send request'}
+                </button>
+              </div>
+            </WebModal>
+          );
+        })()}
 
       {/* ── Create List Dialog Modal ──────────────────────── */}
       <WebModal
@@ -462,7 +472,12 @@ export function ListDialogs({
             handleCreateListSubmit();
           }}
         >
-          <label htmlFor="create-list-name" className="block text-xs font-semibold text-slate-400 mb-1.5">List Name</label>
+          <label
+            htmlFor="create-list-name"
+            className="block text-xs font-semibold text-slate-400 mb-1.5"
+          >
+            List Name
+          </label>
           <input
             id="create-list-name"
             ref={createListInputRef}
@@ -474,15 +489,17 @@ export function ListDialogs({
             placeholder="Enter list name (e.g., Shopping, Work)..."
           />
 
-          <span className="block text-xs font-semibold text-slate-400 mb-1.5">Select Category Tag</span>
+          <span className="block text-xs font-semibold text-slate-400 mb-1.5">
+            Select Category Tag
+          </span>
           <div className="flex flex-wrap gap-1.5 mb-4">
             <button
               type="button"
-              onClick={() => setNewListCategory("")}
+              onClick={() => setNewListCategory('')}
               className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
                 !newListCategory
-                  ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
-                  : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                  ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm'
+                  : 'bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200'
               }`}
             >
               🚫 None
@@ -492,17 +509,17 @@ export function ListDialogs({
                 key={name}
                 type="button"
                 onClick={() => {
-                  const next = newListCategory === name ? "" : name;
+                  const next = newListCategory === name ? '' : name;
                   setNewListCategory(next);
-                  if (next === "Wishlist") {
+                  if (next === 'Wishlist') {
                     setNewIsWishlist(true);
                     setNewHideClaims(true);
                   }
                 }}
                 className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
                   newListCategory === name
-                    ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
-                    : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                    ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm'
+                    : 'bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {emoji} {name}
@@ -510,9 +527,14 @@ export function ListDialogs({
             ))}
           </div>
 
-          {newListCategory === "Custom" && (
+          {newListCategory === 'Custom' && (
             <div className="mb-4">
-              <label htmlFor="create-list-custom-category" className="block text-xs font-semibold text-slate-400 mb-1">Custom Category Name</label>
+              <label
+                htmlFor="create-list-custom-category"
+                className="block text-xs font-semibold text-slate-400 mb-1"
+              >
+                Custom Category Name
+              </label>
               <input
                 id="create-list-custom-category"
                 type="text"
@@ -528,10 +550,15 @@ export function ListDialogs({
           <div className="mb-4 rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <label htmlFor="create-list-wishlist" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                <label
+                  htmlFor="create-list-wishlist"
+                  className="text-xs font-semibold text-slate-200 block cursor-pointer"
+                >
                   🎁 Wishlist Mode
                 </label>
-                <span className="text-[11px] text-slate-400">Let family &amp; friends claim gifts without signing in.</span>
+                <span className="text-[11px] text-slate-400">
+                  Let family &amp; friends claim gifts without signing in.
+                </span>
               </div>
               <input
                 id="create-list-wishlist"
@@ -543,11 +570,11 @@ export function ListDialogs({
                   if (checked) {
                     setNewHideClaims(true);
                     const hasCategory =
-                      (newListCategory && newListCategory !== "Custom") ||
+                      (newListCategory && newListCategory !== 'Custom') ||
                       customCategoryInput.trim().length > 0;
                     if (!hasCategory) {
-                      setNewListCategory("Wishlist");
-                      setCustomCategoryInput("");
+                      setNewListCategory('Wishlist');
+                      setCustomCategoryInput('');
                     }
                   }
                 }}
@@ -557,7 +584,10 @@ export function ListDialogs({
             {newIsWishlist && (
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
                 <div>
-                  <label htmlFor="create-list-surprise" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                  <label
+                    htmlFor="create-list-surprise"
+                    className="text-xs font-semibold text-slate-200 block cursor-pointer"
+                  >
                     Surprise Mode
                   </label>
                   <span className="text-[11px] text-slate-400">Hide claimed gifts from me.</span>
@@ -624,11 +654,11 @@ export function ListDialogs({
           <div className="flex flex-wrap gap-1.5 mb-4">
             <button
               type="button"
-              onClick={() => setEditCategorySelection("")}
+              onClick={() => setEditCategorySelection('')}
               className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
                 !editCategorySelection
-                  ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
-                  : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                  ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm'
+                  : 'bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200'
               }`}
             >
               🚫 None
@@ -638,17 +668,17 @@ export function ListDialogs({
                 key={name}
                 type="button"
                 onClick={() => {
-                  const next = editCategorySelection === name ? "" : name;
+                  const next = editCategorySelection === name ? '' : name;
                   setEditCategorySelection(next);
-                  if (next === "Wishlist" && !editIsWishlist) {
+                  if (next === 'Wishlist' && !editIsWishlist) {
                     setEditIsWishlist(true);
                     setEditHideClaims(true);
                   }
                 }}
                 className={`text-xs px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-all ${
                   editCategorySelection === name
-                    ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm"
-                    : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                    ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold shadow-sm'
+                    : 'bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {emoji} {name}
@@ -656,9 +686,14 @@ export function ListDialogs({
             ))}
           </div>
 
-          {editCategorySelection === "Custom" && (
+          {editCategorySelection === 'Custom' && (
             <div className="mb-4">
-              <label htmlFor="edit-list-custom-category" className="block text-xs font-semibold text-slate-400 mb-1">Custom Category Name</label>
+              <label
+                htmlFor="edit-list-custom-category"
+                className="block text-xs font-semibold text-slate-400 mb-1"
+              >
+                Custom Category Name
+              </label>
               <input
                 id="edit-list-custom-category"
                 ref={editCategoryInputRef}
@@ -675,7 +710,10 @@ export function ListDialogs({
           <div className="mb-4 rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <label htmlFor="edit-list-wishlist" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                <label
+                  htmlFor="edit-list-wishlist"
+                  className="text-xs font-semibold text-slate-200 block cursor-pointer"
+                >
                   🎁 Wishlist Mode
                 </label>
                 <span className="text-[11px] text-slate-400">Independent of category tag.</span>
@@ -690,11 +728,11 @@ export function ListDialogs({
                   if (checked) {
                     setEditHideClaims(true);
                     const hasCategory =
-                      (editCategorySelection && editCategorySelection !== "Custom") ||
+                      (editCategorySelection && editCategorySelection !== 'Custom') ||
                       editCustomCategoryInput.trim().length > 0;
                     if (!hasCategory) {
-                      setEditCategorySelection("Wishlist");
-                      setEditCustomCategoryInput("");
+                      setEditCategorySelection('Wishlist');
+                      setEditCustomCategoryInput('');
                     }
                   }
                 }}
@@ -704,7 +742,10 @@ export function ListDialogs({
             {editIsWishlist && (
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
                 <div>
-                  <label htmlFor="edit-list-surprise" className="text-xs font-semibold text-slate-200 block cursor-pointer">
+                  <label
+                    htmlFor="edit-list-surprise"
+                    className="text-xs font-semibold text-slate-200 block cursor-pointer"
+                  >
                     Surprise Mode
                   </label>
                   <span className="text-[11px] text-slate-400">Hide claimed gifts from me.</span>

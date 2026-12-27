@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { findFirst, collectText } from "./helpers/jsxTree";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { findFirst, collectText } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -8,12 +8,12 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => [
-      typeof initial === "function" ? (initial as () => T)() : initial,
+      typeof initial === 'function' ? (initial as () => T)() : initial,
       vi.fn(),
     ],
     useEffect: () => {},
@@ -64,23 +64,23 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("react-native", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('react-native', () => ({
   View: mocks.View,
   Text: mocks.Text,
   TouchableOpacity: mocks.TouchableOpacity,
   ActivityIndicator: mocks.ActivityIndicator,
-  StyleSheet: { create: <T,>(styles: T) => styles },
-  Platform: { OS: "android" },
+  StyleSheet: { create: <T>(styles: T) => styles },
+  Platform: { OS: 'android' },
 }));
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   AlertCircle: mocks.IconMock,
   CloudOff: mocks.IconMock,
   RefreshCw: mocks.IconMock,
 }));
-vi.mock("@react-native-async-storage/async-storage", () => ({
+vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {
     getItem: vi.fn(async (key: string) => mocks.storage.get(key) ?? null),
     setItem: vi.fn(async (key: string, val: string) => {
@@ -91,45 +91,45 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
     }),
   },
 }));
-vi.mock("@tanstack/react-query", () => ({
+vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
 }));
-vi.mock("expo-secure-store", () => ({
+vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn().mockResolvedValue(null),
   setItemAsync: vi.fn().mockResolvedValue(undefined),
   deleteItemAsync: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("expo-updates", () => ({}));
-vi.mock("expo-application", () => ({}));
-vi.mock("expo-constants", () => ({ default: { expoConfig: {} } }));
-vi.mock("../mobile/src/services/calendar", () => ({
+vi.mock('expo-updates', () => ({}));
+vi.mock('expo-application', () => ({}));
+vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
+vi.mock('../mobile/src/services/calendar', () => ({
   reconcileTasksWithNativeCalendar: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../mobile/src/services/listNames", () => ({
+vi.mock('../mobile/src/services/listNames', () => ({
   getCachedListName: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
+vi.mock('../mobile/src/services/subtaskPromptNotification', () => ({
   notifyOpenSubtasksForTask: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../mobile/src/services/widgetSync", () => ({
+vi.mock('../mobile/src/services/widgetSync', () => ({
   syncAllWidgets: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../mobile/src/utils/feedback", () => ({
+vi.mock('../mobile/src/utils/feedback', () => ({
   triggerImpactHaptic: vi.fn(),
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: {
-      accent: "#6366f1",
-      cardBg: "#1e293b",
-      cardBorder: "#334155",
-      danger: "#ef4444",
-      textSecondary: "#cbd5e1",
+      accent: '#6366f1',
+      cardBg: '#1e293b',
+      cardBorder: '#334155',
+      danger: '#ef4444',
+      textSecondary: '#cbd5e1',
     },
   }),
 }));
-vi.mock("../mobile/src/hooks/useOfflineQueueStatus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../mobile/src/hooks/useOfflineQueueStatus")>();
+vi.mock('../mobile/src/hooks/useOfflineQueueStatus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../mobile/src/hooks/useOfflineQueueStatus')>();
   return {
     ...actual,
     useOfflineQueueStatus: () => mocks.hookState,
@@ -144,12 +144,12 @@ import {
   subscribeOfflineOutboxStatus,
   writeOfflineOutboxOps,
   type OfflineOutboxStatus,
-} from "../mobile/src/services/offlineOutbox";
-import { SYNX_OFFLINE_OUTBOX_KEY } from "../shared";
-import { formatOfflineQueueBanner } from "../mobile/src/hooks/useOfflineQueueStatus";
-import { OfflineQueueBanner } from "../mobile/src/components/OfflineQueueBanner";
+} from '../mobile/src/services/offlineOutbox';
+import { SYNX_OFFLINE_OUTBOX_KEY } from '../shared';
+import { formatOfflineQueueBanner } from '../mobile/src/hooks/useOfflineQueueStatus';
+import { OfflineQueueBanner } from '../mobile/src/components/OfflineQueueBanner';
 
-describe("mobile offline queue status indicator & manual retry (#399)", () => {
+describe('mobile offline queue status indicator & manual retry (#399)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.storage.clear();
@@ -161,14 +161,14 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
     mocks.hookState.bannerText = null;
   });
 
-  it("formats banner text across online, offline, draining, and error states", () => {
+  it('formats banner text across online, offline, draining, and error states', () => {
     expect(
       formatOfflineQueueBanner({
         isOnline: true,
         pendingCount: 0,
         hasReplayError: false,
         isDraining: false,
-      })
+      }),
     ).toBeNull();
 
     expect(
@@ -177,8 +177,8 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 3,
         hasReplayError: false,
         isDraining: false,
-      })
-    ).toBe("Offline · 3 changes waiting to sync");
+      }),
+    ).toBe('Offline · 3 changes waiting to sync');
 
     expect(
       formatOfflineQueueBanner({
@@ -186,8 +186,8 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 1,
         hasReplayError: false,
         isDraining: false,
-      })
-    ).toBe("Offline · 1 change waiting to sync");
+      }),
+    ).toBe('Offline · 1 change waiting to sync');
 
     expect(
       formatOfflineQueueBanner({
@@ -195,8 +195,8 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 0,
         hasReplayError: false,
         isDraining: false,
-      })
-    ).toBe("Offline · Changes will sync when reconnected");
+      }),
+    ).toBe('Offline · Changes will sync when reconnected');
 
     expect(
       formatOfflineQueueBanner({
@@ -204,8 +204,8 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 2,
         hasReplayError: true,
         isDraining: false,
-      })
-    ).toBe("Sync failed · Tap to retry");
+      }),
+    ).toBe('Sync failed · Tap to retry');
 
     expect(
       formatOfflineQueueBanner({
@@ -213,7 +213,7 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 0,
         hasReplayError: true,
         isDraining: false,
-      })
+      }),
     ).toBeNull();
 
     expect(
@@ -222,8 +222,8 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 2,
         hasReplayError: true,
         isDraining: false,
-      })
-    ).toBe("Offline · 2 changes waiting to sync");
+      }),
+    ).toBe('Offline · 2 changes waiting to sync');
 
     expect(
       formatOfflineQueueBanner({
@@ -231,24 +231,24 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
         pendingCount: 2,
         hasReplayError: false,
         isDraining: true,
-      })
-    ).toBe("Syncing 2 changes...");
+      }),
+    ).toBe('Syncing 2 changes...');
   });
 
-  it("hydrates cold-start pendingCount from AsyncStorage so early drain failures set hasReplayError", async () => {
+  it('hydrates cold-start pendingCount from AsyncStorage so early drain failures set hasReplayError', async () => {
     mocks.storage.set(
       SYNX_OFFLINE_OUTBOX_KEY,
       JSON.stringify([
         {
-          opId: "cold-op-1",
-          kind: "complete",
-          todoId: "todo-cold",
-          listId: "list-1",
-          accountUserId: "user-1",
+          opId: 'cold-op-1',
+          kind: 'complete',
+          todoId: 'todo-cold',
+          listId: 'list-1',
+          accountUserId: 'user-1',
           at: 1000,
           payload: { completed: true },
         },
-      ])
+      ]),
     );
 
     const hydrated = await hydrateOfflineOutboxStatus();
@@ -257,7 +257,7 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
 
     await drainOfflineOutbox(undefined, {
       replayOp: async () => {
-        throw new Error("boom");
+        throw new Error('boom');
       },
     });
 
@@ -265,18 +265,18 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
     expect(getOfflineOutboxStatus().hasReplayError).toBe(true);
   });
 
-  it("tracks pending count, failed replay state, and clean reconnect drain in offlineOutbox", async () => {
+  it('tracks pending count, failed replay state, and clean reconnect drain in offlineOutbox', async () => {
     const snapshots: OfflineOutboxStatus[] = [];
     const unsub = subscribeOfflineOutboxStatus((status) => {
       snapshots.push(status);
     });
 
     const sampleOp = {
-      opId: "op-1",
-      kind: "complete" as const,
-      todoId: "todo-1",
-      listId: "list-1",
-      accountUserId: "user-1",
+      opId: 'op-1',
+      kind: 'complete' as const,
+      todoId: 'todo-1',
+      listId: 'list-1',
+      accountUserId: 'user-1',
       at: 1000,
       payload: { completed: true },
     };
@@ -288,7 +288,7 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
     await drainOfflineOutbox(undefined, {
       replayOp: async (op) => ({
         op,
-        status: "retry",
+        status: 'retry',
       }),
     });
 
@@ -298,7 +298,7 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
 
     // Manual retry succeeds and drains queue cleanly
     await drainOfflineOutbox(undefined, {
-      replayOp: async (op) => ({ op, status: "applied" }),
+      replayOp: async (op) => ({ op, status: 'applied' }),
     });
 
     expect(getOfflineOutboxStatus()).toEqual({
@@ -310,23 +310,20 @@ describe("mobile offline queue status indicator & manual retry (#399)", () => {
     unsub();
   });
 
-  it("renders OfflineQueueBanner only when needed and triggers retrySync on tap", () => {
+  it('renders OfflineQueueBanner only when needed and triggers retrySync on tap', () => {
     expect(OfflineQueueBanner({})).toBeNull();
 
     mocks.hookState.isOnline = true;
     mocks.hookState.pendingCount = 2;
     mocks.hookState.hasReplayError = true;
-    mocks.hookState.bannerText = "Sync failed · Tap to retry";
+    mocks.hookState.bannerText = 'Sync failed · Tap to retry';
 
     const tree = OfflineQueueBanner({});
     expect(tree).not.toBeNull();
-    expect(collectText(tree)).toContain("Sync failed · Tap to retry");
-    expect(collectText(tree)).toContain("Retry");
+    expect(collectText(tree)).toContain('Sync failed · Tap to retry');
+    expect(collectText(tree)).toContain('Retry');
 
-    const btn = findFirst(
-      tree,
-      (node) => node.props.testID === "offline-queue-banner"
-    );
+    const btn = findFirst(tree, (node) => node.props.testID === 'offline-queue-banner');
     expect(btn).toBeTruthy();
     (btn!.props.onPress as () => void)();
     expect(mocks.retrySync).toHaveBeenCalledTimes(1);

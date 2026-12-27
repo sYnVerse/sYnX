@@ -1,7 +1,7 @@
-import React from "react";
-import { View, StyleSheet, ViewStyle, StyleProp } from "react-native";
-import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
-import { spacing } from "../theme/theme";
+import React from 'react';
+import { View, StyleSheet, ViewStyle, StyleProp } from 'react-native';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { spacing } from '../theme/theme';
 
 interface ScreenContainerProps {
   children: React.ReactNode;
@@ -54,17 +54,17 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
 const styles = StyleSheet.create({
   outer: {
     flex: 1,
-    width: "100%",
-    alignItems: "center",
+    width: '100%',
+    alignItems: 'center',
   },
   inner: {
     flex: 1,
-    width: "100%",
+    width: '100%',
   },
   wideRow: {
     flex: 1,
-    flexDirection: "row",
-    justifyContent: "center",
+    flexDirection: 'row',
+    justifyContent: 'center',
     gap: spacing.lg,
     paddingHorizontal: spacing.md,
   },

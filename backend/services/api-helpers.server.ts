@@ -3,21 +3,21 @@ import {
   ownerPayload,
   prepareDisplayNamesForUsers,
   type DisplayNameRow,
-} from "./user-profile.server";
+} from './user-profile.server';
 import {
   buildArchivedListMap,
   isListArchivedForUser,
   prepareGetArchivedListMapForLists,
   type ArchivedListRow,
-} from "./list-archives.server";
-import { executeD1Reads, flattenBatchSlice } from "./d1-batch.server";
+} from './list-archives.server';
+import { executeD1Reads, flattenBatchSlice } from './d1-batch.server';
 import {
   CompletionAttributionError,
   InvalidSubtaskParentError,
   OpenSubtasksError,
   TodoNotFoundError,
   VersionConflictError,
-} from "./to-do-manager";
+} from './to-do-manager';
 
 export function mapTodoConcurrencyError(err: unknown): Response | null {
   if (err instanceof VersionConflictError) {
@@ -28,11 +28,11 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
         todo: err.currentTodo,
         conflictingFields: err.conflictingFields,
       },
-      { status: 409 }
+      { status: 409 },
     );
   }
   if (err instanceof TodoNotFoundError) {
-    return Response.json({ error: err.message, code: "not_found" }, { status: 404 });
+    return Response.json({ error: err.message, code: 'not_found' }, { status: 404 });
   }
   if (err instanceof CompletionAttributionError) {
     return Response.json({ error: err.message }, { status: 403 });
@@ -45,7 +45,7 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
         openSubtaskCount: err.openSubtaskCount,
         pendingDeleteCount: err.pendingDeleteCount,
       },
-      { status: 409 }
+      { status: 409 },
     );
   }
   if (err instanceof InvalidSubtaskParentError) {
@@ -54,9 +54,9 @@ export function mapTodoConcurrencyError(err: unknown): Response | null {
   return null;
 }
 
-export type ListAccessDenial = "not_found" | "private";
+export type ListAccessDenial = 'not_found' | 'private';
 
-export type ListScope = "mine" | "shared" | "all";
+export type ListScope = 'mine' | 'shared' | 'all';
 
 export interface ListRow {
   id: string;
@@ -73,8 +73,8 @@ export interface ListRow {
 }
 
 export function parseListScope(raw: string | null): ListScope {
-  if (raw === "shared" || raw === "all") return raw;
-  return "mine";
+  if (raw === 'shared' || raw === 'all') return raw;
+  return 'mine';
 }
 
 export function computeListAccess(listRow: ListRow | null | undefined, userId: string) {
@@ -84,26 +84,26 @@ export function computeListAccess(listRow: ListRow | null | undefined, userId: s
       hasAccess: false,
       canEdit: false,
       isOwner: false,
-      denial: "not_found" as ListAccessDenial,
+      denial: 'not_found' as ListAccessDenial,
     };
   }
 
   const isOwner = listRow.owner_id === userId;
-  const shareMode = listRow.share_mode || "private";
-  const canRead = isOwner || shareMode === "public_read" || shareMode === "public_edit";
-  const canEdit = isOwner || shareMode === "public_edit";
+  const shareMode = listRow.share_mode || 'private';
+  const canRead = isOwner || shareMode === 'public_read' || shareMode === 'public_edit';
+  const canEdit = isOwner || shareMode === 'public_edit';
 
   return {
     list: listRow,
     hasAccess: canRead,
     canEdit,
     isOwner,
-    denial: canRead ? null : ("private" as ListAccessDenial),
+    denial: canRead ? null : ('private' as ListAccessDenial),
   };
 }
 
 export function prepareListAccess(db: D1Database, listId: string): D1PreparedStatement {
-  return db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId);
+  return db.prepare('SELECT * FROM lists WHERE id = ?').bind(listId);
 }
 
 export async function getListAccess(db: D1Database, listId: string, userId: string) {
@@ -141,8 +141,8 @@ function extractJoinedListRow(row: JoinedListColumns): ListRow | null {
   if (!row.__list_id) return null;
   return {
     id: row.__list_id,
-    name: row.__list_name ?? "",
-    owner_id: row.__list_owner_id ?? "",
+    name: row.__list_name ?? '',
+    owner_id: row.__list_owner_id ?? '',
     created_at: Number(row.__list_created_at ?? 0),
     expiration_ttl: row.__list_expiration_ttl != null ? Number(row.__list_expiration_ttl) : null,
     share_mode: row.__list_share_mode,
@@ -154,21 +154,21 @@ function extractJoinedListRow(row: JoinedListColumns): ListRow | null {
 }
 
 const JOINED_LIST_COLUMN_KEYS = new Set<string>([
-  "__list_id",
-  "__list_name",
-  "__list_owner_id",
-  "__list_created_at",
-  "__list_expiration_ttl",
-  "__list_share_mode",
-  "__list_category",
-  "__list_revision",
-  "__list_is_wishlist",
-  "__list_hide_claims_from_owner",
+  '__list_id',
+  '__list_name',
+  '__list_owner_id',
+  '__list_created_at',
+  '__list_expiration_ttl',
+  '__list_share_mode',
+  '__list_category',
+  '__list_revision',
+  '__list_is_wishlist',
+  '__list_hide_claims_from_owner',
 ]);
 
 function stripJoinedListColumns<TRow extends object>(row: TRow & JoinedListColumns): TRow {
   return Object.fromEntries(
-    Object.entries(row).filter(([key]) => !JOINED_LIST_COLUMN_KEYS.has(key))
+    Object.entries(row).filter(([key]) => !JOINED_LIST_COLUMN_KEYS.has(key)),
   ) as TRow;
 }
 
@@ -180,7 +180,7 @@ export async function getTodoWithListAccess<TRow extends object>(
   db: D1Database,
   todoId: string,
   userId: string,
-  selectTodoColumns: string
+  selectTodoColumns: string,
 ): Promise<{
   todo: TRow | null;
   access: ReturnType<typeof computeListAccess>;
@@ -190,7 +190,7 @@ export async function getTodoWithListAccess<TRow extends object>(
       `SELECT ${selectTodoColumns}, ${JOINED_LIST_COLUMNS}
        FROM todos t
        LEFT JOIN lists l ON l.id = t.list_id
-       WHERE t.id = ?`
+       WHERE t.id = ?`,
     )
     .bind(todoId)
     .first<TRow & JoinedListColumns>();
@@ -241,7 +241,7 @@ function prepareTaskCompletionSummaryForLists(
   const chunkSize = 50;
   for (let i = 0; i < uniqueIds.length; i += chunkSize) {
     const chunk = uniqueIds.slice(i, i + chunkSize);
-    const placeholders = chunk.map(() => "?").join(", ");
+    const placeholders = chunk.map(() => '?').join(', ');
     statements.push(
       db
         .prepare(
@@ -299,7 +299,7 @@ export async function getTaskCompletionSummaryForLists(
  */
 export async function getOpenTaskCountsForLists(
   db: D1Database,
-  listIds: string[]
+  listIds: string[],
 ): Promise<Map<string, number>> {
   const summaries = await getTaskCompletionSummaryForLists(db, listIds);
   const counts = new Map<string, number>();
@@ -312,7 +312,7 @@ export async function getOpenTaskCountsForLists(
 async function resolveOwnerDisplayName(
   db: D1Database,
   ownerId: string,
-  ownerNames?: Map<string, string>
+  ownerNames?: Map<string, string>,
 ): Promise<string | undefined> {
   if (ownerNames?.has(ownerId)) return ownerNames.get(ownerId);
   const { unique, statements } = prepareDisplayNamesForUsers(db, [ownerId]);
@@ -322,7 +322,7 @@ async function resolveOwnerDisplayName(
 
 async function queryListTaskCountsFallback(
   db: D1Database,
-  listId: string
+  listId: string,
 ): Promise<{ openTaskCount: number; totalTaskCount: number; openTotalCount: number }> {
   try {
     const rowSummary = await db
@@ -352,7 +352,7 @@ async function queryListTaskCountsFallback(
 async function resolveListTaskCounts(
   db: D1Database,
   listId: string,
-  options: SerializeListOptions
+  options: SerializeListOptions,
 ): Promise<{ openTaskCount: number; totalTaskCount: number; openTotalCount: number }> {
   if (options.taskSummaries) {
     const summary = options.taskSummaries.get(listId);
@@ -372,7 +372,7 @@ async function resolveListTaskCounts(
 async function resolveArchivedAt(
   db: D1Database,
   listId: string,
-  options: SerializeListOptions
+  options: SerializeListOptions,
 ): Promise<number | null> {
   if (options.archivedAtByListId) return options.archivedAtByListId.get(listId) ?? null;
   if (!options.viewerUserId) return null;
@@ -389,7 +389,7 @@ function resolveHideClaimsFlag(raw: number | boolean | null | undefined): boolea
 
 function formatNotificationsMutedField(
   isOwner: boolean,
-  raw: number | boolean | null | undefined
+  raw: number | boolean | null | undefined,
 ): { notificationsMuted?: boolean } {
   return !isOwner && raw != null ? { notificationsMuted: Boolean(raw) } : {};
 }
@@ -398,13 +398,13 @@ function formatNotificationsMutedField(
 export async function serializeListRow(
   db: D1Database,
   row: ListRow,
-  options: SerializeListOptions
+  options: SerializeListOptions,
 ): Promise<Record<string, unknown>> {
   const viewerUserId = options.viewerUserId;
   const isOwner = row.owner_id === viewerUserId;
-  const shareMode = row.share_mode || "private";
+  const shareMode = row.share_mode || 'private';
   const canEdit =
-    options.canEdit !== undefined ? options.canEdit : isOwner || shareMode === "public_edit";
+    options.canEdit !== undefined ? options.canEdit : isOwner || shareMode === 'public_edit';
 
   const [displayName, counts, archivedAt] = await Promise.all([
     resolveOwnerDisplayName(db, row.owner_id, options.ownerNames),
@@ -453,23 +453,21 @@ export async function serializeListRows(
 
   const allStmts = [...ownerPrep.statements, ...summaryPrep.statements, ...archivedStmts];
   const resultSets =
-    allStmts.length === 0
-      ? []
-      : ((await db.batch(allStmts)) as Array<{ results?: unknown[] }>);
+    allStmts.length === 0 ? [] : ((await db.batch(allStmts)) as Array<{ results?: unknown[] }>);
 
   const ownerRows = flattenBatchSlice<DisplayNameRow>(resultSets, 0, ownerPrep.statements.length);
   const summaryStart = ownerPrep.statements.length;
   const summaryRows = flattenBatchSlice<ListTaskSummaryRow>(
     resultSets,
     summaryStart,
-    summaryPrep.statements.length
+    summaryPrep.statements.length,
   );
   const archivedStart = summaryStart + summaryPrep.statements.length;
   const archivedMap =
     archivedAtByListId !== undefined
       ? archivedAtByListId
       : buildArchivedListMap(
-          flattenBatchSlice<ArchivedListRow>(resultSets, archivedStart, archivedStmts.length)
+          flattenBatchSlice<ArchivedListRow>(resultSets, archivedStart, archivedStmts.length),
         );
 
   const ownerNames = buildDisplayNamesMap(ownerPrep.unique, ownerRows);

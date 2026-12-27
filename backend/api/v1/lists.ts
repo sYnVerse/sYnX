@@ -1,39 +1,39 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { CreateListSchema } from "@synx/shared";
-import { parseListScope, serializeListRows, type ListRow } from "../../services/api-helpers.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { CreateListSchema } from '@synx/shared';
+import { parseListScope, serializeListRows, type ListRow } from '../../services/api-helpers.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   buildArchivedListMap,
   prepareGetArchivedListMap,
   type ArchivedListRow,
-} from "../../services/list-archives.server";
-import { prepareListSharedWithMe } from "../../services/shared-lists.server";
-import { ownerPayload, resolveDisplayName } from "../../services/user-profile.server";
-import { flattenBatchSlice } from "../../services/d1-batch.server";
-import { categoryError, listNameError, normalizeOptionalCategory } from "@synx/shared/write-limits";
-import { broadcastUserEvent, getRequestClientId } from "../../services/list-sync-broadcast.server";
+} from '../../services/list-archives.server';
+import { prepareListSharedWithMe } from '../../services/shared-lists.server';
+import { ownerPayload, resolveDisplayName } from '../../services/user-profile.server';
+import { flattenBatchSlice } from '../../services/d1-batch.server';
+import { categoryError, listNameError, normalizeOptionalCategory } from '@synx/shared/write-limits';
+import { broadcastUserEvent, getRequestClientId } from '../../services/list-sync-broadcast.server';
 
-type ArchivedFilter = "exclude" | "only" | "all";
+type ArchivedFilter = 'exclude' | 'only' | 'all';
 
 function parseArchivedFilter(raw: string | null): ArchivedFilter {
-  if (raw === "true" || raw === "only") return "only";
-  if (raw === "all") return "all";
-  return "exclude";
+  if (raw === 'true' || raw === 'only') return 'only';
+  if (raw === 'all') return 'all';
+  return 'exclude';
 }
 
 async function loadScopedListsWithArchives(
   db: D1Database,
   userId: string,
-  scope: "mine" | "shared" | "all"
+  scope: 'mine' | 'shared' | 'all',
 ): Promise<{ rows: ListRow[]; archivedAtByListId: Map<string, number> }> {
-  const includeMine = scope === "mine" || scope === "all";
-  const includeShared = scope === "shared" || scope === "all";
+  const includeMine = scope === 'mine' || scope === 'all';
+  const includeShared = scope === 'shared' || scope === 'all';
   const stmts: D1PreparedStatement[] = [];
   if (includeMine) {
     stmts.push(
-      db.prepare("SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at DESC").bind(userId)
+      db.prepare('SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at DESC').bind(userId),
     );
   }
   if (includeShared) {
@@ -51,7 +51,7 @@ async function loadScopedListsWithArchives(
     }
   }
   const archivedAtByListId = buildArchivedListMap(
-    flattenBatchSlice<ArchivedListRow>(batchResults, offset, 1)
+    flattenBatchSlice<ArchivedListRow>(batchResults, offset, 1),
   );
   return { rows, archivedAtByListId };
 }
@@ -59,12 +59,12 @@ async function loadScopedListsWithArchives(
 function applyArchivedFilter(
   rows: ListRow[],
   archivedAtByListId: Map<string, number>,
-  archivedFilter: ArchivedFilter
+  archivedFilter: ArchivedFilter,
 ): ListRow[] {
-  if (archivedFilter === "exclude") {
+  if (archivedFilter === 'exclude') {
     return rows.filter((r) => !archivedAtByListId.has(r.id));
   }
-  if (archivedFilter === "only") {
+  if (archivedFilter === 'only') {
     return rows
       .filter((r) => archivedAtByListId.has(r.id))
       .sort((a, b) => (archivedAtByListId.get(b.id) ?? 0) - (archivedAtByListId.get(a.id) ?? 0));
@@ -72,23 +72,23 @@ function applyArchivedFilter(
   return rows;
 }
 
-export async function loader({  request, context  }: ApiRouteArgs) {
+export async function loader({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
   const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const url = new URL(request.url);
-  const scope = parseListScope(url.searchParams.get("scope"));
-  const archivedFilter = parseArchivedFilter(url.searchParams.get("archived"));
+  const scope = parseListScope(url.searchParams.get('scope'));
+  const archivedFilter = parseArchivedFilter(url.searchParams.get('archived'));
 
   const { rows: rawRows, archivedAtByListId } = await loadScopedListsWithArchives(
     db,
     user.userId,
-    scope
+    scope,
   );
   const rows = applyArchivedFilter(rawRows, archivedAtByListId, archivedFilter);
   const lists = await serializeListRows(db, rows, user.userId, archivedAtByListId);
@@ -105,31 +105,31 @@ async function insertListAndGetDisplayName(
     category: string | null;
     isWishlist: boolean;
     hideClaimsFromOwner: boolean;
-  }
+  },
 ): Promise<string> {
   const [, settingsRes] = (await db.batch([
     db
       .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        'INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .bind(
         params.id,
         params.name,
         params.userId,
         params.createdAt,
-        "private",
+        'private',
         params.category,
         params.isWishlist ? 1 : 0,
-        params.hideClaimsFromOwner ? 1 : 0
+        params.hideClaimsFromOwner ? 1 : 0,
       ),
-    db.prepare("SELECT display_name FROM user_settings WHERE user_id = ?").bind(params.userId),
+    db.prepare('SELECT display_name FROM user_settings WHERE user_id = ?').bind(params.userId),
   ])) as unknown as [unknown, { results?: Array<{ display_name?: string | null }> }];
   return resolveDisplayName(settingsRes.results?.[0]?.display_name);
 }
 
-export async function action({  request, context  }: ApiRouteArgs) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+export async function action({ request, context }: ApiRouteArgs) {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -137,7 +137,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const bodyResult = await parseJsonBody(request, CreateListSchema);
@@ -174,7 +174,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
       ownerId: user.userId,
       createdAt,
       expirationTtl: null,
-      shareMode: "private",
+      shareMode: 'private',
       category,
       isOwner: true,
       canEdit: true,
@@ -190,14 +190,14 @@ export async function action({  request, context  }: ApiRouteArgs) {
     };
 
     broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
-      type: "lists_changed",
+      type: 'lists_changed',
       listId: id,
-      reason: "list_created",
+      reason: 'list_created',
       actorClientId: getRequestClientId(request),
     });
 
     return Response.json({ success: true, list: newList }, { status: 201 });
   } catch (err: unknown) {
-    return internalServerError("lists", "Failed to create list", err);
+    return internalServerError('lists', 'Failed to create list', err);
   }
 }

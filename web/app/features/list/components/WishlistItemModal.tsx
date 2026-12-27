@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState } from 'react';
 import {
   extractTitleFromProductUrl,
   normalizeStoreHostname,
@@ -7,15 +7,15 @@ import {
   splitWishlistShareText,
   stripWishlistTrackingParams,
   type UnfurlWishlistResult,
-} from "@synx/shared";
-import type { WishlistItemView } from "./WishlistItemCard";
+} from '@synx/shared';
+import type { WishlistItemView } from './WishlistItemCard';
 import {
   MAX_TASK_TEXT_LENGTH,
   MAX_WISHLIST_NOTES_LENGTH,
   MAX_WISHLIST_PRICE_LENGTH,
   MAX_WISHLIST_URL_LENGTH,
-} from "@synx/shared/write-limits";
-import { WebModal } from "~/components/WebModal";
+} from '@synx/shared/write-limits';
+import { WebModal } from '~/components/WebModal';
 
 export interface WishlistItemDraft {
   id?: string;
@@ -39,12 +39,12 @@ function WishlistItemModalBody({
   isLoggedIn,
   onClose,
   onSave,
-}: Omit<WishlistItemModalProps, "open">) {
-  const [title, setTitle] = useState(editingTodo?.text ?? "");
-  const [itemUrl, setItemUrl] = useState(editingTodo?.itemUrl ?? "");
-  const [itemPrice, setItemPrice] = useState(editingTodo?.itemPrice ?? "");
-  const [itemImageUrl, setItemImageUrl] = useState(editingTodo?.itemImageUrl ?? "");
-  const [itemNotes, setItemNotes] = useState(editingTodo?.itemNotes ?? "");
+}: Omit<WishlistItemModalProps, 'open'>) {
+  const [title, setTitle] = useState(editingTodo?.text ?? '');
+  const [itemUrl, setItemUrl] = useState(editingTodo?.itemUrl ?? '');
+  const [itemPrice, setItemPrice] = useState(editingTodo?.itemPrice ?? '');
+  const [itemImageUrl, setItemImageUrl] = useState(editingTodo?.itemImageUrl ?? '');
+  const [itemNotes, setItemNotes] = useState(editingTodo?.itemNotes ?? '');
   const [isUnfurling, setIsUnfurling] = useState(false);
   const [unfurlHint, setUnfurlHint] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -54,7 +54,7 @@ function WishlistItemModalBody({
     const split = splitWishlistShareText(rawInput);
     const extractedUrl = split.url;
     if (!extractedUrl) {
-      setUnfurlHint("Paste a valid http:// or https:// product link to auto-fill details.");
+      setUnfurlHint('Paste a valid http:// or https:// product link to auto-fill details.');
       return;
     }
 
@@ -74,7 +74,7 @@ function WishlistItemModalBody({
       setUnfurlHint(
         domain
           ? `Sign in to auto-fetch full details from ${domain} — or fill them in below.`
-          : "Sign in to auto-fetch product details."
+          : 'Sign in to auto-fetch product details.',
       );
       return;
     }
@@ -83,10 +83,10 @@ function WishlistItemModalBody({
     setUnfurlHint(null);
 
     try {
-      const res = await fetch("/api/v1/wishlist/unfurl", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
+      const res = await fetch('/api/v1/wishlist/unfurl', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ url: cleanedUrl }),
       });
       const data = (await res.json()) as UnfurlWishlistResult;
@@ -108,21 +108,21 @@ function WishlistItemModalBody({
           setItemNotes(data.notes);
         }
         if (data.partial) {
-          const hintDomain = data.domain || domain || "this site";
+          const hintDomain = data.domain || domain || 'this site';
           setUnfurlHint(`Couldn't auto-fetch full details from ${hintDomain} — fill in manually.`);
         }
       } else {
         if (!currentTitle.trim() && !split.title && slugFallback) {
           setTitle(slugFallback);
         }
-        const hintDomain = data.domain || domain || "this site";
+        const hintDomain = data.domain || domain || 'this site';
         setUnfurlHint(`Couldn't auto-fetch full details from ${hintDomain} — fill in manually.`);
       }
     } catch {
       if (!currentTitle.trim() && !split.title && slugFallback) {
         setTitle(slugFallback);
       }
-      const hintDomain = domain || "this site";
+      const hintDomain = domain || 'this site';
       setUnfurlHint(`Couldn't auto-fetch full details from ${hintDomain} — fill in manually.`);
     } finally {
       setIsUnfurling(false);
@@ -131,14 +131,14 @@ function WishlistItemModalBody({
 
   const handlePasteClick = async () => {
     if (!navigator.clipboard?.readText) {
-      setUnfurlHint("Clipboard access was denied — paste the link directly into the field.");
+      setUnfurlHint('Clipboard access was denied — paste the link directly into the field.');
       return;
     }
     let text: string;
     try {
       text = await navigator.clipboard.readText();
     } catch {
-      setUnfurlHint("Clipboard access was denied — paste the link directly into the field.");
+      setUnfurlHint('Clipboard access was denied — paste the link directly into the field.');
       return;
     }
     if (!text.trim() || !splitWishlistShareText(text).url) {
@@ -152,24 +152,24 @@ function WishlistItemModalBody({
     e.preventDefault();
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setValidationError("Gift title is required.");
+      setValidationError('Gift title is required.');
       return;
     }
     const trimmedUrl = itemUrl.trim();
     if (trimmedUrl && !parseSafeHttpUrl(trimmedUrl)) {
-      setValidationError("Product URL must start with http:// or https://.");
+      setValidationError('Product URL must start with http:// or https://.');
       return;
     }
     const trimmedImage = itemImageUrl.trim();
     if (trimmedImage && !parseSafeHttpsUrl(trimmedImage)) {
-      setValidationError("Image URL must start with https://.");
+      setValidationError('Image URL must start with https://.');
       return;
     }
     setValidationError(null);
     onSave({
       id: editingTodo?.id,
       text: trimmedTitle,
-      itemUrl: trimmedUrl ? stripWishlistTrackingParams(trimmedUrl) : "",
+      itemUrl: trimmedUrl ? stripWishlistTrackingParams(trimmedUrl) : '',
       itemPrice: itemPrice.trim(),
       itemImageUrl: trimmedImage,
       itemNotes: itemNotes.trim(),
@@ -180,13 +180,9 @@ function WishlistItemModalBody({
   const previewUrl = !previewFailed ? (parseSafeHttpsUrl(itemImageUrl)?.href ?? null) : null;
 
   return (
-    <WebModal
-      open
-      onRequestClose={onClose}
-      panelClassName="max-w-lg w-full p-6"
-    >
+    <WebModal open onRequestClose={onClose} panelClassName="max-w-lg w-full p-6">
       <h3 className="text-base font-bold text-slate-100 mb-1 font-display">
-        {editingTodo ? "Edit Gift" : "Add Gift"}
+        {editingTodo ? 'Edit Gift' : 'Add Gift'}
       </h3>
       <p className="text-xs text-slate-400 mb-4">
         Paste a product link (or share text) to auto-fill gift details.
@@ -194,7 +190,10 @@ function WishlistItemModalBody({
 
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div>
-          <label htmlFor="wishlist-item-url" className="block text-xs font-semibold text-slate-400 mb-1">
+          <label
+            htmlFor="wishlist-item-url"
+            className="block text-xs font-semibold text-slate-400 mb-1"
+          >
             Product URL
           </label>
           <div className="flex gap-2">
@@ -208,7 +207,7 @@ function WishlistItemModalBody({
                 setUnfurlHint(null);
               }}
               onPaste={(e) => {
-                const pasted = e.clipboardData.getData("text");
+                const pasted = e.clipboardData.getData('text');
                 if (pasted && /https?:\/\//i.test(pasted)) {
                   e.preventDefault();
                   void runUnfurl(pasted, title);
@@ -224,16 +223,17 @@ function WishlistItemModalBody({
               onClick={() => void handlePasteClick()}
               className="px-3 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-slate-200 transition-colors disabled:opacity-40 cursor-pointer shrink-0"
             >
-              {isUnfurling ? "Fetching…" : "Paste"}
+              {isUnfurling ? 'Fetching…' : 'Paste'}
             </button>
           </div>
-          {unfurlHint && (
-            <p className="text-[11px] text-amber-300/85 mt-1.5">{unfurlHint}</p>
-          )}
+          {unfurlHint && <p className="text-[11px] text-amber-300/85 mt-1.5">{unfurlHint}</p>}
         </div>
 
         <div>
-          <label htmlFor="wishlist-item-title" className="block text-xs font-semibold text-slate-400 mb-1">
+          <label
+            htmlFor="wishlist-item-title"
+            className="block text-xs font-semibold text-slate-400 mb-1"
+          >
             Title <span className="text-rose-400">*</span>
           </label>
           <input
@@ -249,7 +249,10 @@ function WishlistItemModalBody({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="wishlist-item-price" className="block text-xs font-semibold text-slate-400 mb-1">
+            <label
+              htmlFor="wishlist-item-price"
+              className="block text-xs font-semibold text-slate-400 mb-1"
+            >
               Price (optional)
             </label>
             <input
@@ -264,7 +267,10 @@ function WishlistItemModalBody({
           </div>
 
           <div>
-            <label htmlFor="wishlist-item-image" className="block text-xs font-semibold text-slate-400 mb-1">
+            <label
+              htmlFor="wishlist-item-image"
+              className="block text-xs font-semibold text-slate-400 mb-1"
+            >
               Image URL (https://, optional)
             </label>
             <input
@@ -296,7 +302,10 @@ function WishlistItemModalBody({
         )}
 
         <div>
-          <label htmlFor="wishlist-item-notes" className="block text-xs font-semibold text-slate-400 mb-1">
+          <label
+            htmlFor="wishlist-item-notes"
+            className="block text-xs font-semibold text-slate-400 mb-1"
+          >
             Notes (optional)
           </label>
           <textarea
@@ -310,9 +319,7 @@ function WishlistItemModalBody({
           />
         </div>
 
-        {validationError && (
-          <p className="text-xs text-rose-400 font-medium">{validationError}</p>
-        )}
+        {validationError && <p className="text-xs text-rose-400 font-medium">{validationError}</p>}
 
         <div className="flex gap-2.5 justify-end pt-2">
           <button
@@ -327,7 +334,7 @@ function WishlistItemModalBody({
             disabled={!title.trim()}
             className="px-4 py-2 text-xs font-semibold text-white bg-themeAccentFrom enabled:hover:bg-themeAccentTo rounded-xl shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            {editingTodo ? "Save Gift" : "Add Gift"}
+            {editingTodo ? 'Save Gift' : 'Add Gift'}
           </button>
         </div>
       </form>
@@ -345,7 +352,7 @@ export function WishlistItemModal({
   if (!open) return null;
   return (
     <WishlistItemModalBody
-      key={editingTodo?.id ?? "new"}
+      key={editingTodo?.id ?? 'new'}
       editingTodo={editingTodo}
       isLoggedIn={isLoggedIn}
       onClose={onClose}

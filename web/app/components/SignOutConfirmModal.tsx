@@ -1,15 +1,15 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from 'react';
 import {
   SIGN_OUT_CANCEL_LABEL,
   SIGN_OUT_CONFIRM_LABEL,
   SIGN_OUT_UNSAVED_TITLE,
   formatSignOutDraftWarning,
-} from "@synx/shared";
-import { WebModal } from "~/components/WebModal";
+} from '@synx/shared';
+import { WebModal } from '~/components/WebModal';
 import {
   countWebRecoveredDraftsForSignOut,
   purgeWebRecoveredDraftsOnSignOut,
-} from "~/features/list/hooks/useEditTaskBatchSave";
+} from '~/features/list/hooks/useEditTaskBatchSave';
 
 export interface PendingWebSignOut {
   all: boolean;
@@ -35,7 +35,7 @@ export function useSignOutConfirm(userId?: string) {
       }
       purgeWebRecoveredDraftsOnSignOut({ userId, all });
     },
-    [userId]
+    [userId],
   );
 
   const cancelSignOut = useCallback(() => {
@@ -47,7 +47,7 @@ export function useSignOutConfirm(userId?: string) {
     const { all, form } = pendingSignOut;
     purgeWebRecoveredDraftsOnSignOut({ userId, all });
     setPendingSignOut(null);
-    if (form && typeof form.submit === "function") {
+    if (form && typeof form.submit === 'function') {
       form.submit();
     }
   }, [pendingSignOut, userId]);
@@ -80,14 +80,11 @@ export function SignOutConfirmModal({
       zIndexClassName="z-[60]"
       panelClassName="max-w-sm w-full p-6"
     >
-      <h3
-        id="sign-out-unsaved-title"
-        className="text-base font-bold text-slate-100 font-display"
-      >
+      <h3 id="sign-out-unsaved-title" className="text-base font-bold text-slate-100 font-display">
         {SIGN_OUT_UNSAVED_TITLE}
       </h3>
       <p className="mt-2 text-xs text-slate-300 leading-relaxed">
-        {pendingSignOut ? formatSignOutDraftWarning(pendingSignOut.draftCount) : ""}
+        {pendingSignOut ? formatSignOutDraftWarning(pendingSignOut.draftCount) : ''}
       </p>
       <div className="mt-5 flex items-center justify-end gap-2">
         <button

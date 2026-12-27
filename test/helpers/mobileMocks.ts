@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi } from 'vitest';
 
 /**
  * Shared typed mock factories for mobile unit tests.
@@ -18,15 +18,15 @@ export function createCalendarServiceMock() {
 export function createExpoClipboardMock() {
   return {
     setStringAsync: vi.fn(async () => true),
-    getStringAsync: vi.fn(async () => ""),
+    getStringAsync: vi.fn(async () => ''),
   };
 }
 
 export function createExpoDeviceMock() {
   return {
-    manufacturer: "Google",
-    modelName: "Pixel 8",
-    osName: "Android",
-    osVersion: "14",
+    manufacturer: 'Google',
+    modelName: 'Pixel 8',
+    osName: 'Android',
+    osVersion: '14',
   };
 }

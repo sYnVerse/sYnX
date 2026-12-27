@@ -1,5 +1,5 @@
-import { getRefreshedCookies } from "./auth.server";
-import { applySecurityHeaders } from "./security-headers";
+import { getRefreshedCookies } from './auth.server';
+import { applySecurityHeaders } from './security-headers';
 import {
   resolveNativeUpdateConfig,
   checkNativeUpdateRequired,
@@ -8,7 +8,7 @@ import {
   isNativeUpdateExemptPath,
   type NativeUpdateClientContext,
   type NativeUpdateEvaluation,
-} from "@synx/shared";
+} from '@synx/shared';
 
 export type NativeUpdateHeaderEvaluation = {
   required: boolean;
@@ -18,47 +18,47 @@ export type NativeUpdateHeaderEvaluation = {
 };
 
 function isBlockingNativeUpdate(
-  nativeCheck: NativeUpdateHeaderEvaluation
+  nativeCheck: NativeUpdateHeaderEvaluation,
 ): nativeCheck is NativeUpdateHeaderEvaluation & { evaluation: NativeUpdateEvaluation } {
   return nativeCheck.required && nativeCheck.isBlocking && Boolean(nativeCheck.evaluation);
 }
 
 function appendRefreshedCookies(headers: Headers, request: Request): void {
   for (const cookie of getRefreshedCookies(request)) {
-    headers.append("Set-Cookie", cookie);
+    headers.append('Set-Cookie', cookie);
   }
 }
 
 function buildNativeUpgradeRequiredResponse(
   request: Request,
-  nativeCheck: NativeUpdateHeaderEvaluation & { evaluation: NativeUpdateEvaluation }
+  nativeCheck: NativeUpdateHeaderEvaluation & { evaluation: NativeUpdateEvaluation },
 ): Response {
   const headers = applySecurityHeaders(new Headers());
-  headers.set("Content-Type", "application/json");
-  headers.set("Cache-Control", "private, no-cache, no-store");
+  headers.set('Content-Type', 'application/json');
+  headers.set('Cache-Control', 'private, no-cache, no-store');
   applyNativeUpdateHeaders(headers, nativeCheck);
   appendRefreshedCookies(headers, request);
   return new Response(JSON.stringify(buildUpgradeRequiredBody(nativeCheck.evaluation)), {
     status: 426,
-    statusText: "Upgrade Required",
+    statusText: 'Upgrade Required',
     headers,
   });
 }
 
-function resolvePlatform(request: Request): "android" | "ios" | null {
+function resolvePlatform(request: Request): 'android' | 'ios' | null {
   const raw = (
-    request.headers.get("X-sYnX-Platform") ||
-    new URL(request.url).searchParams.get("platform") ||
-    ""
+    request.headers.get('X-sYnX-Platform') ||
+    new URL(request.url).searchParams.get('platform') ||
+    ''
   ).toLowerCase();
-  return raw === "android" || raw === "ios" ? raw : null;
+  return raw === 'android' || raw === 'ios' ? raw : null;
 }
 
 function readBuildVersionHeader(headers: Headers): number | null {
   const rawBuild =
-    headers.get("X-App-Build") ||
-    headers.get("X-sYnX-Build-Number") ||
-    headers.get("X-sYnX-Binary-Version");
+    headers.get('X-App-Build') ||
+    headers.get('X-sYnX-Build-Number') ||
+    headers.get('X-sYnX-Binary-Version');
   return parseBuildNumber(rawBuild);
 }
 
@@ -70,15 +70,15 @@ function readBuildVersionHeader(headers: Headers): number | null {
  */
 export function evaluateNativeUpdateHeaders(
   request: Request,
-  env?: Record<string, string | undefined> | null
+  env?: Record<string, string | undefined> | null,
 ): NativeUpdateHeaderEvaluation {
   const platform = resolvePlatform(request);
   if (!platform) {
     return { required: false, isBlocking: false };
   }
 
-  const runtimeVersion = request.headers.get("X-sYnX-Runtime-Version");
-  const appVersion = request.headers.get("X-sYnX-Client-Version");
+  const runtimeVersion = request.headers.get('X-sYnX-Runtime-Version');
+  const appVersion = request.headers.get('X-sYnX-Client-Version');
   const buildVersion = readBuildVersionHeader(request.headers);
 
   if (!runtimeVersion && !appVersion && buildVersion == null) {
@@ -95,11 +95,11 @@ export function evaluateNativeUpdateHeaders(
   const effectiveConfig = resolveNativeUpdateConfig(platform, env);
   const evalResult = checkNativeUpdateRequired(client, effectiveConfig);
   const channel = (
-    request.headers.get("X-sYnX-Channel") ||
-    new URL(request.url).searchParams.get("channel") ||
-    ""
+    request.headers.get('X-sYnX-Channel') ||
+    new URL(request.url).searchParams.get('channel') ||
+    ''
   ).toLowerCase();
-  const isBlocking = channel === "development" ? false : evalResult.isBlocking;
+  const isBlocking = channel === 'development' ? false : evalResult.isBlocking;
   const evaluation: NativeUpdateEvaluation =
     isBlocking === evalResult.isBlocking ? evalResult : { ...evalResult, isBlocking };
 
@@ -113,15 +113,15 @@ export function evaluateNativeUpdateHeaders(
 
 function applyNativeUpdateHeaders(
   headers: Headers,
-  nativeCheck: NativeUpdateHeaderEvaluation
+  nativeCheck: NativeUpdateHeaderEvaluation,
 ): void {
   // Only advertise the required header for hard blocks. Optional
   // (build_behind_latest) updates are communicated via /api/v1/mobile/version JSON
   // so clients do not escalate a soft prompt into the full-screen gate.
   if (nativeCheck.required && nativeCheck.isBlocking) {
-    headers.set("X-sYnX-Native-Update-Required", "1");
+    headers.set('X-sYnX-Native-Update-Required', '1');
     if (nativeCheck.downloadUrl) {
-      headers.set("X-sYnX-Native-Update-Url", nativeCheck.downloadUrl);
+      headers.set('X-sYnX-Native-Update-Url', nativeCheck.downloadUrl);
     }
   }
 }
@@ -133,7 +133,7 @@ function applyNativeUpdateHeaders(
  */
 export function maybeNativeUpgradeRequiredResponse(
   request: Request,
-  env?: unknown
+  env?: unknown,
 ): Response | null {
   const envRecord = (env as Record<string, string | undefined>) ?? null;
   const pathname = new URL(request.url).pathname;
@@ -160,7 +160,7 @@ export function maybeNativeUpgradeRequiredResponse(
 export function finalizeWorkerResponse(
   request: Request,
   response: Response,
-  env?: unknown
+  env?: unknown,
 ): Response {
   const envRecord = (env as Record<string, string | undefined>) ?? null;
   const nativeCheck = evaluateNativeUpdateHeaders(request, envRecord);
@@ -196,7 +196,7 @@ export function finalizeWorkerResponse(
 
 /** The worker's response when handling a request throws. */
 export function unexpectedErrorResponse(): Response {
-  return new Response("An unexpected error occurred", {
+  return new Response('An unexpected error occurred', {
     status: 500,
     headers: applySecurityHeaders(new Headers()),
   });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -8,26 +8,19 @@ import {
   Text,
   TouchableOpacity,
   View,
-} from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Play,
-  Square,
-} from "lucide-react-native";
-import { getMobileOnlineStatus } from "../api/client";
-import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { ChristmasSparkleBurst } from "./ChristmasSparkleBurst";
-import { useToast } from "../context/ToastContext";
-import { promptOpenSubtasksAlert } from "../hooks/useSetTodoCompleted";
-import { useTaskSelection } from "../hooks/useTaskSelection";
-import { useTimeStats } from "../hooks/useTimeStats";
-import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
+} from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Play, Square } from 'lucide-react-native';
+import { getMobileOnlineStatus } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { ChristmasSparkleBurst } from './ChristmasSparkleBurst';
+import { useToast } from '../context/ToastContext';
+import { promptOpenSubtasksAlert } from '../hooks/useSetTodoCompleted';
+import { useTaskSelection } from '../hooks/useTaskSelection';
+import { useTimeStats } from '../hooks/useTimeStats';
+import { useTimeFormatPreference } from '../hooks/useTimeFormatPreference';
 import {
   formatLoggedTodayBadge,
   getSmartViewBounds,
@@ -37,14 +30,9 @@ import {
   type QuickScheduleTarget,
   type SmartViewKind,
   type SmartViewTask,
-} from "../shared";
-import {
-  FLOATING_TAB_BAR_HEIGHT,
-  MIN_TOUCH_TARGET,
-  spacing,
-  typography,
-} from "../theme/theme";
-import { showAppAlert } from "../utils/appAlert";
+} from '../shared';
+import { FLOATING_TAB_BAR_HEIGHT, MIN_TOUCH_TARGET, spacing, typography } from '../theme/theme';
+import { showAppAlert } from '../utils/appAlert';
 import {
   createPendingBulkDeleteController,
   executeMobileBatchTodoAction,
@@ -52,9 +40,9 @@ import {
   formatBulkDeleteCopy,
   type AggregatedMobileBatchResult,
   type BulkDeleteTargetSummary,
-} from "../utils/batchActions";
-import { isTempTodoId } from "../utils/optimisticIds";
-import { BulkActionBar } from "./BulkActionBar";
+} from '../utils/batchActions';
+import { isTempTodoId } from '../utils/optimisticIds';
+import { BulkActionBar } from './BulkActionBar';
 
 export interface SmartViewPaneProps {
   kind: SmartViewKind;
@@ -70,10 +58,7 @@ export interface SmartViewPaneProps {
   onToggleTimer: (task: SmartViewTask) => void;
   onRescheduleOverdue?: (target: OverdueRescheduleTarget) => void | Promise<void>;
   isReschedulingOverdue?: boolean;
-  onQuickSchedule?: (
-    task: SmartViewTask,
-    target: QuickScheduleTarget
-  ) => void | Promise<void>;
+  onQuickSchedule?: (task: SmartViewTask, target: QuickScheduleTarget) => void | Promise<void>;
   quickSchedulingIds?: ReadonlySet<string>;
   availableLists?: readonly { id: string; name: string }[];
   hasActiveTimer?: boolean;
@@ -86,7 +71,7 @@ export interface SmartViewPaneProps {
  */
 export function filterSmartViewMoveLists(
   availableLists: readonly { id: string; name: string }[],
-  selectedTasks: readonly Pick<SmartViewTask, "listId">[]
+  selectedTasks: readonly Pick<SmartViewTask, 'listId'>[],
 ): { id: string; name: string }[] {
   const sourceListIds = new Set(selectedTasks.map((t) => t.listId));
   if (sourceListIds.size === 1) {
@@ -100,11 +85,8 @@ export function filterSmartViewMoveLists(
  * Computes direct vs. delete-request and subtask counts for SmartViewTask selections.
  */
 export function summarizeSmartViewBulkDeleteTargets(
-  selectedTasks: readonly Pick<
-    SmartViewTask,
-    "id" | "canDeleteDirectly" | "isOwner"
-  >[],
-  subtasksByParentId?: Record<string, SmartViewTask[]>
+  selectedTasks: readonly Pick<SmartViewTask, 'id' | 'canDeleteDirectly' | 'isOwner'>[],
+  subtasksByParentId?: Record<string, SmartViewTask[]>,
 ): BulkDeleteTargetSummary {
   let directCount = 0;
   let requestCount = 0;
@@ -112,9 +94,7 @@ export function summarizeSmartViewBulkDeleteTargets(
 
   for (const task of selectedTasks) {
     const canDeleteDirectly =
-      task.canDeleteDirectly !== undefined
-        ? task.canDeleteDirectly
-        : Boolean(task.isOwner);
+      task.canDeleteDirectly !== undefined ? task.canDeleteDirectly : Boolean(task.isOwner);
     if (canDeleteDirectly) {
       directCount += 1;
     } else {
@@ -134,48 +114,46 @@ export function summarizeSmartViewBulkDeleteTargets(
   };
 }
 
-const VIEW_LABELS: Record<
-  SmartViewKind,
-  { title: string; emptyTitle: string; emptyBody: string }
-> = {
-  today: {
-    title: "Today",
-    emptyTitle: "Nothing due today",
-    emptyBody: "Tasks with a reminder scheduled for today will appear here.",
-  },
-  overdue: {
-    title: "Overdue",
-    emptyTitle: "All caught up",
-    emptyBody: "No overdue tasks across your lists.",
-  },
-  upcoming: {
-    title: "Upcoming",
-    emptyTitle: "Clear week ahead",
-    emptyBody: "Tasks due over the next 7 days will appear here.",
-  },
-  unscheduled: {
-    title: "Unscheduled",
-    emptyTitle: "No unscheduled tasks",
-    emptyBody: "Tasks without a scheduled reminder across all your lists will appear here.",
-  },
-};
+const VIEW_LABELS: Record<SmartViewKind, { title: string; emptyTitle: string; emptyBody: string }> =
+  {
+    today: {
+      title: 'Today',
+      emptyTitle: 'Nothing due today',
+      emptyBody: 'Tasks with a reminder scheduled for today will appear here.',
+    },
+    overdue: {
+      title: 'Overdue',
+      emptyTitle: 'All caught up',
+      emptyBody: 'No overdue tasks across your lists.',
+    },
+    upcoming: {
+      title: 'Upcoming',
+      emptyTitle: 'Clear week ahead',
+      emptyBody: 'Tasks due over the next 7 days will appear here.',
+    },
+    unscheduled: {
+      title: 'Unscheduled',
+      emptyTitle: 'No unscheduled tasks',
+      emptyBody: 'Tasks without a scheduled reminder across all your lists will appear here.',
+    },
+  };
 
 function formatReminderLabel(reminderAt?: number | null, use24Hour?: boolean): string {
-  if (!reminderAt) return "";
+  if (!reminderAt) return '';
   try {
     const timeOptions: Intl.DateTimeFormatOptions =
-      typeof use24Hour === "boolean"
+      typeof use24Hour === 'boolean'
         ? use24Hour
-          ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
-          : { hour: "numeric", minute: "2-digit", hour12: true }
-        : { hour: "numeric", minute: "2-digit" };
+          ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+          : { hour: 'numeric', minute: '2-digit', hour12: true }
+        : { hour: 'numeric', minute: '2-digit' };
     return new Date(reminderAt).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
+      month: 'short',
+      day: 'numeric',
       ...timeOptions,
     });
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -203,9 +181,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
   const triggerSmartTaskCompletion = useCallback(
     (target: SmartViewTask) => {
-      const hasOpenSubtasks = (subtasksByParentId?.[target.id] ?? []).some(
-        (s) => !s.completed
-      );
+      const hasOpenSubtasks = (subtasksByParentId?.[target.id] ?? []).some((s) => !s.completed);
       if (!target.completed && !hasOpenSubtasks && festiveAnimationsActive) {
         setSparkleState((prev) => ({
           taskId: target.id,
@@ -214,7 +190,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       }
       onToggleComplete(target);
     },
-    [festiveAnimationsActive, onToggleComplete, subtasksByParentId]
+    [festiveAnimationsActive, onToggleComplete, subtasksByParentId],
   );
   const { user } = useAuth();
   const { showToast, dismissToast } = useToast();
@@ -222,19 +198,16 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   const insets = useSafeAreaInsets();
   const meta = VIEW_LABELS[kind];
   const { data: timeStats } = useTimeStats({
-    range: "7d",
-    enabled: kind === "today" && Boolean(user?.userId),
+    range: '7d',
+    enabled: kind === 'today' && Boolean(user?.userId),
   });
   const todaySeconds =
-    kind === "today" && timeStats?.dailySeries?.length
-      ? timeStats.dailySeries[timeStats.dailySeries.length - 1]?.totalSeconds ?? 0
+    kind === 'today' && timeStats?.dailySeries?.length
+      ? (timeStats.dailySeries[timeStats.dailySeries.length - 1]?.totalSeconds ?? 0)
       : 0;
-  const loggedTodayBadge =
-    kind === "today" ? formatLoggedTodayBadge(todaySeconds) : null;
+  const loggedTodayBadge = kind === 'today' ? formatLoggedTodayBadge(todaySeconds) : null;
 
-  const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(
-    () => new Set()
-  );
+  const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(() => new Set());
   const toggleExpanded = useCallback((taskId: string) => {
     setExpandedParentIds((prev) => {
       const next = new Set(prev);
@@ -248,24 +221,19 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   }, []);
 
   const [pendingHiddenDeleteIds, setPendingHiddenDeleteIds] = useState<Set<string>>(
-    () => new Set()
+    () => new Set(),
   );
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [pendingDeleteController] = useState(() =>
-    createPendingBulkDeleteController()
-  );
+  const [pendingDeleteController] = useState(() => createPendingBulkDeleteController());
 
   const visibleTasks = useMemo(
     () => tasks.filter((t) => !pendingHiddenDeleteIds.has(t.id)),
-    [pendingHiddenDeleteIds, tasks]
+    [pendingHiddenDeleteIds, tasks],
   );
 
   const selectableVisibleIds = useMemo(
-    () =>
-      visibleTasks
-        .filter((t) => t.canEdit !== false && !isTempTodoId(t.id))
-        .map((t) => t.id),
-    [visibleTasks]
+    () => visibleTasks.filter((t) => t.canEdit !== false && !isTempTodoId(t.id)).map((t) => t.id),
+    [visibleTasks],
   );
 
   const {
@@ -287,14 +255,14 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
     prevKindRef.current = kind;
     exitSelectionMode();
     void pendingDeleteController.flush();
-    dismissToast("bulk-delete-undo");
+    dismissToast('bulk-delete-undo');
   }, [dismissToast, exitSelectionMode, kind, pendingDeleteController]);
 
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "background" || nextState === "inactive") {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
         void pendingDeleteController.flush();
-        dismissToast("bulk-delete-undo");
+        dismissToast('bulk-delete-undo');
       }
     });
     return () => {
@@ -305,7 +273,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
 
   useEffect(() => {
     if (!isSelectionMode && !onBack) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isSelectionMode) {
         exitSelectionMode();
         return true;
@@ -321,12 +289,12 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
 
   const selectedTasks = useMemo(
     () => visibleTasks.filter((t) => selectedIds.has(t.id)),
-    [selectedIds, visibleTasks]
+    [selectedIds, visibleTasks],
   );
 
   const eligibleMoveLists = useMemo(
     () => filterSmartViewMoveLists(availableLists, selectedTasks),
-    [availableLists, selectedTasks]
+    [availableLists, selectedTasks],
   );
 
   const invalidateAfterBatch = useCallback(
@@ -337,40 +305,39 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       ]);
       await Promise.all([
         ...Array.from(targetListIds).map((id) =>
-          queryClient.invalidateQueries({ queryKey: ["todos", id] })
+          queryClient.invalidateQueries({ queryKey: ['todos', id] }),
         ),
-        queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
-        queryClient.invalidateQueries({ queryKey: ["lists"] }),
-        queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+        queryClient.invalidateQueries({ queryKey: ['todos', 'all'] }),
+        queryClient.invalidateQueries({ queryKey: ['lists'] }),
+        queryClient.invalidateQueries({ queryKey: ['smart-views'] }),
       ]);
-      void import("../services/widgetSync")
+      void import('../services/widgetSync')
         .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
         .catch(() => {});
     },
-    [queryClient, selectedTasks]
+    [queryClient, selectedTasks],
   );
 
   const reconcileBatchNotifications = useCallback(
     async (
-      action: "complete" | "reschedule" | "move" | "delete",
+      action: 'complete' | 'reschedule' | 'move' | 'delete',
       ids: readonly string[],
       reminderAt?: number | null,
-      moveTarget?: { listId: string; listName: string }
+      moveTarget?: { listId: string; listName: string },
     ) => {
       if (ids.length === 0) return;
-      const { cancelLocalNotification, scheduleLocalNotification } = await import(
-        "../services/notifications"
-      );
-      if (action === "complete" || action === "delete" || reminderAt === null) {
+      const { cancelLocalNotification, scheduleLocalNotification } =
+        await import('../services/notifications');
+      if (action === 'complete' || action === 'delete' || reminderAt === null) {
         await Promise.all(
           ids.map((id) =>
-            cancelLocalNotification(reminderNotificationIdentifier(id)).catch(() => {})
-          )
+            cancelLocalNotification(reminderNotificationIdentifier(id)).catch(() => {}),
+          ),
         );
         return;
       }
       const taskById = new Map(tasks.map((t) => [t.id, t]));
-      if (action === "reschedule" && typeof reminderAt === "number") {
+      if (action === 'reschedule' && typeof reminderAt === 'number') {
         await Promise.all(
           ids.map(async (id) => {
             const notifId = reminderNotificationIdentifier(id);
@@ -382,7 +349,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
             if (!task) return;
             await scheduleLocalNotification(
               notifId,
-              task.listName || "Reminder",
+              task.listName || 'Reminder',
               task.text,
               reminderAt,
               {
@@ -391,28 +358,24 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                 accountUserId: user?.userId,
                 recurrence: task.recurrence,
                 expectedReminderAt: reminderAt,
-              }
+              },
             ).catch(() => {});
-          })
+          }),
         );
         return;
       }
-      if (action === "move" && moveTarget) {
+      if (action === 'move' && moveTarget) {
         const currentMs = Date.now();
         await Promise.all(
           ids.map(async (id) => {
             const task = taskById.get(id);
-            if (
-              !task ||
-              typeof task.reminderAt !== "number" ||
-              task.reminderAt <= currentMs
-            ) {
+            if (!task || typeof task.reminderAt !== 'number' || task.reminderAt <= currentMs) {
               return;
             }
             const notifId = reminderNotificationIdentifier(id);
             await scheduleLocalNotification(
               notifId,
-              moveTarget.listName || "Reminder",
+              moveTarget.listName || 'Reminder',
               task.text,
               task.reminderAt,
               {
@@ -421,54 +384,51 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                 accountUserId: user?.userId,
                 recurrence: task.recurrence,
                 expectedReminderAt: task.reminderAt,
-              }
+              },
             ).catch(() => {});
-          })
+          }),
         );
       }
     },
-    [tasks, user?.userId]
+    [tasks, user?.userId],
   );
 
   const showBatchOutcomeToast = useCallback(
     (result: AggregatedMobileBatchResult) => {
       const msg = formatBatchResultToast(result);
-      showToast(msg, result.failedError ? "error" : "success");
+      showToast(msg, result.failedError ? 'error' : 'success');
     },
-    [showToast]
+    [showToast],
   );
 
   const handleBulkComplete = useCallback(async () => {
     if (selectedIdList.length === 0 || bulkBusy) return;
     if (!getMobileOnlineStatus()) {
-      showToast("You're offline. Connect to run bulk actions.", "error");
+      showToast("You're offline. Connect to run bulk actions.", 'error');
       return;
     }
     setBulkBusy(true);
     try {
       const firstResult = await executeMobileBatchTodoAction({
-        action: "complete",
+        action: 'complete',
         ids: selectedIdList,
         completed: true,
-        source: "app",
+        source: 'app',
       });
 
       if (firstResult.openSubtasksConflicts.length > 0 && !firstResult.failedError) {
         const conflictIds = firstResult.openSubtasksConflicts.map((c) => c.id);
         const totalOpen = firstResult.openSubtasksConflicts.reduce(
           (sum, c) => sum + Math.max(1, c.openSubtaskCount),
-          0
+          0,
         );
         const totalPendingDelete = firstResult.openSubtasksConflicts.reduce(
           (sum, c) => sum + Math.max(0, c.pendingDeleteCount),
-          0
+          0,
         );
 
-        if (
-          firstResult.completedIds.length > 0 ||
-          firstResult.rescheduledIds.length > 0
-        ) {
-          await reconcileBatchNotifications("complete", [
+        if (firstResult.completedIds.length > 0 || firstResult.rescheduledIds.length > 0) {
+          await reconcileBatchNotifications('complete', [
             ...firstResult.completedIds,
             ...firstResult.rescheduledIds,
           ]);
@@ -481,41 +441,32 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           (subtaskAction) => {
             void (async () => {
               if (!getMobileOnlineStatus()) {
-                showToast("You're offline. Connect to run bulk actions.", "error");
+                showToast("You're offline. Connect to run bulk actions.", 'error');
                 return;
               }
               setBulkBusy(true);
               try {
                 const followUp = await executeMobileBatchTodoAction({
-                  action: "complete",
+                  action: 'complete',
                   ids: conflictIds,
                   completed: true,
                   subtaskAction,
-                  source: "app",
+                  source: 'app',
                 });
                 const combined: AggregatedMobileBatchResult = {
                   ...followUp,
-                  completedIds: [
-                    ...firstResult.completedIds,
-                    ...followUp.completedIds,
-                  ],
-                  rescheduledIds: [
-                    ...firstResult.rescheduledIds,
-                    ...followUp.rescheduledIds,
-                  ],
+                  completedIds: [...firstResult.completedIds, ...followUp.completedIds],
+                  rescheduledIds: [...firstResult.rescheduledIds, ...followUp.rescheduledIds],
                   alreadyCompletedIds: [
                     ...firstResult.alreadyCompletedIds,
                     ...followUp.alreadyCompletedIds,
                   ],
                   skipped: [...firstResult.skipped, ...followUp.skipped],
                   updatedListIds: Array.from(
-                    new Set([
-                      ...firstResult.updatedListIds,
-                      ...followUp.updatedListIds,
-                    ])
+                    new Set([...firstResult.updatedListIds, ...followUp.updatedListIds]),
                   ),
                 };
-                await reconcileBatchNotifications("complete", [
+                await reconcileBatchNotifications('complete', [
                   ...followUp.completedIds,
                   ...followUp.rescheduledIds,
                 ]);
@@ -529,19 +480,16 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           },
           totalPendingDelete,
           () => {
-            if (
-              firstResult.completedIds.length > 0 ||
-              firstResult.rescheduledIds.length > 0
-            ) {
+            if (firstResult.completedIds.length > 0 || firstResult.rescheduledIds.length > 0) {
               showBatchOutcomeToast(firstResult);
               exitSelectionMode();
             }
-          }
+          },
         );
         return;
       }
 
-      await reconcileBatchNotifications("complete", [
+      await reconcileBatchNotifications('complete', [
         ...firstResult.completedIds,
         ...firstResult.rescheduledIds,
       ]);
@@ -567,22 +515,18 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
     async (reminderAt: number | null) => {
       if (selectedIdList.length === 0 || bulkBusy) return;
       if (!getMobileOnlineStatus()) {
-        showToast("You're offline. Connect to run bulk actions.", "error");
+        showToast("You're offline. Connect to run bulk actions.", 'error');
         return;
       }
       setBulkBusy(true);
       try {
         const result = await executeMobileBatchTodoAction({
-          action: "reschedule",
+          action: 'reschedule',
           ids: selectedIdList,
           reminderAt,
           updateRecurrenceAnchor: false,
         });
-        await reconcileBatchNotifications(
-          "reschedule",
-          result.rescheduledIds,
-          reminderAt
-        );
+        await reconcileBatchNotifications('reschedule', result.rescheduledIds, reminderAt);
         await invalidateAfterBatch(result.updatedListIds);
         showBatchOutcomeToast(result);
         if (!result.failedError) {
@@ -600,20 +544,20 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       selectedIdList,
       showBatchOutcomeToast,
       showToast,
-    ]
+    ],
   );
 
   const handleBulkMove = useCallback(
     async (targetListId: string) => {
       if (selectedIdList.length === 0 || bulkBusy) return;
       if (!getMobileOnlineStatus()) {
-        showToast("You're offline. Connect to run bulk actions.", "error");
+        showToast("You're offline. Connect to run bulk actions.", 'error');
         return;
       }
       setBulkBusy(true);
       try {
         const result = await executeMobileBatchTodoAction({
-          action: "move",
+          action: 'move',
           ids: selectedIdList,
           targetListId,
         });
@@ -621,9 +565,9 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           const destList =
             eligibleMoveLists.find((l) => l.id === targetListId) ??
             availableLists.find((l) => l.id === targetListId);
-          await reconcileBatchNotifications("move", result.movedIds, undefined, {
+          await reconcileBatchNotifications('move', result.movedIds, undefined, {
             listId: targetListId,
-            listName: destList?.name || "Reminder",
+            listName: destList?.name || 'Reminder',
           });
         }
         await invalidateAfterBatch(result.updatedListIds);
@@ -645,7 +589,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       selectedIdList,
       showBatchOutcomeToast,
       showToast,
-    ]
+    ],
   );
 
   const scheduleBulkDelete = useCallback(
@@ -670,7 +614,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
         },
         onCommit: async (commitIds) => {
           const result = await executeMobileBatchTodoAction({
-            action: "delete",
+            action: 'delete',
             ids: commitIds,
           });
           const deletedSet = new Set(result.deletedIds);
@@ -685,7 +629,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           });
 
           if (result.deletedIds.length > 0) {
-            await reconcileBatchNotifications("delete", result.deletedIds);
+            await reconcileBatchNotifications('delete', result.deletedIds);
           }
 
           if (
@@ -718,14 +662,14 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
         },
       });
 
-      showToast(undoToastMessage, "info", {
-        id: "bulk-delete-undo",
+      showToast(undoToastMessage, 'info', {
+        id: 'bulk-delete-undo',
         durationMs: 5000,
         actions: [
           {
-            label: "Undo",
-            testID: "toast-undo-bulk-delete",
-            variant: "primary",
+            label: 'Undo',
+            testID: 'toast-undo-bulk-delete',
+            variant: 'primary',
             onPress: () => {
               pendingDeleteController.undo();
             },
@@ -740,46 +684,36 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       reconcileBatchNotifications,
       showBatchOutcomeToast,
       showToast,
-    ]
+    ],
   );
 
   const handleBulkDelete = useCallback(() => {
     if (selectedIdList.length === 0 || bulkBusy) return;
     if (!getMobileOnlineStatus()) {
-      showToast("You're offline. Connect to run bulk actions.", "error");
+      showToast("You're offline. Connect to run bulk actions.", 'error');
       return;
     }
-    const summary = summarizeSmartViewBulkDeleteTargets(
-      selectedTasks,
-      subtasksByParentId
-    );
+    const summary = summarizeSmartViewBulkDeleteTargets(selectedTasks, subtasksByParentId);
     const copy = formatBulkDeleteCopy(summary);
     showAppAlert(copy.confirmTitle, copy.confirmMessage, [
-      { text: "Cancel", style: "cancel" },
+      { text: 'Cancel', style: 'cancel' },
       {
         text: copy.confirmButtonLabel,
-        style: "destructive",
+        style: 'destructive',
         onPress: () => {
           scheduleBulkDelete(selectedIdList, copy.undoToastMessage);
         },
       },
     ]);
-  }, [
-    bulkBusy,
-    scheduleBulkDelete,
-    selectedIdList,
-    selectedTasks,
-    showToast,
-    subtasksByParentId,
-  ]);
+  }, [bulkBusy, scheduleBulkDelete, selectedIdList, selectedTasks, showToast, subtasksByParentId]);
 
   const hasEditableOverdue =
-    kind === "overdue" &&
+    kind === 'overdue' &&
     Boolean(onRescheduleOverdue) &&
     visibleTasks.some((t) => t.canEdit !== false);
   const todayBounds =
-    kind === "today" && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
-  const warningColor = theme.warning ?? "#F59E0B";
+    kind === 'today' && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
+  const warningColor = theme.warning ?? '#F59E0B';
   const bulkBarVisible = isSelectionMode && selectedCount > 0;
 
   return (
@@ -790,24 +724,21 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
       <View style={styles.header}>
         {isSelectionMode ? (
           <>
-            <Text
-              style={[styles.title, { color: theme.textPrimary }]}
-              maxFontSizeMultiplier={1.35}
-            >
+            <Text style={[styles.title, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
               {selectedCount} selected
             </Text>
             <TouchableOpacity
               testID="smart-view-select-all-btn"
               onPress={() => (isAllSelected ? deselectAll() : selectAll())}
               accessibilityRole="button"
-              accessibilityLabel={isAllSelected ? "Deselect all" : "Select all"}
+              accessibilityLabel={isAllSelected ? 'Deselect all' : 'Select all'}
               style={[
                 styles.headerActionBtn,
                 { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
               ]}
             >
               <Text style={[styles.headerActionText, { color: theme.textPrimary }]}>
-                {isAllSelected ? "Deselect all" : "Select all"}
+                {isAllSelected ? 'Deselect all' : 'Select all'}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -820,9 +751,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                 { backgroundColor: theme.accent, borderColor: theme.accent },
               ]}
             >
-              <Text style={[styles.headerActionText, { color: "#FFFFFF" }]}>
-                Done
-              </Text>
+              <Text style={[styles.headerActionText, { color: '#FFFFFF' }]}>Done</Text>
             </TouchableOpacity>
           </>
         ) : (
@@ -841,10 +770,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                 <ArrowLeft size={16} color={theme.textPrimary} />
               </TouchableOpacity>
             ) : null}
-            <Text
-              style={[styles.title, { color: theme.textPrimary }]}
-              maxFontSizeMultiplier={1.35}
-            >
+            <Text style={[styles.title, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
               {meta.title}
             </Text>
             <View
@@ -852,13 +778,11 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                 styles.countPill,
                 {
                   backgroundColor:
-                    kind === "overdue" && visibleTasks.length > 0
-                      ? theme.danger + "22"
+                    kind === 'overdue' && visibleTasks.length > 0
+                      ? theme.danger + '22'
                       : theme.accentLight,
                   borderColor:
-                    kind === "overdue" && visibleTasks.length > 0
-                      ? theme.danger
-                      : theme.accent,
+                    kind === 'overdue' && visibleTasks.length > 0 ? theme.danger : theme.accent,
                 },
               ]}
             >
@@ -867,9 +791,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                   styles.countText,
                   {
                     color:
-                      kind === "overdue" && visibleTasks.length > 0
-                        ? theme.danger
-                        : theme.accent,
+                      kind === 'overdue' && visibleTasks.length > 0 ? theme.danger : theme.accent,
                   },
                 ]}
               >
@@ -902,9 +824,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                   { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
                 ]}
               >
-                <Text style={[styles.headerActionText, { color: theme.textPrimary }]}>
-                  Select
-                </Text>
+                <Text style={[styles.headerActionText, { color: theme.textPrimary }]}>Select</Text>
               </TouchableOpacity>
             ) : null}
           </>
@@ -916,7 +836,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           <TouchableOpacity
             testID="smart-view-reschedule-today"
             disabled={isReschedulingOverdue}
-            onPress={() => void onRescheduleOverdue("today")}
+            onPress={() => void onRescheduleOverdue('today')}
             accessibilityRole="button"
             accessibilityLabel="Move all overdue tasks to Today"
             hitSlop={6}
@@ -929,14 +849,12 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
               },
             ]}
           >
-            <Text style={[styles.triageBtnText, { color: theme.danger }]}>
-              Move all to Today
-            </Text>
+            <Text style={[styles.triageBtnText, { color: theme.danger }]}>Move all to Today</Text>
           </TouchableOpacity>
           <TouchableOpacity
             testID="smart-view-reschedule-tomorrow"
             disabled={isReschedulingOverdue}
-            onPress={() => void onRescheduleOverdue("tomorrow")}
+            onPress={() => void onRescheduleOverdue('tomorrow')}
             accessibilityRole="button"
             accessibilityLabel="Move all overdue tasks to Tomorrow"
             hitSlop={6}
@@ -949,9 +867,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
               },
             ]}
           >
-            <Text style={[styles.triageBtnText, { color: theme.textPrimary }]}>
-              Tomorrow
-            </Text>
+            <Text style={[styles.triageBtnText, { color: theme.textPrimary }]}>Tomorrow</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -965,12 +881,8 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
         </View>
       ) : visibleTasks.length === 0 ? (
         <View style={styles.centerState} testID="smart-view-empty">
-          <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
-            {meta.emptyTitle}
-          </Text>
-          <Text style={[styles.emptyBody, { color: theme.textMuted }]}>
-            {meta.emptyBody}
-          </Text>
+          <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>{meta.emptyTitle}</Text>
+          <Text style={[styles.emptyBody, { color: theme.textMuted }]}>{meta.emptyBody}</Text>
         </View>
       ) : (
         <ScrollView
@@ -978,8 +890,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
           contentContainerStyle={[
             styles.scrollContent,
             bulkBarVisible && {
-              paddingBottom:
-                (hasActiveTimer ? 210 : 140) + Math.max(insets.bottom, 12),
+              paddingBottom: (hasActiveTimer ? 210 : 140) + Math.max(insets.bottom, 12),
             },
           ]}
           keyboardShouldPersistTaps="handled"
@@ -1011,9 +922,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     testID={`smart-view-complete-${task.id}`}
                     disabled={!canEdit}
                     onPress={() =>
-                      isSelectionMode
-                        ? toggleSelect(task.id)
-                        : triggerSmartTaskCompletion(task)
+                      isSelectionMode ? toggleSelect(task.id) : triggerSmartTaskCompletion(task)
                     }
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     accessibilityRole="checkbox"
@@ -1021,9 +930,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                       checked: isSelectionMode ? isSelected : task.completed,
                     }}
                     accessibilityLabel={
-                      isSelectionMode
-                        ? `Select ${task.text}`
-                        : `Complete ${task.text}`
+                      isSelectionMode ? `Select ${task.text}` : `Complete ${task.text}`
                     }
                     style={[
                       styles.checkbox,
@@ -1031,15 +938,13 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                         borderColor: !canEdit
                           ? theme.cardBorder
                           : !isSelectionMode && task.completed && isChristmasTheme
-                          ? theme.success
-                          : theme.accent,
-                        backgroundColor: (
-                          isSelectionMode ? isSelected : task.completed
-                        )
+                            ? theme.success
+                            : theme.accent,
+                        backgroundColor: (isSelectionMode ? isSelected : task.completed)
                           ? !isSelectionMode && isChristmasTheme
                             ? theme.success
                             : theme.accent
-                          : "transparent",
+                          : 'transparent',
                         opacity: canEdit ? 1 : 0.5,
                       },
                     ]}
@@ -1107,14 +1012,9 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                       {task.reminderAt != null
                         ? (() => {
                             const passedToday =
-                              kind === "today" &&
+                              kind === 'today' &&
                               nowMs != null &&
-                              isReminderTimePassedToday(
-                                task,
-                                nowMs,
-                                timeZone,
-                                todayBounds
-                              );
+                              isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
                             return (
                               <Text
                                 testID={
@@ -1126,15 +1026,12 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                                   styles.reminderText,
                                   {
                                     color:
-                                      kind === "overdue"
+                                      kind === 'overdue'
                                         ? theme.danger
                                         : passedToday
                                           ? warningColor
                                           : theme.textMuted,
-                                    fontWeight:
-                                      kind === "overdue" || passedToday
-                                        ? "600"
-                                        : "400",
+                                    fontWeight: kind === 'overdue' || passedToday ? '600' : '400',
                                   },
                                 ]}
                               >
@@ -1148,7 +1045,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                           testID={`smart-view-subtasks-toggle-${task.id}`}
                           onPress={() => toggleExpanded(task.id)}
                           accessibilityRole="button"
-                          accessibilityLabel={`${completedSubtaskCount} of ${subtasks.length} ${subtasks.length === 1 ? "subtask" : "subtasks"}`}
+                          accessibilityLabel={`${completedSubtaskCount} of ${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'}`}
                           style={[
                             styles.subtaskPill,
                             {
@@ -1162,13 +1059,8 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                           ) : (
                             <ChevronRight size={12} color={theme.textSecondary} />
                           )}
-                          <Text
-                            style={[
-                              styles.subtaskPillText,
-                              { color: theme.textSecondary },
-                            ]}
-                          >
-                            {`${completedSubtaskCount}/${subtasks.length} ${subtasks.length === 1 ? "subtask" : "subtasks"}`}
+                          <Text style={[styles.subtaskPillText, { color: theme.textSecondary }]}>
+                            {`${completedSubtaskCount}/${subtasks.length} ${subtasks.length === 1 ? 'subtask' : 'subtasks'}`}
                           </Text>
                         </TouchableOpacity>
                       ) : null}
@@ -1180,16 +1072,12 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                       testID={`smart-view-timer-${task.id}`}
                       onPress={() => onToggleTimer(task)}
                       accessibilityRole="button"
-                      accessibilityLabel={isRunning ? "Stop timer" : "Start timer"}
+                      accessibilityLabel={isRunning ? 'Stop timer' : 'Start timer'}
                       style={[
                         styles.timerBtn,
                         {
-                          backgroundColor: isRunning
-                            ? theme.accentLight
-                            : theme.inputBg,
-                          borderColor: isRunning
-                            ? theme.accent
-                            : theme.inputBorder,
+                          backgroundColor: isRunning ? theme.accentLight : theme.inputBg,
+                          borderColor: isRunning ? theme.accent : theme.inputBorder,
                         },
                       ]}
                     >
@@ -1202,15 +1090,12 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                   ) : null}
                 </View>
 
-                {!isSelectionMode &&
-                kind === "unscheduled" &&
-                canEdit &&
-                onQuickSchedule ? (
+                {!isSelectionMode && kind === 'unscheduled' && canEdit && onQuickSchedule ? (
                   <View style={styles.quickScheduleGroup}>
                     <TouchableOpacity
                       testID={`smart-view-quick-today-${task.id}`}
                       disabled={isQuickScheduling}
-                      onPress={() => void onQuickSchedule(task, "today")}
+                      onPress={() => void onQuickSchedule(task, 'today')}
                       accessibilityRole="button"
                       accessibilityLabel={`Schedule ${task.text} for Today`}
                       style={[
@@ -1222,19 +1107,12 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.quickScheduleText,
-                          { color: theme.accent },
-                        ]}
-                      >
-                        Today
-                      </Text>
+                      <Text style={[styles.quickScheduleText, { color: theme.accent }]}>Today</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       testID={`smart-view-quick-tomorrow-${task.id}`}
                       disabled={isQuickScheduling}
-                      onPress={() => void onQuickSchedule(task, "tomorrow")}
+                      onPress={() => void onQuickSchedule(task, 'tomorrow')}
                       accessibilityRole="button"
                       accessibilityLabel={`Schedule ${task.text} for Tomorrow`}
                       style={[
@@ -1246,12 +1124,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.quickScheduleText,
-                          { color: theme.textPrimary },
-                        ]}
-                      >
+                      <Text style={[styles.quickScheduleText, { color: theme.textPrimary }]}>
                         Tomorrow
                       </Text>
                     </TouchableOpacity>
@@ -1261,10 +1134,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                 {isExpanded && subtasks.length > 0 ? (
                   <View
                     testID={`smart-view-subtasks-list-${task.id}`}
-                    style={[
-                      styles.subtaskList,
-                      { borderTopColor: theme.cardBorder },
-                    ]}
+                    style={[styles.subtaskList, { borderTopColor: theme.cardBorder }]}
                   >
                     {subtasks.map((sub) => {
                       const subCanEdit = sub.canEdit !== false;
@@ -1289,20 +1159,18 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                                 borderColor: subCompleteDisabled
                                   ? theme.cardBorder
                                   : sub.completed && isChristmasTheme
-                                  ? theme.success
-                                  : theme.accent,
+                                    ? theme.success
+                                    : theme.accent,
                                 backgroundColor: sub.completed
                                   ? isChristmasTheme
                                     ? theme.success
                                     : theme.accent
-                                  : "transparent",
+                                  : 'transparent',
                                 opacity: subCompleteDisabled ? 0.5 : 1,
                               },
                             ]}
                           >
-                            {sub.completed ? (
-                              <Check size={10} color="#FFFFFF" />
-                            ) : null}
+                            {sub.completed ? <Check size={10} color="#FFFFFF" /> : null}
                             <ChristmasSparkleBurst
                               triggerSeq={sparkleState?.taskId === sub.id ? sparkleState.seq : 0}
                               enabled={Boolean(festiveAnimationsActive)}
@@ -1327,12 +1195,8 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                               style={[
                                 styles.subtaskText,
                                 {
-                                  color: sub.completed
-                                    ? theme.textMuted
-                                    : theme.textPrimary,
-                                  textDecorationLine: sub.completed
-                                    ? "line-through"
-                                    : "none",
+                                  color: sub.completed ? theme.textMuted : theme.textPrimary,
+                                  textDecorationLine: sub.completed ? 'line-through' : 'none',
                                 },
                               ]}
                               numberOfLines={2}
@@ -1357,9 +1221,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
         isBusy={bulkBusy}
         availableLists={eligibleMoveLists}
         bottomOffset={
-          hasActiveTimer
-            ? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 74
-            : undefined
+          hasActiveTimer ? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 74 : undefined
         }
         onComplete={() => void handleBulkComplete()}
         onReschedule={(reminderAt) => void handleBulkReschedule(reminderAt)}
@@ -1375,8 +1237,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
@@ -1386,12 +1248,12 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 10,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontSize: typography.xl,
-    fontWeight: "800",
+    fontWeight: '800',
     flex: 1,
   },
   countPill: {
@@ -1402,7 +1264,7 @@ const styles = StyleSheet.create({
   },
   countText: {
     fontSize: typography.xs,
-    fontWeight: "800",
+    fontWeight: '800',
   },
   loggedTodayPill: {
     paddingHorizontal: 8,
@@ -1412,7 +1274,7 @@ const styles = StyleSheet.create({
   },
   loggedTodayText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   headerActionBtn: {
     paddingHorizontal: 10,
@@ -1420,16 +1282,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     minHeight: 30,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerActionText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   triageBar: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
@@ -1440,12 +1302,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     minHeight: 36,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   triageBtnText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   scroll: {
     flex: 1,
@@ -1463,8 +1325,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rowMain: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
   },
   checkbox: {
@@ -1472,8 +1334,8 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 6,
     borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowBody: {
     flex: 1,
@@ -1482,12 +1344,12 @@ const styles = StyleSheet.create({
   },
   taskText: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   listBadge: {
@@ -1498,14 +1360,14 @@ const styles = StyleSheet.create({
   },
   listBadgeText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   reminderText: {
     fontSize: typography.xs,
   },
   subtaskPill: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
     paddingHorizontal: 7,
     paddingVertical: 2,
@@ -1514,12 +1376,12 @@ const styles = StyleSheet.create({
   },
   subtaskPillText: {
     fontSize: 11,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   quickScheduleGroup: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     marginLeft: 32,
     gap: 6,
   },
@@ -1529,12 +1391,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     minHeight: 28,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   quickScheduleText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   subtaskList: {
     marginLeft: 32,
@@ -1543,8 +1405,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   subtaskRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     minHeight: 28,
   },
@@ -1553,8 +1415,8 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 5,
     borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   subtaskTitleBtn: {
     flex: 1,
@@ -1563,28 +1425,28 @@ const styles = StyleSheet.create({
   },
   subtaskText: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   timerBtn: {
     width: 34,
     height: 34,
     borderRadius: 10,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   centerState: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xxl,
-    alignItems: "center",
+    alignItems: 'center',
     gap: 6,
   },
   emptyTitle: {
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   emptyBody: {
     fontSize: typography.xs,
-    textAlign: "center",
+    textAlign: 'center',
   },
 });

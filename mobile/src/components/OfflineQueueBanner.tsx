@@ -1,4 +1,4 @@
-import React from "react";
+import React from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -7,12 +7,12 @@ import {
   View,
   type StyleProp,
   type ViewStyle,
-} from "react-native";
-import { AlertCircle, CloudOff, RefreshCw } from "lucide-react-native";
-import { useTheme } from "../context/ThemeContext";
-import { useOfflineQueueStatus } from "../hooks/useOfflineQueueStatus";
-import { spacing, typography } from "../theme/theme";
-import { triggerImpactHaptic } from "../utils/feedback";
+} from 'react-native';
+import { AlertCircle, CloudOff, RefreshCw } from 'lucide-react-native';
+import { useTheme } from '../context/ThemeContext';
+import { useOfflineQueueStatus } from '../hooks/useOfflineQueueStatus';
+import { spacing, typography } from '../theme/theme';
+import { triggerImpactHaptic } from '../utils/feedback';
 
 export interface OfflineQueueBannerProps {
   style?: StyleProp<ViewStyle>;
@@ -62,11 +62,7 @@ export const OfflineQueueBanner: React.FC<OfflineQueueBannerProps> = ({ style })
   if (canRetry) {
     return (
       <TouchableOpacity
-        style={[
-          styles.banner,
-          { backgroundColor: theme.cardBg, borderColor },
-          style,
-        ]}
+        style={[styles.banner, { backgroundColor: theme.cardBg, borderColor }, style]}
         onPress={() => {
           triggerImpactHaptic(hapticsEnabled);
           void retrySync();
@@ -83,11 +79,7 @@ export const OfflineQueueBanner: React.FC<OfflineQueueBannerProps> = ({ style })
 
   return (
     <View
-      style={[
-        styles.banner,
-        { backgroundColor: theme.cardBg, borderColor },
-        style,
-      ]}
+      style={[styles.banner, { backgroundColor: theme.cardBg, borderColor }, style]}
       accessibilityRole="summary"
       accessibilityLiveRegion="polite"
       testID="offline-queue-banner"
@@ -107,14 +99,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   row: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   text: {
     flex: 1,
     fontSize: typography.xs,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   retryPill: {
     paddingHorizontal: 8,
@@ -124,6 +116,6 @@ const styles = StyleSheet.create({
   },
   retryText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

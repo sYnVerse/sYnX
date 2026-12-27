@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { QueryClient } from "@tanstack/react-query";
-import { callMobileApi } from "../api/callMobileApi";
-import { getLastActiveListId, setLastActiveListId } from "../services/widgetPreferences";
-import { syncActiveList } from "../services/widgetSync";
-import { API_ENDPOINTS, SYNC_WS_CLOSE_NOT_FOUND, type TodoList } from "../shared";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { callMobileApi } from '../api/callMobileApi';
+import { getLastActiveListId, setLastActiveListId } from '../services/widgetPreferences';
+import { syncActiveList } from '../services/widgetSync';
+import { API_ENDPOINTS, SYNC_WS_CLOSE_NOT_FOUND, type TodoList } from '../shared';
 
 export async function fetchOrCreateActiveListId(): Promise<string> {
   const res = await callMobileApi<{ lists?: { id: string }[] }>(API_ENDPOINTS.lists.list());
@@ -11,18 +11,18 @@ export async function fetchOrCreateActiveListId(): Promise<string> {
   if (lists.length > 0) return lists[0].id;
 
   const created = await callMobileApi<{ list?: { id?: string } }>(API_ENDPOINTS.lists.create(), {
-    name: "🎓 My Tasks",
+    name: '🎓 My Tasks',
   });
   const newId = created.data?.list?.id as string | undefined;
-  if (!newId) throw new Error("Could not create a default list.");
+  if (!newId) throw new Error('Could not create a default list.');
   return newId;
 }
 
 function hasCachedListEntry(queryClient: QueryClient, listId: string): boolean {
-  const cachedMeta = queryClient.getQueryData<TodoList>(["list_meta", listId]);
+  const cachedMeta = queryClient.getQueryData<TodoList>(['list_meta', listId]);
   if (cachedMeta?.isArchived) return false;
-  if (cachedMeta || queryClient.getQueryData(["todos", listId])) return true;
-  const allLists = queryClient.getQueryData<TodoList[]>(["lists", "all"]);
+  if (cachedMeta || queryClient.getQueryData(['todos', listId])) return true;
+  const allLists = queryClient.getQueryData<TodoList[]>(['lists', 'all']);
   return Boolean(allLists?.some((l) => l.id === listId && !l.isArchived));
 }
 
@@ -38,9 +38,9 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 
 function removedListToastMessage(reasonCode?: number): string {
   if (reasonCode === SYNC_WS_CLOSE_NOT_FOUND || reasonCode === 404) {
-    return "This list was deleted";
+    return 'This list was deleted';
   }
-  return "You no longer have access to this list";
+  return 'You no longer have access to this list';
 }
 
 interface RemoteListVerifyOptions {
@@ -53,23 +53,21 @@ interface RemoteListVerifyOptions {
 async function fetchAndCacheList(queryClient: QueryClient, listId: string) {
   const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId));
   const fetchedList = res.data?.list as TodoList | undefined;
-  if (fetchedList) queryClient.setQueryData(["list_meta", listId], fetchedList);
+  if (fetchedList) queryClient.setQueryData(['list_meta', listId], fetchedList);
   return fetchedList;
 }
 
-async function clearArchivedLastList(
-  hasPendingDeepLink: () => boolean
-): Promise<boolean> {
+async function clearArchivedLastList(hasPendingDeepLink: () => boolean): Promise<boolean> {
   if (hasPendingDeepLink()) return false;
   await setLastActiveListId(null);
   return true;
 }
 
 async function resolveCachedOrRemoteListId(
-  options: RemoteListVerifyOptions
+  options: RemoteListVerifyOptions,
 ): Promise<string | null> {
   const { queryClient, lastId, hasPendingDeepLink, isStale } = options;
-  const cachedMeta = queryClient.getQueryData<TodoList>(["list_meta", lastId]);
+  const cachedMeta = queryClient.getQueryData<TodoList>(['list_meta', lastId]);
   if (cachedMeta?.isArchived && (await clearArchivedLastList(hasPendingDeepLink))) {
     return null;
   }
@@ -95,7 +93,7 @@ interface CachedResolveResult {
 }
 
 async function lookupCachedOrLastList(
-  options: Omit<RemoteListVerifyOptions, "lastId">
+  options: Omit<RemoteListVerifyOptions, 'lastId'>,
 ): Promise<CachedResolveResult> {
   const lastId = await getLastActiveListId();
   if (options.isStale()) return { listId: null, needsBackgroundVerify: false };
@@ -108,7 +106,7 @@ async function lookupCachedOrLastList(
     return { listId: verified, needsBackgroundVerify: false };
   }
   const firstCached = options.queryClient
-    .getQueryData<TodoList[]>(["lists", "all"])
+    .getQueryData<TodoList[]>(['lists', 'all'])
     ?.find((l) => !l.isArchived);
   if (firstCached && !options.hasPendingDeepLink()) {
     return { listId: firstCached.id, needsBackgroundVerify: true };
@@ -135,10 +133,10 @@ function refreshListMetaInBackground(options: {
 }
 
 function clearListQueries(queryClient: QueryClient, listId: string): void {
-  queryClient.removeQueries({ queryKey: ["todos", listId] });
-  queryClient.removeQueries({ queryKey: ["list_meta", listId] });
-  queryClient.removeQueries({ queryKey: ["delete-requests", listId] });
-  void queryClient.invalidateQueries({ queryKey: ["lists"] });
+  queryClient.removeQueries({ queryKey: ['todos', listId] });
+  queryClient.removeQueries({ queryKey: ['list_meta', listId] });
+  queryClient.removeQueries({ queryKey: ['delete-requests', listId] });
+  void queryClient.invalidateQueries({ queryKey: ['lists'] });
 }
 
 interface RecoveryContext {
@@ -150,7 +148,7 @@ interface RecoveryContext {
   setPendingDeepLinkListId: (listId: string | null) => void;
   commitActiveListId: (listId: string | null) => void;
   setListError: (error: string | null) => void;
-  showToast: (message: string, tone?: "info" | "success" | "error") => void;
+  showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
 function clearMatchingPendingDeepLink(ctx: RecoveryContext): void {
@@ -168,14 +166,14 @@ function applyRecoveredFallbackList(ctx: RecoveryContext, fallbackId: string): v
   if (!shouldReplaceActiveList(ctx)) return;
   ctx.commitActiveListId(fallbackId);
   if (ctx.opts?.notifyUser) {
-    ctx.showToast(removedListToastMessage(ctx.opts.reasonCode), "info");
+    ctx.showToast(removedListToastMessage(ctx.opts.reasonCode), 'info');
   }
 }
 
 function handleRecoveryError(ctx: RecoveryContext, err: unknown): void {
   if (ctx.activeListIdRef.current !== ctx.listIdToReplace) return;
   ctx.commitActiveListId(null);
-  ctx.setListError(extractErrorMessage(err, "Failed to load your lists."));
+  ctx.setListError(extractErrorMessage(err, 'Failed to load your lists.'));
 }
 
 async function runListRecovery(ctx: RecoveryContext): Promise<void> {
@@ -207,7 +205,7 @@ interface ResolveStateContext {
 async function tryApplyCachedResolution(
   ctx: ResolveStateContext,
   isStale: () => boolean,
-  hasPendingDeepLink: () => boolean
+  hasPendingDeepLink: () => boolean,
 ): Promise<boolean> {
   if (ctx.opts?.bypassCache) return false;
   const cached = await lookupCachedOrLastList({
@@ -252,10 +250,10 @@ async function runResolveActiveList(ctx: ResolveStateContext): Promise<void> {
     if (!isStale()) ctx.commitActiveListId(ctx.pendingDeepLinkRef.current ?? fetchedId);
   } catch (err: unknown) {
     if (isStale()) return;
-    console.error("Failed to resolve active list", err);
+    console.error('Failed to resolve active list', err);
     if (!ctx.activeListIdRef.current) {
       ctx.commitActiveListId(null);
-      ctx.setListError(extractErrorMessage(err, "Failed to load your lists."));
+      ctx.setListError(extractErrorMessage(err, 'Failed to load your lists.'));
     }
   } finally {
     if (!isStale()) ctx.setListLoading(false);
@@ -275,15 +273,15 @@ interface AccountLifecycleOptions {
 }
 
 function invalidateActiveListQueries(queryClient: QueryClient, listId: string | null): void {
-  void queryClient.invalidateQueries({ queryKey: ["lists"] });
+  void queryClient.invalidateQueries({ queryKey: ['lists'] });
   if (!listId) return;
-  void queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-  void queryClient.invalidateQueries({ queryKey: ["list_meta", listId] });
+  void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+  void queryClient.invalidateQueries({ queryKey: ['list_meta', listId] });
 }
 
 async function runAccountSwitchReset(
   options: AccountLifecycleOptions,
-  switchEpoch: number
+  switchEpoch: number,
 ): Promise<void> {
   await options.queryClient.cancelQueries();
   if (options.epochRef.current !== switchEpoch) return;
@@ -298,7 +296,7 @@ function handleAccountLifecycleChange(
   refs: {
     wasSignedInRef: React.MutableRefObject<boolean>;
     prevUserIdRef: React.MutableRefObject<string | null>;
-  }
+  },
 ): void {
   if (!options.token) {
     options.epochRef.current += 1;
@@ -315,7 +313,9 @@ function handleAccountLifecycleChange(
     void options.resolveActiveList();
     return;
   }
-  const didSwitch = Boolean(nextUserId && refs.prevUserIdRef.current && nextUserId !== refs.prevUserIdRef.current);
+  const didSwitch = Boolean(
+    nextUserId && refs.prevUserIdRef.current && nextUserId !== refs.prevUserIdRef.current,
+  );
   if (didSwitch) {
     const switchEpoch = ++options.epochRef.current;
     refs.prevUserIdRef.current = nextUserId;
@@ -344,7 +344,12 @@ function useAccountListLifecycle(options: AccountLifecycleOptions): void {
     onAccountSwitched,
   } = options;
 
-  useEffect(() => () => { epochRef.current += 1; }, [epochRef]);
+  useEffect(
+    () => () => {
+      epochRef.current += 1;
+    },
+    [epochRef],
+  );
 
   useEffect(() => {
     handleAccountLifecycleChange(
@@ -359,7 +364,7 @@ function useAccountListLifecycle(options: AccountLifecycleOptions): void {
         resolveActiveList,
         onAccountSwitched,
       },
-      { wasSignedInRef, prevUserIdRef }
+      { wasSignedInRef, prevUserIdRef },
     );
   }, [
     activeListIdRef,
@@ -378,7 +383,7 @@ export interface UseActiveListResolutionOptions {
   token: string | null;
   userId?: string;
   queryClient: QueryClient;
-  showToast: (message: string, tone?: "info" | "success" | "error") => void;
+  showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
   onAccountSwitched: () => void;
 }
 
@@ -415,7 +420,7 @@ export function useActiveListResolution(options: UseActiveListResolutionOptions)
   const recoverFromRemovedList = useCallback(
     (
       listIdToReplace: string,
-      opts?: { reasonCode?: number; notifyUser?: boolean; clearMatchingDeepLink?: boolean }
+      opts?: { reasonCode?: number; notifyUser?: boolean; clearMatchingDeepLink?: boolean },
     ) =>
       runListRecovery({
         listIdToReplace,
@@ -428,7 +433,7 @@ export function useActiveListResolution(options: UseActiveListResolutionOptions)
         setListError,
         showToast,
       }),
-    [commitActiveListId, queryClient, setPendingDeepLinkListId, showToast]
+    [commitActiveListId, queryClient, setPendingDeepLinkListId, showToast],
   );
 
   const resolveActiveList = useCallback(
@@ -444,7 +449,7 @@ export function useActiveListResolution(options: UseActiveListResolutionOptions)
         setListError,
         onBackgroundRemoved: (id) => recoverFromRemovedList(id),
       }),
-    [commitActiveListId, queryClient, recoverFromRemovedList]
+    [commitActiveListId, queryClient, recoverFromRemovedList],
   );
 
   useAccountListLifecycle({

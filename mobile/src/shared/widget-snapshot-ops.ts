@@ -1,12 +1,12 @@
-import type { TodoItem } from "./index";
-import { formatWidgetReminderLabel } from "./mobile-ux";
-import { applySetCompletedLocal } from "./todo-completed";
+import type { TodoItem } from './index';
+import { formatWidgetReminderLabel } from './mobile-ux';
+import { applySetCompletedLocal } from './todo-completed';
 import type {
   AgendaWidgetSnapshot,
   ListWidgetSnapshot,
   WidgetPendingOp,
   WidgetTaskItem,
-} from "./widget-snapshot";
+} from './widget-snapshot';
 
 /** How long checked-off tasks remain in place on a list widget with an Undo control (~10s). */
 export const WIDGET_UNDO_WINDOW_MS = 10_000;
@@ -16,24 +16,25 @@ export const WIDGET_DOUBLE_TAP_GUARD_MS = 800;
 const MAX_MERGED_WIDGET_ROWS = 20;
 
 function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
 function nonEmptyTrimmed(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
-function isValidPendingOpRecord(
-  item: Record<string, unknown> | null | undefined
-): item is Record<string, unknown> & {
+function isValidPendingOpRecord(item: Record<string, unknown> | null | undefined): item is Record<
+  string,
+  unknown
+> & {
   todoId: string;
   listId: string;
   completed: boolean;
   at: number;
 } {
   if (!item) return false;
-  const hasIds = typeof item.todoId === "string" && typeof item.listId === "string";
-  const hasFields = typeof item.completed === "boolean" && typeof item.at === "number";
+  const hasIds = typeof item.todoId === 'string' && typeof item.listId === 'string';
+  const hasFields = typeof item.completed === 'boolean' && typeof item.at === 'number';
   return hasIds && hasFields;
 }
 
@@ -58,7 +59,7 @@ function parseWidgetPendingOp(rawItem: unknown): WidgetPendingOp | null {
  * Safely extracts validated pendingOps from raw widget props.
  */
 export function extractPendingWidgetOps(
-  rawProps: { pendingOps?: unknown } | Record<string, unknown> | null | undefined
+  rawProps: { pendingOps?: unknown } | Record<string, unknown> | null | undefined,
 ): WidgetPendingOp[] {
   if (!rawProps || !Array.isArray(rawProps.pendingOps)) return [];
   const ops: WidgetPendingOp[] = [];
@@ -79,7 +80,7 @@ export function extractReplayableWidgetOps(
     | { pendingOps?: unknown; listId?: unknown; tasks?: unknown }
     | Record<string, unknown>
     | null
-    | undefined
+    | undefined,
 ): WidgetPendingOp[] {
   const ops = extractPendingWidgetOps(rawProps);
   if (!rawProps || !Array.isArray(rawProps.tasks)) return ops;
@@ -92,7 +93,7 @@ export function extractReplayableWidgetOps(
     if (
       !task ||
       !taskListId ||
-      typeof task.id !== "string" ||
+      typeof task.id !== 'string' ||
       seenIds.has(task.id) ||
       !isFiniteNumber(task.pendingCompletedAt)
     ) {
@@ -129,7 +130,7 @@ export function applyWidgetTaskCompletion(
   tasks: WidgetTaskItem[],
   todoId: string,
   now?: number,
-  locale?: string
+  locale?: string,
 ): { updatedTasks: WidgetTaskItem[]; completedTask: WidgetTaskItem | null } {
   let found: WidgetTaskItem | null = null;
   const nextTasks: WidgetTaskItem[] = [];
@@ -176,9 +177,9 @@ function sanitizeWidgetRecord(record: Record<string, unknown>): Record<string, u
 }
 
 function sanitizeWidgetValue(value: unknown): unknown {
-  if (value === undefined || typeof value === "function") return undefined;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (value === null || typeof value !== "object") return value;
+  if (value === undefined || typeof value === 'function') return undefined;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     return value.map(sanitizeWidgetValue).filter((item) => item !== undefined);
   }
@@ -187,10 +188,10 @@ function sanitizeWidgetValue(value: unknown): unknown {
 
 /** Result of replaying one queued widget checkoff against the API. */
 export type WidgetReplayOutcome =
-  | { op: WidgetPendingOp; status: "applied"; todo?: TodoItem }
-  | { op: WidgetPendingOp; status: "open_subtasks"; openSubtaskCount?: number }
-  | { op: WidgetPendingOp; status: "rejected" }
-  | { op: WidgetPendingOp; status: "retry" };
+  | { op: WidgetPendingOp; status: 'applied'; todo?: TodoItem }
+  | { op: WidgetPendingOp; status: 'open_subtasks'; openSubtaskCount?: number }
+  | { op: WidgetPendingOp; status: 'rejected' }
+  | { op: WidgetPendingOp; status: 'retry' };
 
 /**
  * Classifies a failed replay. HTTP 409 `open_subtasks` requires user input in-app;
@@ -198,12 +199,12 @@ export type WidgetReplayOutcome =
  */
 export function classifyWidgetReplayError(
   status: number | undefined | null,
-  errorCode?: string | null
-): "open_subtasks" | "rejected" | "retry" {
-  if (status === 409 && errorCode === "open_subtasks") return "open_subtasks";
-  if (typeof status !== "number") return "retry";
-  if (status === 401 || status === 408 || status === 426 || status === 429) return "retry";
-  return status >= 400 && status < 500 ? "rejected" : "retry";
+  errorCode?: string | null,
+): 'open_subtasks' | 'rejected' | 'retry' {
+  if (status === 409 && errorCode === 'open_subtasks') return 'open_subtasks';
+  if (typeof status !== 'number') return 'retry';
+  if (status === 401 || status === 408 || status === 426 || status === 429) return 'retry';
+  return status >= 400 && status < 500 ? 'rejected' : 'retry';
 }
 
 function sameWidgetOp(a: WidgetPendingOp, b: WidgetPendingOp): boolean {
@@ -226,7 +227,7 @@ function sameWidgetOp(a: WidgetPendingOp, b: WidgetPendingOp): boolean {
  */
 export function removeHandledWidgetOps(
   pendingOps: WidgetPendingOp[],
-  handled: WidgetPendingOp[]
+  handled: WidgetPendingOp[],
 ): WidgetPendingOp[] {
   if (!handled.length) return pendingOps;
   return pendingOps.filter((op) => !handled.some((h) => sameWidgetOp(op, h)));
@@ -245,7 +246,7 @@ export interface MergeAgendaPendingOpsOptions {
 }
 
 function omitPendingCompletedAt(task: WidgetTaskItem): WidgetTaskItem {
-  if (!("pendingCompletedAt" in task)) return task;
+  if (!('pendingCompletedAt' in task)) return task;
   const clean = { ...task };
   delete clean.pendingCompletedAt;
   return clean;
@@ -253,7 +254,7 @@ function omitPendingCompletedAt(task: WidgetTaskItem): WidgetTaskItem {
 
 function indexLatestPendingOps(
   pendingOps: WidgetPendingOp[],
-  listId?: string
+  listId?: string,
 ): Map<string, WidgetPendingOp> {
   const latest = new Map<string, WidgetPendingOp>();
   for (const op of reconcileWidgetPendingOps(pendingOps)) {
@@ -267,11 +268,11 @@ function indexLatestPendingOps(
 function mergePrevTaskCompleteTimes(
   byId: Map<string, number>,
   latest: Map<string, WidgetPendingOp>,
-  prevTasks: readonly WidgetTaskItem[]
+  prevTasks: readonly WidgetTaskItem[],
 ): void {
   for (const prevTask of prevTasks) {
     const completedAt = prevTask.pendingCompletedAt;
-    if (typeof completedAt !== "number") continue;
+    if (typeof completedAt !== 'number') continue;
     const op = latest.get(prevTask.id);
     if (op && !op.completed) continue;
     const existing = byId.get(prevTask.id);
@@ -289,7 +290,7 @@ function findMaxTimestamp(values: Iterable<number>): number | null {
 
 function collectPendingCompleteTimes(
   latest: Map<string, WidgetPendingOp>,
-  prevTasks: readonly WidgetTaskItem[]
+  prevTasks: readonly WidgetTaskItem[],
 ): { byId: Map<string, number>; latestAt: number | null } {
   const byId = new Map<string, number>();
   for (const [todoId, op] of latest) {
@@ -361,7 +362,7 @@ function materializeMergedTask(id: string, state: MaterializeState): WidgetTaskI
 }
 
 function collectPreservedOrderIds(
-  ctx: MergedWidgetRowsContext
+  ctx: MergedWidgetRowsContext,
 ): Array<{ id: string; respectLimit: boolean }> {
   const prevIds = ctx.prevTasks.map((prev) => ({ id: prev.id, respectLimit: false }));
   const freshIds = ctx.freshTasks.map((fresh) => ({ id: fresh.id, respectLimit: true }));
@@ -369,7 +370,7 @@ function collectPreservedOrderIds(
 }
 
 function collectFreshOrderIds(
-  ctx: MergedWidgetRowsContext
+  ctx: MergedWidgetRowsContext,
 ): Array<{ id: string; respectLimit: boolean }> {
   const freshIds = ctx.freshTasks.map((fresh) => ({ id: fresh.id, respectLimit: false }));
   const undoneIds = Array.from(ctx.latest.entries())
@@ -380,7 +381,7 @@ function collectFreshOrderIds(
 
 function collectOrderedTaskIds(
   ctx: MergedWidgetRowsContext,
-  preserveOrder: boolean
+  preserveOrder: boolean,
 ): Array<{ id: string; respectLimit: boolean }> {
   return preserveOrder ? collectPreservedOrderIds(ctx) : collectFreshOrderIds(ctx);
 }
@@ -392,7 +393,7 @@ function isWithinUndoWindow(latestAt: number | null, now: number, undoWindowMs: 
 function canAppendMergedRow(
   seenIds: Set<string>,
   count: number,
-  entry: { id: string; respectLimit: boolean }
+  entry: { id: string; respectLimit: boolean },
 ): boolean {
   if (seenIds.has(entry.id)) return false;
   return !(entry.respectLimit && count >= MAX_MERGED_WIDGET_ROWS);
@@ -405,7 +406,7 @@ function mergeWidgetTaskRows(ctx: MergedWidgetRowsContext): {
 } {
   const { byId: pendingCompleteAtById, latestAt } = collectPendingCompleteTimes(
     ctx.latest,
-    ctx.prevTasks
+    ctx.prevTasks,
   );
   const insideUndoWindow = isWithinUndoWindow(latestAt, ctx.now, ctx.undoWindowMs);
   const freshById = indexTasksById(ctx.freshTasks);
@@ -433,18 +434,18 @@ function mergeWidgetTaskRows(ctx: MergedWidgetRowsContext): {
 }
 
 function extractLastTapAt(prevSnap: { lastTapAt?: number } | null): number | undefined {
-  return typeof prevSnap?.lastTapAt === "number" && prevSnap.lastTapAt > 0
+  return typeof prevSnap?.lastTapAt === 'number' && prevSnap.lastTapAt > 0
     ? prevSnap.lastTapAt
     : undefined;
 }
 
 function isRecurringWidgetTask(task: WidgetTaskItem): boolean {
-  return Boolean(task.recurrence && task.recurrence !== "none");
+  return Boolean(task.recurrence && task.recurrence !== 'none');
 }
 
 function countCompletedNonRecurring(
   tasks: readonly WidgetTaskItem[],
-  latest: Map<string, WidgetPendingOp>
+  latest: Map<string, WidgetPendingOp>,
 ): number {
   return tasks.filter((task) => latest.get(task.id)?.completed && !isRecurringWidgetTask(task))
     .length;
@@ -478,7 +479,7 @@ function computeAdjustedDoneCount(params: {
 
 function resolvePreviousListSnapshot(
   snapshot: ListWidgetSnapshot,
-  previousSnapshot?: Partial<ListWidgetSnapshot> | null
+  previousSnapshot?: Partial<ListWidgetSnapshot> | null,
 ): Partial<ListWidgetSnapshot> | null {
   return previousSnapshot?.listId === snapshot.listId ? previousSnapshot : null;
 }
@@ -507,7 +508,7 @@ function computeListSnapshotResult(params: {
 export function mergePendingOpsIntoSnapshot(
   snapshot: ListWidgetSnapshot,
   pendingOps: WidgetPendingOp[],
-  options?: MergePendingOpsOptions
+  options?: MergePendingOpsOptions,
 ): ListWidgetSnapshot {
   if (!snapshot.isLoggedIn || !snapshot.listId) {
     return { ...snapshot, pendingOps: [] };
@@ -537,7 +538,7 @@ export function mergePendingOpsIntoSnapshot(
 function addTaskDelta(
   acc: { overdueAdjustment: number; todayAdjustment: number },
   isOverdue: boolean | undefined,
-  delta: number
+  delta: number,
 ): void {
   if (isOverdue) acc.overdueAdjustment += delta;
   else acc.todayAdjustment += delta;
@@ -546,7 +547,7 @@ function addTaskDelta(
 function applyFreshAgendaDeltas(
   acc: { overdueAdjustment: number; todayAdjustment: number },
   freshTasks: readonly WidgetTaskItem[],
-  latest: Map<string, WidgetPendingOp>
+  latest: Map<string, WidgetPendingOp>,
 ): void {
   for (const task of freshTasks) {
     if (latest.get(task.id)?.completed) addTaskDelta(acc, task.isOverdue, -1);
@@ -559,7 +560,7 @@ function applyUndoneAgendaDeltas(
     latest: Map<string, WidgetPendingOp>;
     freshById: Map<string, WidgetTaskItem>;
     prevById: Map<string, WidgetTaskItem>;
-  }
+  },
 ): void {
   for (const [todoId, op] of params.latest) {
     if (op.completed || params.freshById.has(todoId)) continue;
@@ -587,7 +588,7 @@ function computeAgendaAdjustments(params: {
 export function mergePendingOpsIntoAgendaSnapshot(
   snapshot: AgendaWidgetSnapshot,
   pendingOps: WidgetPendingOp[],
-  options?: MergeAgendaPendingOpsOptions
+  options?: MergeAgendaPendingOpsOptions,
 ): AgendaWidgetSnapshot {
   if (!snapshot.isLoggedIn) {
     return { ...snapshot, pendingOps: [] };
@@ -627,11 +628,11 @@ export function mergePendingOpsIntoAgendaSnapshot(
  */
 export function applyReplayedWidgetOpsToTodos<T extends TodoItem>(
   todos: T[] | undefined,
-  outcomes: WidgetReplayOutcome[]
+  outcomes: WidgetReplayOutcome[],
 ): T[] | undefined {
   if (!todos) return todos;
   const applied = outcomes.filter(
-    (o): o is Extract<WidgetReplayOutcome, { status: "applied" }> => o.status === "applied"
+    (o): o is Extract<WidgetReplayOutcome, { status: 'applied' }> => o.status === 'applied',
   );
   if (!applied.length) return todos;
 

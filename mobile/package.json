@@ -1,6 +1,7 @@
 {
   "name": "synx-mobile",
   "version": "5.9.1",
+  "private": true,
   "license": "AGPL-3.0-or-later",
   "main": "expo/AppEntry.js",
   "scripts": {
@@ -76,6 +77,5 @@
         "typescript"
       ]
     }
-  },
-  "private": true
+  }
 }

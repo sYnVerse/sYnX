@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRevalidator } from "react-router";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRevalidator } from 'react-router';
 import {
   API_ENDPOINTS,
   SYNC_HEARTBEAT_INTERVAL_MS,
@@ -14,9 +14,9 @@ import {
   isTerminalSyncProbeStatus,
   parseSyncServerEvent,
   type ApiEndpoint,
-} from "@synx/shared";
-import { callWebApi } from "~/lib/api-client";
-import { getWebSyncClientId } from "../realtime-client-id";
+} from '@synx/shared';
+import { callWebApi } from '~/lib/api-client';
+import { getWebSyncClientId } from '../realtime-client-id';
 
 export interface UseRealtimeSyncOptions {
   enabled: boolean;
@@ -75,13 +75,9 @@ function closeChannel(ctrl: ChannelController, code = SYNC_WS_CLOSE_NORMAL): voi
   stopChannelTimers(ctrl);
   const socket = ctrl.ws;
   ctrl.ws = null;
-  if (
-    socket &&
-    socket.readyState !== WebSocket.CLOSED &&
-    socket.readyState !== WebSocket.CLOSING
-  ) {
+  if (socket && socket.readyState !== WebSocket.CLOSED && socket.readyState !== WebSocket.CLOSING) {
     try {
-      socket.close(code, "Client closing");
+      socket.close(code, 'Client closing');
     } catch {
       // Ignore close failures
     }
@@ -97,8 +93,8 @@ function resetChannelForResume(ctrl: ChannelController): void {
 
 function isVisibleAndOnline(): boolean {
   return (
-    (typeof document === "undefined" || document.visibilityState === "visible") &&
-    (typeof navigator === "undefined" || navigator.onLine !== false)
+    (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false)
   );
 }
 
@@ -107,7 +103,7 @@ function startHeartbeat(ctrl: ChannelController, ws: WebSocket): void {
   ctrl.heartbeatTimer = setInterval(() => {
     if (ws.readyState === WebSocket.OPEN) {
       try {
-        ws.send("ping");
+        ws.send('ping');
       } catch {
         // Close handler will reconnect
       }
@@ -119,7 +115,7 @@ function scheduleCtrlReconnect(
   ctrl: ChannelController,
   isEffectActive: () => boolean,
   onStatusSync: () => void,
-  connectFn: () => void
+  connectFn: () => void,
 ): void {
   if (!isEffectActive() || ctrl.terminated || !isVisibleAndOnline()) return;
   if (ctrl.reconnectTimer !== null) return;
@@ -144,13 +140,17 @@ async function handleNonTerminalChannelClose(params: {
   onRevalidate: () => void;
   onReconnect: () => void;
 }): Promise<void> {
-  const { ctrl, siblingCtrl, probeEndpoint, isEffectActive, onStatusSync, onRevalidate, onReconnect } =
-    params;
+  const {
+    ctrl,
+    siblingCtrl,
+    probeEndpoint,
+    isEffectActive,
+    onStatusSync,
+    onRevalidate,
+    onReconnect,
+  } = params;
   ctrl.consecutiveFailures += 1;
-  if (
-    ctrl.consecutiveFailures >= SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE &&
-    !ctrl.hasProbed
-  ) {
+  if (ctrl.consecutiveFailures >= SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE && !ctrl.hasProbed) {
     ctrl.hasProbed = true;
     if (ctrl.downSinceMs === null) {
       ctrl.downSinceMs = Date.now();
@@ -158,7 +158,7 @@ async function handleNonTerminalChannelClose(params: {
     }
     const status = await probeEndpointStatus(probeEndpoint);
     if (!isEffectActive() || ctrl.terminated) return;
-    if (typeof status === "number" && isTerminalSyncProbeStatus(status)) {
+    if (typeof status === 'number' && isTerminalSyncProbeStatus(status)) {
       ctrl.terminated = true;
       ctrl.downSinceMs = null;
       if (status === 401) {
@@ -180,7 +180,7 @@ function computeEarliestDownMs(
   listEnabled: boolean,
   userEnabled: boolean,
   listCtrl: ChannelController,
-  userCtrl: ChannelController
+  userCtrl: ChannelController,
 ): number | null {
   const candidates = [
     listEnabled && !listCtrl.terminated ? listCtrl.downSinceMs : null,
@@ -190,16 +190,16 @@ function computeEarliestDownMs(
 }
 
 function buildWsBaseOrigin(): string {
-  if (typeof window === "undefined") return "";
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  if (typeof window === 'undefined') return '';
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}`;
 }
 
 async function probeEndpointStatus(endpoint: ApiEndpoint): Promise<number | null> {
-  if (typeof fetch !== "function") return null;
+  if (typeof fetch !== 'function') return null;
   try {
     const res = await callWebApi(endpoint, {
-      credentials: "same-origin",
+      credentials: 'same-origin',
     });
     return res.status;
   } catch {
@@ -243,7 +243,7 @@ export function useRealtimeSync({
     onExternalSyncReasonRef.current = onExternalSyncReason;
   }, [onExternalSyncReason]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== "undefined" ? navigator.onLine !== false : true
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   );
   const [isReconnectingSlow, setIsReconnectingSlow] = useState(false);
 
@@ -278,7 +278,7 @@ export function useRealtimeSync({
       pendingRevisionRef.current = null;
       return;
     }
-    if (typeof activeListRevision !== "number") {
+    if (typeof activeListRevision !== 'number') {
       if (lastSeenRevisionRef.current?.listId !== activeListId) {
         lastSeenRevisionRef.current = null;
       }
@@ -317,7 +317,7 @@ export function useRealtimeSync({
       listSubscribeEnabledRef.current,
       userSubscribeEnabledRef.current,
       listCtrlRef.current,
-      userCtrlRef.current
+      userCtrlRef.current,
     );
 
     if (earliestDown === null) {
@@ -337,7 +337,7 @@ export function useRealtimeSync({
 
   const runRevalidate = useCallback(async () => {
     if (!mountedRef.current) return;
-    if (revalidatorRef.current.state !== "idle") {
+    if (revalidatorRef.current.state !== 'idle') {
       clearRevalidateTimer();
       revalidateTimerRef.current = setTimeout(() => {
         revalidateTimerRef.current = null;
@@ -397,7 +397,7 @@ export function useRealtimeSync({
   useEffect(() => {
     mountedRef.current = true;
     isUnmountedRef.current = false;
-    if (typeof window === "undefined") {
+    if (typeof window === 'undefined') {
       return () => {
         mountedRef.current = false;
         isUnmountedRef.current = true;
@@ -407,13 +407,13 @@ export function useRealtimeSync({
     }
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     return () => {
       mountedRef.current = false;
       isUnmountedRef.current = true;
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       clearRevalidateTimer();
       if (statusDelayTimerRef.current !== null) {
         clearTimeout(statusDelayTimerRef.current);
@@ -426,7 +426,7 @@ export function useRealtimeSync({
 
   // User-channel lifecycle: stays open across list switches unless auth or userId changes.
   useEffect(() => {
-    if (typeof window === "undefined" || typeof WebSocket === "undefined") {
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
       return;
     }
     if (!userSubscribeEnabled || !userId) {
@@ -448,7 +448,7 @@ export function useRealtimeSync({
         userCtrl,
         () => effectActive,
         syncReconnectingIndicator,
-        connectUserChannel
+        connectUserChannel,
       );
 
     const connectUserChannel = () => {
@@ -467,7 +467,7 @@ export function useRealtimeSync({
       }
       userCtrl.ws = ws;
 
-      ws.addEventListener("open", () => {
+      ws.addEventListener('open', () => {
         if (!effectActive || userCtrl.ws !== ws) return;
         resetChannelForResume(userCtrl);
         userCtrl.downSinceMs = null;
@@ -475,12 +475,12 @@ export function useRealtimeSync({
         startHeartbeat(userCtrl, ws);
       });
 
-      ws.addEventListener("message", (event) => {
+      ws.addEventListener('message', (event) => {
         if (!effectActive || userCtrl.ws !== ws) return;
         const parsed = parseSyncServerEvent(event.data);
         if (!parsed) return;
 
-        if (parsed.type === "connected" && "channel" in parsed && parsed.channel === "user") {
+        if (parsed.type === 'connected' && 'channel' in parsed && parsed.channel === 'user') {
           if (userCtrl.hasConnectedOnce) {
             scheduleRevalidate();
           }
@@ -489,21 +489,21 @@ export function useRealtimeSync({
         }
 
         if (
-          parsed.type === "lists_changed" ||
-          parsed.type === "delete_requests_changed" ||
-          parsed.type === "list_archived"
+          parsed.type === 'lists_changed' ||
+          parsed.type === 'delete_requests_changed' ||
+          parsed.type === 'list_archived'
         ) {
           if (parsed.actorClientId && parsed.actorClientId === clientId) {
             return;
           }
-          if (parsed.type === "lists_changed" && parsed.reason) {
+          if (parsed.type === 'lists_changed' && parsed.reason) {
             onExternalSyncReasonRef.current?.(parsed.reason, parsed.listId);
           }
           scheduleRevalidate();
           return;
         }
 
-        if (parsed.type === "session_revoked") {
+        if (parsed.type === 'session_revoked') {
           userCtrl.terminated = true;
           listCtrlRef.current.terminated = true;
           userCtrl.downSinceMs = null;
@@ -516,7 +516,7 @@ export function useRealtimeSync({
         }
       });
 
-      ws.addEventListener("close", (event) => {
+      ws.addEventListener('close', (event) => {
         if (userCtrl.ws !== ws) return;
         userCtrl.ws = null;
         stopChannelTimers(userCtrl);
@@ -550,7 +550,7 @@ export function useRealtimeSync({
         });
       });
 
-      ws.addEventListener("error", () => {
+      ws.addEventListener('error', () => {
         if (!effectActive || userCtrl.ws !== ws) return;
         if (userCtrl.downSinceMs === null && !userCtrl.terminated) {
           userCtrl.downSinceMs = Date.now();
@@ -560,11 +560,11 @@ export function useRealtimeSync({
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
+      if (document.visibilityState === 'hidden') {
         closeChannel(userCtrl);
         userCtrl.downSinceMs = null;
         syncReconnectingIndicator();
-      } else if (document.visibilityState === "visible" && isVisibleAndOnline()) {
+      } else if (document.visibilityState === 'visible' && isVisibleAndOnline()) {
         resetChannelForResume(userCtrl);
         connectUserChannel();
         if (!listSubscribeEnabledRef.current || !userCtrl.hasConnectedOnce) {
@@ -582,8 +582,8 @@ export function useRealtimeSync({
       }
     };
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("online", handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
 
     if (isVisibleAndOnline()) {
       connectUserChannel();
@@ -591,8 +591,8 @@ export function useRealtimeSync({
 
     return () => {
       effectActive = false;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("online", handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
       closeChannel(userCtrl);
       userCtrl.downSinceMs = null;
       scheduleSyncIndicator();
@@ -609,7 +609,7 @@ export function useRealtimeSync({
 
   // List-channel lifecycle: reconnects on list switch without disturbing the user socket.
   useEffect(() => {
-    if (typeof window === "undefined" || typeof WebSocket === "undefined") {
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
       return;
     }
     if (!listSubscribeEnabled || !activeListId) {
@@ -631,7 +631,7 @@ export function useRealtimeSync({
         listCtrl,
         () => effectActive,
         syncReconnectingIndicator,
-        connectListChannel
+        connectListChannel,
       );
 
     const connectListChannel = () => {
@@ -643,8 +643,8 @@ export function useRealtimeSync({
           ? lastSeenRevisionRef.current.revision
           : undefined;
       const params = new URLSearchParams({ clientId });
-      if (typeof lastSeen === "number") {
-        params.set("lastSeenRevision", String(lastSeen));
+      if (typeof lastSeen === 'number') {
+        params.set('lastSeenRevision', String(lastSeen));
       }
       const url = `${buildWsBaseOrigin()}/api/v1/lists/${encodeURIComponent(activeListId)}/ws?${params.toString()}`;
 
@@ -657,7 +657,7 @@ export function useRealtimeSync({
       }
       listCtrl.ws = ws;
 
-      ws.addEventListener("open", () => {
+      ws.addEventListener('open', () => {
         if (!effectActive || listCtrl.ws !== ws) return;
         resetChannelForResume(listCtrl);
         listCtrl.downSinceMs = null;
@@ -665,12 +665,12 @@ export function useRealtimeSync({
         startHeartbeat(listCtrl, ws);
       });
 
-      ws.addEventListener("message", (event) => {
+      ws.addEventListener('message', (event) => {
         if (!effectActive || listCtrl.ws !== ws) return;
         const parsed = parseSyncServerEvent(event.data);
         if (!parsed) return;
 
-        if (parsed.type === "connected" && "listId" in parsed) {
+        if (parsed.type === 'connected' && 'listId' in parsed) {
           const prevSeen =
             lastSeenRevisionRef.current?.listId === parsed.listId
               ? lastSeenRevisionRef.current.revision
@@ -698,7 +698,7 @@ export function useRealtimeSync({
           return;
         }
 
-        if (parsed.type === "list_updated") {
+        if (parsed.type === 'list_updated') {
           if (parsed.actorClientId && parsed.actorClientId === clientId) {
             const prevSeen =
               lastSeenRevisionRef.current?.listId === parsed.listId
@@ -729,7 +729,7 @@ export function useRealtimeSync({
           return;
         }
 
-        if (parsed.type === "list_deleted" || parsed.type === "access_revoked") {
+        if (parsed.type === 'list_deleted' || parsed.type === 'access_revoked') {
           listCtrl.terminated = true;
           closeChannel(listCtrl);
           syncReconnectingIndicator();
@@ -738,7 +738,7 @@ export function useRealtimeSync({
         }
       });
 
-      ws.addEventListener("close", (event) => {
+      ws.addEventListener('close', (event) => {
         if (listCtrl.ws !== ws) return;
         listCtrl.ws = null;
         stopChannelTimers(listCtrl);
@@ -772,7 +772,7 @@ export function useRealtimeSync({
         });
       });
 
-      ws.addEventListener("error", () => {
+      ws.addEventListener('error', () => {
         if (!effectActive || listCtrl.ws !== ws) return;
         if (listCtrl.downSinceMs === null && !listCtrl.terminated) {
           listCtrl.downSinceMs = Date.now();
@@ -782,11 +782,11 @@ export function useRealtimeSync({
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
+      if (document.visibilityState === 'hidden') {
         closeChannel(listCtrl);
         listCtrl.downSinceMs = null;
         syncReconnectingIndicator();
-      } else if (document.visibilityState === "visible" && isVisibleAndOnline()) {
+      } else if (document.visibilityState === 'visible' && isVisibleAndOnline()) {
         resetChannelForResume(listCtrl);
         connectListChannel();
       }
@@ -799,8 +799,8 @@ export function useRealtimeSync({
       scheduleRevalidate();
     };
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("online", handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
 
     if (isVisibleAndOnline()) {
       connectListChannel();
@@ -808,8 +808,8 @@ export function useRealtimeSync({
 
     return () => {
       effectActive = false;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("online", handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
       closeChannel(listCtrl);
       listCtrl.downSinceMs = null;
       scheduleSyncIndicator();
@@ -828,8 +828,7 @@ export function useRealtimeSync({
   const syncStatusText = resolveWebSyncStatusText({
     isOnline,
     hasQueuedSaves,
-    isReconnectingSlow:
-      (listSubscribeEnabled || userSubscribeEnabled) && isReconnectingSlow,
+    isReconnectingSlow: (listSubscribeEnabled || userSubscribeEnabled) && isReconnectingSlow,
   });
 
   return { syncStatusText, isOnline };

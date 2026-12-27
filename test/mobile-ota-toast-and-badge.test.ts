@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import updatePromptsSource from "../mobile/src/navigation/useUpdatePrompts.ts?raw";
-import notificationsSource from "../mobile/src/services/notifications.ts?raw";
-import pushPromptSource from "../mobile/src/context/PushPromptContext.tsx?raw";
-import apiClientSource from "../mobile/src/api/client.ts?raw";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import updatePromptsSource from '../mobile/src/navigation/useUpdatePrompts.ts?raw';
+import notificationsSource from '../mobile/src/services/notifications.ts?raw';
+import pushPromptSource from '../mobile/src/context/PushPromptContext.tsx?raw';
+import apiClientSource from '../mobile/src/api/client.ts?raw';
 
 const harness = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -12,7 +12,7 @@ const harness = vi.hoisted(() => {
   };
   const instances = new Map<string, HookState>();
   const mountedPaths = new Set<string>();
-  let currentPath = "";
+  let currentPath = '';
   let hookIdx = 0;
   let pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
@@ -49,9 +49,9 @@ const harness = vi.hoisted(() => {
   const ContextStack = new Map<symbol, any[]>();
 
   function createContext<T>(defaultValue: T) {
-    const id = Symbol("Context");
+    const id = Symbol('Context');
     const Provider = ({ value, children }: { value: T; children?: any }) => ({
-      $$typeof: Symbol.for("react.context.provider"),
+      $$typeof: Symbol.for('react.context.provider'),
       id,
       value,
       children,
@@ -70,11 +70,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -120,21 +120,25 @@ const harness = vi.hoisted(() => {
     }
   }
 
-  const Fragment = Symbol("Fragment");
+  const Fragment = Symbol('Fragment');
 
   function createElement(type: any, props: any, ...children: any[]) {
-    const flatChildren = children.length === 0 ? undefined : children.length === 1 ? children[0] : children;
+    const flatChildren =
+      children.length === 0 ? undefined : children.length === 1 ? children[0] : children;
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: props?.key ?? null,
-      props: { ...(props || {}), ...(flatChildren !== undefined ? { children: flatChildren } : {}) },
+      props: {
+        ...(props || {}),
+        ...(flatChildren !== undefined ? { children: flatChildren } : {}),
+      },
     };
   }
 
   function jsx(type: any, props: any, key?: any) {
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: key ?? props?.key ?? null,
       props: props || {},
@@ -153,19 +157,19 @@ const harness = vi.hoisted(() => {
     useEffect,
     useLayoutEffect: useEffect,
     createElement,
-    isValidElement: (v: any) => Boolean(v && typeof v === "object" && v.$$typeof),
+    isValidElement: (v: any) => Boolean(v && typeof v === 'object' && v.$$typeof),
   };
   reactMock.default = reactMock;
 
   function renderNode(node: any, path: string, nextMounted: Set<string>): any {
-    if (node == null || typeof node === "boolean") return null;
-    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (node == null || typeof node === 'boolean') return null;
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) {
       return node.map((child, i) => renderNode(child, `${path}/i:${i}`, nextMounted));
     }
-    if (typeof node !== "object") return null;
+    if (typeof node !== 'object') return null;
 
-    if (node.$$typeof === Symbol.for("react.context.provider")) {
+    if (node.$$typeof === Symbol.for('react.context.provider')) {
       let stack = ContextStack.get(node.id);
       if (!stack) {
         stack = [];
@@ -183,9 +187,9 @@ const harness = vi.hoisted(() => {
       return renderNode(node.props?.children, `${path}/frag`, nextMounted);
     }
 
-    if (typeof node.type === "function") {
-      const compName = node.type.name || "Fn";
-      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ""}`;
+    if (typeof node.type === 'function') {
+      const compName = node.type.name || 'Fn';
+      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ''}`;
       nextMounted.add(compPath);
       const prevPath = currentPath;
       const prevIdx = hookIdx;
@@ -199,16 +203,16 @@ const harness = vi.hoisted(() => {
         hookIdx = prevIdx;
       }
       return {
-        kind: "component",
+        kind: 'component',
         name: compName,
         props: node.props,
         child: renderNode(out, compPath, nextMounted),
       };
     }
 
-    const hostName = typeof node.type === "string" ? node.type : node.type?.displayName || "Host";
+    const hostName = typeof node.type === 'string' ? node.type : node.type?.displayName || 'Host';
     return {
-      kind: "host",
+      kind: 'host',
       type: hostName,
       props: node.props || {},
       children: renderNode(node.props?.children, `${path}/${hostName}`, nextMounted),
@@ -222,9 +226,9 @@ const harness = vi.hoisted(() => {
         const inst = instances.get(path);
         const eff = inst?.effects[idx];
         if (!eff) continue;
-        if (typeof eff.cleanup === "function") eff.cleanup();
+        if (typeof eff.cleanup === 'function') eff.cleanup();
         const cleanup = eff.fn();
-        eff.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        eff.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
       }
     }
   }
@@ -240,7 +244,7 @@ const harness = vi.hoisted(() => {
         isRendering = true;
         try {
           const nextMounted = new Set<string>();
-          currentTree = renderNode(elementFactory(), "root", nextMounted);
+          currentTree = renderNode(elementFactory(), 'root', nextMounted);
           for (const p of Array.from(mountedPaths)) {
             if (!nextMounted.has(p)) mountedPaths.delete(p);
           }
@@ -269,8 +273,12 @@ const harness = vi.hoisted(() => {
     currentTree = null;
   }
 
-  function findAll(predicate: (node: any) => boolean, node: any = currentTree, acc: any[] = []): any[] {
-    if (!node || typeof node !== "object") return acc;
+  function findAll(
+    predicate: (node: any) => boolean,
+    node: any = currentTree,
+    acc: any[] = [],
+  ): any[] {
+    if (!node || typeof node !== 'object') return acc;
     if (Array.isArray(node)) {
       for (const item of node) findAll(predicate, item, acc);
       return acc;
@@ -299,10 +307,12 @@ const mocks = vi.hoisted(() => {
   return {
     storage,
     appStateListeners,
-    authState: { token: "tok-1" as string | null },
+    authState: { token: 'tok-1' as string | null },
     settingsBridge: {
       setDirty: null as ((dirty: boolean) => void) | null,
-      registerActions: null as ((actions: { save: () => Promise<boolean>; reset: () => void } | null) => void) | null,
+      registerActions: null as
+        | ((actions: { save: () => Promise<boolean>; reset: () => void } | null) => void)
+        | null,
     },
     realtimeSyncOpts: null as {
       enabled: boolean;
@@ -321,9 +331,9 @@ const mocks = vi.hoisted(() => {
     },
     setLastActiveListId: vi.fn(async () => {}),
     reactNative: {
-      Platform: { OS: "android" },
+      Platform: { OS: 'android' },
       AppState: {
-        currentState: "active",
+        currentState: 'active',
         addEventListener: vi.fn((_e: string, cb: (s: string) => void) => {
           appStateListeners.push(cb);
           return { remove: vi.fn() };
@@ -332,16 +342,16 @@ const mocks = vi.hoisted(() => {
       BackHandler: {
         addEventListener: vi.fn(() => ({ remove: vi.fn() })),
       },
-      View: "View",
-      Text: "Text",
-      TouchableOpacity: "TouchableOpacity",
-      ActivityIndicator: "ActivityIndicator",
+      View: 'View',
+      Text: 'Text',
+      TouchableOpacity: 'TouchableOpacity',
+      ActivityIndicator: 'ActivityIndicator',
       Alert: { alert: vi.fn() },
       Animated: {
         Value: class {
           setValue() {}
         },
-        View: "AnimatedView",
+        View: 'AnimatedView',
         timing: () => ({ start: (cb?: () => void) => cb?.() }),
       },
       StyleSheet: { create: (s: any) => s, hairlineWidth: 0.5 },
@@ -351,9 +361,9 @@ const mocks = vi.hoisted(() => {
       isEnabled: true,
       isEmergencyLaunch: false,
       isEmbeddedLaunch: true,
-      runtimeVersion: "fp-1",
-      updateId: "upd-current",
-      channel: "preview",
+      runtimeVersion: 'fp-1',
+      updateId: 'upd-current',
+      channel: 'preview',
       latestContext: null as any,
       checkForUpdateAsync: vi.fn(async () => ({ isAvailable: false, isRollBackToEmbedded: false })),
       fetchUpdateAsync: vi.fn(async () => ({ isNew: false, isRollBackToEmbedded: false })),
@@ -378,13 +388,13 @@ const mocks = vi.hoisted(() => {
       addEventListener: vi.fn(() => ({ remove: vi.fn() })),
     },
     icons: {
-      CheckSquare: icon("CheckSquare"),
-      Calendar: icon("Calendar"),
-      FolderKanban: icon("FolderKanban"),
-      Settings: icon("Settings"),
+      CheckSquare: icon('CheckSquare'),
+      Calendar: icon('Calendar'),
+      FolderKanban: icon('FolderKanban'),
+      Settings: icon('Settings'),
     },
     apiClient: {
-      get: vi.fn(async () => ({ data: { lists: [{ id: "list-1", name: "Tasks" }] } })),
+      get: vi.fn(async () => ({ data: { lists: [{ id: 'list-1', name: 'Tasks' }] } })),
       post: vi.fn(),
     },
     triggerAppState: (next: string) => {
@@ -393,14 +403,14 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => harness.reactMock);
-vi.mock("../node_modules/react", () => harness.reactMock);
-vi.mock("../node_modules/react/index.js", () => harness.reactMock);
-vi.mock("@react-navigation/native", () => {
+vi.mock('react', () => harness.reactMock);
+vi.mock('../node_modules/react', () => harness.reactMock);
+vi.mock('../node_modules/react/index.js', () => harness.reactMock);
+vi.mock('@react-navigation/native', () => {
   const navRef = {
     current: null as any,
     isReady: () => true,
-    getCurrentRoute: () => ({ name: "tasks" }),
+    getCurrentRoute: () => ({ name: 'tasks' }),
     navigate: () => {},
     resetRoot: () => {},
     goBack: () => {},
@@ -416,11 +426,11 @@ vi.mock("@react-navigation/native", () => {
     },
   };
 });
-vi.mock("@react-navigation/bottom-tabs", () => ({
+vi.mock('@react-navigation/bottom-tabs', () => ({
   createBottomTabNavigator: () => ({
     Navigator: ({
       children,
-      initialRouteName = "tasks",
+      initialRouteName = 'tasks',
       tabBar,
     }: {
       children?: any;
@@ -428,7 +438,10 @@ vi.mock("@react-navigation/bottom-tabs", () => ({
       tabBar?: (props: any) => any;
     }) => {
       const screens = (Array.isArray(children) ? children : [children]).filter(Boolean);
-      const index = Math.max(0, screens.findIndex((s: any) => s?.props?.name === initialRouteName));
+      const index = Math.max(
+        0,
+        screens.findIndex((s: any) => s?.props?.name === initialRouteName),
+      );
       const activeScreen = screens[index] ?? screens[0];
       const Comp = activeScreen?.props?.component;
       const state = {
@@ -439,60 +452,71 @@ vi.mock("@react-navigation/bottom-tabs", () => ({
         harness.reactMock.Fragment,
         null,
         Comp ? harness.reactMock.createElement(Comp, null) : null,
-        tabBar ? tabBar({ state, navigation: { navigate: () => {} }, descriptors: {} }) : null
+        tabBar ? tabBar({ state, navigation: { navigate: () => {} }, descriptors: {} }) : null,
       );
     },
     Screen: () => null,
   }),
 }));
-vi.mock("react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("expo-updates", () => mocks.updates);
-vi.mock("../node_modules/expo-updates", () => mocks.updates);
-vi.mock("expo-application", () => ({ nativeApplicationVersion: "4.2.0", nativeBuildVersion: "31" }));
-vi.mock("../node_modules/expo-application", () => ({ nativeApplicationVersion: "4.2.0", nativeBuildVersion: "31" }));
-vi.mock("expo-constants", () => ({ default: { expoConfig: { version: "4.2.0" } } }));
-vi.mock("../node_modules/expo-constants", () => ({ default: { expoConfig: { version: "4.2.0" } } }));
-vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
-vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
-vi.mock("expo-linking", () => mocks.linking);
-vi.mock("../node_modules/expo-linking", () => mocks.linking);
-vi.mock("expo-blur", () => ({ BlurView: "BlurView" }));
-vi.mock("react-native-svg", () => ({
-  default: "Svg",
-  Svg: "Svg",
-  Path: "Path",
-  Circle: "Circle",
-  Ellipse: "Ellipse",
-  Rect: "Rect",
+vi.mock('react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('expo-updates', () => mocks.updates);
+vi.mock('../node_modules/expo-updates', () => mocks.updates);
+vi.mock('expo-application', () => ({
+  nativeApplicationVersion: '4.2.0',
+  nativeBuildVersion: '31',
 }));
-vi.mock("expo-haptics", () => ({ impactAsync: vi.fn(async () => {}), ImpactFeedbackStyle: { Light: "light" } }));
-vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaView: "SafeAreaView",
+vi.mock('../node_modules/expo-application', () => ({
+  nativeApplicationVersion: '4.2.0',
+  nativeBuildVersion: '31',
+}));
+vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '4.2.0' } } }));
+vi.mock('../node_modules/expo-constants', () => ({
+  default: { expoConfig: { version: '4.2.0' } },
+}));
+vi.mock('@react-native-async-storage/async-storage', () => mocks.asyncStorage);
+vi.mock('../node_modules/@react-native-async-storage/async-storage', () => mocks.asyncStorage);
+vi.mock('expo-linking', () => mocks.linking);
+vi.mock('../node_modules/expo-linking', () => mocks.linking);
+vi.mock('expo-blur', () => ({ BlurView: 'BlurView' }));
+vi.mock('react-native-svg', () => ({
+  default: 'Svg',
+  Svg: 'Svg',
+  Path: 'Path',
+  Circle: 'Circle',
+  Ellipse: 'Ellipse',
+  Rect: 'Rect',
+}));
+vi.mock('expo-haptics', () => ({
+  impactAsync: vi.fn(async () => {}),
+  ImpactFeedbackStyle: { Light: 'light' },
+}));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("lucide-react-native", () => mocks.icons);
-vi.mock("../node_modules/lucide-react-native", () => mocks.icons);
-vi.mock("@tanstack/react-query", () => ({
+vi.mock('lucide-react-native', () => mocks.icons);
+vi.mock('../node_modules/lucide-react-native', () => mocks.icons);
+vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => mocks.queryClient,
   useQuery: () => ({ data: [], isLoading: false, error: null }),
 }));
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   apiClient: mocks.apiClient,
   onNativeUpdateRequired: vi.fn(),
 }));
-vi.mock("../mobile/src/api/devTestAuth", () => ({ DEV_TEST_AUTH_ENABLED: false }));
-vi.mock("../mobile/src/context/AuthContext", () => ({
+vi.mock('../mobile/src/api/devTestAuth', () => ({ DEV_TEST_AUTH_ENABLED: false }));
+vi.mock('../mobile/src/context/AuthContext', () => ({
   useAuth: () => ({
     token: mocks.authState.token,
-    user: mocks.authState.token ? { userId: "user-1", email: "user@test.local" } : null,
+    user: mocks.authState.token ? { userId: 'user-1', email: 'user@test.local' } : null,
     accounts: [],
     needsAccountSelection: false,
     login: vi.fn(),
@@ -504,62 +528,66 @@ vi.mock("../mobile/src/context/AuthContext", () => ({
     isLoading: false,
   }),
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
-    resolvedMode: "dark",
+    resolvedMode: 'dark',
     hapticsEnabled: false,
     theme: {
-      bg: "#0f172a",
-      surface: "#1e293b",
-      cardBg: "#1e293b",
-      cardBorder: "#334155",
-      inputBorder: "#475569",
-      textPrimary: "#f8fafc",
-      textMuted: "#94a3b8",
-      accent: "#6366f1",
-      accentLight: "rgba(99,102,241,0.15)",
-      success: "#10b981",
-      danger: "#ef4444",
-      tabBarBg: "#1e293b",
-      tabBarBorder: "#334155",
-      shadowColor: "#000",
+      bg: '#0f172a',
+      surface: '#1e293b',
+      cardBg: '#1e293b',
+      cardBorder: '#334155',
+      inputBorder: '#475569',
+      textPrimary: '#f8fafc',
+      textMuted: '#94a3b8',
+      accent: '#6366f1',
+      accentLight: 'rgba(99,102,241,0.15)',
+      success: '#10b981',
+      danger: '#ef4444',
+      tabBarBg: '#1e293b',
+      tabBarBorder: '#334155',
+      shadowColor: '#000',
     },
   }),
 }));
-vi.mock("../mobile/src/context/PushPromptContext", () => ({
+vi.mock('../mobile/src/context/PushPromptContext', () => ({
   PushPromptProvider: ({ children }: any) => children,
 }));
-vi.mock("../mobile/src/components/ScreenContainer", () => ({
+vi.mock('../mobile/src/components/ScreenContainer', () => ({
   ScreenContainer: ({ children }: any) => children,
 }));
-vi.mock("../mobile/src/components/NativeUpdateBanner", () => ({
+vi.mock('../mobile/src/components/NativeUpdateBanner', () => ({
   NativeUpdateBanner: () => null,
 }));
-vi.mock("../mobile/src/components/ChangelogModal", () => ({
+vi.mock('../mobile/src/components/ChangelogModal', () => ({
   ChangelogModal: () => null,
 }));
-vi.mock("../mobile/src/components/WelcomeTutorialModal", () => ({
+vi.mock('../mobile/src/components/WelcomeTutorialModal', () => ({
   WelcomeTutorialModal: () => null,
 }));
-vi.mock("../mobile/src/screens/TasksScreen", () => ({
+vi.mock('../mobile/src/screens/TasksScreen', () => ({
   TasksScreen: (props: { listId: string | null }) => {
     mocks.tasksScreenProps = props;
     return null;
   },
 }));
-vi.mock("../mobile/src/screens/CalendarScreen", () => ({ CalendarScreen: () => null }));
-vi.mock("../mobile/src/screens/ListsScreen", () => ({ ListsScreen: () => null }));
-vi.mock("../mobile/src/components/SmartViewPane", () => ({ SmartViewPane: () => null }));
-vi.mock("../mobile/src/components/TimeInsightsPane", () => ({ TimeInsightsPane: () => null }));
-vi.mock("../mobile/src/components/StickyActiveTimerBar", () => ({ StickyActiveTimerBar: () => null }));
-vi.mock("../mobile/src/components/ForgottenTimerModal", () => ({ ForgottenTimerModal: () => null }));
-vi.mock("../mobile/src/services/activeTimerNotification", () => ({
+vi.mock('../mobile/src/screens/CalendarScreen', () => ({ CalendarScreen: () => null }));
+vi.mock('../mobile/src/screens/ListsScreen', () => ({ ListsScreen: () => null }));
+vi.mock('../mobile/src/components/SmartViewPane', () => ({ SmartViewPane: () => null }));
+vi.mock('../mobile/src/components/TimeInsightsPane', () => ({ TimeInsightsPane: () => null }));
+vi.mock('../mobile/src/components/StickyActiveTimerBar', () => ({
+  StickyActiveTimerBar: () => null,
+}));
+vi.mock('../mobile/src/components/ForgottenTimerModal', () => ({
+  ForgottenTimerModal: () => null,
+}));
+vi.mock('../mobile/src/services/activeTimerNotification', () => ({
   syncActiveTimerNotifications: vi.fn(async () => {}),
   clearActiveTimerNotification: vi.fn(async () => {}),
   clearAllActiveTimerNotifications: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/components/TaskModal", () => ({ TaskModal: () => null }));
-vi.mock("../mobile/src/hooks/useSmartViews", () => ({
+vi.mock('../mobile/src/components/TaskModal', () => ({ TaskModal: () => null }));
+vi.mock('../mobile/src/hooks/useSmartViews', () => ({
   useSmartViews: () => ({
     sourceTodos: [],
     isLoading: false,
@@ -570,53 +598,53 @@ vi.mock("../mobile/src/hooks/useSmartViews", () => ({
     saveEditedTask: vi.fn(),
   }),
 }));
-vi.mock("../mobile/src/screens/SettingsScreen", () => ({
+vi.mock('../mobile/src/screens/SettingsScreen', () => ({
   SettingsScreen: ({ onDirtyChange, onRegisterActions }: any) => {
     mocks.settingsBridge.setDirty = onDirtyChange;
     mocks.settingsBridge.registerActions = onRegisterActions;
     return null;
   },
 }));
-vi.mock("../mobile/src/services/widgetPreferences", () => ({
-  getLastActiveListId: vi.fn(async () => "list-1"),
+vi.mock('../mobile/src/services/widgetPreferences', () => ({
+  getLastActiveListId: vi.fn(async () => 'list-1'),
   setLastActiveListId: mocks.setLastActiveListId,
 }));
-vi.mock("../mobile/src/services/widgetSync", () => ({
+vi.mock('../mobile/src/services/widgetSync', () => ({
   syncActiveList: vi.fn(async () => {}),
   syncAllWidgets: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/services/realtimeSync", () => ({
+vi.mock('../mobile/src/services/realtimeSync', () => ({
   useMobileRealtimeSync: (opts: NonNullable<typeof mocks.realtimeSyncOpts>) => {
     mocks.realtimeSyncOpts = opts;
     return { syncStatusText: null };
   },
 }));
-vi.mock("../mobile/src/services/welcomeTutorial", () => ({
+vi.mock('../mobile/src/services/welcomeTutorial', () => ({
   completeWelcomeForNewInstall: vi.fn(async () => {}),
   shouldShowWelcomeTutorial: vi.fn(async () => false),
 }));
-vi.mock("../mobile/src/services/taskCompleteRequests", () => ({
+vi.mock('../mobile/src/services/taskCompleteRequests', () => ({
   subscribeToTaskCompleteRequests: () => () => {},
 }));
-vi.mock("../mobile/src/services/accountSwitchBridge", () => ({
+vi.mock('../mobile/src/services/accountSwitchBridge', () => ({
   setNotificationNavigationHandler: vi.fn(),
 }));
 
-import { FloatingTabBar } from "../mobile/src/components/FloatingTabBar";
-import { ToastProvider } from "../mobile/src/context/ToastContext";
-import { BottomTabNavigator } from "../mobile/src/navigation/BottomTabNavigator";
-import { getCurrentAppAlert, resetAppAlertsForTest } from "../mobile/src/utils/appAlert";
+import { FloatingTabBar } from '../mobile/src/components/FloatingTabBar';
+import { ToastProvider } from '../mobile/src/context/ToastContext';
+import { BottomTabNavigator } from '../mobile/src/navigation/BottomTabNavigator';
+import { getCurrentAppAlert, resetAppAlertsForTest } from '../mobile/src/utils/appAlert';
 import {
   resetUpdateStateForTesting,
   syncNativeUpdateContext,
   markNativeUpdateRequired,
   SKIPPED_OTA_UPDATE_ID_KEY,
-} from "../mobile/src/services/updates";
+} from '../mobile/src/services/updates';
 import {
   requestMobileUpdateNotificationAction,
   resetUpdateNotificationRequestsForTests,
-} from "../mobile/src/services/updateNotificationRequests";
-import { APP_UPDATE_NOTIFICATION_KIND_NATIVE } from "../shared";
+} from '../mobile/src/services/updateNotificationRequests';
+import { APP_UPDATE_NOTIFICATION_KIND_NATIVE } from '../shared';
 
 async function flushAsync(turns = 6) {
   for (let i = 0; i < turns; i++) {
@@ -625,123 +653,121 @@ async function flushAsync(turns = 6) {
   }
 }
 
-describe("OTA update toast, skip support, and Settings tab badge", () => {
+describe('OTA update toast, skip support, and Settings tab badge', () => {
   beforeEach(() => {
     harness.resetTree();
     mocks.storage.clear();
     mocks.appStateListeners.length = 0;
-    mocks.authState.token = "tok-1";
+    mocks.authState.token = 'tok-1';
     mocks.settingsBridge.setDirty = null;
     mocks.settingsBridge.registerActions = null;
     mocks.realtimeSyncOpts = null;
     mocks.tasksScreenProps = null;
-    mocks.apiClient.get.mockResolvedValue({ data: { lists: [{ id: "list-1", name: "Tasks" }] } });
+    mocks.apiClient.get.mockResolvedValue({ data: { lists: [{ id: 'list-1', name: 'Tasks' }] } });
     resetUpdateNotificationRequestsForTests();
     vi.clearAllMocks();
     resetUpdateStateForTesting();
   });
 
-  it("renders a badge dot on the Settings tab only when settingsBadge is true", () => {
+  it('renders a badge dot on the Settings tab only when settingsBadge is true', () => {
     harness.mount(() =>
       harness.reactMock.createElement(FloatingTabBar, {
-        activeTab: "tasks",
+        activeTab: 'tasks',
         onTabChange: vi.fn(),
         settingsBadge: false,
-      })
+      }),
     );
-    expect(
-      harness.findAll((n) => n.props?.testID === "settings-tab-update-badge")
-    ).toHaveLength(0);
+    expect(harness.findAll((n) => n.props?.testID === 'settings-tab-update-badge')).toHaveLength(0);
 
     harness.resetTree();
     harness.mount(() =>
       harness.reactMock.createElement(FloatingTabBar, {
-        activeTab: "tasks",
+        activeTab: 'tasks',
         onTabChange: vi.fn(),
         settingsBadge: true,
-      })
+      }),
     );
-    expect(
-      harness.findAll((n) => n.props?.testID === "settings-tab-update-badge")
-    ).toHaveLength(1);
+    expect(harness.findAll((n) => n.props?.testID === 'settings-tab-update-badge')).toHaveLength(1);
     const settingsTabs = harness.findAll(
-      (n) => n.props?.accessibilityRole === "tab" && String(n.props?.accessibilityLabel || "").includes("Settings")
+      (n) =>
+        n.props?.accessibilityRole === 'tab' &&
+        String(n.props?.accessibilityLabel || '').includes('Settings'),
     );
-    expect(settingsTabs[0].props.accessibilityLabel).toBe("Settings, update available");
+    expect(settingsTabs[0].props.accessibilityLabel).toBe('Settings, update available');
   });
 
-  it("shows OTA toast with Restart and Skip on app open, persists Skip per update ID while keeping Settings badge, and restarts on Restart", async () => {
+  it('shows OTA toast with Restart and Skip on app open, persists Skip per update ID while keeping Settings badge, and restarts on Restart', async () => {
     harness.mount(() =>
       harness.reactMock.createElement(
         ToastProvider,
         null,
-        harness.reactMock.createElement(BottomTabNavigator, null)
-      )
+        harness.reactMock.createElement(BottomTabNavigator, null),
+      ),
     );
     await flushAsync();
 
     // Download completes after startup -> toast appears with Restart + Skip and Settings badge turns on
     syncNativeUpdateContext({
       isUpdatePending: true,
-      downloadedManifest: { id: "ota-v1" },
+      downloadedManifest: { id: 'ota-v1' },
     });
     await flushAsync();
 
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(1);
-    const skipBtns = harness.findAll((n) => n.props?.testID === "ota-toast-skip");
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(1);
+    const skipBtns = harness.findAll((n) => n.props?.testID === 'ota-toast-skip');
     expect(skipBtns).toHaveLength(1);
-    expect(harness.findAll((n) => n.props?.testID === "settings-tab-update-badge")).toHaveLength(1);
+    expect(harness.findAll((n) => n.props?.testID === 'settings-tab-update-badge')).toHaveLength(1);
 
     // Tapping Skip hides the toast and persists ota-v1, while keeping the Settings badge visible
     skipBtns[0].props.onPress();
     await flushAsync();
-    expect(mocks.storage.get(SKIPPED_OTA_UPDATE_ID_KEY)).toBe("ota-v1");
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(0);
-    expect(harness.findAll((n) => n.props?.testID === "settings-tab-update-badge")).toHaveLength(1);
+    expect(mocks.storage.get(SKIPPED_OTA_UPDATE_ID_KEY)).toBe('ota-v1');
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(0);
+    expect(harness.findAll((n) => n.props?.testID === 'settings-tab-update-badge')).toHaveLength(1);
 
     // Foregrounding again for the SAME update ID does not re-show the skipped toast
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await flushAsync();
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(0);
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(0);
 
     // A newer update ID (ota-v2) shows the toast again and Restart triggers reloadAsync
     syncNativeUpdateContext({
       isUpdatePending: true,
-      downloadedManifest: { id: "ota-v2" },
+      downloadedManifest: { id: 'ota-v2' },
     });
     await flushAsync();
-    const restartBtns = harness.findAll((n) => n.props?.testID === "ota-toast-restart");
+    const restartBtns = harness.findAll((n) => n.props?.testID === 'ota-toast-restart');
     expect(restartBtns).toHaveLength(1);
     restartBtns[0].props.onPress();
     await flushAsync();
     expect(mocks.updates.reloadAsync).toHaveBeenCalledTimes(1);
   });
 
-  it("prompts about unsaved Settings when tapping Restart on a persistent toast shown before editing Settings", async () => {
+  it('prompts about unsaved Settings when tapping Restart on a persistent toast shown before editing Settings', async () => {
     harness.mount(() =>
       harness.reactMock.createElement(
         ToastProvider,
         null,
-        harness.reactMock.createElement(BottomTabNavigator, null)
-      )
+        harness.reactMock.createElement(BottomTabNavigator, null),
+      ),
     );
     await flushAsync();
 
     // Persistent toast appears while on the Tasks tab
     syncNativeUpdateContext({
       isUpdatePending: true,
-      downloadedManifest: { id: "ota-dirty-check" },
+      downloadedManifest: { id: 'ota-dirty-check' },
     });
     await flushAsync();
-    const restartBtns = harness.findAll((n) => n.props?.testID === "ota-toast-restart");
+    const restartBtns = harness.findAll((n) => n.props?.testID === 'ota-toast-restart');
     expect(restartBtns).toHaveLength(1);
 
     // Navigate to Settings and mark settings dirty without dismissing the toast
     const settingsTabs = harness.findAll(
       (n) =>
-        n.props?.accessibilityRole === "tab" &&
-        String(n.props?.accessibilityLabel || "").includes("Settings")
+        n.props?.accessibilityRole === 'tab' &&
+        String(n.props?.accessibilityLabel || '').includes('Settings'),
     );
     settingsTabs[0].props.onPress();
     await flushAsync();
@@ -754,33 +780,33 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     restartBtns[0].props.onPress();
     await flushAsync();
     const alert = getCurrentAppAlert();
-    expect(alert?.title).toBe("Unsaved Settings");
-    expect(typeof alert?.message).toBe("string");
+    expect(alert?.title).toBe('Unsaved Settings');
+    expect(typeof alert?.message).toBe('string');
     expect(Array.isArray(alert?.buttons)).toBe(true);
     expect(mocks.updates.reloadAsync).not.toHaveBeenCalled();
   });
 
-  it("dismisses persistent OTA toast on blocking native update or sign-out and ignores non-HTTPS direct download URLs", async () => {
+  it('dismisses persistent OTA toast on blocking native update or sign-out and ignores non-HTTPS direct download URLs', async () => {
     harness.mount(() =>
       harness.reactMock.createElement(
         ToastProvider,
         null,
-        harness.reactMock.createElement(BottomTabNavigator, null)
-      )
+        harness.reactMock.createElement(BottomTabNavigator, null),
+      ),
     );
     await flushAsync();
 
     syncNativeUpdateContext({
       isUpdatePending: true,
-      downloadedManifest: { id: "ota-dismiss-check" },
+      downloadedManifest: { id: 'ota-dismiss-check' },
     });
     await flushAsync();
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(1);
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(1);
 
     // Blocking native update must dismiss the persistent OTA toast
     markNativeUpdateRequired({ isBlocking: true });
     await flushAsync();
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(0);
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(0);
 
     // Re-mount cleanly to verify sign-out also dismisses the persistent OTA toast
     harness.resetTree();
@@ -789,27 +815,27 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
       harness.reactMock.createElement(
         ToastProvider,
         null,
-        harness.reactMock.createElement(BottomTabNavigator, null)
-      )
+        harness.reactMock.createElement(BottomTabNavigator, null),
+      ),
     );
     await flushAsync();
     syncNativeUpdateContext({
       isUpdatePending: true,
-      downloadedManifest: { id: "ota-signout-check" },
+      downloadedManifest: { id: 'ota-signout-check' },
     });
     await flushAsync();
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(1);
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(1);
 
     mocks.authState.token = null;
     harness.rerender();
     await flushAsync();
-    expect(harness.findAll((n) => n.props?.testID === "ota-toast-restart")).toHaveLength(0);
+    expect(harness.findAll((n) => n.props?.testID === 'ota-toast-restart')).toHaveLength(0);
 
     // Non-HTTPS downloadUrl in a native_update notification tap must not be passed to Linking.openURL
     requestMobileUpdateNotificationAction({
       kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
-      notificationId: "n-bad-url",
-      downloadUrl: "intent://evil.example/#Intent;end",
+      notificationId: 'n-bad-url',
+      downloadUrl: 'intent://evil.example/#Intent;end',
     });
     await flushAsync();
     for (const call of mocks.linking.openURL.mock.calls) {
@@ -819,75 +845,81 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
     // An https downloadUrl on a host outside the central allowlist must not be opened either
     requestMobileUpdateNotificationAction({
       kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
-      notificationId: "n-evil-host",
-      downloadUrl: "https://evil.example/app.apk",
+      notificationId: 'n-evil-host',
+      downloadUrl: 'https://evil.example/app.apk',
     });
     await flushAsync();
     for (const call of mocks.linking.openURL.mock.calls) {
-      expect(String(call[0])).not.toContain("evil.example");
+      expect(String(call[0])).not.toContain('evil.example');
     }
   });
 
-  it("registers app_updates channel and cold-launch update notification tap check in source", () => {
-    expect(notificationsSource).toContain("ensureAndroidAppUpdatesChannel");
-    expect(notificationsSource).toContain("extractMobileUpdateNotificationTap");
-    expect(updatePromptsSource).toContain("subscribeToUpdateNotificationRequests");
+  it('registers app_updates channel and cold-launch update notification tap check in source', () => {
+    expect(notificationsSource).toContain('ensureAndroidAppUpdatesChannel');
+    expect(notificationsSource).toContain('extractMobileUpdateNotificationTap');
+    expect(updatePromptsSource).toContain('subscribeToUpdateNotificationRequests');
     // Direct download links from a notification tap are checked against the central host allowlist
-    expect(updatePromptsSource).toContain("isAllowedUpdateDownloadUrl(directUrl)");
+    expect(updatePromptsSource).toContain('isAllowedUpdateDownloadUrl(directUrl)');
   });
 
-  it("re-sends device channel, runtime and build metadata on every launch registration so existing tokens fill in", () => {
+  it('re-sends device channel, runtime and build metadata on every launch registration so existing tokens fill in', () => {
     // The launch effect registers the push token each time the signed-in app opens...
-    expect(pushPromptSource).toContain("await registerPushTokenIfPermitted()");
+    expect(pushPromptSource).toContain('await registerPushTokenIfPermitted()');
     // ...and every API call, including that registration, carries the metadata as headers.
     for (const header of [
-      "X-sYnX-Channel",
-      "X-sYnX-Runtime-Version",
-      "X-sYnX-Client-Version",
-      "X-App-Build",
+      'X-sYnX-Channel',
+      'X-sYnX-Runtime-Version',
+      'X-sYnX-Client-Version',
+      'X-App-Build',
     ]) {
       expect(apiClientSource).toMatch(new RegExp(`config\\.headers\\[['"]${header}['"]\\]`));
     }
     // Registration goes through the shared apiClient, so those headers are attached to it.
-    expect(notificationsSource).toContain("API_ENDPOINTS.devices.register()");
+    expect(notificationsSource).toContain('API_ENDPOINTS.devices.register()');
   });
 
-  it("wires onListRemoved in BottomTabNavigator to purge list queries, switch active list, and show 4404 vs 4403 toast", async () => {
+  it('wires onListRemoved in BottomTabNavigator to purge list queries, switch active list, and show 4404 vs 4403 toast', async () => {
     harness.mount(() =>
       harness.reactMock.createElement(
         ToastProvider,
         null,
-        harness.reactMock.createElement(BottomTabNavigator, null)
-      )
+        harness.reactMock.createElement(BottomTabNavigator, null),
+      ),
     );
     await flushAsync();
-    expect(mocks.tasksScreenProps?.listId).toBe("list-1");
-    expect(mocks.realtimeSyncOpts?.activeListId).toBe("list-1");
-    expect(typeof mocks.realtimeSyncOpts?.onListRemoved).toBe("function");
+    expect(mocks.tasksScreenProps?.listId).toBe('list-1');
+    expect(mocks.realtimeSyncOpts?.activeListId).toBe('list-1');
+    expect(typeof mocks.realtimeSyncOpts?.onListRemoved).toBe('function');
 
     // 4404 / deleted list -> removes cached queries, falls back to surviving list, shows deleted toast
     mocks.apiClient.get.mockResolvedValueOnce({
-      data: { lists: [{ id: "fallback-list", name: "Inbox" }] },
+      data: { lists: [{ id: 'fallback-list', name: 'Inbox' }] },
     });
-    mocks.realtimeSyncOpts!.onListRemoved!("list-1", 4404);
+    mocks.realtimeSyncOpts!.onListRemoved!('list-1', 4404);
     await flushAsync();
 
     expect(mocks.setLastActiveListId).toHaveBeenCalledWith(null);
-    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
-    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ["list_meta", "list-1"] });
-    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ["delete-requests", "list-1"] });
-    expect(mocks.queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["lists"] });
-    expect(mocks.tasksScreenProps?.listId).toBe("fallback-list");
-    expect(harness.findAll((n) => n.children === "This list was deleted")).toHaveLength(1);
+    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ['todos', 'list-1'] });
+    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({
+      queryKey: ['list_meta', 'list-1'],
+    });
+    expect(mocks.queryClient.removeQueries).toHaveBeenCalledWith({
+      queryKey: ['delete-requests', 'list-1'],
+    });
+    expect(mocks.queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['lists'] });
+    expect(mocks.tasksScreenProps?.listId).toBe('fallback-list');
+    expect(harness.findAll((n) => n.children === 'This list was deleted')).toHaveLength(1);
 
     // 4403 / access revoked -> switches away and shows access-revoked toast
     mocks.apiClient.get.mockResolvedValueOnce({
-      data: { lists: [{ id: "owned-2", name: "Personal" }] },
+      data: { lists: [{ id: 'owned-2', name: 'Personal' }] },
     });
-    mocks.realtimeSyncOpts!.onListRemoved!("fallback-list", 4403);
+    mocks.realtimeSyncOpts!.onListRemoved!('fallback-list', 4403);
     await flushAsync();
 
-    expect(mocks.tasksScreenProps?.listId).toBe("owned-2");
-    expect(harness.findAll((n) => n.children === "You no longer have access to this list")).toHaveLength(1);
+    expect(mocks.tasksScreenProps?.listId).toBe('owned-2');
+    expect(
+      harness.findAll((n) => n.children === 'You no longer have access to this list'),
+    ).toHaveLength(1);
   });
 });

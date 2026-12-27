@@ -1,7 +1,7 @@
-import { NotifyMobileUpdateSchema, type NotifyMobileUpdateInput } from "@synx/shared";
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+import { NotifyMobileUpdateSchema, type NotifyMobileUpdateInput } from '@synx/shared';
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   buildUpdateNotifyIdempotencyKey,
   claimImmediateUpdateNotification,
@@ -14,13 +14,13 @@ import {
   sendAndRecordUpdateNotification,
   type ScheduledUpdateNotificationRow,
   type UpdateNotifyEnv,
-} from "../../services/update-notify-queue.server";
+} from '../../services/update-notify-queue.server';
 
 async function constantTimeSecretMatch(candidate: string, expected: string): Promise<boolean> {
   const encoder = new TextEncoder();
   const [candidateDigest, expectedDigest] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(candidate)),
-    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+    crypto.subtle.digest('SHA-256', encoder.encode(candidate)),
+    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
   ]);
   const a = new Uint8Array(candidateDigest);
   const b = new Uint8Array(expectedDigest);
@@ -32,51 +32,51 @@ async function constantTimeSecretMatch(candidate: string, expected: string): Pro
 }
 
 function extractBearerToken(request: Request): string | null {
-  const authHeader = request.headers.get("Authorization") || "";
+  const authHeader = request.headers.get('Authorization') || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   return match ? match[1].trim() : null;
 }
 
 async function authorizeUpdateNotifyRequest(
   request: Request,
-  env: UpdateNotifyEnv
+  env: UpdateNotifyEnv,
 ): Promise<Response | null> {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
-  const expectedSecret = (env.MOBILE_UPDATE_NOTIFY_SECRET || "").trim();
+  const expectedSecret = (env.MOBILE_UPDATE_NOTIFY_SECRET || '').trim();
   if (!expectedSecret) {
-    return Response.json({ error: "Update notifications are not configured" }, { status: 503 });
+    return Response.json({ error: 'Update notifications are not configured' }, { status: 503 });
   }
   const bearerToken = extractBearerToken(request);
   if (!bearerToken || !(await constantTimeSecretMatch(bearerToken, expectedSecret))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
   return null;
 }
 
 function validateUpdateTargetFields(parsed: NotifyMobileUpdateInput): Response | null {
-  if (parsed.kind === "ota") {
+  if (parsed.kind === 'ota') {
     return parsed.runtimeVersion
       ? null
       : Response.json(
-          { error: "runtimeVersion is required for OTA update notifications" },
-          { status: 400 }
+          { error: 'runtimeVersion is required for OTA update notifications' },
+          { status: 400 },
         );
   }
   const hasBuildOrRuntime = parsed.buildVersion != null || Boolean(parsed.runtimeVersion);
   return hasBuildOrRuntime
     ? null
     : Response.json(
-        { error: "buildVersion or runtimeVersion is required for native_build notifications" },
-        { status: 400 }
+        { error: 'buildVersion or runtimeVersion is required for native_build notifications' },
+        { status: 400 },
       );
 }
 
 function duplicateResponse(status: string): Response {
   return Response.json(
     { targeted: 0, sent: 0, failed: 0, duplicate: true, status },
-    { status: 200 }
+    { status: 200 },
   );
 }
 
@@ -90,7 +90,7 @@ async function deferUpdateNotification(options: {
   const queued = await enqueueDeferredUpdateNotification(options);
   return Response.json(
     {
-      deferred: queued.status === "pending",
+      deferred: queued.status === 'pending',
       duplicate: queued.duplicate,
       status: queued.status,
       scheduledFor: queued.scheduledFor,
@@ -99,7 +99,7 @@ async function deferUpdateNotification(options: {
       sent: 0,
       failed: 0,
     },
-    { status: queued.duplicate ? 200 : 202 }
+    { status: queued.duplicate ? 200 : 202 },
   );
 }
 
@@ -120,7 +120,7 @@ async function dispatchImmediateUpdateNotification(options: {
 
   const claim = await claimImmediateUpdateNotification({ db, parsed, idempotencyKey, now });
   if (!claim.claimed) {
-    return duplicateResponse(claim.existingStatus ?? "sending");
+    return duplicateResponse(claim.existingStatus ?? 'sending');
   }
 
   const stats = await sendAndRecordUpdateNotification({
@@ -144,7 +144,7 @@ async function routeUpdateNotification(options: {
   const now = Date.now();
   const idempotencyKey = buildUpdateNotifyIdempotencyKey(parsed);
   const existing = await getUpdateNotificationByKey(db, idempotencyKey);
-  if (existing?.status === "sent") return duplicateResponse("sent");
+  if (existing?.status === 'sent') return duplicateResponse('sent');
 
   const windowConfig = resolveUpdateNotifyWindowConfig(env);
   if (!parsed.urgent && !isWithinDeliveryWindow(now, windowConfig)) {
@@ -171,11 +171,11 @@ export async function action({ request, context }: ApiRouteArgs) {
   const targetError = validateUpdateTargetFields(bodyResult.data);
   if (targetError) return targetError;
 
-  if (!env.DB) return Response.json({ error: "Database unavailable" }, { status: 500 });
+  if (!env.DB) return Response.json({ error: 'Database unavailable' }, { status: 500 });
 
   try {
     return await routeUpdateNotification({ db: env.DB, env, parsed: bodyResult.data });
   } catch (err: unknown) {
-    return internalServerError("mobile.update-notify", "Failed to send update notifications", err);
+    return internalServerError('mobile.update-notify', 'Failed to send update notifications', err);
   }
 }

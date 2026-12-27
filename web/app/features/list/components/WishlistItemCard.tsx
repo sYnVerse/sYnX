@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState } from 'react';
 import {
   getWishlistStorePill,
   getWishlistStorePillWebClasses,
   parseSafeHttpsUrl,
-} from "@synx/shared";
+} from '@synx/shared';
 
 export interface WishlistItemView {
   id: string;
@@ -49,7 +49,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
 }: WishlistItemCardProps<T>) {
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const [claimFormOpen, setClaimFormOpen] = useState(false);
-  const [claimerName, setClaimerName] = useState("");
+  const [claimerName, setClaimerName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -68,9 +68,9 @@ export function WishlistItemCard<T extends WishlistItemView>({
     setSubmitting(false);
     if (res.ok) {
       setClaimFormOpen(false);
-      setClaimerName("");
+      setClaimerName('');
     } else {
-      setErrorMsg(res.error || "Could not claim this gift.");
+      setErrorMsg(res.error || 'Could not claim this gift.');
     }
   };
 
@@ -81,7 +81,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
     const res = await onUnclaim(todo.id);
     setSubmitting(false);
     if (!res.ok) {
-      setErrorMsg(res.error || "Could not unclaim this gift.");
+      setErrorMsg(res.error || 'Could not unclaim this gift.');
     }
   };
 
@@ -90,8 +90,8 @@ export function WishlistItemCard<T extends WishlistItemView>({
       data-testid={`wishlist-card-${todo.id}`}
       className={`group rounded-2xl border p-3.5 transition-all duration-200 flex flex-col gap-3 ${
         isClaimed && !isOwner
-          ? "bg-emerald-500/[0.04] border-emerald-500/20"
-          : "bg-white/[0.025] hover:bg-white/[0.04] border-white/[0.06]"
+          ? 'bg-emerald-500/[0.04] border-emerald-500/20'
+          : 'bg-white/[0.025] hover:bg-white/[0.04] border-white/[0.06]'
       }`}
     >
       <div className="flex items-start gap-3.5 min-w-0">
@@ -117,7 +117,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
           <div className="flex items-start justify-between gap-2 min-w-0">
             <h3
               className={`text-sm font-semibold leading-snug break-words min-w-0 ${
-                isClaimed && !isOwner ? "text-slate-300" : "text-slate-100"
+                isClaimed && !isOwner ? 'text-slate-300' : 'text-slate-100'
               }`}
             >
               {todo.text}
@@ -132,8 +132,18 @@ export function WishlistItemCard<T extends WishlistItemView>({
                     title="Edit gift"
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
                   >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    <svg
+                      className="w-3.5 h-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                      />
                     </svg>
                   </button>
                 )}
@@ -143,13 +153,23 @@ export function WishlistItemCard<T extends WishlistItemView>({
                     onClick={() => onDelete(todo)}
                     title={
                       !isOwner && todo.canDeleteDirectly === false
-                        ? "Request delete"
-                        : "Remove gift"
+                        ? 'Request delete'
+                        : 'Remove gift'
                     }
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                   >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    <svg
+                      className="w-3.5 h-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                      />
                     </svg>
                   </button>
                 )}
@@ -174,8 +194,18 @@ export function WishlistItemCard<T extends WishlistItemView>({
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors ${getWishlistStorePillWebClasses(storePill.accent)}`}
               >
                 <span>{storePill.label}</span>
-                <svg className="w-3 h-3 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M14 3h7m0 0v7m0-7L10 14M5 5H3v16h16v-2" />
+                <svg
+                  className="w-3 h-3 opacity-80"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M14 3h7m0 0v7m0-7L10 14M5 5H3v16h16v-2"
+                  />
                 </svg>
               </a>
             )}
@@ -192,9 +222,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
                 className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
               >
                 <span>✓</span>
-                <span>
-                  {todo.claimedByName ? `Claimed by ${todo.claimedByName}` : "Claimed"}
-                </span>
+                <span>{todo.claimedByName ? `Claimed by ${todo.claimedByName}` : 'Claimed'}</span>
               </span>
             )}
           </div>
@@ -258,7 +286,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
                   disabled={submitting}
                   className="text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {submitting ? "Claiming..." : "Confirm"}
+                  {submitting ? 'Claiming...' : 'Confirm'}
                 </button>
               </div>
             </form>
@@ -276,14 +304,12 @@ export function WishlistItemCard<T extends WishlistItemView>({
                 onClick={() => void handleUnclaim()}
                 className="text-xs font-semibold px-3 py-1 rounded-xl text-slate-300 hover:text-rose-300 bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-500/30 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                {submitting ? "Updating..." : "Unclaim"}
+                {submitting ? 'Updating...' : 'Unclaim'}
               </button>
             </div>
           )}
 
-          {errorMsg && (
-            <p className="text-[11px] text-rose-400 font-medium">{errorMsg}</p>
-          )}
+          {errorMsg && <p className="text-[11px] text-rose-400 font-medium">{errorMsg}</p>}
         </div>
       )}
     </li>

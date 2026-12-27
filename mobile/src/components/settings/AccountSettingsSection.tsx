@@ -1,17 +1,25 @@
-import React from "react";
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Image, Switch } from "react-native";
-import { Globe, LogOut, User } from "lucide-react-native";
-import { useTheme } from "../../context/ThemeContext";
-import { DEV_TEST_AUTH_ENABLED } from "../../api/client";
-import { MAX_MOBILE_ACCOUNTS } from "../../shared/mobile-session";
-import { describeTimeZone } from "../../shared";
-import { suggestionMessage } from "../../services/displayNameSuggestion";
+import React from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Image,
+  Switch,
+} from 'react-native';
+import { Globe, LogOut, User } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { DEV_TEST_AUTH_ENABLED } from '../../api/client';
+import { MAX_MOBILE_ACCOUNTS } from '../../shared/mobile-session';
+import { describeTimeZone } from '../../shared';
+import { suggestionMessage } from '../../services/displayNameSuggestion';
 import {
   useAccountSettings,
   type InitialAccountSettings,
-} from "../../hooks/settings/useAccountSettings";
-import type { SettingsSectionActions } from "../../hooks/settings/useNotificationsSettings";
-import { settingsStyles as styles } from "./settingsStyles";
+} from '../../hooks/settings/useAccountSettings';
+import type { SettingsSectionActions } from '../../hooks/settings/useNotificationsSettings';
+import { settingsStyles as styles } from './settingsStyles';
 
 export interface AccountSettingsSectionProps {
   initialAccount: InitialAccountSettings;
@@ -80,7 +88,10 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
         <Text style={[styles.subLabel, { color: theme.textMuted }]}>SIGNED IN WITH SYNID</Text>
         <View style={styles.accountRow}>
           <View
-            style={[styles.avatar, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
+            style={[
+              styles.avatar,
+              { backgroundColor: theme.accentLight, borderColor: theme.accent },
+            ]}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
@@ -91,12 +102,17 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
                 onError={() => setFailedAvatarUrl(avatarUrl)}
               />
             ) : (
-              <Text style={[styles.avatarInitials, { color: theme.accent }]}>{accountInitials}</Text>
+              <Text style={[styles.avatarInitials, { color: theme.accent }]}>
+                {accountInitials}
+              </Text>
             )}
           </View>
           <View style={styles.accountText}>
-            <Text style={[styles.accountEmail, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
-              {user?.email || "sYnID user"}
+            <Text
+              style={[styles.accountEmail, { color: theme.textPrimary }]}
+              maxFontSizeMultiplier={1.35}
+            >
+              {user?.email || 'sYnID user'}
             </Text>
             {user?.userId ? (
               <Text style={[styles.accountId, { color: theme.textMuted }]} numberOfLines={1}>
@@ -106,10 +122,15 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
           </View>
         </View>
 
-        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>DISPLAY NAME</Text>
+        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>
+          DISPLAY NAME
+        </Text>
         {suggestedName && !displayName.trim() ? (
           <View
-            style={[styles.suggestionCard, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
+            style={[
+              styles.suggestionCard,
+              { backgroundColor: theme.accentLight, borderColor: theme.accent },
+            ]}
             accessibilityRole="summary"
           >
             <Text style={[styles.suggestionText, { color: theme.textPrimary }]}>
@@ -117,12 +138,15 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
             </Text>
             <View style={styles.suggestionActions}>
               <TouchableOpacity
-                style={[styles.suggestionBtn, { backgroundColor: theme.accent, borderColor: theme.accent }]}
+                style={[
+                  styles.suggestionBtn,
+                  { backgroundColor: theme.accent, borderColor: theme.accent },
+                ]}
                 onPress={() => handleSuggestion(true)}
                 disabled={suggestionBusy}
                 accessibilityRole="button"
               >
-                <Text style={[styles.suggestionBtnText, { color: "#fff" }]}>Use this name</Text>
+                <Text style={[styles.suggestionBtnText, { color: '#fff' }]}>Use this name</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.suggestionBtn, { borderColor: theme.inputBorder }]}
@@ -130,7 +154,9 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
                 disabled={suggestionBusy}
                 accessibilityRole="button"
               >
-                <Text style={[styles.suggestionBtnText, { color: theme.textMuted }]}>No thanks</Text>
+                <Text style={[styles.suggestionBtnText, { color: theme.textMuted }]}>
+                  No thanks
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -170,7 +196,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
                     userId: user.userId,
                     email: user.email,
                     displayName: displayName.trim() || null,
-                    accessToken: "",
+                    accessToken: '',
                     refreshToken: null,
                     updatedAt: 0,
                   },
@@ -183,9 +209,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
               <TouchableOpacity
                 key={acc.userId}
                 testID={
-                  isActive
-                    ? "settings-active-account-row"
-                    : `settings-switch-account-${acc.userId}`
+                  isActive ? 'settings-active-account-row' : `settings-switch-account-${acc.userId}`
                 }
                 disabled={isActive || switchingUserId !== null}
                 onPress={() => {
@@ -198,13 +222,19 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
                     borderColor: isActive ? theme.accent : theme.inputBorder,
                   },
                 ]}
-                accessibilityRole={isActive ? "text" : "button"}
+                accessibilityRole={isActive ? 'text' : 'button'}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.switcherTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.switcherTitle, { color: theme.textPrimary }]}
+                    numberOfLines={1}
+                  >
                     {acc.displayName?.trim() || acc.email}
                   </Text>
-                  <Text style={[styles.switcherEmail, { color: theme.textMuted }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.switcherEmail, { color: theme.textMuted }]}
+                    numberOfLines={1}
+                  >
                     {acc.email}
                   </Text>
                 </View>
@@ -239,7 +269,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
             <Text style={[styles.linkBtnText, { color: theme.accent }]}>
               {accounts.length >= MAX_MOBILE_ACCOUNTS
                 ? `Maximum ${MAX_MOBILE_ACCOUNTS} Accounts Reached`
-                : "+ Add Account"}
+                : '+ Add Account'}
             </Text>
           </TouchableOpacity>
 
@@ -259,9 +289,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Add Test Account"
             >
-              <Text style={[styles.linkBtnText, { color: theme.accent }]}>
-                Add Test Account
-              </Text>
+              <Text style={[styles.linkBtnText, { color: theme.accent }]}>Add Test Account</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -287,21 +315,32 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
           />
         </View>
         {!appLockAvailable && appLockUnavailableReason ? (
-          <Text style={[styles.hint, { color: theme.textMuted }]} testID="settings-app-lock-unavailable">
+          <Text
+            style={[styles.hint, { color: theme.textMuted }]}
+            testID="settings-app-lock-unavailable"
+          >
             {appLockUnavailableReason}
           </Text>
         ) : null}
 
-        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>HOME TIME ZONE</Text>
-        <Text style={[styles.label, { color: theme.textPrimary }]} accessibilityLabel="Home time zone">
-          {homeTimeZone ? `${describeTimeZone(homeTimeZone)} (${homeTimeZone})` : "Not set yet"}
+        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>
+          HOME TIME ZONE
+        </Text>
+        <Text
+          style={[styles.label, { color: theme.textPrimary }]}
+          accessibilityLabel="Home time zone"
+        >
+          {homeTimeZone ? `${describeTimeZone(homeTimeZone)} (${homeTimeZone})` : 'Not set yet'}
         </Text>
         <Text style={[styles.hint, { color: theme.textMuted }]}>
           Repeating tasks stay at the same local time in this zone, even when the clocks change.
         </Text>
         {deviceTimeZone && homeTimeZone !== undefined && deviceTimeZone !== homeTimeZone ? (
           <TouchableOpacity
-            style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg, marginTop: 8 }]}
+            style={[
+              styles.linkBtn,
+              { borderColor: theme.inputBorder, backgroundColor: theme.inputBg, marginTop: 8 },
+            ]}
             onPress={handleUseDeviceTimeZone}
             disabled={homeTimeZoneBusy}
             accessibilityRole="button"
@@ -334,7 +373,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
           testID="settings-sign-out-all-btn"
           style={[
             styles.logoutAllBtn,
-            { borderColor: theme.danger, backgroundColor: "transparent" },
+            { borderColor: theme.danger, backgroundColor: 'transparent' },
           ]}
           onPress={confirmLogoutAll}
           accessibilityRole="button"

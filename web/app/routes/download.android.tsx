@@ -1,12 +1,12 @@
-import { useEffect, useRef } from "react";
-import { data } from "react-router";
-import type { Route } from "./+types/download.android";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { MOBILE_APP_VERSION } from "@synx/shared/mobile-version";
-import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
+import { useEffect, useRef } from 'react';
+import { data } from 'react-router';
+import type { Route } from './+types/download.android';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
+import { MOBILE_APP_VERSION } from '@synx/shared/mobile-version';
+import { SITE_URL, buildDefaultMeta } from '~/lib/seo';
 
 const DOWNLOAD_DESCRIPTION =
-  "Install the latest sYnX Android APK — fast, cross-platform task and wishlist manager.";
+  'Install the latest sYnX Android APK — fast, cross-platform task and wishlist manager.';
 const CANONICAL_URL = `${SITE_URL}/download/android`;
 
 function tryGetEnv(context: unknown): Record<string, string | undefined> | null {
@@ -20,10 +20,10 @@ function tryGetEnv(context: unknown): Record<string, string | undefined> | null 
 }
 
 function isValidHttpsDownloadUrl(value: string): boolean {
-  if (!value || value.includes("/download/android")) return false;
+  if (!value || value.includes('/download/android')) return false;
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:";
+    return parsed.protocol === 'https:';
   } catch {
     return false;
   }
@@ -31,11 +31,11 @@ function isValidHttpsDownloadUrl(value: string): boolean {
 
 function extractSafeApkFileName(targetUrl: string): string {
   try {
-    const rawBase = new URL(targetUrl).pathname.split("/").pop() || "";
-    const sanitized = rawBase.replace(/[^A-Za-z0-9._-]/g, "");
-    return sanitized && sanitized !== "." && sanitized !== ".." ? sanitized : "synx.apk";
+    const rawBase = new URL(targetUrl).pathname.split('/').pop() || '';
+    const sanitized = rawBase.replace(/[^A-Za-z0-9._-]/g, '');
+    return sanitized && sanitized !== '.' && sanitized !== '..' ? sanitized : 'synx.apk';
   } catch {
-    return "synx.apk";
+    return 'synx.apk';
   }
 }
 
@@ -50,7 +50,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
   const title =
     loaderData?.available && loaderData.version
       ? `Download sYnX for Android (v${loaderData.version})`
-      : "Download sYnX for Android";
+      : 'Download sYnX for Android';
 
   return buildDefaultMeta({
     title,
@@ -62,17 +62,17 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
 export async function loader({ request, context }: Route.LoaderArgs) {
   const env = tryGetEnv(context);
   const url = new URL(request.url);
-  const direct = url.searchParams.get("direct") === "1";
-  const autoDownload = url.searchParams.get("auto") === "1";
-  const targetUrl = (env?.ANDROID_DOWNLOAD_URL || env?.MOBILE_DOWNLOAD_URL || "").trim();
+  const direct = url.searchParams.get('direct') === '1';
+  const autoDownload = url.searchParams.get('auto') === '1';
+  const targetUrl = (env?.ANDROID_DOWNLOAD_URL || env?.MOBILE_DOWNLOAD_URL || '').trim();
 
   if (!isValidHttpsDownloadUrl(targetUrl)) {
     if (direct) {
-      return new Response("Android APK download is temporarily unavailable.", {
+      return new Response('Android APK download is temporarily unavailable.', {
         status: 503,
         headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-store",
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
         },
       });
     }
@@ -88,9 +88,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       {
         status: 503,
         headers: {
-          "Cache-Control": "no-store",
+          'Cache-Control': 'no-store',
         },
-      }
+      },
     );
   }
 
@@ -99,7 +99,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       status: 302,
       headers: {
         Location: targetUrl,
-        "Cache-Control": "public, max-age=300",
+        'Cache-Control': 'public, max-age=300',
       },
     });
   }
@@ -119,7 +119,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 function shouldStartAutoDownload(
   autoDownload: boolean,
   available: boolean,
-  alreadyTriggered: boolean
+  alreadyTriggered: boolean,
 ): boolean {
   if (!autoDownload) return false;
   if (!available) return false;
@@ -127,12 +127,12 @@ function shouldStartAutoDownload(
 }
 
 function triggerApkDownload(downloadUrl: string, fileName: string | null): void {
-  const link = document.createElement("a");
+  const link = document.createElement('a');
   link.href = downloadUrl;
   if (fileName) {
     link.download = fileName;
   }
-  link.rel = "noopener";
+  link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -179,7 +179,7 @@ function InstallSteps() {
           2
         </span>
         <span>
-          If prompted, allow{" "}
+          If prompted, allow{' '}
           <span className="font-semibold text-slate-100">Install unknown apps</span> for your
           browser and tap <span className="font-semibold text-slate-100">Install</span>.
         </span>

@@ -1,6 +1,6 @@
-import { formatSubtaskCompletionPrompt, type SubtaskCompletionAction } from "@synx/shared";
-import { WebModal } from "~/components/WebModal";
-import type { SubtaskPromptState } from "../hooks/useSubtaskCompletionPrompt";
+import { formatSubtaskCompletionPrompt, type SubtaskCompletionAction } from '@synx/shared';
+import { WebModal } from '~/components/WebModal';
+import type { SubtaskPromptState } from '../hooks/useSubtaskCompletionPrompt';
 
 interface SubtaskCompletionModalProps {
   prompt: SubtaskPromptState | null;
@@ -50,14 +50,14 @@ export function SubtaskCompletionModal({
             </button>
             <button
               type="button"
-              onClick={() => onConfirm("promote")}
+              onClick={() => onConfirm('promote')}
               className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-200 bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 transition-colors cursor-pointer"
             >
               {copy.promoteLabel}
             </button>
             <button
               type="button"
-              onClick={() => onConfirm("complete")}
+              onClick={() => onConfirm('complete')}
               className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo shadow-md transition-colors cursor-pointer"
             >
               {copy.completeLabel}

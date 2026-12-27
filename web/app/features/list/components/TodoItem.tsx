@@ -1,8 +1,8 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useFetcher } from "react-router";
-import { GuestContext } from "~/guest-context";
-import { canEditReminderText } from "@synx/shared/reminder-ownership";
-import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useFetcher } from 'react-router';
+import { GuestContext } from '~/guest-context';
+import { canEditReminderText } from '@synx/shared/reminder-ownership';
+import { MAX_TASK_TEXT_LENGTH } from '@synx/shared/write-limits';
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   DEFAULT_TASK_SORT_MODE,
@@ -22,17 +22,17 @@ import {
   type RecoveredTaskDraft,
   type TaskCompletionStats,
   type TaskSortMode,
-} from "@synx/shared";
-import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
-import { useOptimisticField } from "../hooks/useOptimisticField";
-import type { BatchSaveResponse } from "../hooks/useEditTaskBatchSave";
-import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
-import { useTaskDraftAutoSave } from "../draft-recovery-storage";
-import { priorityConfig } from "../format";
-import { getTaskDeleteLabel, getTaskRowBadges } from "../task-row-badges";
-import { FloatingPopover } from "./FloatingPopover";
-import { CompletedSectionToggle } from "./CompletedSectionToggle";
-import { ChristmasSparkleBurst } from "./ChristmasDecorations";
+} from '@synx/shared';
+import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
+import { useOptimisticField } from '../hooks/useOptimisticField';
+import type { BatchSaveResponse } from '../hooks/useEditTaskBatchSave';
+import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
+import { useTaskDraftAutoSave } from '../draft-recovery-storage';
+import { priorityConfig } from '../format';
+import { getTaskDeleteLabel, getTaskRowBadges } from '../task-row-badges';
+import { FloatingPopover } from './FloatingPopover';
+import { CompletedSectionToggle } from './CompletedSectionToggle';
+import { ChristmasSparkleBurst } from './ChristmasDecorations';
 
 export function renderHighlightedText(text: string, query: string) {
   const ranges = findCaseInsensitiveMatches(text, query);
@@ -48,7 +48,7 @@ export function renderHighlightedText(text: string, query: string) {
       </mark>
     ) : (
       seg.text
-    )
+    ),
   );
 }
 
@@ -60,11 +60,7 @@ export interface TodoItemProps {
   canEdit?: boolean;
   onNotify?: (message: string) => void;
   onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
-  onOpenSubtasksError?: (
-    todo: Todo,
-    openSubtaskCount: number,
-    pendingDeleteCount?: number
-  ) => void;
+  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number, pendingDeleteCount?: number) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -125,7 +121,7 @@ export function TodoItem({
   onTimerTick,
   nowMs,
   timeZone,
-  searchQuery = "",
+  searchQuery = '',
   sortBy = DEFAULT_TASK_SORT_MODE,
   canMoveUp = false,
   canMoveDown = false,
@@ -142,12 +138,14 @@ export function TodoItem({
   festiveSparklesEnabled = false,
   onFestiveCelebrate,
 }: TodoItemProps) {
-  const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } = useContext(GuestContext);
+  const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } =
+    useContext(GuestContext);
   // A task's reminder text goes to the user who set the reminder, so guests or
   // other collaborators on a shared list can't reword someone else's reminder.
   const canEditText =
     canEdit &&
-    (!todo.reminderAt || (canSetReminders && canEditReminderText(todo.reminderUserId, listOwnerId, currentUserId)));
+    (!todo.reminderAt ||
+      (canSetReminders && canEditReminderText(todo.reminderUserId, listOwnerId, currentUserId)));
   // On someone else's Collaborative list, deleting a task you didn't add (or
   // one with subtasks others added) sends a request the owner must approve.
   const deleteNeedsApproval =
@@ -161,7 +159,7 @@ export function TodoItem({
   const subtaskFetcher = useFetcher();
 
   useEffect(() => {
-    if (deleteFetcher.state !== "idle" || !deleteFetcher.data) return;
+    if (deleteFetcher.state !== 'idle' || !deleteFetcher.data) return;
     const data = deleteFetcher.data;
     if (data.pendingApproval && data.message) {
       onNotify?.(data.message);
@@ -173,7 +171,7 @@ export function TodoItem({
   const [showAddSubtask, setShowAddSubtask] = useState(false);
   // Completed subtasks sit in a section that starts collapsed and isn't remembered.
   const [showCompletedSubtasks, setShowCompletedSubtasks] = useState(false);
-  const [subtaskText, setSubtaskText] = useState("");
+  const [subtaskText, setSubtaskText] = useState('');
   const subtaskInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -188,15 +186,9 @@ export function TodoItem({
     }
   }
   const [editText, setEditText] = useState(todo.text);
-  const hasActiveInlineReopen = Boolean(
-    reopenInlineDraft && reopenInlineDraft.todoId === todo.id
-  );
+  const hasActiveInlineReopen = Boolean(reopenInlineDraft && reopenInlineDraft.todoId === todo.id);
   const [syncedReopenSeq, setSyncedReopenSeq] = useState<number | null>(null);
-  if (
-    hasActiveInlineReopen &&
-    reopenInlineDraft &&
-    reopenInlineDraft.seq !== syncedReopenSeq
-  ) {
+  if (hasActiveInlineReopen && reopenInlineDraft && reopenInlineDraft.seq !== syncedReopenSeq) {
     setSyncedReopenSeq(reopenInlineDraft.seq);
     setEditText(reopenInlineDraft.text);
     setIsEditing(true);
@@ -215,48 +207,44 @@ export function TodoItem({
   const [flashComplete, setFlashComplete] = useState(false);
   const lastRescheduleToastKey = useRef<string | null>(null);
 
-  const isInlineEditDirty =
-    isEditing && canEditText && editText.trim() !== todo.text.trim();
+  const isInlineEditDirty = isEditing && canEditText && editText.trim() !== todo.text.trim();
   useRegisterUnsavedChanges(`inline-edit:${todo.id}`, isInlineEditDirty);
 
   const existingInlineDraft = recoveredDrafts?.[todo.id];
-  const { markSavedOrDiscarded: markInlineSavedOrDiscarded } =
-    useTaskDraftAutoSave({
-      enabled: isEditing && canEditText,
-      isDirty: isInlineEditDirty,
-      todoId: todo.id,
-      changeKey: editText,
-      buildDraft: () => {
-        const trimmed = editText.trim();
-        if (!trimmed || trimmed === todo.text.trim()) return null;
-        return {
-          version: 1,
-          kind: "inlineText",
-          todoId: todo.id,
-          listId: todo.listId,
-          userId: isLoggedIn ? currentUserId : undefined,
-          isGuest: !isLoggedIn,
-          isSubtask,
-          dirtyFields: ["text"],
-          draftValues: { text: editText },
-          baseFields: { text: todo.text },
-          isConflict: Boolean(existingInlineDraft?.isConflict),
-          conflictingFields: existingInlineDraft?.isConflict
-            ? existingInlineDraft.conflictingFields
-            : [],
-          serverTodo: existingInlineDraft?.isConflict
-            ? existingInlineDraft.serverTodo
-            : undefined,
-          savedAt: Date.now(),
-        };
-      },
-      onSaveDraft: onAutoSaveInlineDraft,
-      onClearDraft: onInlineRenameCancel,
-      fallbackStorageKey: getRecoveredDraftStorageKey(
-        getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId })
-      ),
-      preserveExistingDraft: Boolean(existingInlineDraft?.isConflict),
-    });
+  const { markSavedOrDiscarded: markInlineSavedOrDiscarded } = useTaskDraftAutoSave({
+    enabled: isEditing && canEditText,
+    isDirty: isInlineEditDirty,
+    todoId: todo.id,
+    changeKey: editText,
+    buildDraft: () => {
+      const trimmed = editText.trim();
+      if (!trimmed || trimmed === todo.text.trim()) return null;
+      return {
+        version: 1,
+        kind: 'inlineText',
+        todoId: todo.id,
+        listId: todo.listId,
+        userId: isLoggedIn ? currentUserId : undefined,
+        isGuest: !isLoggedIn,
+        isSubtask,
+        dirtyFields: ['text'],
+        draftValues: { text: editText },
+        baseFields: { text: todo.text },
+        isConflict: Boolean(existingInlineDraft?.isConflict),
+        conflictingFields: existingInlineDraft?.isConflict
+          ? existingInlineDraft.conflictingFields
+          : [],
+        serverTodo: existingInlineDraft?.isConflict ? existingInlineDraft.serverTodo : undefined,
+        savedAt: Date.now(),
+      };
+    },
+    onSaveDraft: onAutoSaveInlineDraft,
+    onClearDraft: onInlineRenameCancel,
+    fallbackStorageKey: getRecoveredDraftStorageKey(
+      getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId }),
+    ),
+    preserveExistingDraft: Boolean(existingInlineDraft?.isConflict),
+  });
 
   const handleToggleSuccess = useCallback(
     (data: {
@@ -270,8 +258,8 @@ export function TodoItem({
       const eventKey = data.completion?.id
         ? `c:${data.completion.id}`
         : data.todo
-        ? `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:${Boolean(data.rescheduled)}:${Boolean(data.alreadyCompleted)}`
-        : null;
+          ? `${data.todo.id}:${data.todo.reminderAt ?? ''}:${data.todo.completed}:${Boolean(data.rescheduled)}:${Boolean(data.alreadyCompleted)}`
+          : null;
       if (eventKey && lastRescheduleToastKey.current === eventKey) return;
       if (eventKey) lastRescheduleToastKey.current = eventKey;
 
@@ -297,7 +285,7 @@ export function TodoItem({
         }
       }
     },
-    [onNotify, onTaskCompleted]
+    [onNotify, onTaskCompleted],
   );
 
   const toggleField = useOptimisticField<
@@ -317,7 +305,7 @@ export function TodoItem({
     fetcherKey: `todo-toggle-${todo.id}`,
     onError: onNotify,
     onErrorData: (data) => {
-      if (data.code === "open_subtasks" && onOpenSubtasksError) {
+      if (data.code === 'open_subtasks' && onOpenSubtasksError) {
         onOpenSubtasksError(todo, data.openSubtaskCount ?? 1, data.pendingDeleteCount);
         return true;
       }
@@ -362,13 +350,12 @@ export function TodoItem({
     isSlowPending: isStartSlowPending,
   } = startField;
 
-  const isRecurring = Boolean(todo.recurrence && todo.recurrence !== "none");
+  const isRecurring = Boolean(todo.recurrence && todo.recurrence !== 'none');
   const optimisticCompleted = toggleField.value;
   const optimisticText = editField.value;
   const isToggling = toggleField.isPending;
-  const isSlowPending =
-    toggleField.isSlowPending || editField.isSlowPending || isStartSlowPending;
-  const isDeleting = deleteFetcher.formData?.get("intent") === "delete";
+  const isSlowPending = toggleField.isSlowPending || editField.isSlowPending || isStartSlowPending;
+  const isDeleting = deleteFetcher.formData?.get('intent') === 'delete';
   const completionStats = completionStatsByTodoId?.[todo.id];
   const statsLine = formatTaskCompletionStatsLine(completionStats, {
     isRecurring,
@@ -405,27 +392,29 @@ export function TodoItem({
     e.preventDefault();
     if (!subtaskText.trim() || !canEdit || optimisticCompleted) return;
     if (!isLoggedIn) {
-      onGuestAction("create", { text: subtaskText.trim(), parentId: todo.id, priority: "none" });
+      onGuestAction('create', { text: subtaskText.trim(), parentId: todo.id, priority: 'none' });
     }
     subtaskFetcher.submit(
       {
-        intent: "create",
+        intent: 'create',
         text: subtaskText.trim(),
         parentId: todo.id,
-        priority: "none",
+        priority: 'none',
       },
-      { method: "post" }
+      { method: 'post' },
     );
-    setSubtaskText("");
+    setSubtaskText('');
     setShowAddSubtask(false);
   };
 
-  const cannotReopenUnderCompletedParent = Boolean(isSubtask && parentCompleted && optimisticCompleted);
+  const cannotReopenUnderCompletedParent = Boolean(
+    isSubtask && parentCompleted && optimisticCompleted,
+  );
 
   const handleToggleAction = () => {
     if (!canEdit || (isRecurring && isToggling)) return;
     if (cannotReopenUnderCompletedParent) {
-      onNotify?.("Reopen the parent task first.");
+      onNotify?.('Reopen the parent task first.');
       return;
     }
     const nextCompleted = !optimisticCompleted;
@@ -444,14 +433,14 @@ export function TodoItem({
       setShowAddSubtask(false);
     }
     if (!isLoggedIn) {
-      onGuestAction("setCompleted", { id: todo.id, completed: nextCompleted });
+      onGuestAction('setCompleted', { id: todo.id, completed: nextCompleted });
     }
     void toggleField.submit(nextCompleted, {
-      intent: "setCompleted",
+      intent: 'setCompleted',
       id: todo.id,
       completed: String(nextCompleted),
       ...(nextCompleted && isRecurring
-        ? { expectedReminderAt: todo.reminderAt != null ? String(todo.reminderAt) : "" }
+        ? { expectedReminderAt: todo.reminderAt != null ? String(todo.reminderAt) : '' }
         : {}),
     });
   };
@@ -466,7 +455,7 @@ export function TodoItem({
       return;
     }
     if (!isLoggedIn) {
-      const guestOk = onGuestAction("updateText", { id: todo.id, text: trimmed });
+      const guestOk = onGuestAction('updateText', { id: todo.id, text: trimmed });
       if (guestOk === false) {
         setIsEditing(false);
         onInlineRenameFailure?.({
@@ -481,7 +470,7 @@ export function TodoItem({
     lastSubmittedEditRef.current = { draftText: trimmed, baseText: todo.text };
     setIsEditing(false);
     void editField.submit(trimmed, {
-      intent: "updateText",
+      intent: 'updateText',
       id: todo.id,
       text: trimmed,
       baseFields: JSON.stringify({ text: todo.text }),
@@ -489,7 +478,7 @@ export function TodoItem({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
+    if (e.key === 'Escape') {
       markInlineSavedOrDiscarded();
       setEditText(optimisticText);
       setIsEditing(false);
@@ -502,51 +491,52 @@ export function TodoItem({
     onTimerTick?.(nowMs);
     if (optimisticStartedAt != null) {
       if (!isLoggedIn) {
-        onGuestAction("cancelStart", { id: todo.id });
+        onGuestAction('cancelStart', { id: todo.id });
       }
       void submitStartField(null, {
-        intent: "cancelStart",
+        intent: 'cancelStart',
         id: todo.id,
         ...(todo.startedAt != null ? { baseStartedAt: String(todo.startedAt) } : {}),
       });
     } else {
       if (!isLoggedIn) {
-        onGuestAction("start", { id: todo.id, startedAt: nowMs });
+        onGuestAction('start', { id: todo.id, startedAt: nowMs });
       }
       void submitStartField(nowMs, {
-        intent: "start",
+        intent: 'start',
         id: todo.id,
         startedAt: String(nowMs),
       });
     }
   };
 
-  const checkboxDisabled = !canEdit || (isRecurring && isToggling) || cannotReopenUnderCompletedParent;
+  const checkboxDisabled =
+    !canEdit || (isRecurring && isToggling) || cannotReopenUnderCompletedParent;
   const rowBadges = getTaskRowBadges(todo, { isSubtask });
   const reminderTimingState = (() => {
     if (optimisticCompleted || todo.reminderAt == null || nowMs == null) {
-      return "default" as const;
+      return 'default' as const;
     }
     const bounds = getSmartViewBounds(nowMs, timeZone);
     if (todo.reminderAt < bounds.startOfToday) {
-      return "overdue" as const;
+      return 'overdue' as const;
     }
     if (
       isReminderTimePassedToday(
         { completed: optimisticCompleted, reminderAt: todo.reminderAt },
         nowMs,
         timeZone,
-        bounds
+        bounds,
       )
     ) {
-      return "passed_today" as const;
+      return 'passed_today' as const;
     }
-    return "default" as const;
+    return 'default' as const;
   })();
   const canShowMoreMenu = Boolean(
     onOpenDetails ||
-      (canEditText && !optimisticCompleted && !isEditing) ||
-      (canEdit && !todo.pendingDelete)
+    (canEditText && !optimisticCompleted && !isEditing) ||
+    (canEdit && !todo.pendingDelete),
   );
 
   const handleRowClick = (e: React.MouseEvent<HTMLLIElement>) => {
@@ -573,13 +563,14 @@ export function TodoItem({
         tabIndex={-1}
         onClick={handleRowClick}
         className={`group flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-2 sm:gap-x-3 border transition-all duration-300 min-w-0 relative focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus-within:z-40 hover:z-20
-          ${isSubtask 
-            ? "bg-transparent border-transparent py-1.5 px-2 hover:bg-white/[0.02] rounded-lg" 
-            : "bg-white/[0.02] hover:bg-white/[0.05] border-white/[0.04] p-3.5 rounded-xl shadow-sm"
+          ${
+            isSubtask
+              ? 'bg-transparent border-transparent py-1.5 px-2 hover:bg-white/[0.02] rounded-lg'
+              : 'bg-white/[0.02] hover:bg-white/[0.05] border-white/[0.04] p-3.5 rounded-xl shadow-sm'
           }
-          ${isSelectionMode && canEdit ? "cursor-pointer select-none" : ""}
-          ${isSelectionMode && isSelected ? "!border-themeAccentRing/60 !bg-themeAccentBg/20" : ""}
-          ${optimisticCompleted || flashComplete ? "opacity-60" : "opacity-100"}`}
+          ${isSelectionMode && canEdit ? 'cursor-pointer select-none' : ''}
+          ${isSelectionMode && isSelected ? '!border-themeAccentRing/60 !bg-themeAccentBg/20' : ''}
+          ${optimisticCompleted || flashComplete ? 'opacity-60' : 'opacity-100'}`}
       >
         {isSelectionMode ? (
           <button
@@ -596,18 +587,18 @@ export function TodoItem({
               onToggleSelect(todo.id, { shiftKey: e.shiftKey });
             }}
             className={`flex-shrink-0 rounded border-2 flex items-center justify-center transition-all duration-150 ${
-              isSubtask ? "w-4 h-4" : "w-5 h-5"
+              isSubtask ? 'w-4 h-4' : 'w-5 h-5'
             } ${
               !canEdit
-                ? "border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed"
+                ? 'border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed'
                 : isSelected
-                  ? "bg-themeAccentFrom border-themeAccentFrom cursor-pointer"
-                  : "border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer"
+                  ? 'bg-themeAccentFrom border-themeAccentFrom cursor-pointer'
+                  : 'border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer'
             }`}
           >
             {isSelected && (
               <svg
-                className={`text-white ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
+                className={`text-white ${isSubtask ? 'w-2.5 h-2.5' : 'w-3 h-3'}`}
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -618,45 +609,41 @@ export function TodoItem({
             )}
           </button>
         ) : (
-        <div className="relative flex-shrink-0">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleToggleAction();
-            }}
-          >
-            <button
-              type="submit"
-              disabled={checkboxDisabled}
-              aria-busy={isToggling}
-              title={cannotReopenUnderCompletedParent ? "Reopen the parent task first" : undefined}
-              className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? "cursor-pointer" : "cursor-default opacity-80"}
-                ${isSubtask ? "w-4 h-4 border-slate-700" : "w-5 h-5 border-slate-700"}
-                ${!checkboxDisabled ? "hover:border-themeAccentFrom" : ""}
-                data-[checked=true]:bg-themeAccentFrom data-[checked=true]:border-themeAccentFrom`}
-              data-checked={optimisticCompleted || flashComplete}
+          <div className="relative flex-shrink-0">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleToggleAction();
+              }}
             >
-              {(optimisticCompleted || flashComplete) && (
-                <svg
-                  className={`text-white animate-scale-up ${isSubtask ? "w-2.5 h-2.5" : "w-3 h-3"}`}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth="3.5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-              )}
-            </button>
-          </form>
-          {festiveSparklesEnabled && sparkleSeq > 0 && (
-            <ChristmasSparkleBurst key={sparkleSeq} />
-          )}
-        </div>
+              <button
+                type="submit"
+                disabled={checkboxDisabled}
+                aria-busy={isToggling}
+                title={
+                  cannotReopenUnderCompletedParent ? 'Reopen the parent task first' : undefined
+                }
+                className={`rounded-md border-2 flex items-center justify-center transition-all duration-200 ${!checkboxDisabled ? 'cursor-pointer' : 'cursor-default opacity-80'}
+                ${isSubtask ? 'w-4 h-4 border-slate-700' : 'w-5 h-5 border-slate-700'}
+                ${!checkboxDisabled ? 'hover:border-themeAccentFrom' : ''}
+                data-[checked=true]:bg-themeAccentFrom data-[checked=true]:border-themeAccentFrom`}
+                data-checked={optimisticCompleted || flashComplete}
+              >
+                {(optimisticCompleted || flashComplete) && (
+                  <svg
+                    className={`text-white animate-scale-up ${isSubtask ? 'w-2.5 h-2.5' : 'w-3 h-3'}`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="3.5"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                )}
+              </button>
+            </form>
+            {festiveSparklesEnabled && sparkleSeq > 0 && <ChristmasSparkleBurst key={sparkleSeq} />}
+          </div>
         )}
 
         {isEditing && canEditText ? (
@@ -675,7 +662,7 @@ export function TodoItem({
               onChange={(e) => setEditText(e.target.value)}
               onKeyDown={handleKeyDown}
               className={`w-full rounded-md bg-white/[0.04] border border-white/[0.1] text-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 ${
-                isSubtask ? "text-xs" : "text-sm"
+                isSubtask ? 'text-xs' : 'text-sm'
               }`}
             />
             <button
@@ -704,19 +691,17 @@ export function TodoItem({
               aria-label={onOpenDetails ? `Open details for ${optimisticText}` : undefined}
               disabled={!onOpenDetails && !canEditText}
               className={`min-w-0 max-w-full text-left bg-transparent border-0 p-0 break-words lg:truncate transition-all duration-200 ${
-                onOpenDetails || canEditText ? "cursor-pointer hover:text-white" : "cursor-default"
-              } ${isSubtask ? "text-xs text-slate-350" : "text-sm text-slate-200"} ${
-                optimisticCompleted
-                  ? "line-through text-slate-500 italic opacity-50"
-                  : ""
+                onOpenDetails || canEditText ? 'cursor-pointer hover:text-white' : 'cursor-default'
+              } ${isSubtask ? 'text-xs text-slate-350' : 'text-sm text-slate-200'} ${
+                optimisticCompleted ? 'line-through text-slate-500 italic opacity-50' : ''
               }`}
               title={
                 onOpenDetails
                   ? canEditText
-                    ? "Click for details · double-click to rename"
-                    : "Open details"
+                    ? 'Click for details · double-click to rename'
+                    : 'Open details'
                   : canEditText
-                    ? "Double-click to rename"
+                    ? 'Double-click to rename'
                     : optimisticText
               }
               onClick={(e) => {
@@ -769,272 +754,315 @@ export function TodoItem({
         {/* Badges and actions: compact clickable details badges, timer, subtask/order controls, and ••• menu */}
         <div
           className={`flex flex-wrap items-center gap-2 basis-full empty:hidden lg:basis-auto lg:flex-nowrap lg:shrink-0 lg:gap-2.5 lg:pl-0 ${
-            isSubtask ? "pl-6 sm:pl-7" : "pl-7 sm:pl-8"
+            isSubtask ? 'pl-6 sm:pl-7' : 'pl-7 sm:pl-8'
           }`}
         >
-        {hasUnsavedDraft && (
-          onOpenDetails ? (
-            <button
-              type="button"
-              data-testid={`unsaved-draft-badge-${todo.id}`}
-              onClick={() => onOpenDetails(todo)}
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0 cursor-pointer hover:bg-amber-500/30 transition-colors"
-              title={UNSAVED_EDIT_BADGE_LABEL}
-            >
-              {UNSAVED_EDIT_BADGE_LABEL}
-            </button>
-          ) : (
-            <span
-              data-testid={`unsaved-draft-badge-${todo.id}`}
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0"
-              title={UNSAVED_EDIT_BADGE_LABEL}
-            >
-              {UNSAVED_EDIT_BADGE_LABEL}
-            </span>
-          )
-        )}
-        {rowBadges.map((badge) => {
-          const badgeClassName =
-            badge.kind === "priority" && badge.priority
-              ? `text-[10px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors ${priorityConfig[badge.priority].bg} ${priorityConfig[badge.priority].border} ${priorityConfig[badge.priority].color}`
-              : badge.kind === "reminder"
-              ? `text-[10px] font-semibold flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ${
-                  reminderTimingState === "overdue"
-                    ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
-                    : reminderTimingState === "passed_today"
-                    ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
-                    : badge.reminderSent
-                    ? "bg-slate-800/80 border-slate-700/60 text-slate-400"
-                    : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300"
-                }`
-              : badge.kind === "recurrence"
-              ? "text-[9px] bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 border border-themeAccentText/20"
-              : "text-[10px] bg-themeAccentBg text-themeAccentText px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border border-themeAccentRing/30";
-
-          const content = (
-            <>
-              {badge.kind === "priority" && badge.priority && (
-                <span className={`w-1.5 h-1.5 rounded-full ${priorityConfig[badge.priority].dot}`} />
-              )}
-              {badge.kind === "reminder" && (
-                <svg className="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              )}
-              <span className={badge.kind === "reminder" ? "max-w-[5.5rem] truncate" : undefined}>
-                {badge.label}
-              </span>
-            </>
-          );
-
-          if (onOpenDetails && !isSelectionMode) {
-            return (
+          {hasUnsavedDraft &&
+            (onOpenDetails ? (
               <button
-                key={badge.kind}
                 type="button"
-                data-testid={badge.testId}
+                data-testid={`unsaved-draft-badge-${todo.id}`}
                 onClick={() => onOpenDetails(todo)}
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0 cursor-pointer hover:bg-amber-500/30 transition-colors"
+                title={UNSAVED_EDIT_BADGE_LABEL}
+              >
+                {UNSAVED_EDIT_BADGE_LABEL}
+              </button>
+            ) : (
+              <span
+                data-testid={`unsaved-draft-badge-${todo.id}`}
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 shrink-0"
+                title={UNSAVED_EDIT_BADGE_LABEL}
+              >
+                {UNSAVED_EDIT_BADGE_LABEL}
+              </span>
+            ))}
+          {rowBadges.map((badge) => {
+            const badgeClassName =
+              badge.kind === 'priority' && badge.priority
+                ? `text-[10px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors ${priorityConfig[badge.priority].bg} ${priorityConfig[badge.priority].border} ${priorityConfig[badge.priority].color}`
+                : badge.kind === 'reminder'
+                  ? `text-[10px] font-semibold flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ${
+                      reminderTimingState === 'overdue'
+                        ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                        : reminderTimingState === 'passed_today'
+                          ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                          : badge.reminderSent
+                            ? 'bg-slate-800/80 border-slate-700/60 text-slate-400'
+                            : 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300'
+                    }`
+                  : badge.kind === 'recurrence'
+                    ? 'text-[9px] bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded font-bold uppercase tracking-wider flex items-center gap-1 border border-themeAccentText/20'
+                    : 'text-[10px] bg-themeAccentBg text-themeAccentText px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 border border-themeAccentRing/30';
+
+            const content = (
+              <>
+                {badge.kind === 'priority' && badge.priority && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${priorityConfig[badge.priority].dot}`}
+                  />
+                )}
+                {badge.kind === 'reminder' && (
+                  <svg
+                    className="w-3 h-3 shrink-0"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
+                  </svg>
+                )}
+                <span className={badge.kind === 'reminder' ? 'max-w-[5.5rem] truncate' : undefined}>
+                  {badge.label}
+                </span>
+              </>
+            );
+
+            if (onOpenDetails && !isSelectionMode) {
+              return (
+                <button
+                  key={badge.kind}
+                  type="button"
+                  data-testid={badge.testId}
+                  onClick={() => onOpenDetails(todo)}
+                  title={badge.title}
+                  aria-label={badge.ariaLabel}
+                  className={`${badgeClassName} hover:brightness-110 cursor-pointer`}
+                >
+                  {content}
+                </button>
+              );
+            }
+
+            return (
+              <span
+                key={badge.kind}
+                data-testid={badge.testId}
                 title={badge.title}
-                aria-label={badge.ariaLabel}
-                className={`${badgeClassName} hover:brightness-110 cursor-pointer`}
+                className={badgeClassName}
               >
                 {content}
-              </button>
+              </span>
             );
-          }
+          })}
 
-          return (
+          {/* Task Timer Start / Running Pill */}
+          {!isSelectionMode &&
+            canEdit &&
+            !optimisticCompleted &&
+            (optimisticStartedAt != null ? (
+              <button
+                type="button"
+                data-testid="task-timer-running"
+                onClick={() => handleToggleTimer(Date.now())}
+                aria-label="Stop task timer"
+                title="Timer running — click to stop"
+                className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-400/30 transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap"
+              >
+                {formatElapsedTimerLabel(optimisticStartedAt, timerNow || optimisticStartedAt)}
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="task-timer-start"
+                onClick={() => handleToggleTimer(Date.now())}
+                aria-label="Start task timer"
+                title="Start task timer"
+                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10 border border-transparent hover:border-emerald-400/25 transition-all duration-200 cursor-pointer flex items-center gap-1"
+              >
+                ▶
+              </button>
+            ))}
+
+          {todo.pendingDelete && (
             <span
-              key={badge.kind}
-              data-testid={badge.testId}
-              title={badge.title}
-              className={badgeClassName}
+              className="text-[9px] bg-amber-500/15 text-amber-300 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-amber-400/25"
+              title="Waiting for the list owner to approve deletion"
             >
-              {content}
+              Delete requested
             </span>
-          );
-        })}
+          )}
 
-        {/* Task Timer Start / Running Pill */}
-        {!isSelectionMode && canEdit && !optimisticCompleted && (
-          optimisticStartedAt != null ? (
+          {isSlowPending && (
+            <span
+              role="status"
+              data-slow-pending="true"
+              className="text-[10px] text-amber-300/90 bg-amber-500/10 border border-amber-400/20 px-1.5 py-0.5 rounded font-medium animate-pulse"
+            >
+              Saving…
+            </span>
+          )}
+
+          {/* Add Subtask Button (only for parent tasks) */}
+          {!isSelectionMode && canEdit && !isSubtask && !optimisticCompleted && (
             <button
               type="button"
-              data-testid="task-timer-running"
-              onClick={() => handleToggleTimer(Date.now())}
-              aria-label="Stop task timer"
-              title="Timer running — click to stop"
-              className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-400/30 transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap"
+              onClick={() => setShowAddSubtask(!showAddSubtask)}
+              className="text-slate-500 hover:text-themeAccentText p-1 rounded-lg hover:bg-white/[0.04] transition-all cursor-pointer"
+              title="Add Subtask"
             >
-              {formatElapsedTimerLabel(optimisticStartedAt, timerNow || optimisticStartedAt)}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="task-timer-start"
-              onClick={() => handleToggleTimer(Date.now())}
-              aria-label="Start task timer"
-              title="Start task timer"
-              className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10 border border-transparent hover:border-emerald-400/25 transition-all duration-200 cursor-pointer flex items-center gap-1"
-            >
-              ▶
-            </button>
-          )
-        )}
-
-        {todo.pendingDelete && (
-          <span
-            className="text-[9px] bg-amber-500/15 text-amber-300 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-amber-400/25"
-            title="Waiting for the list owner to approve deletion"
-          >
-            Delete requested
-          </span>
-        )}
-
-        {isSlowPending && (
-          <span
-            role="status"
-            data-slow-pending="true"
-            className="text-[10px] text-amber-300/90 bg-amber-500/10 border border-amber-400/20 px-1.5 py-0.5 rounded font-medium animate-pulse"
-          >
-            Saving…
-          </span>
-        )}
-
-        {/* Add Subtask Button (only for parent tasks) */}
-        {!isSelectionMode && canEdit && !isSubtask && !optimisticCompleted && (
-          <button
-            type="button"
-            onClick={() => setShowAddSubtask(!showAddSubtask)}
-            className="text-slate-500 hover:text-themeAccentText p-1 rounded-lg hover:bg-white/[0.04] transition-all cursor-pointer"
-            title="Add Subtask"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </button>
-        )}
-
-        {!isSelectionMode && canEdit && !optimisticCompleted && !todo.pendingDelete && onMoveUp && onMoveDown && (
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              data-testid={`move-up-${todo.id}`}
-              disabled={!canMoveUp}
-              onClick={onMoveUp}
-              aria-label="Move task up"
-              title={
-                canMoveUp
-                  ? "Move up"
-                  : sortBy === "manual"
-                    ? "Already at top"
-                    : "Switch to Manual sort to move freely"
-              }
-              className="p-1 rounded-lg text-slate-400 hover:text-themeAccentText hover:bg-white/[0.04] disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
               </svg>
             </button>
-            <button
-              type="button"
-              data-testid={`move-down-${todo.id}`}
-              disabled={!canMoveDown}
-              onClick={onMoveDown}
-              aria-label="Move task down"
-              title={
-                canMoveDown
-                  ? "Move down"
-                  : sortBy === "manual"
-                    ? "Already at bottom"
-                    : "Switch to Manual sort to move freely"
-              }
-              className="p-1 rounded-lg text-slate-400 hover:text-themeAccentText hover:bg-white/[0.04] disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-          </div>
-        )}
+          )}
 
-        {!isSelectionMode && canShowMoreMenu && (
-          <>
-            <button
-              ref={moreButtonRef}
-              type="button"
-              data-testid="task-more-actions"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label="More actions"
-              title="More actions"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              className="text-slate-400 hover:text-slate-100 p-1 rounded-lg hover:bg-white/[0.06] transition-all cursor-pointer"
-            >
-              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM18 10a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-            </button>
-
-            <FloatingPopover
-              open={menuOpen}
-              onClose={() => setMenuOpen(false)}
-              triggerRef={moreButtonRef}
-              className="bg-themeSidebar backdrop-blur-xl border border-themeBorder rounded-lg shadow-2xl py-1 min-w-[190px] flex flex-col animate-fade-in"
-            >
-              <div role="menu" aria-label={`Actions for ${optimisticText}`} className="flex flex-col">
-                {onOpenDetails && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenDetails(todo);
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-themeCardHover transition-colors cursor-pointer"
+          {!isSelectionMode &&
+            canEdit &&
+            !optimisticCompleted &&
+            !todo.pendingDelete &&
+            onMoveUp &&
+            onMoveDown && (
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  data-testid={`move-up-${todo.id}`}
+                  disabled={!canMoveUp}
+                  onClick={onMoveUp}
+                  aria-label="Move task up"
+                  title={
+                    canMoveUp
+                      ? 'Move up'
+                      : sortBy === 'manual'
+                        ? 'Already at top'
+                        : 'Switch to Manual sort to move freely'
+                  }
+                  className="p-1 rounded-lg text-slate-400 hover:text-themeAccentText hover:bg-white/[0.04] disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer"
+                >
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
                   >
-                    Edit details
-                  </button>
-                )}
-                {canEditText && !optimisticCompleted && !isEditing && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setEditText(optimisticText);
-                      setIsEditing(true);
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-themeCardHover transition-colors cursor-pointer"
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-testid={`move-down-${todo.id}`}
+                  disabled={!canMoveDown}
+                  onClick={onMoveDown}
+                  aria-label="Move task down"
+                  title={
+                    canMoveDown
+                      ? 'Move down'
+                      : sortBy === 'manual'
+                        ? 'Already at bottom'
+                        : 'Switch to Manual sort to move freely'
+                  }
+                  className="p-1 rounded-lg text-slate-400 hover:text-themeAccentText hover:bg-white/[0.04] disabled:opacity-25 disabled:pointer-events-none transition-all cursor-pointer"
+                >
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
                   >
-                    Rename
-                  </button>
-                )}
-                {canEdit && !todo.pendingDelete && (
-                  <deleteFetcher.Form
-                    method="post"
-                    onSubmit={() => {
-                      setMenuOpen(false);
-                      if (!isLoggedIn) {
-                        onGuestAction("delete", { id: todo.id });
-                      }
-                    }}
-                  >
-                    <input type="hidden" name="id" value={todo.id} />
-                    <input type="hidden" name="intent" value="delete" />
-                    <button
-                      type="submit"
-                      role="menuitem"
-                      className="w-full text-left px-3 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                    >
-                      {getTaskDeleteLabel(deleteNeedsApproval)}
-                    </button>
-                  </deleteFetcher.Form>
-                )}
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
               </div>
-            </FloatingPopover>
-          </>
-        )}
+            )}
+
+          {!isSelectionMode && canShowMoreMenu && (
+            <>
+              <button
+                ref={moreButtonRef}
+                type="button"
+                data-testid="task-more-actions"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-label="More actions"
+                title="More actions"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                className="text-slate-400 hover:text-slate-100 p-1 rounded-lg hover:bg-white/[0.06] transition-all cursor-pointer"
+              >
+                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM18 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+              </button>
+
+              <FloatingPopover
+                open={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                triggerRef={moreButtonRef}
+                className="bg-themeSidebar backdrop-blur-xl border border-themeBorder rounded-lg shadow-2xl py-1 min-w-[190px] flex flex-col animate-fade-in"
+              >
+                <div
+                  role="menu"
+                  aria-label={`Actions for ${optimisticText}`}
+                  className="flex flex-col"
+                >
+                  {onOpenDetails && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenDetails(todo);
+                      }}
+                      className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-themeCardHover transition-colors cursor-pointer"
+                    >
+                      Edit details
+                    </button>
+                  )}
+                  {canEditText && !optimisticCompleted && !isEditing && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setEditText(optimisticText);
+                        setIsEditing(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-themeCardHover transition-colors cursor-pointer"
+                    >
+                      Rename
+                    </button>
+                  )}
+                  {canEdit && !todo.pendingDelete && (
+                    <deleteFetcher.Form
+                      method="post"
+                      onSubmit={() => {
+                        setMenuOpen(false);
+                        if (!isLoggedIn) {
+                          onGuestAction('delete', { id: todo.id });
+                        }
+                      }}
+                    >
+                      <input type="hidden" name="id" value={todo.id} />
+                      <input type="hidden" name="intent" value="delete" />
+                      <button
+                        type="submit"
+                        role="menuitem"
+                        className="w-full text-left px-3 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      >
+                        {getTaskDeleteLabel(deleteNeedsApproval)}
+                      </button>
+                    </deleteFetcher.Form>
+                  )}
+                </div>
+              </FloatingPopover>
+            </>
+          )}
         </div>
       </li>
 
@@ -1042,8 +1070,8 @@ export function TodoItem({
       {!isSubtask && (subtasks.length > 0 || (showAddSubtask && !optimisticCompleted)) && (
         <div className="pl-6 mt-1 flex flex-col gap-1 border-l border-white/[0.04] ml-5">
           {activeSubtasks.map((sub) => {
-            const subUp = canMoveTaskInDirection(activeSubtasks, sub.id, "up", sortBy);
-            const subDown = canMoveTaskInDirection(activeSubtasks, sub.id, "down", sortBy);
+            const subUp = canMoveTaskInDirection(activeSubtasks, sub.id, 'up', sortBy);
+            const subDown = canMoveTaskInDirection(activeSubtasks, sub.id, 'down', sortBy);
             return (
               <TodoItem
                 key={sub.id}

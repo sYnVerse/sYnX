@@ -1,30 +1,36 @@
-import { useContext, useRef, useState } from "react";
-import { useFetcher } from "react-router";
-import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
-import type { Todo } from "@synx/backend/services/to-do-manager";
-import { formatReminder } from "../format";
-import { FloatingPopover } from "./FloatingPopover";
+import { useContext, useRef, useState } from 'react';
+import { useFetcher } from 'react-router';
+import { GUEST_REMINDER_HINT, GuestContext } from '~/guest-context';
+import type { Todo } from '@synx/backend/services/to-do-manager';
+import { formatReminder } from '../format';
+import { FloatingPopover } from './FloatingPopover';
 
 export function ReminderPicker({ todo }: { todo: Todo }) {
   const { isLoggedIn, canSetReminders, onGuestAction } = useContext(GuestContext);
   const fetcher = useFetcher();
   const [open, setOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
-  const [customTime, setCustomTime] = useState("");
+  const [customTime, setCustomTime] = useState('');
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  const optimisticReminderAt = fetcher.formData?.get("intent") === "updateReminder"
-    ? (fetcher.formData.get("reminderAt") ? Number(fetcher.formData.get("reminderAt")) : undefined)
-    : todo.reminderAt;
+  const optimisticReminderAt =
+    fetcher.formData?.get('intent') === 'updateReminder'
+      ? fetcher.formData.get('reminderAt')
+        ? Number(fetcher.formData.get('reminderAt'))
+        : undefined
+      : todo.reminderAt;
 
-  const optimisticReminderSent = fetcher.formData?.get("intent") === "updateReminder"
-    ? false
-    : todo.reminderSent;
+  const optimisticReminderSent =
+    fetcher.formData?.get('intent') === 'updateReminder' ? false : todo.reminderSent;
 
   const displayText = formatReminder(optimisticReminderAt, optimisticReminderSent);
 
   const handleRequestPermission = async () => {
-    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'default'
+    ) {
       await Notification.requestPermission();
     }
   };
@@ -33,30 +39,30 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
     await handleRequestPermission();
     const timeMs = Date.now() + minutes * 60 * 1000;
     if (!isLoggedIn) {
-      onGuestAction("updateReminder", { id: todo.id, reminderAt: timeMs });
+      onGuestAction('updateReminder', { id: todo.id, reminderAt: timeMs });
     }
     fetcher.submit(
       {
-        intent: "updateReminder",
+        intent: 'updateReminder',
         id: todo.id,
         reminderAt: timeMs.toString(),
       },
-      { method: "post" }
+      { method: 'post' },
     );
     setOpen(false);
   };
 
   const clearReminder = () => {
     if (!isLoggedIn) {
-      onGuestAction("updateReminder", { id: todo.id, reminderAt: undefined });
+      onGuestAction('updateReminder', { id: todo.id, reminderAt: undefined });
     }
     fetcher.submit(
       {
-        intent: "updateReminder",
+        intent: 'updateReminder',
         id: todo.id,
-        reminderAt: "",
+        reminderAt: '',
       },
-      { method: "post" }
+      { method: 'post' },
     );
     setOpen(false);
   };
@@ -67,15 +73,15 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
     await handleRequestPermission();
     const timeMs = new Date(customTime).getTime();
     if (!isLoggedIn) {
-      onGuestAction("updateReminder", { id: todo.id, reminderAt: timeMs });
+      onGuestAction('updateReminder', { id: todo.id, reminderAt: timeMs });
     }
     fetcher.submit(
       {
-        intent: "updateReminder",
+        intent: 'updateReminder',
         id: todo.id,
         reminderAt: timeMs.toString(),
       },
-      { method: "post" }
+      { method: 'post' },
     );
     setOpen(false);
     setCustomOpen(false);
@@ -87,11 +93,29 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
         type="button"
         disabled
         className="text-[10px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-transparent text-slate-500 opacity-70 cursor-not-allowed"
-        title={displayText ? `Reminder: ${displayText}. ${GUEST_REMINDER_HINT}.` : `${GUEST_REMINDER_HINT}.`}
-        aria-label={displayText ? `Reminder: ${displayText}. ${GUEST_REMINDER_HINT}.` : `${GUEST_REMINDER_HINT}.`}
+        title={
+          displayText
+            ? `Reminder: ${displayText}. ${GUEST_REMINDER_HINT}.`
+            : `${GUEST_REMINDER_HINT}.`
+        }
+        aria-label={
+          displayText
+            ? `Reminder: ${displayText}. ${GUEST_REMINDER_HINT}.`
+            : `${GUEST_REMINDER_HINT}.`
+        }
       >
-        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        <svg
+          className="w-3.5 h-3.5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
         </svg>
         {displayText && <span className="max-w-[5.5rem] truncate">{displayText}</span>}
       </button>
@@ -105,16 +129,27 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={`text-[10px] font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-all duration-200 cursor-pointer
-          ${displayText
-            ? optimisticReminderSent
-              ? "bg-slate-800/80 border-slate-700/60 text-slate-400"
-              : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300 hover:ring-2 hover:ring-indigo-500/40"
-            : "bg-transparent border-transparent text-slate-500 hover:text-slate-300 hover:bg-white/[0.04]"
+          ${
+            displayText
+              ? optimisticReminderSent
+                ? 'bg-slate-800/80 border-slate-700/60 text-slate-400'
+                : 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300 hover:ring-2 hover:ring-indigo-500/40'
+              : 'bg-transparent border-transparent text-slate-500 hover:text-slate-300 hover:bg-white/[0.04]'
           }`}
-        title={displayText ? `Reminder: ${displayText}` : "Set reminder"}
+        title={displayText ? `Reminder: ${displayText}` : 'Set reminder'}
       >
-        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        <svg
+          className="w-3.5 h-3.5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
         </svg>
         {displayText && <span className="max-w-[5.5rem] truncate">{displayText}</span>}
       </button>
@@ -125,7 +160,9 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
         triggerRef={buttonRef}
         className="bg-themeSidebar backdrop-blur-xl border border-themeBorder rounded-lg shadow-2xl py-1 min-w-[140px] flex flex-col animate-fade-in"
       >
-        <span className="px-3 py-1 text-[9px] font-bold text-slate-500 uppercase tracking-wider select-none">Set Reminder</span>
+        <span className="px-3 py-1 text-[9px] font-bold text-slate-500 uppercase tracking-wider select-none">
+          Set Reminder
+        </span>
         <button
           type="button"
           className="w-full text-left px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-themeCardHover transition-colors cursor-pointer"
@@ -189,7 +226,9 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
         className="bg-themeSidebar border border-themeBorder rounded-xl shadow-2xl p-3 min-w-[200px] animate-fade-in backdrop-blur-md"
       >
         <form onSubmit={handleCustomSubmit} className="flex flex-col gap-2">
-          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Choose date & time</span>
+          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+            Choose date & time
+          </span>
           <input
             type="datetime-local"
             value={customTime}

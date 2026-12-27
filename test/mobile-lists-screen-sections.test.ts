@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { collectText, findAll, findFirst, flattenStyle } from "./helpers/jsxTree";
-import type { TodoList } from "../shared";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { collectText, findAll, findFirst, flattenStyle } from './helpers/jsxTree';
+import type { TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => {
     if (type === SectionList) {
       return SectionList((props ?? {}) as Parameters<typeof SectionList>[0]);
     }
-    if (typeof type === "function" && (type as { __isListRowMock?: boolean }).__isListRowMock) {
+    if (typeof type === 'function' && (type as { __isListRowMock?: boolean }).__isListRowMock) {
       return (type as (p: Record<string, unknown>) => unknown)(props ?? {});
     }
     return {
@@ -39,17 +39,17 @@ const mocks = vi.hoisted(() => {
       key: key ?? null,
     };
   };
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -122,7 +122,11 @@ const mocks = vi.hoisted(() => {
         }
       }
     }
-    return { type: View, props: { testID: "section-list", sections, refreshControl, children }, key: null };
+    return {
+      type: View,
+      props: { testID: 'section-list', sections, refreshControl, children },
+      key: null,
+    };
   };
   const IconMock = function IconMock() {
     return null;
@@ -146,39 +150,39 @@ const mocks = vi.hoisted(() => {
   };
   const ownedLists: TodoList[] = [
     {
-      id: "own-1",
-      name: "Personal",
-      ownerId: "user-1",
+      id: 'own-1',
+      name: 'Personal',
+      ownerId: 'user-1',
       createdAt: 1,
-      shareMode: "private",
+      shareMode: 'private',
       isOwner: true,
     },
     {
-      id: "own-2",
-      name: "Work",
-      ownerId: "user-1",
+      id: 'own-2',
+      name: 'Work',
+      ownerId: 'user-1',
       createdAt: 2,
-      shareMode: "private",
+      shareMode: 'private',
       isOwner: true,
     },
   ];
   const sharedLists: TodoList[] = [
     {
-      id: "sh-1",
-      name: "Team Board",
-      ownerId: "user-2",
+      id: 'sh-1',
+      name: 'Team Board',
+      ownerId: 'user-2',
       createdAt: 3,
-      shareMode: "public_edit",
+      shareMode: 'public_edit',
       isOwner: false,
     },
   ];
   const archivedLists: TodoList[] = [
     {
-      id: "arch-1",
-      name: "Old Trip",
-      ownerId: "user-1",
+      id: 'arch-1',
+      name: 'Old Trip',
+      ownerId: 'user-1',
       createdAt: 4,
-      shareMode: "private",
+      shareMode: 'private',
       isOwner: true,
       isArchived: true,
     },
@@ -223,14 +227,14 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("@react-native-async-storage/async-storage", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('@react-native-async-storage/async-storage', () => ({
   default: mocks.asyncStorage,
 }));
-vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
+vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
   View: mocks.View,
   Text: mocks.Text,
   TextInput: mocks.TextInput,
@@ -239,16 +243,16 @@ vi.mock("react-native", () => ({
   RefreshControl: mocks.RefreshControl,
   ActivityIndicator: mocks.ActivityIndicator,
   SectionList: mocks.SectionList,
-  StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+  StyleSheet: { create: <T>(styles: T) => styles, hairlineWidth: 1 },
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "Light" },
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'Light' },
   impactAsync: vi.fn(async () => {}),
 }));
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   FolderPlus: mocks.IconMock,
   Trash2: mocks.IconMock,
   Pencil: mocks.IconMock,
@@ -267,10 +271,10 @@ vi.mock("lucide-react-native", () => ({
   BarChart3: mocks.IconMock,
   CalendarClock: mocks.IconMock,
 }));
-vi.mock("@tanstack/react-query", () => ({
+vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
     const key = JSON.stringify(queryKey);
-    if (key === JSON.stringify(["lists", "all"])) {
+    if (key === JSON.stringify(['lists', 'all'])) {
       return {
         data: mocks.queryDataState.activeLists,
         isLoading: false,
@@ -280,13 +284,13 @@ vi.mock("@tanstack/react-query", () => ({
         error: null,
       };
     }
-    if (key === JSON.stringify(["lists", "archived"])) {
+    if (key === JSON.stringify(['lists', 'archived'])) {
       return {
         data: mocks.queryDataState.archivedLists,
         refetch: mocks.queryControls.refetchArchived,
       };
     }
-    if (key.startsWith(JSON.stringify(["active_list_todos_preview"]).slice(0, -1))) {
+    if (key.startsWith(JSON.stringify(['active_list_todos_preview']).slice(0, -1))) {
       return { data: undefined, refetch: mocks.queryControls.refetchPreview };
     }
     return { data: undefined, refetch: vi.fn(async () => ({})) };
@@ -297,61 +301,61 @@ vi.mock("@tanstack/react-query", () => ({
     setQueryData: vi.fn(),
   }),
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     hapticsEnabled: false,
     theme: {
-      accent: "#6366f1",
-      accentLight: "#e0e7ff",
-      badgeSuccessBg: "#dcfce7",
-      badgeSuccessBorder: "#86efac",
-      badgeSuccessFg: "#166534",
-      bg: "#0f172a",
-      cardActiveBg: "#1e2540",
-      cardBg: "#1e293b",
-      cardBorder: "#334155",
-      danger: "#ef4444",
-      inputBg: "#1e293b",
-      inputBorder: "#334155",
-      inputPlaceholder: "#64748b",
-      surface: "#1e293b",
-      textMuted: "#94a3b8",
-      textPrimary: "#f8fafc",
-      textSecondary: "#cbd5e1",
+      accent: '#6366f1',
+      accentLight: '#e0e7ff',
+      badgeSuccessBg: '#dcfce7',
+      badgeSuccessBorder: '#86efac',
+      badgeSuccessFg: '#166534',
+      bg: '#0f172a',
+      cardActiveBg: '#1e2540',
+      cardBg: '#1e293b',
+      cardBorder: '#334155',
+      danger: '#ef4444',
+      inputBg: '#1e293b',
+      inputBorder: '#334155',
+      inputPlaceholder: '#64748b',
+      surface: '#1e293b',
+      textMuted: '#94a3b8',
+      textPrimary: '#f8fafc',
+      textSecondary: '#cbd5e1',
     },
   }),
 }));
-vi.mock("../mobile/src/context/AuthContext", () => ({
-  useAuth: () => ({ user: { userId: "user-1", email: "u@example.com" } }),
+vi.mock('../mobile/src/context/AuthContext', () => ({
+  useAuth: () => ({ user: { userId: 'user-1', email: 'u@example.com' } }),
 }));
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn() }),
 }));
-vi.mock("../mobile/src/components/OfflineQueueBanner", () => ({
+vi.mock('../mobile/src/components/OfflineQueueBanner', () => ({
   OfflineQueueBanner: () => null,
 }));
-vi.mock("../mobile/src/components/GlobalSearchResults", () => ({
+vi.mock('../mobile/src/components/GlobalSearchResults', () => ({
   GlobalSearchResults: function GlobalSearchResults(props: Record<string, unknown>) {
-    return { type: "GlobalSearchResults", props, key: null };
+    return { type: 'GlobalSearchResults', props, key: null };
   },
 }));
-vi.mock("../mobile/src/components/SmartViewPane", () => ({
+vi.mock('../mobile/src/components/SmartViewPane', () => ({
   SmartViewPane: function SmartViewPane(props: Record<string, unknown>) {
-    return { type: "SmartViewPane", props, key: null };
+    return { type: 'SmartViewPane', props, key: null };
   },
 }));
-vi.mock("../mobile/src/components/TimeInsightsPane", () => ({
+vi.mock('../mobile/src/components/TimeInsightsPane', () => ({
   TimeInsightsPane: function TimeInsightsPane(props: Record<string, unknown>) {
-    return { type: "TimeInsightsPane", props, key: null };
+    return { type: 'TimeInsightsPane', props, key: null };
   },
 }));
-vi.mock("../mobile/src/components/TaskModal", () => ({
+vi.mock('../mobile/src/components/TaskModal', () => ({
   TaskModal: () => null,
 }));
-vi.mock("../mobile/src/components/SkeletonLoader", () => ({
+vi.mock('../mobile/src/components/SkeletonLoader', () => ({
   ListCardSkeleton: () => null,
 }));
-vi.mock("../mobile/src/components/ListRow", () => {
+vi.mock('../mobile/src/components/ListRow', () => {
   const ListRow = Object.assign(
     function ListRow(props: { item: TodoList }) {
       return {
@@ -360,26 +364,26 @@ vi.mock("../mobile/src/components/ListRow", () => {
         key: props.item.id,
       };
     },
-    { __isListRowMock: true }
+    { __isListRowMock: true },
   );
   return { ListRow };
 });
-vi.mock("../mobile/src/components/EditListModal", () => ({
+vi.mock('../mobile/src/components/EditListModal', () => ({
   EditListModal: () => null,
 }));
-vi.mock("../mobile/src/components/MobileModal", () => ({
+vi.mock('../mobile/src/components/MobileModal', () => ({
   MobileModal: () => null,
 }));
-vi.mock("../mobile/src/components/ShareListModal", () => ({
+vi.mock('../mobile/src/components/ShareListModal', () => ({
   ShareListModal: () => null,
 }));
-vi.mock("../mobile/src/hooks/useSmartViews", () => ({
+vi.mock('../mobile/src/hooks/useSmartViews', () => ({
   useSmartViews: () => ({
     sourceTodos: [],
     isLoading: false,
     refetchAllTodos: mocks.queryControls.refetchAllTodos,
     nowMs: 1_700_000_000_000,
-    timeZone: "UTC",
+    timeZone: 'UTC',
     counts: mocks.smartViewCounts,
     groups: { today: [], overdue: [], upcoming: [], unscheduled: [] },
     subtasksByParentId: {},
@@ -392,7 +396,7 @@ vi.mock("../mobile/src/hooks/useSmartViews", () => ({
     quickSchedulingIds: new Set(),
   }),
 }));
-vi.mock("../mobile/src/hooks/useListMutations", () => ({
+vi.mock('../mobile/src/hooks/useListMutations', () => ({
   useListMutations: () => ({
     archiveListMutation: { mutate: vi.fn(), isPending: false },
     unarchiveListMutation: { mutate: vi.fn(), isPending: false },
@@ -400,34 +404,34 @@ vi.mock("../mobile/src/hooks/useListMutations", () => ({
     removeSharedMutation: { mutate: vi.fn(), isPending: false },
   }),
 }));
-vi.mock("../mobile/src/hooks/useTaskSortPreferences", () => ({
-  useTaskSortPreferences: () => ({ appDefault: "manual", overrides: {} }),
+vi.mock('../mobile/src/hooks/useTaskSortPreferences', () => ({
+  useTaskSortPreferences: () => ({ appDefault: 'manual', overrides: {} }),
 }));
-vi.mock("../mobile/src/services/archivePreferences", () => ({
+vi.mock('../mobile/src/services/archivePreferences', () => ({
   clearDismissedArchivePromptForList: vi.fn(),
   useArchivePreferences: () => ({ archiveSuggestionsEnabled: false, dismissedListIds: new Set() }),
 }));
-vi.mock("../mobile/src/services/widgetPreferences", () => ({
+vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getPinnedWidgetConfig: vi.fn(async () => null),
   setPinnedWidgetConfig: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/services/recoveredDraftStorage", () => ({
+vi.mock('../mobile/src/services/recoveredDraftStorage', () => ({
   loadRecoveredDraftCountsByList: vi.fn(async () => ({})),
 }));
-vi.mock("../mobile/src/services/widgetSync", () => ({
+vi.mock('../mobile/src/services/widgetSync', () => ({
   syncPinnedList: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/utils/appAlert", () => ({
+vi.mock('../mobile/src/utils/appAlert', () => ({
   showAppAlert: vi.fn(),
 }));
-vi.mock("../mobile/src/utils/feedback", () => ({
+vi.mock('../mobile/src/utils/feedback', () => ({
   getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
   triggerErrorHaptic: vi.fn(),
 }));
-vi.mock("../mobile/src/utils/confirmDiscard", () => ({
+vi.mock('../mobile/src/utils/confirmDiscard', () => ({
   confirmDiscardIfNeeded: vi.fn(),
 }));
-vi.mock("../mobile/src/api/callMobileApi", () => ({
+vi.mock('../mobile/src/api/callMobileApi', () => ({
   callMobileApi: vi.fn(async () => ({ data: {} })),
 }));
 
@@ -437,16 +441,16 @@ import {
   getListsSectionStorageKey,
   parseListsSectionPreferences,
   setListsSectionPreferences,
-} from "../mobile/src/services/listViewPreferences";
-import { ListsScreen } from "../mobile/src/screens/ListsScreen";
+} from '../mobile/src/services/listViewPreferences';
+import { ListsScreen } from '../mobile/src/screens/ListsScreen';
 
-describe("listViewPreferences section collapse persistence (#462)", () => {
+describe('listViewPreferences section collapse persistence (#462)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.asyncStore.clear();
   });
 
-  it("defaults to Smart Views collapsed, My lists expanded, Shared & Archived collapsed", () => {
+  it('defaults to Smart Views collapsed, My lists expanded, Shared & Archived collapsed', () => {
     expect(DEFAULT_LISTS_SECTION_PREFERENCES).toEqual({
       smartViewsExpanded: false,
       myListsExpanded: true,
@@ -455,17 +459,17 @@ describe("listViewPreferences section collapse persistence (#462)", () => {
     });
   });
 
-  it("scopes storage keys per user when userId is provided and parses partial/invalid payloads safely", () => {
-    expect(getListsSectionStorageKey()).toBe("synx_lists_sections_v1");
-    expect(getListsSectionStorageKey("user/1")).toBe("synx_lists_sections_v1:user%2F1");
+  it('scopes storage keys per user when userId is provided and parses partial/invalid payloads safely', () => {
+    expect(getListsSectionStorageKey()).toBe('synx_lists_sections_v1');
+    expect(getListsSectionStorageKey('user/1')).toBe('synx_lists_sections_v1:user%2F1');
 
     expect(parseListsSectionPreferences(null)).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
-    expect(parseListsSectionPreferences("not-json")).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
-    expect(parseListsSectionPreferences("[]")).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
+    expect(parseListsSectionPreferences('not-json')).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
+    expect(parseListsSectionPreferences('[]')).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
     expect(
       parseListsSectionPreferences(
-        JSON.stringify({ smartViewsExpanded: true, myListsExpanded: "nope" })
-      )
+        JSON.stringify({ smartViewsExpanded: true, myListsExpanded: 'nope' }),
+      ),
     ).toEqual({
       smartViewsExpanded: true,
       myListsExpanded: true,
@@ -474,7 +478,7 @@ describe("listViewPreferences section collapse persistence (#462)", () => {
     });
   });
 
-  it("persists and loads section preferences per user in AsyncStorage", async () => {
+  it('persists and loads section preferences per user in AsyncStorage', async () => {
     await setListsSectionPreferences(
       {
         smartViewsExpanded: true,
@@ -482,20 +486,20 @@ describe("listViewPreferences section collapse persistence (#462)", () => {
         sharedListsExpanded: true,
         archivedListsExpanded: true,
       },
-      "user-1"
+      'user-1',
     );
 
-    expect(await getListsSectionPreferences("user-1")).toEqual({
+    expect(await getListsSectionPreferences('user-1')).toEqual({
       smartViewsExpanded: true,
       myListsExpanded: false,
       sharedListsExpanded: true,
       archivedListsExpanded: true,
     });
-    expect(await getListsSectionPreferences("user-2")).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
+    expect(await getListsSectionPreferences('user-2')).toEqual(DEFAULT_LISTS_SECTION_PREFERENCES);
   });
 });
 
-describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () => {
+describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.asyncStore.clear();
@@ -513,139 +517,129 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     mocks.queryControls.refetchAllTodos.mockReset().mockResolvedValue({});
   });
 
-  const renderListsScreen = (
-    overrides: Partial<Parameters<typeof ListsScreen>[0]> = {}
-  ) => {
+  const renderListsScreen = (overrides: Partial<Parameters<typeof ListsScreen>[0]> = {}) => {
     mocks.resetHookCursor();
     return ListsScreen({
-      activeListId: "own-1",
+      activeListId: 'own-1',
       onSelectList: vi.fn(),
       ...overrides,
     });
   };
 
-  it("renders Insights and collapsed-by-default Smart Views menu card with Overdue (red) and Today badges", () => {
+  it('renders Insights and collapsed-by-default Smart Views menu card with Overdue (red) and Today badges', () => {
     const tree = renderListsScreen();
 
-    expect(findFirst(tree, (n) => n.props.testID === "lists-smart-views-strip")).toBeNull();
-    expect(findFirst(tree, (n) => n.props.testID === "lists-menu-card")).not.toBeNull();
-    expect(findFirst(tree, (n) => n.props.testID === "lists-insights-row")).not.toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'lists-smart-views-strip')).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'lists-menu-card')).not.toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'lists-insights-row')).not.toBeNull();
 
-    const svToggle = findFirst(tree, (n) => n.props.testID === "lists-smart-views-toggle");
+    const svToggle = findFirst(tree, (n) => n.props.testID === 'lists-smart-views-toggle');
     expect(svToggle).not.toBeNull();
     expect(svToggle!.props.accessibilityState).toEqual({ expanded: false });
-    expect(findFirst(tree, (n) => n.props.testID === "lists-smart-views-content")).toBeNull();
-    expect(findFirst(tree, (n) => n.props.testID === "smart-view-pill-unscheduled")).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'lists-smart-views-content')).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'smart-view-pill-unscheduled')).toBeNull();
 
     const overdueBadge = findFirst(
       tree,
-      (n) => n.props.testID === "lists-smart-views-badge-overdue"
+      (n) => n.props.testID === 'lists-smart-views-badge-overdue',
     );
-    const todayBadge = findFirst(
-      tree,
-      (n) => n.props.testID === "lists-smart-views-badge-today"
-    );
+    const todayBadge = findFirst(tree, (n) => n.props.testID === 'lists-smart-views-badge-today');
     expect(overdueBadge).not.toBeNull();
-    expect(collectText(overdueBadge).replace(/\s+/g, " ")).toBe("2 overdue");
+    expect(collectText(overdueBadge).replace(/\s+/g, ' ')).toBe('2 overdue');
     const overdueBadgeText = findFirst(overdueBadge, (n) => n.type === mocks.Text);
-    expect(flattenStyle(overdueBadgeText?.props.style).color).toBe("#ef4444");
+    expect(flattenStyle(overdueBadgeText?.props.style).color).toBe('#ef4444');
 
     expect(todayBadge).not.toBeNull();
-    expect(collectText(todayBadge).replace(/\s+/g, " ")).toBe("3 today");
+    expect(collectText(todayBadge).replace(/\s+/g, ' ')).toBe('3 today');
   });
 
-  it("hides collapsed Smart Views badges when overdue and today counts are 0", () => {
+  it('hides collapsed Smart Views badges when overdue and today counts are 0', () => {
     mocks.smartViewCounts.overdue = 0;
     mocks.smartViewCounts.today = 0;
     const tree = renderListsScreen();
 
-    expect(
-      findFirst(tree, (n) => n.props.testID === "lists-smart-views-badge-overdue")
-    ).toBeNull();
-    expect(
-      findFirst(tree, (n) => n.props.testID === "lists-smart-views-badge-today")
-    ).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'lists-smart-views-badge-overdue')).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'lists-smart-views-badge-today')).toBeNull();
   });
 
-  it("expands Smart Views inline on tap, shows all 4 views with counts, hides summary badges, and persists state", async () => {
+  it('expands Smart Views inline on tap, shows all 4 views with counts, hides summary badges, and persists state', async () => {
     const initialTree = renderListsScreen();
-    const svToggle = findFirst(
-      initialTree,
-      (n) => n.props.testID === "lists-smart-views-toggle"
-    )!;
+    const svToggle = findFirst(initialTree, (n) => n.props.testID === 'lists-smart-views-toggle')!;
     (svToggle.props.onPress as () => void)();
 
     const expandedTree = renderListsScreen();
     expect(
-      findFirst(expandedTree, (n) => n.props.testID === "lists-smart-views-content")
+      findFirst(expandedTree, (n) => n.props.testID === 'lists-smart-views-content'),
     ).not.toBeNull();
     expect(
-      findFirst(expandedTree, (n) => n.props.testID === "lists-smart-views-badge-overdue")
+      findFirst(expandedTree, (n) => n.props.testID === 'lists-smart-views-badge-overdue'),
     ).toBeNull();
 
-    for (const kind of ["today", "overdue", "upcoming", "unscheduled"] as const) {
-      const pill = findFirst(
-        expandedTree,
-        (n) => n.props.testID === `smart-view-pill-${kind}`
-      );
+    for (const kind of ['today', 'overdue', 'upcoming', 'unscheduled'] as const) {
+      const pill = findFirst(expandedTree, (n) => n.props.testID === `smart-view-pill-${kind}`);
       expect(pill).not.toBeNull();
     }
-    expect(collectText(findFirst(expandedTree, (n) => n.props.testID === "smart-view-pill-today"))).toContain("3");
-    expect(collectText(findFirst(expandedTree, (n) => n.props.testID === "smart-view-pill-overdue"))).toContain("2");
-    expect(collectText(findFirst(expandedTree, (n) => n.props.testID === "smart-view-pill-upcoming"))).toContain("5");
-    expect(collectText(findFirst(expandedTree, (n) => n.props.testID === "smart-view-pill-unscheduled"))).toContain("4");
+    expect(
+      collectText(findFirst(expandedTree, (n) => n.props.testID === 'smart-view-pill-today')),
+    ).toContain('3');
+    expect(
+      collectText(findFirst(expandedTree, (n) => n.props.testID === 'smart-view-pill-overdue')),
+    ).toContain('2');
+    expect(
+      collectText(findFirst(expandedTree, (n) => n.props.testID === 'smart-view-pill-upcoming')),
+    ).toContain('5');
+    expect(
+      collectText(findFirst(expandedTree, (n) => n.props.testID === 'smart-view-pill-unscheduled')),
+    ).toContain('4');
 
     await vi.waitFor(async () => {
-      const saved = await getListsSectionPreferences("user-1");
+      const saved = await getListsSectionPreferences('user-1');
       expect(saved.smartViewsExpanded).toBe(true);
     });
   });
 
-  it("renders My lists expanded by default and Shared with me & Archived collapsed by default, persisting toggles", async () => {
+  it('renders My lists expanded by default and Shared with me & Archived collapsed by default, persisting toggles', async () => {
     const tree = renderListsScreen();
 
-    const mineHeader = findFirst(tree, (n) => n.props.testID === "lists-section-toggle-mine");
-    const sharedHeader = findFirst(
-      tree,
-      (n) => n.props.testID === "lists-section-toggle-shared"
-    );
+    const mineHeader = findFirst(tree, (n) => n.props.testID === 'lists-section-toggle-mine');
+    const sharedHeader = findFirst(tree, (n) => n.props.testID === 'lists-section-toggle-shared');
     const archivedHeader = findFirst(
       tree,
-      (n) => n.props.testID === "lists-section-toggle-archived"
+      (n) => n.props.testID === 'lists-section-toggle-archived',
     );
-    expect(collectText(mineHeader)).toContain("My lists (2)");
-    expect(collectText(sharedHeader)).toContain("Shared with me (1)");
-    expect(collectText(archivedHeader)).toContain("Archived (1)");
+    expect(collectText(mineHeader)).toContain('My lists (2)');
+    expect(collectText(sharedHeader)).toContain('Shared with me (1)');
+    expect(collectText(archivedHeader)).toContain('Archived (1)');
 
     expect(mineHeader!.props.accessibilityState).toEqual({ expanded: true });
     expect(sharedHeader!.props.accessibilityState).toEqual({ expanded: false });
     expect(archivedHeader!.props.accessibilityState).toEqual({ expanded: false });
 
     // Only My lists rows render initially
-    expect(findFirst(tree, (n) => n.props.testID === "list-row-own-1")).not.toBeNull();
-    expect(findFirst(tree, (n) => n.props.testID === "list-row-sh-1")).toBeNull();
-    expect(findFirst(tree, (n) => n.props.testID === "list-row-arch-1")).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'list-row-own-1')).not.toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'list-row-sh-1')).toBeNull();
+    expect(findFirst(tree, (n) => n.props.testID === 'list-row-arch-1')).toBeNull();
 
     // Collapse My lists, expand Shared with me and Archived
     (mineHeader!.props.onPress as () => void)();
     let nextTree = renderListsScreen();
     (
-      findFirst(nextTree, (n) => n.props.testID === "lists-section-toggle-shared")!.props
+      findFirst(nextTree, (n) => n.props.testID === 'lists-section-toggle-shared')!.props
         .onPress as () => void
     )();
     nextTree = renderListsScreen();
     (
-      findFirst(nextTree, (n) => n.props.testID === "lists-section-toggle-archived")!.props
+      findFirst(nextTree, (n) => n.props.testID === 'lists-section-toggle-archived')!.props
         .onPress as () => void
     )();
     nextTree = renderListsScreen();
 
-    expect(findFirst(nextTree, (n) => n.props.testID === "list-row-own-1")).toBeNull();
-    expect(findFirst(nextTree, (n) => n.props.testID === "list-row-sh-1")).not.toBeNull();
-    expect(findFirst(nextTree, (n) => n.props.testID === "list-row-arch-1")).not.toBeNull();
+    expect(findFirst(nextTree, (n) => n.props.testID === 'list-row-own-1')).toBeNull();
+    expect(findFirst(nextTree, (n) => n.props.testID === 'list-row-sh-1')).not.toBeNull();
+    expect(findFirst(nextTree, (n) => n.props.testID === 'list-row-arch-1')).not.toBeNull();
 
     await vi.waitFor(async () => {
-      const saved = await getListsSectionPreferences("user-1");
+      const saved = await getListsSectionPreferences('user-1');
       expect(saved).toEqual({
         smartViewsExpanded: false,
         myListsExpanded: false,
@@ -655,7 +649,7 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     });
   });
 
-  it("preserves two-pane selection, Insights press, pinned-list picker mode, and active search", () => {
+  it('preserves two-pane selection, Insights press, pinned-list picker mode, and active search', () => {
     const onSelectTimeInsights = vi.fn();
     const onSelectSmartView = vi.fn();
 
@@ -666,10 +660,7 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
       onSelectTimeInsights,
       onSelectSmartView,
     });
-    const insightsRow = findFirst(
-      twoPaneTree,
-      (n) => n.props.testID === "lists-insights-row"
-    )!;
+    const insightsRow = findFirst(twoPaneTree, (n) => n.props.testID === 'lists-insights-row')!;
     expect(insightsRow.props.accessibilityState).toEqual({ selected: true });
     (insightsRow.props.onPress as () => void)();
     expect(onSelectTimeInsights).toHaveBeenCalledWith(false);
@@ -679,11 +670,9 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     renderListsScreen({ pickPinnedListRequestId: 1 });
     const pickerTree = renderListsScreen({ pickPinnedListRequestId: 1 });
     expect(
-      findFirst(pickerTree, (n) => n.props.testID === "lists-section-toggle-archived")
+      findFirst(pickerTree, (n) => n.props.testID === 'lists-section-toggle-archived'),
     ).toBeNull();
-    expect(collectText(pickerTree)).toContain(
-      "Tap a list to show it on your Pinned List widget"
-    );
+    expect(collectText(pickerTree)).toContain('Tap a list to show it on your Pinned List widget');
 
     // Active search renders GlobalSearchResults instead of SectionList
     mocks.resetHooks();
@@ -695,9 +684,9 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     });
     const searchInput = findFirst(
       freshTree,
-      (n) => n.props.testID === "lists-global-search-input"
+      (n) => n.props.testID === 'lists-global-search-input',
     )!;
-    (searchInput.props.onChangeText as (q: string) => void)("Personal");
+    (searchInput.props.onChangeText as (q: string) => void)('Personal');
     const searchTree = renderListsScreen({
       isTwoPane: true,
       activeTimeInsights: false,
@@ -708,17 +697,17 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
       findAll(
         searchTree,
         (n) =>
-          typeof n.type === "function" &&
-          (n.type as { name?: string }).name === "GlobalSearchResults"
-      )
+          typeof n.type === 'function' &&
+          (n.type as { name?: string }).name === 'GlobalSearchResults',
+      ),
     ).toHaveLength(1);
-    expect(findFirst(searchTree, (n) => n.props.testID === "lists-menu-card")).toBeNull();
+    expect(findFirst(searchTree, (n) => n.props.testID === 'lists-menu-card')).toBeNull();
   });
 
-  it("drives RefreshControl strictly from manual pull-to-refresh state, not background isRefetching", async () => {
+  it('drives RefreshControl strictly from manual pull-to-refresh state, not background isRefetching', async () => {
     mocks.queryControls.isRefetching = true;
     const backgroundTree = renderListsScreen();
-    const bgList = findFirst(backgroundTree, (n) => n.props.testID === "section-list")!;
+    const bgList = findFirst(backgroundTree, (n) => n.props.testID === 'section-list')!;
     const bgControl = bgList.props.refreshControl as {
       props: { refreshing: boolean; onRefresh: () => void };
     };
@@ -730,16 +719,28 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     let resolveAllTodos!: () => void;
     let resolvePreview!: () => void;
     mocks.queryControls.refetchLists.mockImplementationOnce(
-      () => new Promise<Record<string, never>>((resolve) => { resolveLists = () => resolve({}); })
+      () =>
+        new Promise<Record<string, never>>((resolve) => {
+          resolveLists = () => resolve({});
+        }),
     );
     mocks.queryControls.refetchArchived.mockImplementationOnce(
-      () => new Promise<Record<string, never>>((resolve) => { resolveArchived = () => resolve({}); })
+      () =>
+        new Promise<Record<string, never>>((resolve) => {
+          resolveArchived = () => resolve({});
+        }),
     );
     mocks.queryControls.refetchAllTodos.mockImplementationOnce(
-      () => new Promise<Record<string, never>>((resolve) => { resolveAllTodos = () => resolve({}); })
+      () =>
+        new Promise<Record<string, never>>((resolve) => {
+          resolveAllTodos = () => resolve({});
+        }),
     );
     mocks.queryControls.refetchPreview.mockImplementationOnce(
-      () => new Promise<Record<string, never>>((resolve) => { resolvePreview = () => resolve({}); })
+      () =>
+        new Promise<Record<string, never>>((resolve) => {
+          resolvePreview = () => resolve({});
+        }),
     );
 
     bgControl.props.onRefresh();
@@ -750,7 +751,7 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
 
     const refreshingControl = findFirst(
       renderListsScreen(),
-      (n) => n.props.testID === "section-list"
+      (n) => n.props.testID === 'section-list',
     )!.props.refreshControl as { props: { refreshing: boolean } };
     expect(refreshingControl.props.refreshing).toBe(true);
 
@@ -761,17 +762,15 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     await Promise.resolve();
     const stillRefreshingControl = findFirst(
       renderListsScreen(),
-      (n) => n.props.testID === "section-list"
+      (n) => n.props.testID === 'section-list',
     )!.props.refreshControl as { props: { refreshing: boolean } };
     expect(stillRefreshingControl.props.refreshing).toBe(true);
 
     resolvePreview();
     await Promise.resolve();
     await Promise.resolve();
-    const settledControl = findFirst(
-      renderListsScreen(),
-      (n) => n.props.testID === "section-list"
-    )!.props.refreshControl as { props: { refreshing: boolean } };
+    const settledControl = findFirst(renderListsScreen(), (n) => n.props.testID === 'section-list')!
+      .props.refreshControl as { props: { refreshing: boolean } };
     expect(settledControl.props.refreshing).toBe(false);
 
     // Resets to false in finally even if a refetch rejects
@@ -779,32 +778,28 @@ describe("ListsScreen decluttered menu rows & collapsible sections (#462)", () =
     mocks.queryControls.refetchLists.mockImplementationOnce(
       () =>
         new Promise<Record<string, never>>((_resolve, reject) => {
-          rejectLists = () => reject(new Error("network failed"));
-        })
+          rejectLists = () => reject(new Error('network failed'));
+        }),
     );
     bgControl.props.onRefresh();
     expect(
       (
-        findFirst(
-          renderListsScreen(),
-          (n) => n.props.testID === "section-list"
-        )!.props.refreshControl as { props: { refreshing: boolean } }
-      ).props.refreshing
+        findFirst(renderListsScreen(), (n) => n.props.testID === 'section-list')!.props
+          .refreshControl as { props: { refreshing: boolean } }
+      ).props.refreshing,
     ).toBe(true);
 
     const onUnhandled = () => {};
-    process.once("unhandledRejection", onUnhandled);
+    process.once('unhandledRejection', onUnhandled);
     rejectLists();
     await new Promise((r) => setTimeout(r, 0));
-    process.removeListener("unhandledRejection", onUnhandled);
+    process.removeListener('unhandledRejection', onUnhandled);
 
     expect(
       (
-        findFirst(
-          renderListsScreen(),
-          (n) => n.props.testID === "section-list"
-        )!.props.refreshControl as { props: { refreshing: boolean } }
-      ).props.refreshing
+        findFirst(renderListsScreen(), (n) => n.props.testID === 'section-list')!.props
+          .refreshControl as { props: { refreshing: boolean } }
+      ).props.refreshing,
     ).toBe(false);
   });
 });

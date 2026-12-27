@@ -1,4 +1,4 @@
-import { showAppAlert } from "./appAlert";
+import { showAppAlert } from './appAlert';
 
 /**
  * Ask before discarding unsaved modal input (Settings-tab pattern).
@@ -10,18 +10,18 @@ export function confirmDiscardIfNeeded(
   options?: {
     title?: string;
     message?: string;
-  }
+  },
 ): void {
   if (!isDirty) {
     onClose();
     return;
   }
   showAppAlert(
-    options?.title ?? "Unsaved changes",
-    options?.message ?? "You have unsaved changes. Discard them?",
+    options?.title ?? 'Unsaved changes',
+    options?.message ?? 'You have unsaved changes. Discard them?',
     [
-      { text: "Cancel", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: onClose },
-    ]
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ],
   );
 }

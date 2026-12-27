@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,15 +13,15 @@ import {
   BackHandler,
   ScrollView,
   Keyboard,
-} from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Haptics from "expo-haptics";
-import { Search, Plus, FolderKanban, Pencil, X, Archive } from "lucide-react-native";
-import { callMobileApi } from "../api/callMobileApi";
-import { getMobileOnlineStatus, rescheduleOverdue } from "../api/client";
-import { OfflineQueueBanner } from "../components/OfflineQueueBanner";
-import { showAppAlert } from "../utils/appAlert";
+} from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { Search, Plus, FolderKanban, Pencil, X, Archive } from 'lucide-react-native';
+import { callMobileApi } from '../api/callMobileApi';
+import { getMobileOnlineStatus, rescheduleOverdue } from '../api/client';
+import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
+import { showAppAlert } from '../utils/appAlert';
 import {
   API_ENDPOINTS,
   TodoItem,
@@ -50,41 +50,57 @@ import {
   type OverdueRescheduleTarget,
   type PendingDeleteRequest,
   type PriorityLevel,
-} from "../shared";
+} from '../shared';
 import {
   clearDismissedArchivePromptForList,
   dismissArchivePromptForList,
   useArchivePreferences,
-} from "../services/archivePreferences";
-import { TaskModal } from "../components/TaskModal";
-import { TaskRow } from "../components/TaskRow";
-import { BulkActionBar } from "../components/BulkActionBar";
-import { CompletedSectionHeader } from "../components/CompletedSectionHeader";
-import { TaskCardSkeleton } from "../components/SkeletonLoader";
-import { ListPermissionBanner } from "../components/ListPermissionBanner";
-import { ListAccessErrorState, type ListAccessErrorKind } from "../components/ListAccessErrorState";
-import { ListOptionsModal } from "../components/ListOptionsModal";
-import { EditListModal } from "../components/EditListModal";
-import { ShareListModal } from "../components/ShareListModal";
-import { WishlistItemCard } from "../components/WishlistItemCard";
-import { WishlistItemModal, type WishlistItemDraft } from "../components/WishlistItemModal";
-import { useTheme } from "../context/ThemeContext";
-import { useAuth } from "../context/AuthContext";
-import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
-import { MobileModal } from "../components/MobileModal";
-import { typography, spacing, MIN_TOUCH_TARGET, FLOATING_TAB_BAR_HEIGHT, getFabBottomOffset, getListBottomPadding, getSheetBottomPadding } from "../theme/theme";
-import { listOwnershipLabel, priorityColor } from "../utils/format";
-import { completeTaskFromRequest, promptOpenSubtasksAlert, useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
-import { useStartTodo } from "../hooks/useStartTodo";
-import { useListMutations } from "../hooks/useListMutations";
-import { useTaskMutations } from "../hooks/useTaskMutations";
-import { useModalDraftRecovery } from "../hooks/useModalDraftRecovery";
-import { useTaskSelection } from "../hooks/useTaskSelection";
-import { syncActiveList, syncAllWidgets, syncPinnedList } from "../services/widgetSync";
-import { getPinnedWidgetConfig, setPinnedWidgetConfig, type PinnedWidgetConfig } from "../services/widgetPreferences";
-import { useToast } from "../context/ToastContext";
-import { getErrorMessage } from "../utils/feedback";
-import { isTempTodoId } from "../utils/optimisticIds";
+} from '../services/archivePreferences';
+import { TaskModal } from '../components/TaskModal';
+import { TaskRow } from '../components/TaskRow';
+import { BulkActionBar } from '../components/BulkActionBar';
+import { CompletedSectionHeader } from '../components/CompletedSectionHeader';
+import { TaskCardSkeleton } from '../components/SkeletonLoader';
+import { ListPermissionBanner } from '../components/ListPermissionBanner';
+import { ListAccessErrorState, type ListAccessErrorKind } from '../components/ListAccessErrorState';
+import { ListOptionsModal } from '../components/ListOptionsModal';
+import { EditListModal } from '../components/EditListModal';
+import { ShareListModal } from '../components/ShareListModal';
+import { WishlistItemCard } from '../components/WishlistItemCard';
+import { WishlistItemModal, type WishlistItemDraft } from '../components/WishlistItemModal';
+import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { useTaskSortPreferences } from '../hooks/useTaskSortPreferences';
+import { MobileModal } from '../components/MobileModal';
+import {
+  typography,
+  spacing,
+  MIN_TOUCH_TARGET,
+  FLOATING_TAB_BAR_HEIGHT,
+  getFabBottomOffset,
+  getListBottomPadding,
+  getSheetBottomPadding,
+} from '../theme/theme';
+import { listOwnershipLabel, priorityColor } from '../utils/format';
+import {
+  completeTaskFromRequest,
+  promptOpenSubtasksAlert,
+  useSetTodoCompleted,
+} from '../hooks/useSetTodoCompleted';
+import { useStartTodo } from '../hooks/useStartTodo';
+import { useListMutations } from '../hooks/useListMutations';
+import { useTaskMutations } from '../hooks/useTaskMutations';
+import { useModalDraftRecovery } from '../hooks/useModalDraftRecovery';
+import { useTaskSelection } from '../hooks/useTaskSelection';
+import { syncActiveList, syncAllWidgets, syncPinnedList } from '../services/widgetSync';
+import {
+  getPinnedWidgetConfig,
+  setPinnedWidgetConfig,
+  type PinnedWidgetConfig,
+} from '../services/widgetPreferences';
+import { useToast } from '../context/ToastContext';
+import { getErrorMessage } from '../utils/feedback';
+import { isTempTodoId } from '../utils/optimisticIds';
 import {
   createPendingBulkDeleteController,
   executeMobileBatchTodoAction,
@@ -92,7 +108,7 @@ import {
   formatBulkDeleteCopy,
   summarizeBulkDeleteTargets,
   type AggregatedMobileBatchResult,
-} from "../utils/batchActions";
+} from '../utils/batchActions';
 
 export interface TasksScreenProps {
   listId: string;
@@ -125,7 +141,10 @@ function classifyListMetaError(error: unknown): {
   requiresAuth?: boolean;
 } {
   const err = error as {
-    response?: { status?: number; data?: { code?: string; requiresAuth?: boolean; error?: string } };
+    response?: {
+      status?: number;
+      data?: { code?: string; requiresAuth?: boolean; error?: string };
+    };
     message?: string;
     code?: string;
   };
@@ -133,18 +152,18 @@ function classifyListMetaError(error: unknown): {
   const code = err?.response?.data?.code as ListAccessDenialCode | undefined;
 
   if (!err?.response) {
-    return { kind: "NETWORK" };
+    return { kind: 'NETWORK' };
   }
-  if (status === 404 || code === "NOT_FOUND") {
-    return { kind: "NOT_FOUND" };
+  if (status === 404 || code === 'NOT_FOUND') {
+    return { kind: 'NOT_FOUND' };
   }
-  if (status === 403 || code === "PRIVATE_LIST" || code === "ACCESS_DENIED") {
+  if (status === 403 || code === 'PRIVATE_LIST' || code === 'ACCESS_DENIED') {
     return {
-      kind: code === "ACCESS_DENIED" ? "ACCESS_DENIED" : "PRIVATE_LIST",
+      kind: code === 'ACCESS_DENIED' ? 'ACCESS_DENIED' : 'PRIVATE_LIST',
       requiresAuth: Boolean(err.response?.data?.requiresAuth),
     };
   }
-  return { kind: "UNKNOWN" };
+  return { kind: 'UNKNOWN' };
 }
 
 export const TasksScreen: React.FC<TasksScreenProps> = ({
@@ -164,7 +183,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const insets = useSafeAreaInsets();
   const fabBottom = getFabBottomOffset(insets.bottom);
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState('');
   const [searchVisible, setSearchVisible] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingTask, setEditingTask] = useState<TodoItem | null>(null);
@@ -177,11 +196,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   >({});
   const expandedParentIds = useMemo(
     () => expandedParentIdsByList[listId] ?? new Set<string>(),
-    [expandedParentIdsByList, listId]
+    [expandedParentIdsByList, listId],
   );
   const expandedCompletedSubtaskParentIds = useMemo(
     () => expandedCompletedSubtasksByList[listId] ?? new Set<string>(),
-    [expandedCompletedSubtasksByList, listId]
+    [expandedCompletedSubtasksByList, listId],
   );
   const [showListOptionsModal, setShowListOptionsModal] = useState(false);
   const [showEditListModal, setShowEditListModal] = useState(false);
@@ -194,13 +213,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const lastReorderTargetRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
-    getPinnedWidgetConfig(user?.userId).then(setPinnedConfig).catch(() => {});
+    getPinnedWidgetConfig(user?.userId)
+      .then(setPinnedConfig)
+      .catch(() => {});
   }, [listId, user?.userId]);
   // The Completed section starts collapsed and isn't remembered; opening another list collapses it.
   const [completedOpenListId, setCompletedOpenListId] = useState<string | null>(null);
   const completedOpen = completedOpenListId === listId;
   const taskSortPrefs = useTaskSortPreferences();
-  const taskSortMode = resolveTaskSortMode(taskSortPrefs.appDefault, taskSortPrefs.overrides[listId]);
+  const taskSortMode = resolveTaskSortMode(
+    taskSortPrefs.appDefault,
+    taskSortPrefs.overrides[listId],
+  );
 
   const {
     data: listMeta,
@@ -209,13 +233,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     isError: listMetaIsError,
     refetch: refetchListMeta,
   } = useQuery({
-    queryKey: ["list_meta", listId],
+    queryKey: ['list_meta', listId],
     queryFn: async () => {
       const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
       return res.data.list as TodoList;
     },
     placeholderData: () =>
-      queryClient.getQueryData<TodoList[]>(["lists", "all"])?.find((l) => l.id === listId),
+      queryClient.getQueryData<TodoList[]>(['lists', 'all'])?.find((l) => l.id === listId),
     enabled: !!listId,
     retry: (failureCount, error) => {
       const status = (error as { response?: { status?: number } })?.response?.status;
@@ -225,7 +249,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   });
 
   const { data: allLists = [] } = useQuery<TodoList[]>({
-    queryKey: ["lists", "all"],
+    queryKey: ['lists', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ lists: TodoList[] }>(API_ENDPOINTS.lists.listAll());
       return res.data.lists as TodoList[];
@@ -235,7 +259,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const canEdit = listMeta?.canEdit === true;
   const isOwner = listMeta?.isOwner === true;
-  const shareMode = listMeta?.shareMode ?? "private";
+  const shareMode = listMeta?.shareMode ?? 'private';
   const isWishlist = Boolean(listMeta?.isWishlist);
   const hideClaimsFromOwner =
     listMeta?.hideClaimsFromOwner === undefined ? true : Boolean(listMeta.hideClaimsFromOwner);
@@ -252,22 +276,22 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           itemImageUrl: draft.itemImageUrl,
           itemNotes: draft.itemNotes,
         });
-        showToast("Gift updated");
+        showToast('Gift updated');
       } else {
         await callMobileApi(API_ENDPOINTS.todos.create(), {
           listId,
           text: draft.text,
-          priority: "none",
-          recurrence: "none",
+          priority: 'none',
+          recurrence: 'none',
           itemUrl: draft.itemUrl,
           itemPrice: draft.itemPrice,
           itemImageUrl: draft.itemImageUrl,
           itemNotes: draft.itemNotes,
         });
-        showToast("Gift added");
+        showToast('Gift added');
       }
-      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-      await queryClient.invalidateQueries({ queryKey: ["lists"] });
+      await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+      await queryClient.invalidateQueries({ queryKey: ['lists'] });
     } catch {
       showToast("Couldn't save gift");
     }
@@ -276,9 +300,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const handleDeleteWishlistItem = async (item: TodoItem) => {
     try {
       await callMobileApi(API_ENDPOINTS.todos.delete(item.id));
-      showToast("Gift removed");
-      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
-      await queryClient.invalidateQueries({ queryKey: ["lists"] });
+      showToast('Gift removed');
+      await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+      await queryClient.invalidateQueries({ queryKey: ['lists'] });
     } catch {
       showToast("Couldn't remove gift");
     }
@@ -286,34 +310,34 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const handleClaimWishlistItem = async (
     todoId: string,
-    name: string | null
+    name: string | null,
   ): Promise<{ ok: boolean; error?: string }> => {
     try {
       await callMobileApi(API_ENDPOINTS.todos.claim(todoId), { name });
-      showToast("Gift claimed!");
-      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      showToast('Gift claimed!');
+      await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       return { ok: true };
     } catch (e: unknown) {
       const status = (e as { response?: { status?: number } })?.response?.status;
       if (status === 409) {
-        await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+        await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
       const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      return { ok: false, error: msg || "Could not claim this gift." };
+      return { ok: false, error: msg || 'Could not claim this gift.' };
     }
   };
 
   const handleUnclaimWishlistItem = async (
-    todoId: string
+    todoId: string,
   ): Promise<{ ok: boolean; error?: string }> => {
     try {
       await callMobileApi(API_ENDPOINTS.todos.unclaim(todoId));
-      showToast("Gift unclaimed");
-      await queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+      showToast('Gift unclaimed');
+      await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       return { ok: true };
     } catch (e: unknown) {
       const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      return { ok: false, error: msg || "Could not unclaim this gift." };
+      return { ok: false, error: msg || 'Could not unclaim this gift.' };
     }
   };
 
@@ -351,7 +375,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     isError: todosIsError,
     error: todosError,
   } = useQuery({
-    queryKey: ["todos", listId],
+    queryKey: ['todos', listId],
     queryFn: async () => {
       const res = await callMobileApi<{
         todos: TodoItem[];
@@ -359,8 +383,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }>(API_ENDPOINTS.todos.list(listId!));
       // Keep pending requests in a sibling cache key (same response).
       queryClient.setQueryData(
-        ["delete-requests", listId],
-        (res.data.pendingDeleteRequests || []) as PendingDeleteRequest[]
+        ['delete-requests', listId],
+        (res.data.pendingDeleteRequests || []) as PendingDeleteRequest[],
       );
       return res.data.todos as TodoItem[];
     },
@@ -382,10 +406,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [refetchListMeta, refetch]);
 
   const { data: pendingDeleteRequests = [] } = useQuery({
-    queryKey: ["delete-requests", listId],
+    queryKey: ['delete-requests', listId],
     queryFn: async () => {
       const res = await callMobileApi<{ requests?: PendingDeleteRequest[] }>(
-        API_ENDPOINTS.deleteRequests.list(listId!)
+        API_ENDPOINTS.deleteRequests.list(listId!),
       );
       return (res.data.requests || []) as PendingDeleteRequest[];
     },
@@ -406,7 +430,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [listId, listMeta, rawTodos, queryClient, user?.userId]);
 
   const showingCachedWhileOffline = Boolean(
-    (todosIsError || accessError?.kind === "NETWORK") && (rawTodos || listMeta)
+    (todosIsError || accessError?.kind === 'NETWORK') && (rawTodos || listMeta),
   );
 
   const structuredTodos = useMemo(() => {
@@ -459,20 +483,20 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         }
         await syncPinnedList(null);
       }
-      showToast("List archived", "info");
+      showToast('List archived', 'info');
       if (isMountedRef.current) {
         onGoToMyLists?.();
         onSwitchLists?.();
       }
     },
     onUnarchiveSuccess: () => {
-      showToast("List unarchived", "success");
+      showToast('List unarchived', 'success');
     },
     onDeleteSuccess: async (result) => {
       if (result.pendingApproval) {
         showToast(
-          result.message || "Delete request sent. The list owner must approve it.",
-          "success"
+          result.message || 'Delete request sent. The list owner must approve it.',
+          'success',
         );
         return;
       }
@@ -483,7 +507,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         }
         await syncPinnedList(null);
       }
-      showToast("List deleted", "info");
+      showToast('List deleted', 'info');
       if (isMountedRef.current) {
         onGoToMyLists?.();
         onSwitchLists?.();
@@ -508,9 +532,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     prevArchiveCheck.settled !== archiveStateSettled
   ) {
     const wasSettledSameList =
-      archiveStateSettled &&
-      prevArchiveCheck.settled &&
-      prevArchiveCheck.listId === listId;
+      archiveStateSettled && prevArchiveCheck.settled && prevArchiveCheck.listId === listId;
     const wasCompleted = prevArchiveCheck.completed;
 
     setPrevArchiveCheck({
@@ -584,7 +606,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [handledOpenTaskId, onOpenTaskRequestHandled]);
 
   const triggerImpactHaptic = React.useCallback(() => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
   }, [hapticsEnabled]);
@@ -639,14 +661,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
   const localTimeZone = getLocalTimeZone();
-  const hasRunningTimer = Boolean(
-    rawTodos?.some((t) => Boolean(t.startedAt) && !t.completed)
-  );
+  const hasRunningTimer = Boolean(rawTodos?.some((t) => Boolean(t.startedAt) && !t.completed));
   React.useEffect(() => {
     const updateNow = () => setTimerNow(Date.now());
     const intervalId = setInterval(updateNow, 60_000);
-    const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
         updateNow();
       }
     });
@@ -670,13 +690,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       canEdit && !listMeta?.isArchived && rawTodos
         ? getEditableOverdueTasks(rawTodos, timerNow, localTimeZone).length
         : 0,
-    [canEdit, listMeta?.isArchived, rawTodos, timerNow, localTimeZone]
+    [canEdit, listMeta?.isArchived, rawTodos, timerNow, localTimeZone],
   );
   const handleRescheduleListOverdue = React.useCallback(
     async (target: OverdueRescheduleTarget) => {
       if (!canEdit || listMeta?.isArchived || isReschedulingOverdue) return;
       if (!getMobileOnlineStatus()) {
-        showToast("You're offline. Connect to reschedule overdue tasks.", "error");
+        showToast("You're offline. Connect to reschedule overdue tasks.", 'error');
         return;
       }
       setIsReschedulingOverdue(true);
@@ -688,28 +708,36 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         });
         const count = result?.updatedCount ?? 0;
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["todos", listId] }),
-          queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
-          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
-          queryClient.invalidateQueries({ queryKey: ["lists"] }),
+          queryClient.invalidateQueries({ queryKey: ['todos', listId] }),
+          queryClient.invalidateQueries({ queryKey: ['todos', 'all'] }),
+          queryClient.invalidateQueries({ queryKey: ['smart-views'] }),
+          queryClient.invalidateQueries({ queryKey: ['lists'] }),
         ]);
         void syncAllWidgets(queryClient).catch(() => {});
-        const targetLabel = target === "today" ? "Today" : "Tomorrow";
+        const targetLabel = target === 'today' ? 'Today' : 'Tomorrow';
         if (count > 0) {
           showToast(
-            `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`,
-            "success"
+            `Rescheduled ${count} overdue task${count === 1 ? '' : 's'} to ${targetLabel}`,
+            'success',
           );
         } else {
-          showToast("No overdue tasks to reschedule", "info");
+          showToast('No overdue tasks to reschedule', 'info');
         }
       } catch (err) {
-        showToast(getErrorMessage(err, "Couldn't reschedule overdue tasks"), "error");
+        showToast(getErrorMessage(err, "Couldn't reschedule overdue tasks"), 'error');
       } finally {
         setIsReschedulingOverdue(false);
       }
     },
-    [canEdit, isReschedulingOverdue, listId, listMeta?.isArchived, localTimeZone, queryClient, showToast]
+    [
+      canEdit,
+      isReschedulingOverdue,
+      listId,
+      listMeta?.isArchived,
+      localTimeZone,
+      queryClient,
+      showToast,
+    ],
   );
   const handleToggleStart = React.useCallback(
     (task: TodoItem, at: number) => {
@@ -717,7 +745,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       setTimerNow(at);
       toggleStartTodo(task, at);
     },
-    [toggleStartTodo]
+    [toggleStartTodo],
   );
   const {
     recoveredDrafts,
@@ -750,7 +778,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const activeTopLevelTasks = useMemo(
     () => structuredTodos.filter((t) => !t.completed),
-    [structuredTodos]
+    [structuredTodos],
   );
 
   const getReorderSiblings = React.useCallback(
@@ -759,7 +787,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const parent = structuredTodos.find((p) => p.id === task.parentId);
       return (parent?.subtasks ?? []).filter((st) => !st.completed);
     },
-    [activeTopLevelTasks, structuredTodos]
+    [activeTopLevelTasks, structuredTodos],
   );
 
   const toggleSubtasksExpanded = React.useCallback(
@@ -775,7 +803,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return { ...prev, [listId]: next };
       });
     },
-    [listId]
+    [listId],
   );
 
   const expandParentForSubtask = React.useCallback(
@@ -788,7 +816,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return { ...prev, [listId]: next };
       });
     },
-    [listId]
+    [listId],
   );
 
   const toggleCompletedSubtasksExpanded = React.useCallback(
@@ -804,54 +832,54 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return { ...prev, [listId]: next };
       });
     },
-    [listId]
+    [listId],
   );
 
   const commitPriorityChange = React.useCallback(
     (task: TodoItem, nextPriority: PriorityLevel) => {
       if (isTempTodoId(task.id)) return;
-      const currentPriority = (task.priority || "none") as PriorityLevel;
+      const currentPriority = (task.priority || 'none') as PriorityLevel;
       if (currentPriority === nextPriority) return;
-      const previous = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+      const previous = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
       updateMutation.mutate(
         { id: task.id, payload: { priority: nextPriority } },
         {
           onError: () => {
             if (previous !== undefined) {
-              queryClient.setQueryData(["todos", listId], previous);
+              queryClient.setQueryData(['todos', listId], previous);
             }
-            void queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+            void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
           },
-        }
+        },
       );
-      queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-        applyOptimisticTaskPriority(old, task.id, nextPriority)
+      queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
+        applyOptimisticTaskPriority(old, task.id, nextPriority),
       );
     },
-    [listId, queryClient, updateMutation]
+    [listId, queryClient, updateMutation],
   );
 
   const handleReorderDragStart = React.useCallback(
     (task: TodoItem) => {
       triggerImpactHaptic();
-      const allowPriorityChange = !task.parentId && taskSortMode === "priority";
+      const allowPriorityChange = !task.parentId && taskSortMode === 'priority';
       lastPreviewPriorityRef.current = allowPriorityChange
-        ? ((task.priority || "none") as PriorityLevel)
+        ? ((task.priority || 'none') as PriorityLevel)
         : null;
       lastReorderTargetRef.current = null;
       setDraggingTask(task);
       setDragPreviewPriority(null);
       setDragPreviewLabel(null);
     },
-    [taskSortMode, triggerImpactHaptic]
+    [taskSortMode, triggerImpactHaptic],
   );
 
   const handleReorderDragMove = React.useCallback(
     (task: TodoItem, dy: number) => {
       const siblings = getReorderSiblings(task);
-      if (taskSortMode === "priority" && !task.parentId) {
+      if (taskSortMode === 'priority' && !task.parentId) {
         const outcome = resolvePriorityModeDragOutcome(siblings, task.id, dy);
-        if (outcome.kind === "priority") {
+        if (outcome.kind === 'priority') {
           if (lastPreviewPriorityRef.current !== outcome.nextPriority) {
             lastPreviewPriorityRef.current = outcome.nextPriority;
             triggerImpactHaptic();
@@ -859,8 +887,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           lastReorderTargetRef.current = null;
           setDragPreviewPriority(outcome.nextPriority);
           setDragPreviewLabel(null);
-        } else if (outcome.kind === "reorder") {
-          lastPreviewPriorityRef.current = (task.priority || "none") as PriorityLevel;
+        } else if (outcome.kind === 'reorder') {
+          lastPreviewPriorityRef.current = (task.priority || 'none') as PriorityLevel;
           if (lastReorderTargetRef.current !== outcome.targetIndex) {
             lastReorderTargetRef.current = outcome.targetIndex;
             triggerImpactHaptic();
@@ -868,7 +896,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           setDragPreviewPriority(null);
           setDragPreviewLabel(`Position ${outcome.positionInGroup} of ${outcome.groupSize}`);
         } else {
-          lastPreviewPriorityRef.current = (task.priority || "none") as PriorityLevel;
+          lastPreviewPriorityRef.current = (task.priority || 'none') as PriorityLevel;
           lastReorderTargetRef.current = null;
           setDragPreviewPriority(null);
           setDragPreviewLabel(null);
@@ -881,9 +909,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         task.id,
         dy,
         taskSortMode,
-        task.parentId ? 56 : 64
+        task.parentId ? 56 : 64,
       );
-      if (outcome.kind === "reorder") {
+      if (outcome.kind === 'reorder') {
         if (lastReorderTargetRef.current !== outcome.targetIndex) {
           lastReorderTargetRef.current = outcome.targetIndex;
           triggerImpactHaptic();
@@ -894,7 +922,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         setDragPreviewLabel(null);
       }
     },
-    [getReorderSiblings, taskSortMode, triggerImpactHaptic]
+    [getReorderSiblings, taskSortMode, triggerImpactHaptic],
   );
 
   const handleReorderDragEnd = React.useCallback(
@@ -909,11 +937,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const siblings = getReorderSiblings(task);
       const targetParentId = task.parentId ?? null;
 
-      if (taskSortMode === "priority" && !task.parentId) {
+      if (taskSortMode === 'priority' && !task.parentId) {
         const outcome = resolvePriorityModeDragOutcome(siblings, task.id, dy);
-        if (outcome.kind === "priority") {
+        if (outcome.kind === 'priority') {
           commitPriorityChange(task, outcome.nextPriority);
-        } else if (outcome.kind === "reorder") {
+        } else if (outcome.kind === 'reorder') {
           reorderMutation.mutate({ orderedIds: outcome.orderedGroupIds, parentId: null });
         }
         return;
@@ -924,13 +952,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         task.id,
         dy,
         taskSortMode,
-        task.parentId ? 56 : 64
+        task.parentId ? 56 : 64,
       );
-      if (outcome.kind === "reorder") {
+      if (outcome.kind === 'reorder') {
         reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
       }
     },
-    [commitPriorityChange, getReorderSiblings, reorderMutation, taskSortMode]
+    [commitPriorityChange, getReorderSiblings, reorderMutation, taskSortMode],
   );
 
   const handleReorderDragCancel = React.useCallback(() => {
@@ -946,15 +974,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     triggerImpactHaptic();
     // Collaborators delete tasks they added right away; others need approval.
     const deletesDirectly = isOwner || Boolean(task.canDeleteDirectly);
-    const title = deletesDirectly ? "Delete Task" : "Request task deletion?";
+    const title = deletesDirectly ? 'Delete Task' : 'Request task deletion?';
     const message = deletesDirectly
       ? `Are you sure you want to delete "${task.text}"?`
       : `Ask the owner to delete "${task.text}"? They'll need to approve before it's removed.`;
     showAppAlert(title, message, [
-      { text: "Cancel", style: "cancel" },
+      { text: 'Cancel', style: 'cancel' },
       {
-        text: deletesDirectly ? "Delete" : "Send request",
-        style: "destructive",
+        text: deletesDirectly ? 'Delete' : 'Send request',
+        style: 'destructive',
         onPress: () => deleteMutation.mutate({ id: task.id, deletesDirectly }),
       },
     ]);
@@ -962,7 +990,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const ownerPendingRequests = useMemo(
     () => (isOwner ? pendingDeleteRequests : []),
-    [isOwner, pendingDeleteRequests]
+    [isOwner, pendingDeleteRequests],
   );
 
   const canViewActivity = isOwner;
@@ -976,10 +1004,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     setActivityLoading(true);
     setActivityError(false);
     try {
-      const params = new URLSearchParams({ limit: "50" });
-      if (before != null) params.set("before", String(before));
+      const params = new URLSearchParams({ limit: '50' });
+      if (before != null) params.set('before', String(before));
       const res = await callMobileApi<{ entries?: ListActivityEntry[] }>(
-        API_ENDPOINTS.lists.activity(listId, params)
+        API_ENDPOINTS.lists.activity(listId, params),
       );
       let rawEntries = res.data.entries;
       if (!rawEntries) rawEntries = [];
@@ -1013,7 +1041,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   };
 
   const [pendingHiddenDeleteIds, setPendingHiddenDeleteIds] = useState<ReadonlySet<string>>(
-    () => new Set()
+    () => new Set(),
   );
   const [bulkBusy, setBulkBusy] = useState(false);
   const [pendingDeleteController] = useState(() => createPendingBulkDeleteController());
@@ -1039,7 +1067,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       search,
       structuredTodos,
       taskSortMode,
-    ]
+    ],
   );
 
   const isListArchived = Boolean(listMeta?.isArchived);
@@ -1049,12 +1077,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       canSelectInList
         ? taskRows
             .filter(
-              (row): row is Extract<TaskListRow, { kind: "task" }> =>
-                row.kind === "task" && !isTempTodoId(row.task.id)
+              (row): row is Extract<TaskListRow, { kind: 'task' }> =>
+                row.kind === 'task' && !isTempTodoId(row.task.id),
             )
             .map((row) => row.task.id)
         : [],
-    [canSelectInList, taskRows]
+    [canSelectInList, taskRows],
   );
   const selection = useTaskSelection(selectableVisibleIds);
   const {
@@ -1081,15 +1109,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   React.useEffect(() => {
     exitSelectionMode();
     void pendingDeleteController.flush();
-    dismissToast("bulk-delete-undo");
+    dismissToast('bulk-delete-undo');
   }, [dismissToast, exitSelectionMode, listId, pendingDeleteController]);
 
   // Flush any pending bulk delete on unmount or when app moves to background/inactive.
   React.useEffect(() => {
-    const sub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "background" || nextState === "inactive") {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
         void pendingDeleteController.flush();
-        dismissToast("bulk-delete-undo");
+        dismissToast('bulk-delete-undo');
       }
     });
     return () => {
@@ -1101,7 +1129,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   // Android hardware back exits selection mode instead of leaving the screen.
   React.useEffect(() => {
     if (!isSelectionMode) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       exitSelectionMode();
       return true;
     });
@@ -1113,39 +1141,38 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const targetListIds = new Set<string>([listId, ...updatedListIds]);
       await Promise.all([
         ...Array.from(targetListIds).map((id) =>
-          queryClient.invalidateQueries({ queryKey: ["todos", id] })
+          queryClient.invalidateQueries({ queryKey: ['todos', id] }),
         ),
-        queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
-        queryClient.invalidateQueries({ queryKey: ["lists"] }),
-        queryClient.invalidateQueries({ queryKey: ["list_meta", listId] }),
-        queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
-        queryClient.invalidateQueries({ queryKey: ["delete-requests", listId] }),
+        queryClient.invalidateQueries({ queryKey: ['todos', 'all'] }),
+        queryClient.invalidateQueries({ queryKey: ['lists'] }),
+        queryClient.invalidateQueries({ queryKey: ['list_meta', listId] }),
+        queryClient.invalidateQueries({ queryKey: ['smart-views'] }),
+        queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] }),
       ]);
       void syncAllWidgets(queryClient).catch(() => {});
     },
-    [listId, queryClient]
+    [listId, queryClient],
   );
 
   const reconcileBatchNotifications = React.useCallback(
     async (
-      action: "complete" | "reschedule" | "delete" | "move",
+      action: 'complete' | 'reschedule' | 'delete' | 'move',
       ids: readonly string[],
       reminderAt?: number | null,
-      moveTarget?: { listId: string; listName: string }
+      moveTarget?: { listId: string; listName: string },
     ) => {
       if (ids.length === 0) return;
-      const { cancelLocalNotification, scheduleLocalNotification } = await import(
-        "../services/notifications"
-      );
-      if (action === "complete" || action === "delete" || reminderAt === null) {
+      const { cancelLocalNotification, scheduleLocalNotification } =
+        await import('../services/notifications');
+      if (action === 'complete' || action === 'delete' || reminderAt === null) {
         await Promise.all(
           ids.map((id) =>
-            cancelLocalNotification(reminderNotificationIdentifier(id)).catch(() => {})
-          )
+            cancelLocalNotification(reminderNotificationIdentifier(id)).catch(() => {}),
+          ),
         );
         return;
       }
-      if (action === "reschedule" && typeof reminderAt === "number") {
+      if (action === 'reschedule' && typeof reminderAt === 'number') {
         const todoById = new Map((rawTodos ?? []).map((t) => [t.id, t]));
         await Promise.all(
           ids.map(async (id) => {
@@ -1158,7 +1185,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             if (!task) return;
             await scheduleLocalNotification(
               notifId,
-              listMeta?.name || "Reminder",
+              listMeta?.name || 'Reminder',
               task.text,
               reminderAt,
               {
@@ -1167,25 +1194,25 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 accountUserId: user?.userId,
                 recurrence: task.recurrence,
                 expectedReminderAt: reminderAt,
-              }
+              },
             ).catch(() => {});
-          })
+          }),
         );
         return;
       }
-      if (action === "move" && moveTarget) {
+      if (action === 'move' && moveTarget) {
         const todoById = new Map((rawTodos ?? []).map((t) => [t.id, t]));
         const nowMs = Date.now();
         await Promise.all(
           ids.map(async (id) => {
             const task = todoById.get(id);
-            if (!task || typeof task.reminderAt !== "number" || task.reminderAt <= nowMs) {
+            if (!task || typeof task.reminderAt !== 'number' || task.reminderAt <= nowMs) {
               return;
             }
             const notifId = reminderNotificationIdentifier(id);
             await scheduleLocalNotification(
               notifId,
-              moveTarget.listName || "Reminder",
+              moveTarget.listName || 'Reminder',
               task.text,
               task.reminderAt,
               {
@@ -1194,21 +1221,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 accountUserId: user?.userId,
                 recurrence: task.recurrence,
                 expectedReminderAt: task.reminderAt,
-              }
+              },
             ).catch(() => {});
-          })
+          }),
         );
       }
     },
-    [listId, listMeta?.name, rawTodos, user?.userId]
+    [listId, listMeta?.name, rawTodos, user?.userId],
   );
 
   const showBatchOutcomeToast = React.useCallback(
     (result: AggregatedMobileBatchResult) => {
       const msg = formatBatchResultToast(result);
-      showToast(msg, result.failedError ? "error" : "success");
+      showToast(msg, result.failedError ? 'error' : 'success');
     },
-    [showToast]
+    [showToast],
   );
 
   const eligibleMoveLists = useMemo(
@@ -1218,40 +1245,40 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           (l) =>
             l.id !== listId &&
             !l.archivedAt &&
-            (l.ownerId === user?.userId || l.shareMode === "public_edit")
+            (l.ownerId === user?.userId || l.shareMode === 'public_edit'),
         )
         .map((l) => ({ id: l.id, name: l.name })),
-    [allLists, listId, user?.userId]
+    [allLists, listId, user?.userId],
   );
 
   const handleBulkComplete = React.useCallback(async () => {
     if (selectedIdList.length === 0 || bulkBusy) return;
     if (!getMobileOnlineStatus()) {
-      showToast("You're offline. Connect to run bulk actions.", "error");
+      showToast("You're offline. Connect to run bulk actions.", 'error');
       return;
     }
     setBulkBusy(true);
     try {
       const firstResult = await executeMobileBatchTodoAction({
-        action: "complete",
+        action: 'complete',
         ids: selectedIdList,
         completed: true,
-        source: "app",
+        source: 'app',
       });
 
       if (firstResult.openSubtasksConflicts.length > 0 && !firstResult.failedError) {
         const conflictIds = firstResult.openSubtasksConflicts.map((c) => c.id);
         const totalOpen = firstResult.openSubtasksConflicts.reduce(
           (sum, c) => sum + Math.max(1, c.openSubtaskCount),
-          0
+          0,
         );
         const totalPendingDelete = firstResult.openSubtasksConflicts.reduce(
           (sum, c) => sum + Math.max(0, c.pendingDeleteCount),
-          0
+          0,
         );
 
         if (firstResult.completedIds.length > 0 || firstResult.rescheduledIds.length > 0) {
-          await reconcileBatchNotifications("complete", [
+          await reconcileBatchNotifications('complete', [
             ...firstResult.completedIds,
             ...firstResult.rescheduledIds,
           ]);
@@ -1264,17 +1291,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           (subtaskAction) => {
             void (async () => {
               if (!getMobileOnlineStatus()) {
-                showToast("You're offline. Connect to run bulk actions.", "error");
+                showToast("You're offline. Connect to run bulk actions.", 'error');
                 return;
               }
               setBulkBusy(true);
               try {
                 const followUp = await executeMobileBatchTodoAction({
-                  action: "complete",
+                  action: 'complete',
                   ids: conflictIds,
                   completed: true,
                   subtaskAction,
-                  source: "app",
+                  source: 'app',
                 });
                 const combined: AggregatedMobileBatchResult = {
                   ...followUp,
@@ -1286,10 +1313,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   ],
                   skipped: [...firstResult.skipped, ...followUp.skipped],
                   updatedListIds: Array.from(
-                    new Set([...firstResult.updatedListIds, ...followUp.updatedListIds])
+                    new Set([...firstResult.updatedListIds, ...followUp.updatedListIds]),
                   ),
                 };
-                await reconcileBatchNotifications("complete", [
+                await reconcileBatchNotifications('complete', [
                   ...followUp.completedIds,
                   ...followUp.rescheduledIds,
                 ]);
@@ -1307,12 +1334,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               showBatchOutcomeToast(firstResult);
               exitSelectionMode();
             }
-          }
+          },
         );
         return;
       }
 
-      await reconcileBatchNotifications("complete", [
+      await reconcileBatchNotifications('complete', [
         ...firstResult.completedIds,
         ...firstResult.rescheduledIds,
       ]);
@@ -1338,18 +1365,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     async (reminderAt: number | null) => {
       if (selectedIdList.length === 0 || bulkBusy) return;
       if (!getMobileOnlineStatus()) {
-        showToast("You're offline. Connect to run bulk actions.", "error");
+        showToast("You're offline. Connect to run bulk actions.", 'error');
         return;
       }
       setBulkBusy(true);
       try {
         const result = await executeMobileBatchTodoAction({
-          action: "reschedule",
+          action: 'reschedule',
           ids: selectedIdList,
           reminderAt,
           updateRecurrenceAnchor: false,
         });
-        await reconcileBatchNotifications("reschedule", result.rescheduledIds, reminderAt);
+        await reconcileBatchNotifications('reschedule', result.rescheduledIds, reminderAt);
         await invalidateAfterBatch(result.updatedListIds);
         showBatchOutcomeToast(result);
         if (!result.failedError) {
@@ -1367,20 +1394,20 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       selectedIdList,
       showBatchOutcomeToast,
       showToast,
-    ]
+    ],
   );
 
   const handleBulkMove = React.useCallback(
     async (targetListId: string) => {
       if (selectedIdList.length === 0 || bulkBusy) return;
       if (!getMobileOnlineStatus()) {
-        showToast("You're offline. Connect to run bulk actions.", "error");
+        showToast("You're offline. Connect to run bulk actions.", 'error');
         return;
       }
       setBulkBusy(true);
       try {
         const result = await executeMobileBatchTodoAction({
-          action: "move",
+          action: 'move',
           ids: selectedIdList,
           targetListId,
         });
@@ -1388,9 +1415,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           const destList =
             eligibleMoveLists.find((l) => l.id === targetListId) ??
             allLists.find((l) => l.id === targetListId);
-          await reconcileBatchNotifications("move", result.movedIds, undefined, {
+          await reconcileBatchNotifications('move', result.movedIds, undefined, {
             listId: targetListId,
-            listName: destList?.name || "Reminder",
+            listName: destList?.name || 'Reminder',
           });
         }
         await invalidateAfterBatch(result.updatedListIds);
@@ -1412,7 +1439,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       selectedIdList,
       showBatchOutcomeToast,
       showToast,
-    ]
+    ],
   );
 
   const scheduleBulkDelete = React.useCallback(
@@ -1437,7 +1464,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         },
         onCommit: async (commitIds) => {
           const result = await executeMobileBatchTodoAction({
-            action: "delete",
+            action: 'delete',
             ids: commitIds,
           });
           const deletedSet = new Set(result.deletedIds);
@@ -1454,7 +1481,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           });
 
           if (result.deletedIds.length > 0) {
-            await reconcileBatchNotifications("delete", result.deletedIds);
+            await reconcileBatchNotifications('delete', result.deletedIds);
           }
 
           if (
@@ -1488,14 +1515,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         },
       });
 
-      showToast(undoToastMessage, "info", {
-        id: "bulk-delete-undo",
+      showToast(undoToastMessage, 'info', {
+        id: 'bulk-delete-undo',
         durationMs: 5000,
         actions: [
           {
-            label: "Undo",
-            testID: "toast-undo-bulk-delete",
-            variant: "primary",
+            label: 'Undo',
+            testID: 'toast-undo-bulk-delete',
+            variant: 'primary',
             onPress: () => {
               pendingDeleteController.undo();
             },
@@ -1510,19 +1537,19 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       reconcileBatchNotifications,
       showBatchOutcomeToast,
       showToast,
-    ]
+    ],
   );
 
   const handleBulkDelete = React.useCallback(() => {
     if (selectedIdList.length === 0 || bulkBusy) return;
     if (!getMobileOnlineStatus()) {
-      showToast("You're offline. Connect to run bulk actions.", "error");
+      showToast("You're offline. Connect to run bulk actions.", 'error');
       return;
     }
     const selectedTasks = taskRows
       .filter(
-        (r): r is Extract<TaskListRow, { kind: "task" }> =>
-          r.kind === "task" && selectedIds.has(r.task.id)
+        (r): r is Extract<TaskListRow, { kind: 'task' }> =>
+          r.kind === 'task' && selectedIds.has(r.task.id),
       )
       .map((r) => r.task);
     const summary = summarizeBulkDeleteTargets(selectedTasks, {
@@ -1531,10 +1558,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     });
     const copy = formatBulkDeleteCopy(summary);
     showAppAlert(copy.confirmTitle, copy.confirmMessage, [
-      { text: "Cancel", style: "cancel" },
+      { text: 'Cancel', style: 'cancel' },
       {
         text: copy.confirmButtonLabel,
-        style: "destructive",
+        style: 'destructive',
         onPress: () => {
           scheduleBulkDelete(selectedIdList, copy.undoToastMessage);
         },
@@ -1563,7 +1590,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     );
   }
 
-  if (accessError && !(accessError.kind === "NETWORK" && (rawTodos || listMeta))) {
+  if (accessError && !(accessError.kind === 'NETWORK' && (rawTodos || listMeta))) {
     return (
       <View style={[styles.container, { backgroundColor: theme.bg }]}>
         <ListAccessErrorState
@@ -1619,10 +1646,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 }
               }}
               accessibilityRole="button"
-              accessibilityLabel={isAllSelected ? "Deselect all tasks" : "Select all tasks"}
+              accessibilityLabel={isAllSelected ? 'Deselect all tasks' : 'Select all tasks'}
             >
               <Text style={[styles.headerTextBtnLabel, { color: theme.textPrimary }]}>
-                {isAllSelected ? "Deselect all" : "Select all"}
+                {isAllSelected ? 'Deselect all' : 'Select all'}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -1650,10 +1677,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               numberOfLines={2}
               maxFontSizeMultiplier={1.4}
             >
-              {listMeta?.name || "List"}
+              {listMeta?.name || 'List'}
             </Text>
             {!isOwner && ownershipLabel ? (
-              <Text style={[styles.ownershipText, { color: theme.textMuted }]} maxFontSizeMultiplier={1.3}>
+              <Text
+                style={[styles.ownershipText, { color: theme.textMuted }]}
+                maxFontSizeMultiplier={1.3}
+              >
                 {ownershipLabel}
               </Text>
             ) : null}
@@ -1662,11 +1692,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 <View
                   style={[
                     styles.wishlistHeaderBadge,
-                    { backgroundColor: "rgba(16,185,129,0.14)", borderColor: "rgba(16,185,129,0.35)" },
+                    {
+                      backgroundColor: 'rgba(16,185,129,0.14)',
+                      borderColor: 'rgba(16,185,129,0.35)',
+                    },
                   ]}
                 >
                   <Text style={styles.wishlistHeaderBadgeText}>
-                    🎁 Wishlist{isOwner && hideClaimsFromOwner ? " · Surprise Mode ON" : ""}
+                    🎁 Wishlist{isOwner && hideClaimsFromOwner ? ' · Surprise Mode ON' : ''}
                   </Text>
                 </View>
                 {isOwner ? (
@@ -1720,7 +1753,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               onPress={() => {
                 triggerImpactHaptic();
                 if (searchVisible) {
-                  setSearch("");
+                  setSearch('');
                   Keyboard.dismiss();
                 }
                 setSearchVisible(!searchVisible);
@@ -1734,7 +1767,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
             {listMeta ? (
               <TouchableOpacity
-                style={[styles.headerIconBtn, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+                style={[
+                  styles.headerIconBtn,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                ]}
                 onPress={() => {
                   triggerImpactHaptic();
                   setShowListOptionsModal(true);
@@ -1749,7 +1785,10 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
             {onSwitchLists ? (
               <TouchableOpacity
-                style={[styles.headerIconBtn, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
+                style={[
+                  styles.headerIconBtn,
+                  { backgroundColor: theme.accentLight, borderColor: theme.accent },
+                ]}
                 onPress={() => {
                   triggerImpactHaptic();
                   onSwitchLists();
@@ -1769,7 +1808,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
       {/* Expandable Search Input Row */}
       {searchVisible ? (
-        <View style={[styles.searchRow, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
+        <View
+          style={[
+            styles.searchRow,
+            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+          ]}
+        >
           <Search size={18} color={theme.inputPlaceholder} />
           <TextInput
             style={[styles.searchInput, { color: theme.textPrimary }]}
@@ -1782,7 +1826,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           />
           {search.length > 0 ? (
             <TouchableOpacity
-              onPress={() => setSearch("")}
+              onPress={() => setSearch('')}
               accessibilityRole="button"
               accessibilityLabel="Clear search"
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1793,7 +1837,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         </View>
       ) : null}
 
-      {listMeta && shareMode !== "private" ? (
+      {listMeta && shareMode !== 'private' ? (
         <ListPermissionBanner
           shareMode={shareMode}
           isOwner={isOwner}
@@ -1886,13 +1930,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           </Text>
           {ownerPendingRequests.map((req) => {
             const label =
-              req.targetType === "task"
+              req.targetType === 'task'
                 ? req.targetLabel
                   ? `Delete task "${req.targetLabel}"`
-                  : "Delete a task"
-                : req.targetType === "clear_completed"
-                  ? "Clear completed tasks"
-                  : "Delete this list";
+                  : 'Delete a task'
+                : req.targetType === 'clear_completed'
+                  ? 'Clear completed tasks'
+                  : 'Delete this list';
             return (
               <View key={req.id} style={styles.pendingRequestRow}>
                 <Text
@@ -1905,7 +1949,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   <TouchableOpacity
                     style={[styles.pendingActionBtn, { backgroundColor: theme.accent }]}
                     onPress={() =>
-                      reviewDeleteMutation.mutate({ requestId: req.id, decision: "approve" })
+                      reviewDeleteMutation.mutate({ requestId: req.id, decision: 'approve' })
                     }
                     disabled={reviewDeleteMutation.isPending}
                     accessibilityRole="button"
@@ -1916,7 +1960,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   <TouchableOpacity
                     style={[styles.pendingActionBtn, { backgroundColor: theme.inputBg }]}
                     onPress={() =>
-                      reviewDeleteMutation.mutate({ requestId: req.id, decision: "decline" })
+                      reviewDeleteMutation.mutate({ requestId: req.id, decision: 'decline' })
                     }
                     disabled={reviewDeleteMutation.isPending}
                     accessibilityRole="button"
@@ -1962,7 +2006,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             <TouchableOpacity
               testID="tasks-overdue-move-today"
               disabled={isReschedulingOverdue}
-              onPress={() => void handleRescheduleListOverdue("today")}
+              onPress={() => void handleRescheduleListOverdue('today')}
               accessibilityRole="button"
               accessibilityLabel="Move overdue tasks to Today"
               hitSlop={6}
@@ -1982,7 +2026,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             <TouchableOpacity
               testID="tasks-overdue-move-tomorrow"
               disabled={isReschedulingOverdue}
-              onPress={() => void handleRescheduleListOverdue("tomorrow")}
+              onPress={() => void handleRescheduleListOverdue('tomorrow')}
               accessibilityRole="button"
               accessibilityLabel="Move overdue tasks to Tomorrow"
               hitSlop={6}
@@ -2011,12 +2055,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             { backgroundColor: theme.cardBg, borderColor: theme.accent },
           ]}
           accessibilityLabel={
-            taskSortMode === "priority" && !draggingTask.parentId
-              ? "Priority drop targets"
-              : "Task reorder status"
+            taskSortMode === 'priority' && !draggingTask.parentId
+              ? 'Priority drop targets'
+              : 'Task reorder status'
           }
         >
-          {taskSortMode === "priority" && !draggingTask.parentId ? (
+          {taskSortMode === 'priority' && !draggingTask.parentId ? (
             <>
               <Text style={[styles.priorityDropLabel, { color: theme.textSecondary }]}>
                 Release to set priority for &ldquo;{draggingTask.text}&rdquo;:
@@ -2025,7 +2069,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 {PRIORITY_LEVELS_DESC.map((level) => {
                   const isSelected = dragPreviewPriority === level;
                   const chipTint =
-                    level === "none" ? theme.textSecondary : priorityColor(level, theme);
+                    level === 'none' ? theme.textSecondary : priorityColor(level, theme);
                   return (
                     <View
                       key={level}
@@ -2051,12 +2095,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 })}
               </View>
               <Text style={[styles.reorderHintText, { color: theme.textMuted }]}>
-                Drag within a priority tier to reorder, across tiers to change priority, or switch to Manual in List Details to order freely.
+                Drag within a priority tier to reorder, across tiers to change priority, or switch
+                to Manual in List Details to order freely.
               </Text>
             </>
           ) : (
             <Text style={[styles.priorityDropLabel, { color: theme.textSecondary }]}>
-              {taskSortMode === "manual"
+              {taskSortMode === 'manual'
                 ? draggingTask.parentId
                   ? `Release to reorder "${draggingTask.text}" under its parent task.`
                   : `Release to place "${draggingTask.text}" in your custom order.`
@@ -2088,8 +2133,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           keyExtractor={(row) => {
-            if (row.kind === "completed-header") return "completed-header";
-            if (row.kind === "subtask-completed-header") {
+            if (row.kind === 'completed-header') return 'completed-header';
+            if (row.kind === 'subtask-completed-header') {
               return `subtask-completed-header-${row.parentId}`;
             }
             return row.task.id;
@@ -2113,7 +2158,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             <View style={styles.emptyContainer}>
               {todosIsError ? (
                 <>
-                  <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>Couldn&apos;t load tasks</Text>
+                  <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+                    Couldn&apos;t load tasks
+                  </Text>
                   <Text style={[styles.emptySub, { color: theme.textMuted }]}>
                     Check your connection and try again.
                   </Text>
@@ -2128,11 +2175,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 </>
               ) : (
                 <>
-                  <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No tasks found</Text>
+                  <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+                    No tasks found
+                  </Text>
                   <Text style={[styles.emptySub, { color: theme.textMuted }]}>
                     {canEdit
-                      ? "Tap the + button to add your first task to this list."
-                      : "No tasks in this shared list yet."}
+                      ? 'Tap the + button to add your first task to this list.'
+                      : 'No tasks in this shared list yet.'}
                   </Text>
                 </>
               )}
@@ -2140,7 +2189,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           }
           renderItem={({ item: row }) => {
             const isSearching = search.trim().length > 0;
-            if (row.kind === "completed-header") {
+            if (row.kind === 'completed-header') {
               return (
                 <CompletedSectionHeader
                   count={row.count}
@@ -2153,7 +2202,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 />
               );
             }
-            if (row.kind === "subtask-completed-header") {
+            if (row.kind === 'subtask-completed-header') {
               return (
                 <View style={styles.subtaskCompletedHeaderWrap}>
                   <CompletedSectionHeader
@@ -2169,7 +2218,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 </View>
               );
             }
-            if (row.kind === "subtask") {
+            if (row.kind === 'subtask') {
               return (
                 <TaskRow
                   item={row.task}
@@ -2194,9 +2243,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                     activeSiblings: row.activeSiblings,
                   })}
                   isDraggingReorder={draggingTask?.id === row.task.id}
-                  dragPreviewLabel={
-                    draggingTask?.id === row.task.id ? dragPreviewLabel : null
-                  }
+                  dragPreviewLabel={draggingTask?.id === row.task.id ? dragPreviewLabel : null}
                   onReorderDragStart={handleReorderDragStart}
                   onReorderDragMove={handleReorderDragMove}
                   onReorderDragEnd={handleReorderDragEnd}
@@ -2233,7 +2280,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             }
             const hasMatchingSubtask = isSearching
               ? (row.task.subtasks ?? []).some((st) =>
-                  st.text.toLowerCase().includes(search.trim().toLowerCase())
+                  st.text.toLowerCase().includes(search.trim().toLowerCase()),
                 )
               : false;
             const parentSubtasksExpanded = isSearching
@@ -2261,21 +2308,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 isDraggingPriority={
                   draggingTask?.id === row.task.id && dragPreviewPriority !== null
                 }
-                dragPreviewPriority={
-                  draggingTask?.id === row.task.id ? dragPreviewPriority : null
-                }
+                dragPreviewPriority={draggingTask?.id === row.task.id ? dragPreviewPriority : null}
                 canDragReorder={canDragTaskToReorder({
                   canEdit,
                   sortMode: taskSortMode,
                   task: row.task,
                   activeSiblings: activeTopLevelTasks,
                 })}
-                isDraggingReorder={
-                  draggingTask?.id === row.task.id && dragPreviewPriority === null
-                }
-                dragPreviewLabel={
-                  draggingTask?.id === row.task.id ? dragPreviewLabel : null
-                }
+                isDraggingReorder={draggingTask?.id === row.task.id && dragPreviewPriority === null}
+                dragPreviewLabel={draggingTask?.id === row.task.id ? dragPreviewLabel : null}
                 onReorderDragStart={handleReorderDragStart}
                 onReorderDragMove={handleReorderDragMove}
                 onReorderDragEnd={handleReorderDragEnd}
@@ -2345,9 +2386,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         isBusy={bulkBusy}
         availableLists={eligibleMoveLists}
         bottomOffset={
-          hasActiveTimer
-            ? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 74
-            : undefined
+          hasActiveTimer ? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 74 : undefined
         }
         onComplete={() => void handleBulkComplete()}
         onReschedule={(reminderAt) => void handleBulkReschedule(reminderAt)}
@@ -2362,9 +2401,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         currentListId={listId}
         availableLists={allLists
           .filter(
-            (l) =>
-              !l.archivedAt &&
-              (l.ownerId === user?.userId || l.shareMode === "public_edit")
+            (l) => !l.archivedAt && (l.ownerId === user?.userId || l.shareMode === 'public_edit'),
           )
           .map((l) => ({ id: l.id, name: l.name }))}
         initialText={creatingSubtaskForParent ? undefined : activeNewTaskPrefill?.text}
@@ -2389,7 +2426,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               text: task.text,
               priority: task.priority,
               durationMinutes: task.durationMinutes ?? null,
-              recurrence: "none",
+              recurrence: 'none',
               parentId: creatingSubtaskForParent.id,
               listId,
             });
@@ -2412,9 +2449,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         currentListId={listId}
         availableLists={allLists
           .filter(
-            (l) =>
-              !l.archivedAt &&
-              (l.ownerId === user?.userId || l.shareMode === "public_edit")
+            (l) => !l.archivedAt && (l.ownerId === user?.userId || l.shareMode === 'public_edit'),
           )
           .map((l) => ({ id: l.id, name: l.name }))}
         initialText={editingTask?.text}
@@ -2434,8 +2469,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             if (editMeta) {
               const hasListMove = Boolean(
                 !editingTask.parentId &&
-                  editMeta.payload.listId &&
-                  editMeta.payload.listId !== listId
+                editMeta.payload.listId &&
+                editMeta.payload.listId !== listId,
               );
               if (editMeta.dirtyFields.length === 0 && !hasListMove) {
                 if (recoveredDrafts[editingTask.id]) {
@@ -2447,7 +2482,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 id: editingTask.id,
                 payload: editMeta.payload,
                 modalDraft: {
-                  kind: editingTask.parentId ? "subtask" : "task",
+                  kind: editingTask.parentId ? 'subtask' : 'task',
                   todoId: editingTask.id,
                   listId,
                   dirtyFields: editMeta.dirtyFields,
@@ -2482,13 +2517,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             await setPinnedWidgetConfig(null, user?.userId);
             setPinnedConfig(null);
             await syncPinnedList(null);
-            showToast("Unpinned from widget", "info");
+            showToast('Unpinned from widget', 'info');
           } else {
-            const newConfig: PinnedWidgetConfig = { mode: "list", listId: listMeta.id };
+            const newConfig: PinnedWidgetConfig = { mode: 'list', listId: listMeta.id };
             await setPinnedWidgetConfig(newConfig, user?.userId);
             setPinnedConfig(newConfig);
             await syncPinnedList(listMeta.id, listMeta, rawTodos, queryClient);
-            showToast(`Pinned "${listMeta.name}" to widget`, "success");
+            showToast(`Pinned "${listMeta.name}" to widget`, 'success');
           }
         }}
         onToggleArchive={handleArchiveOrUnarchiveActiveList}
@@ -2499,15 +2534,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           if (!listMeta) return;
           triggerImpactHaptic();
           const isListOwner = listMeta.isOwner !== false;
-          const title = isListOwner ? "Delete List" : "Request list deletion?";
+          const title = isListOwner ? 'Delete List' : 'Request list deletion?';
           const message = isListOwner
             ? `Are you sure you want to delete "${listMeta.name}" and all its tasks?`
             : `Ask the owner to delete "${listMeta.name}"? They'll need to approve before the list is removed.`;
           showAppAlert(title, message, [
-            { text: "Cancel", style: "cancel" },
+            { text: 'Cancel', style: 'cancel' },
             {
-              text: isListOwner ? "Delete" : "Send request",
-              style: "destructive",
+              text: isListOwner ? 'Delete' : 'Send request',
+              style: 'destructive',
               onPress: () => {
                 deleteActiveListMutation.mutate({
                   id: listId,
@@ -2558,93 +2593,93 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           },
         ]}
       >
-            <Text style={[styles.activityTitle, { color: theme.textPrimary }]}>Activity</Text>
-            <Text style={[styles.activitySubtitle, { color: theme.textMuted }]}>
-              Recent changes to this list (last 90 days). Only you can see this.
+        <Text style={[styles.activityTitle, { color: theme.textPrimary }]}>Activity</Text>
+        <Text style={[styles.activitySubtitle, { color: theme.textMuted }]}>
+          Recent changes to this list (last 90 days). Only you can see this.
+        </Text>
+        {activityLoading && activityEntries.length === 0 ? (
+          <ActivityIndicator color={theme.accent} style={{ marginVertical: 24 }} />
+        ) : activityError && activityEntries.length === 0 ? (
+          <TouchableOpacity
+            onPress={() => void loadActivity(null, true)}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.activityEmpty, { color: theme.accent }]}>
+              {"Couldn't load activity. Tap to retry."}
             </Text>
-            {activityLoading && activityEntries.length === 0 ? (
-              <ActivityIndicator color={theme.accent} style={{ marginVertical: 24 }} />
-            ) : activityError && activityEntries.length === 0 ? (
+          </TouchableOpacity>
+        ) : (
+          <ScrollView style={styles.activityScroll} contentContainerStyle={{ paddingBottom: 16 }}>
+            {activityEntries.length === 0 ? (
+              <Text style={[styles.activityEmpty, { color: theme.textMuted }]}>
+                No activity yet on this list.
+              </Text>
+            ) : (
+              activityEntries.map((entry) => (
+                <View
+                  key={entry.id}
+                  style={[
+                    styles.activityRow,
+                    { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  ]}
+                >
+                  <View style={styles.activityRowHeader}>
+                    <Text style={[styles.activityAction, { color: theme.textPrimary }]}>
+                      {describeListActivityAction(entry.action)}
+                    </Text>
+                    <Text style={[styles.activityWhen, { color: theme.textMuted }]}>
+                      {new Date(entry.createdAt).toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                    </Text>
+                  </View>
+                  <Text style={[styles.activityActor, { color: theme.textSecondary }]}>
+                    {entry.actorLabel}
+                    {entry.actorType !== 'owner' ? ` · ${entry.actorType}` : ''}
+                  </Text>
+                  {entry.summary ? (
+                    <Text style={[styles.activitySummary, { color: theme.textMuted }]}>
+                      {entry.summary}
+                    </Text>
+                  ) : null}
+                  {entry.clientIp ? (
+                    <Text style={[styles.activityIp, { color: theme.textMuted }]}>
+                      IP {entry.clientIp}
+                    </Text>
+                  ) : null}
+                </View>
+              ))
+            )}
+            {activityHasMore && activityEntries.length > 0 ? (
               <TouchableOpacity
-                onPress={() => void loadActivity(null, true)}
+                style={[styles.activityLoadMore, { backgroundColor: theme.accentLight }]}
+                disabled={activityLoading}
+                onPress={() => {
+                  const oldest = activityEntries[activityEntries.length - 1]?.createdAt;
+                  if (oldest == null) return;
+                  void loadActivity(oldest, false);
+                }}
                 accessibilityRole="button"
+                accessibilityLabel="Load more activity"
               >
-                <Text style={[styles.activityEmpty, { color: theme.accent }]}>
-                  {"Couldn't load activity. Tap to retry."}
+                <Text style={[styles.activityLoadMoreText, { color: theme.accent }]}>
+                  {activityLoading ? 'Loading…' : 'Load more'}
                 </Text>
               </TouchableOpacity>
-            ) : (
-              <ScrollView style={styles.activityScroll} contentContainerStyle={{ paddingBottom: 16 }}>
-                {activityEntries.length === 0 ? (
-                  <Text style={[styles.activityEmpty, { color: theme.textMuted }]}>
-                    No activity yet on this list.
-                  </Text>
-                ) : (
-                  activityEntries.map((entry) => (
-                    <View
-                      key={entry.id}
-                      style={[
-                        styles.activityRow,
-                        { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                      ]}
-                    >
-                      <View style={styles.activityRowHeader}>
-                        <Text style={[styles.activityAction, { color: theme.textPrimary }]}>
-                          {describeListActivityAction(entry.action)}
-                        </Text>
-                        <Text style={[styles.activityWhen, { color: theme.textMuted }]}>
-                          {new Date(entry.createdAt).toLocaleString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            hour: "numeric",
-                            minute: "2-digit",
-                          })}
-                        </Text>
-                      </View>
-                      <Text style={[styles.activityActor, { color: theme.textSecondary }]}>
-                        {entry.actorLabel}
-                        {entry.actorType !== "owner" ? ` · ${entry.actorType}` : ""}
-                      </Text>
-                      {entry.summary ? (
-                        <Text style={[styles.activitySummary, { color: theme.textMuted }]}>
-                          {entry.summary}
-                        </Text>
-                      ) : null}
-                      {entry.clientIp ? (
-                        <Text style={[styles.activityIp, { color: theme.textMuted }]}>
-                          IP {entry.clientIp}
-                        </Text>
-                      ) : null}
-                    </View>
-                  ))
-                )}
-                {activityHasMore && activityEntries.length > 0 ? (
-                  <TouchableOpacity
-                    style={[styles.activityLoadMore, { backgroundColor: theme.accentLight }]}
-                    disabled={activityLoading}
-                    onPress={() => {
-                      const oldest = activityEntries[activityEntries.length - 1]?.createdAt;
-                      if (oldest == null) return;
-                      void loadActivity(oldest, false);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Load more activity"
-                  >
-                    <Text style={[styles.activityLoadMoreText, { color: theme.accent }]}>
-                      {activityLoading ? "Loading…" : "Load more"}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </ScrollView>
-            )}
-            <TouchableOpacity
-              style={[styles.activityCloseBtn, { backgroundColor: theme.accent }]}
-              onPress={closeActivity}
-              accessibilityRole="button"
-              accessibilityLabel="Close activity"
-            >
-              <Text style={styles.activityCloseText}>Close</Text>
-            </TouchableOpacity>
+            ) : null}
+          </ScrollView>
+        )}
+        <TouchableOpacity
+          style={[styles.activityCloseBtn, { backgroundColor: theme.accent }]}
+          onPress={closeActivity}
+          accessibilityRole="button"
+          accessibilityLabel="Close activity"
+        >
+          <Text style={styles.activityCloseText}>Close</Text>
+        </TouchableOpacity>
       </MobileModal>
     </View>
   );
@@ -2657,21 +2692,21 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   centered: {
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   loadingText: {
     marginTop: spacing.sm,
     fontSize: typography.sm,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   subtaskCompletedHeaderWrap: {
     marginLeft: 24,
     paddingLeft: 10,
   },
   searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 14,
@@ -2684,51 +2719,51 @@ const styles = StyleSheet.create({
     height: MIN_TOUCH_TARGET,
     borderRadius: 14,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   listHeader: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
     marginBottom: spacing.xs,
   },
   listHeaderActions: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     flexShrink: 0,
   },
   selectionTitle: {
     flex: 1,
     fontSize: typography.lg,
-    fontWeight: "800",
+    fontWeight: '800',
   },
   headerTextBtn: {
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: 10,
     borderRadius: 14,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTextBtnLabel: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   listTitle: {
     fontSize: typography.xl,
-    fontWeight: "800",
+    fontWeight: '800',
     letterSpacing: -0.3,
   },
   ownershipText: {
     fontSize: typography.sm,
-    fontWeight: "500",
+    fontWeight: '500',
     marginTop: 2,
   },
   switchListBtn: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -2738,7 +2773,7 @@ const styles = StyleSheet.create({
   },
   switchListText: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   activitySheet: {
     borderTopLeftRadius: 20,
@@ -2747,15 +2782,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
-    maxHeight: "80%",
+    maxHeight: '80%',
   },
   activityTitle: {
     fontSize: typography.lg,
-    fontWeight: "800",
+    fontWeight: '800',
   },
   activitySubtitle: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
     marginTop: 4,
     marginBottom: spacing.sm,
   },
@@ -2764,7 +2799,7 @@ const styles = StyleSheet.create({
   },
   activityEmpty: {
     fontSize: typography.sm,
-    textAlign: "center",
+    textAlign: 'center',
     paddingVertical: 24,
   },
   activityRow: {
@@ -2775,34 +2810,34 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   activityRowHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     gap: 8,
   },
   activityAction: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
     flex: 1,
   },
   activityWhen: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   activityActor: {
     fontSize: typography.xs,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   activitySummary: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   activityIp: {
     fontSize: typography.xs,
-    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   activityLoadMore: {
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 12,
     borderRadius: 12,
     marginTop: 4,
@@ -2810,20 +2845,20 @@ const styles = StyleSheet.create({
   },
   activityLoadMoreText: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   activityCloseBtn: {
     marginTop: spacing.sm,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 14,
     borderRadius: 14,
     minHeight: MIN_TOUCH_TARGET,
   },
   activityCloseText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.sm,
-    fontWeight: "800",
+    fontWeight: '800',
   },
   offlineBanner: {
     paddingHorizontal: 12,
@@ -2833,11 +2868,11 @@ const styles = StyleSheet.create({
   },
   offlineText: {
     fontSize: typography.xs,
-    fontWeight: "600",
-    textAlign: "center",
+    fontWeight: '600',
+    textAlign: 'center',
   },
   priorityDropBar: {
-    position: "absolute",
+    position: 'absolute',
     top: spacing.sm,
     left: spacing.md,
     right: spacing.md,
@@ -2851,23 +2886,23 @@ const styles = StyleSheet.create({
   },
   priorityDropLabel: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   priorityDropChips: {
-    flexDirection: "row",
+    flexDirection: 'row',
     gap: 8,
   },
   priorityDropChip: {
     flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 6,
   },
   priorityDropChipText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   reorderHintText: {
     fontSize: typography.xs,
@@ -2875,8 +2910,8 @@ const styles = StyleSheet.create({
   },
   searchInputWrapper: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 14,
@@ -2886,29 +2921,29 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: typography.sm,
-    height: "100%",
+    height: '100%',
   },
   iconBtn: {
     width: MIN_TOUCH_TARGET + 2,
     height: MIN_TOUCH_TARGET + 2,
     borderRadius: 16,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyContainer: {
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 60,
   },
   emptyTitle: {
     fontSize: typography.lg,
-    fontWeight: "700",
+    fontWeight: '700',
     marginBottom: 6,
   },
   emptySub: {
     fontSize: typography.sm,
-    textAlign: "center",
+    textAlign: 'center',
     maxWidth: 240,
   },
   retryBtn: {
@@ -2917,21 +2952,21 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
+    justifyContent: 'center',
   },
   retryBtnText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   fab: {
-    position: "absolute",
+    position: 'absolute',
     right: 20,
     bottom: getFabBottomOffset(0),
     width: 56,
     height: 56,
     borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     elevation: 8,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.25,
@@ -2947,8 +2982,8 @@ const styles = StyleSheet.create({
   },
   pendingRequestsTitle: {
     fontSize: typography.xs,
-    fontWeight: "800",
-    textTransform: "uppercase",
+    fontWeight: '800',
+    textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
   pendingRequestRow: {
@@ -2956,10 +2991,10 @@ const styles = StyleSheet.create({
   },
   pendingRequestLabel: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   pendingRequestActions: {
-    flexDirection: "row",
+    flexDirection: 'row',
     gap: 8,
   },
   pendingActionBtn: {
@@ -2967,22 +3002,22 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
     minHeight: MIN_TOUCH_TARGET - 8,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pendingActionApproveText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   pendingActionDeclineText: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   archiveBanner: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: spacing.xs,
     borderWidth: 1,
     borderRadius: 14,
@@ -2994,11 +3029,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 160,
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   archiveBannerActions: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   archiveBannerBtn: {
@@ -3006,31 +3041,31 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
     minHeight: MIN_TOUCH_TARGET - 8,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   archiveBannerBtnText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   archiveBannerDismissBtn: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
     minHeight: MIN_TOUCH_TARGET - 8,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   archiveBannerDismissText: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   overdueTriageBanner: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.xs,
     borderWidth: 1,
     borderRadius: 12,
@@ -3040,11 +3075,11 @@ const styles = StyleSheet.create({
   },
   overdueTriageLabel: {
     fontSize: typography.xs,
-    fontWeight: "800",
+    fontWeight: '800',
   },
   overdueTriageActions: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   overdueTriageBtn: {
@@ -3053,17 +3088,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     minHeight: 32,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   overdueTriageBtnText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   wishlistHeaderRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 6,
     marginTop: 4,
   },
@@ -3075,8 +3110,8 @@ const styles = StyleSheet.create({
   },
   wishlistHeaderBadgeText: {
     fontSize: 11,
-    fontWeight: "700",
-    color: "#10b981",
+    fontWeight: '700',
+    color: '#10b981',
   },
   wishlistShareBtn: {
     paddingHorizontal: 8,
@@ -3086,6 +3121,6 @@ const styles = StyleSheet.create({
   },
   wishlistShareBtnText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

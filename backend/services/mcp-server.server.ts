@@ -1,60 +1,51 @@
-import type { RouterContextProvider } from "react-router";
+import type { RouterContextProvider } from 'react-router';
 import {
   sanitizeMcpClientId,
   verifyMcpAccessToken,
   type AuthEnv,
   type VerifiedMcpAccessToken,
-} from "./auth.server";
-import { getCloudflareContext } from "./context.server";
-import { isGuestId } from "./guest-access.server";
-import {
-  isTrackedMcpMethod,
-  runWithMcpSpan,
-  type McpErrorReporter,
-} from "./mcp-sentry.server";
+} from './auth.server';
+import { getCloudflareContext } from './context.server';
+import { isGuestId } from './guest-access.server';
+import { isTrackedMcpMethod, runWithMcpSpan, type McpErrorReporter } from './mcp-sentry.server';
 import {
   MCP_TOOL_DEFINITIONS,
   MCP_TOOL_REQUIRED_SCOPES,
   callMcpTool,
   isKnownMcpTool,
-} from "./mcp-tools.server";
-import { readRequestBodyWithLimit } from "./request-body.server";
-import { applySecurityHeaders } from "./security-headers";
-import type { ListSyncDO } from "../durable-objects/list-sync-do";
+} from './mcp-tools.server';
+import { readRequestBodyWithLimit } from './request-body.server';
+import { applySecurityHeaders } from './security-headers';
+import type { ListSyncDO } from '../durable-objects/list-sync-do';
 
-export const MCP_ENDPOINT_PATH = "/mcp";
-export const OAUTH_PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
-export const MCP_SERVER_CARD_PATH = "/.well-known/mcp/server-card.json";
-export const MCP_MANIFEST_PATH = "/.well-known/mcp";
+export const MCP_ENDPOINT_PATH = '/mcp';
+export const OAUTH_PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
+export const MCP_SERVER_CARD_PATH = '/.well-known/mcp/server-card.json';
+export const MCP_MANIFEST_PATH = '/.well-known/mcp';
 
-export const MCP_RESOURCE_URL = "https://synx.christran.io/mcp";
+export const MCP_RESOURCE_URL = 'https://synx.christran.io/mcp';
 export const MCP_RESOURCE_METADATA_URL =
-  "https://synx.christran.io/.well-known/oauth-protected-resource";
-export const MCP_SERVER_CARD_URL =
-  "https://synx.christran.io/.well-known/mcp/server-card.json";
-export const MCP_MANIFEST_URL = "https://synx.christran.io/.well-known/mcp";
-export const MCP_DEFAULT_ISSUER = "https://auth.christran.io";
-export const MCP_DOCS_URL = "https://synx.christran.io/features#mcp";
-export const MCP_REPOSITORY_URL = "https://github.com/sYnVerse/sYnX";
+  'https://synx.christran.io/.well-known/oauth-protected-resource';
+export const MCP_SERVER_CARD_URL = 'https://synx.christran.io/.well-known/mcp/server-card.json';
+export const MCP_MANIFEST_URL = 'https://synx.christran.io/.well-known/mcp';
+export const MCP_DEFAULT_ISSUER = 'https://auth.christran.io';
+export const MCP_DOCS_URL = 'https://synx.christran.io/features#mcp';
+export const MCP_REPOSITORY_URL = 'https://github.com/sYnVerse/sYnX';
 
 export const MCP_SCOPES_SUPPORTED = [
-  "lists:read",
-  "lists:write",
-  "tasks:read",
-  "tasks:write",
+  'lists:read',
+  'lists:write',
+  'tasks:read',
+  'tasks:write',
 ] as const;
 
 export const MCP_SERVER_INFO = {
-  name: "synx-mcp",
-  title: "sYnX Task & Wishlist Server",
-  version: "1.0.0",
+  name: 'synx-mcp',
+  title: 'sYnX Task & Wishlist Server',
+  version: '1.0.0',
 } as const;
 
-export const MCP_SUPPORTED_PROTOCOL_VERSIONS = [
-  "2025-06-18",
-  "2025-03-26",
-  "2024-11-05",
-] as const;
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
 export const MCP_LATEST_PROTOCOL_VERSION = MCP_SUPPORTED_PROTOCOL_VERSIONS[0];
 
@@ -68,7 +59,7 @@ export const MCP_USER_RATE_LIMIT_PER_MINUTE = 120;
 const MCP_RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_FALLBACK_RATE_LIMIT_KEYS = 1000;
 
-import type { ApnsEnv } from "./apns.server";
+import type { ApnsEnv } from './apns.server';
 
 export interface McpEnv extends AuthEnv, ApnsEnv {
   DB?: D1Database;
@@ -77,9 +68,12 @@ export interface McpEnv extends AuthEnv, ApnsEnv {
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
 }
 
-type McpExecutionCtx = {
-  waitUntil?: (promise: Promise<unknown>) => void;
-} | null | undefined;
+type McpExecutionCtx =
+  | {
+      waitUntil?: (promise: Promise<unknown>) => void;
+    }
+  | null
+  | undefined;
 
 const fallbackRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -88,11 +82,7 @@ export function resetMcpRateLimitForTests(): void {
   fallbackRateBuckets.clear();
 }
 
-function peekFallbackRateLimit(
-  key: string,
-  limit: number,
-  now = Date.now()
-): boolean {
+function peekFallbackRateLimit(key: string, limit: number, now = Date.now()): boolean {
   const existing = fallbackRateBuckets.get(key);
   if (!existing || existing.resetAt <= now) {
     return true;
@@ -103,7 +93,7 @@ function peekFallbackRateLimit(
 function checkFallbackRateLimit(
   key: string,
   limit = MCP_RATE_LIMIT_PER_MINUTE,
-  now = Date.now()
+  now = Date.now(),
 ): boolean {
   const existing = fallbackRateBuckets.get(key);
   if (!existing || existing.resetAt <= now) {
@@ -142,9 +132,9 @@ function checkFallbackRateLimit(
 export async function checkMcpRateLimit(
   env: McpEnv | null | undefined,
   userId: string,
-  clientId?: string | null
+  clientId?: string | null,
 ): Promise<boolean> {
-  const safeClientId = sanitizeMcpClientId(clientId) ?? "default";
+  const safeClientId = sanitizeMcpClientId(clientId) ?? 'default';
   const clientKey = `mcp:${userId}:${safeClientId}`;
   const userBucketKey = `mcp:user:${userId}`;
   const now = Date.now();
@@ -156,12 +146,12 @@ export async function checkMcpRateLimit(
 
   let clientAllowed: boolean;
   const limiter = env?.GUEST_WRITE_LIMITER;
-  if (limiter && typeof limiter.limit === "function") {
+  if (limiter && typeof limiter.limit === 'function') {
     try {
       const result = await limiter.limit({ key: clientKey });
       clientAllowed = Boolean(result?.success);
     } catch (err) {
-      console.error("[MCP] Rate limit binding failed, falling back to isolate limiter:", err);
+      console.error('[MCP] Rate limit binding failed, falling back to isolate limiter:', err);
       clientAllowed = checkFallbackRateLimit(clientKey, MCP_RATE_LIMIT_PER_MINUTE, now);
     }
   } else {
@@ -177,25 +167,25 @@ export async function checkMcpRateLimit(
 }
 
 function applyMcpCorsHeaders(headers: Headers): Headers {
-  headers.set("Access-Control-Allow-Origin", "*");
-  headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   headers.set(
-    "Access-Control-Allow-Headers",
-    "Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID"
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID',
   );
   headers.set(
-    "Access-Control-Expose-Headers",
-    "WWW-Authenticate, Mcp-Protocol-Version, Mcp-Session-Id"
+    'Access-Control-Expose-Headers',
+    'WWW-Authenticate, Mcp-Protocol-Version, Mcp-Session-Id',
   );
-  headers.set("Access-Control-Max-Age", "86400");
+  headers.set('Access-Control-Max-Age', '86400');
   return headers;
 }
 
 function applyMetadataCorsHeaders(headers: Headers): Headers {
-  headers.set("Access-Control-Allow-Origin", "*");
-  headers.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  headers.set("Access-Control-Max-Age", "86400");
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  headers.set('Access-Control-Max-Age', '86400');
   return headers;
 }
 
@@ -203,15 +193,15 @@ function buildJsonResponse(
   body: unknown,
   status: number,
   extraHeaders?: Record<string, string>,
-  cors: "mcp" | "metadata" = "mcp"
+  cors: 'mcp' | 'metadata' = 'mcp',
 ): Response {
   const headers = applySecurityHeaders(new Headers());
-  if (cors === "metadata") {
+  if (cors === 'metadata') {
     applyMetadataCorsHeaders(headers);
   } else {
     applyMcpCorsHeaders(headers);
   }
-  headers.set("Content-Type", "application/json; charset=utf-8");
+  headers.set('Content-Type', 'application/json; charset=utf-8');
   if (extraHeaders) {
     for (const [k, v] of Object.entries(extraHeaders)) {
       headers.set(k, v);
@@ -222,19 +212,11 @@ function buildJsonResponse(
 
 type JsonRpcId = string | number | null;
 
-function jsonRpcResult(
-  id: JsonRpcId,
-  result: unknown,
-  protocolVersion?: string
-): Response {
-  return buildJsonResponse(
-    { jsonrpc: "2.0", id, result },
-    200,
-    {
-      "Cache-Control": "no-store",
-      ...(protocolVersion ? { "Mcp-Protocol-Version": protocolVersion } : {}),
-    }
-  );
+function jsonRpcResult(id: JsonRpcId, result: unknown, protocolVersion?: string): Response {
+  return buildJsonResponse({ jsonrpc: '2.0', id, result }, 200, {
+    'Cache-Control': 'no-store',
+    ...(protocolVersion ? { 'Mcp-Protocol-Version': protocolVersion } : {}),
+  });
 }
 
 function jsonRpcError(
@@ -242,45 +224,32 @@ function jsonRpcError(
   code: number,
   message: string,
   status = 200,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
 ): Response {
-  return buildJsonResponse(
-    { jsonrpc: "2.0", id, error: { code, message } },
-    status,
-    {
-      "Cache-Control": "no-store",
-      ...extraHeaders,
-    }
-  );
+  return buildJsonResponse({ jsonrpc: '2.0', id, error: { code, message } }, status, {
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
 }
 
 function buildUnauthorizedResponse(): Response {
   return buildJsonResponse(
     {
-      error: "Unauthorized",
-      error_description: "Valid sYnID Bearer access token required.",
+      error: 'Unauthorized',
+      error_description: 'Valid sYnID Bearer access token required.',
     },
     401,
     {
-      "WWW-Authenticate": `Bearer resource_metadata="${MCP_RESOURCE_METADATA_URL}"`,
-      "Cache-Control": "no-store",
-    }
+      'WWW-Authenticate': `Bearer resource_metadata="${MCP_RESOURCE_METADATA_URL}"`,
+      'Cache-Control': 'no-store',
+    },
   );
 }
 
-function buildInsufficientScopeResponse(
-  id: JsonRpcId,
-  requiredScope: string
-): Response {
-  return jsonRpcError(
-    id,
-    -32001,
-    `Insufficient scope: requires "${requiredScope}".`,
-    403,
-    {
-      "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${requiredScope}", resource_metadata="${MCP_RESOURCE_METADATA_URL}"`,
-    }
-  );
+function buildInsufficientScopeResponse(id: JsonRpcId, requiredScope: string): Response {
+  return jsonRpcError(id, -32001, `Insufficient scope: requires "${requiredScope}".`, 403, {
+    'WWW-Authenticate': `Bearer error="insufficient_scope", scope="${requiredScope}", resource_metadata="${MCP_RESOURCE_METADATA_URL}"`,
+  });
 }
 
 /**
@@ -288,7 +257,7 @@ function buildInsufficientScopeResponse(
  * Never inspects session cookies.
  */
 export function extractStrictBearerToken(request: Request): string | null {
-  const header = request.headers.get("Authorization");
+  const header = request.headers.get('Authorization');
   if (!header) return null;
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
   if (!match) return null;
@@ -303,17 +272,12 @@ export function extractStrictBearerToken(request: Request): string | null {
  */
 export async function authenticateMcpBearerRequest(
   request: Request,
-  env: McpEnv | null | undefined
+  env: McpEnv | null | undefined,
 ): Promise<VerifiedMcpAccessToken | null> {
   const token = extractStrictBearerToken(request);
   if (!token) return null;
 
-  const verified = await verifyMcpAccessToken(
-    request,
-    env,
-    token,
-    MCP_RESOURCE_URL
-  );
+  const verified = await verifyMcpAccessToken(request, env, token, MCP_RESOURCE_URL);
   if (!verified || !verified.userId || isGuestId(verified.userId)) {
     return null;
   }
@@ -323,41 +287,36 @@ export async function authenticateMcpBearerRequest(
 function resolveIssuer(env: McpEnv | null | undefined): string {
   const raw = env?.OPENAUTH_ISSUER?.trim();
   const base = raw && raw.length > 0 ? raw : MCP_DEFAULT_ISSUER;
-  return base.replace(/\/+$/, "");
+  return base.replace(/\/+$/, '');
 }
 
 function handleMetadataEndpoint(
   request: Request,
   payload: unknown,
-  cacheControl: string
+  cacheControl: string,
 ): Response {
   const method = request.method.toUpperCase();
-  if (method === "OPTIONS") {
+  if (method === 'OPTIONS') {
     const headers = applyMetadataCorsHeaders(applySecurityHeaders(new Headers()));
     return new Response(null, { status: 204, headers });
   }
-  if (method !== "GET" && method !== "HEAD") {
+  if (method !== 'GET' && method !== 'HEAD') {
     return buildJsonResponse(
-      { error: "Method not allowed" },
+      { error: 'Method not allowed' },
       405,
-      { Allow: "GET, HEAD, OPTIONS" },
-      "metadata"
+      { Allow: 'GET, HEAD, OPTIONS' },
+      'metadata',
     );
   }
 
-  if (method === "HEAD") {
+  if (method === 'HEAD') {
     const headers = applyMetadataCorsHeaders(applySecurityHeaders(new Headers()));
-    headers.set("Content-Type", "application/json; charset=utf-8");
-    headers.set("Cache-Control", cacheControl);
+    headers.set('Content-Type', 'application/json; charset=utf-8');
+    headers.set('Cache-Control', cacheControl);
     return new Response(null, { status: 200, headers });
   }
 
-  return buildJsonResponse(
-    payload,
-    200,
-    { "Cache-Control": cacheControl },
-    "metadata"
-  );
+  return buildJsonResponse(payload, 200, { 'Cache-Control': cacheControl }, 'metadata');
 }
 
 /**
@@ -366,28 +325,25 @@ function handleMetadataEndpoint(
  */
 export function handleOAuthProtectedResourceMetadata(
   request: Request,
-  env: McpEnv | null | undefined
+  env: McpEnv | null | undefined,
 ): Response {
   return handleMetadataEndpoint(
     request,
     {
       resource: MCP_RESOURCE_URL,
       authorization_servers: [resolveIssuer(env)],
-      bearer_methods_supported: ["header"],
+      bearer_methods_supported: ['header'],
       scopes_supported: [...MCP_SCOPES_SUPPORTED],
       resource_documentation: MCP_DOCS_URL,
     },
-    "public, max-age=3600"
+    'public, max-age=3600',
   );
 }
 
 /**
  * Serves the MCP Server Card (SEP-1649) at `/.well-known/mcp/server-card.json`.
  */
-export function handleMcpServerCard(
-  request: Request,
-  env: McpEnv | null | undefined
-): Response {
+export function handleMcpServerCard(request: Request, env: McpEnv | null | undefined): Response {
   const issuer = resolveIssuer(env);
   return handleMetadataEndpoint(
     request,
@@ -397,14 +353,14 @@ export function handleMcpServerCard(
       supportedProtocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
       endpoint: MCP_RESOURCE_URL,
       transport: {
-        type: "streamable-http",
+        type: 'streamable-http',
         endpoint: MCP_RESOURCE_URL,
       },
       authentication: {
-        type: "oauth2",
+        type: 'oauth2',
         authorization_servers: [issuer],
         protected_resource_metadata: MCP_RESOURCE_METADATA_URL,
-        bearer_methods_supported: ["header"],
+        bearer_methods_supported: ['header'],
         scopes_supported: [...MCP_SCOPES_SUPPORTED],
       },
       capabilities: {
@@ -419,17 +375,14 @@ export function handleMcpServerCard(
       documentation: MCP_DOCS_URL,
       repository: MCP_REPOSITORY_URL,
     },
-    "public, max-age=300"
+    'public, max-age=300',
   );
 }
 
 /**
  * Serves the MCP Manifest (SEP-1960) at `/.well-known/mcp`.
  */
-export function handleMcpManifest(
-  request: Request,
-  env: McpEnv | null | undefined
-): Response {
+export function handleMcpManifest(request: Request, env: McpEnv | null | undefined): Response {
   const issuer = resolveIssuer(env);
   return handleMetadataEndpoint(
     request,
@@ -440,7 +393,7 @@ export function handleMcpManifest(
       protocolVersion: MCP_LATEST_PROTOCOL_VERSION,
       supportedProtocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
       endpoint: MCP_RESOURCE_URL,
-      transport: "streamable-http",
+      transport: 'streamable-http',
       capabilities: {
         tools: { listChanged: false },
       },
@@ -453,12 +406,12 @@ export function handleMcpManifest(
         {
           name: MCP_SERVER_INFO.name,
           url: MCP_RESOURCE_URL,
-          transport: "streamable-http",
+          transport: 'streamable-http',
           capabilities: {
             tools: { listChanged: false },
           },
           authentication: {
-            type: "oauth2",
+            type: 'oauth2',
             authorization_server: issuer,
             protected_resource_metadata: MCP_RESOURCE_METADATA_URL,
             scopes_supported: [...MCP_SCOPES_SUPPORTED],
@@ -466,15 +419,13 @@ export function handleMcpManifest(
         },
       ],
     },
-    "public, max-age=300"
+    'public, max-age=300',
   );
 }
 
 function negotiateProtocolVersion(requested: unknown): string {
-  if (typeof requested === "string") {
-    if (
-      (MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
-    ) {
+  if (typeof requested === 'string') {
+    if ((MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)) {
       return requested;
     }
   }
@@ -482,11 +433,7 @@ function negotiateProtocolVersion(requested: unknown): string {
 }
 
 function isValidJsonRpcId(id: unknown): id is JsonRpcId {
-  return (
-    id === null ||
-    typeof id === "string" ||
-    (typeof id === "number" && Number.isFinite(id))
-  );
+  return id === null || typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
 }
 
 interface McpDispatchOptions {
@@ -502,16 +449,12 @@ interface McpDispatchOptions {
 
 async function dispatchMcpToolCall(
   options: McpDispatchOptions,
-  reportError: McpErrorReporter
+  reportError: McpErrorReporter,
 ): Promise<Response> {
   const { request, env, ctx, user, id, params, headerProtocolVersion } = options;
   const toolName = params.name;
-  if (typeof toolName !== "string" || !isKnownMcpTool(toolName)) {
-    return jsonRpcError(
-      id,
-      -32602,
-      "Invalid params: unknown tool name."
-    );
+  if (typeof toolName !== 'string' || !isKnownMcpTool(toolName)) {
+    return jsonRpcError(id, -32602, 'Invalid params: unknown tool name.');
   }
 
   // Enforce per-tool scopes when the verified JWT explicitly carries a `scope` claim.
@@ -524,7 +467,7 @@ async function dispatchMcpToolCall(
   }
 
   if (!env?.DB) {
-    return jsonRpcError(id, -32603, "Internal server error.");
+    return jsonRpcError(id, -32603, 'Internal server error.');
   }
 
   try {
@@ -552,18 +495,18 @@ async function dispatchMcpToolCall(
   } catch (err) {
     console.error(`[MCP] Tool "${toolName}" failed:`, err);
     reportError(err);
-    return jsonRpcError(id, -32603, "Internal server error.");
+    return jsonRpcError(id, -32603, 'Internal server error.');
   }
 }
 
 async function dispatchTrackedMcpMethod(
   options: McpDispatchOptions,
-  reportError: McpErrorReporter
+  reportError: McpErrorReporter,
 ): Promise<Response> {
   const { id, method, params, headerProtocolVersion } = options;
 
   switch (method) {
-    case "initialize": {
+    case 'initialize': {
       const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
       return jsonRpcResult(
         id,
@@ -574,21 +517,17 @@ async function dispatchTrackedMcpMethod(
           },
           serverInfo: MCP_SERVER_INFO,
           instructions:
-            "Use synx_list_lists to find list IDs, then query tasks/Smart Views or create/update/complete tasks. Wishlist Surprise Mode hides claim status from list owners.",
+            'Use synx_list_lists to find list IDs, then query tasks/Smart Views or create/update/complete tasks. Wishlist Surprise Mode hides claim status from list owners.',
         },
-        protocolVersion
+        protocolVersion,
       );
     }
 
-    case "ping":
+    case 'ping':
       return jsonRpcResult(id, {}, headerProtocolVersion);
 
-    case "tools/list":
-      return jsonRpcResult(
-        id,
-        { tools: MCP_TOOL_DEFINITIONS },
-        headerProtocolVersion
-      );
+    case 'tools/list':
+      return jsonRpcResult(id, { tools: MCP_TOOL_DEFINITIONS }, headerProtocolVersion);
 
     default:
       return dispatchMcpToolCall(options, reportError);
@@ -596,74 +535,83 @@ async function dispatchTrackedMcpMethod(
 }
 
 function resolveKnownToolName(method: string, params: Record<string, unknown>): string | undefined {
-  if (method !== "tools/call") return undefined;
+  if (method !== 'tools/call') return undefined;
   const candidate = params.name;
-  return typeof candidate === "string" && isKnownMcpTool(candidate) ? candidate : undefined;
+  return typeof candidate === 'string' && isKnownMcpTool(candidate) ? candidate : undefined;
 }
 
 function resolveSpanProtocolVersion(options: McpDispatchOptions): string | undefined {
-  if (options.method === "initialize") {
+  if (options.method === 'initialize') {
     return negotiateProtocolVersion(options.params.protocolVersion);
   }
   return options.headerProtocolVersion;
 }
 
 function parseJsonRpcObject(
-  bodyText: string
-): { ok: true; id: JsonRpcId; hasId: boolean; method: string; params: Record<string, unknown> } | { ok: false; response: Response } {
+  bodyText: string,
+):
+  | { ok: true; id: JsonRpcId; hasId: boolean; method: string; params: Record<string, unknown> }
+  | { ok: false; response: Response } {
   let message: unknown;
   try {
     message = JSON.parse(bodyText);
   } catch {
-    return { ok: false, response: jsonRpcError(null, -32700, "Parse error: invalid JSON body.", 400) };
-  }
-  if (typeof message !== "object" || message === null || Array.isArray(message)) {
     return {
       ok: false,
-      response: jsonRpcError(null, -32600, "Invalid Request: expected a single JSON-RPC 2.0 object.", 400),
+      response: jsonRpcError(null, -32700, 'Parse error: invalid JSON body.', 400),
+    };
+  }
+  if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+    return {
+      ok: false,
+      response: jsonRpcError(
+        null,
+        -32600,
+        'Invalid Request: expected a single JSON-RPC 2.0 object.',
+        400,
+      ),
     };
   }
   const rpc = message as Record<string, unknown>;
-  if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") {
+  if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string') {
     return {
       ok: false,
       response: jsonRpcError(
         isValidJsonRpcId(rpc.id) ? rpc.id : null,
         -32600,
-        "Invalid Request: missing jsonrpc 2.0 or method.",
-        400
+        'Invalid Request: missing jsonrpc 2.0 or method.',
+        400,
       ),
     };
   }
-  const hasId = Object.prototype.hasOwnProperty.call(rpc, "id");
+  const hasId = Object.prototype.hasOwnProperty.call(rpc, 'id');
   if (hasId && !isValidJsonRpcId(rpc.id)) {
-    return { ok: false, response: jsonRpcError(null, -32600, "Invalid Request: invalid id.", 400) };
+    return { ok: false, response: jsonRpcError(null, -32600, 'Invalid Request: invalid id.', 400) };
   }
   const id: JsonRpcId = hasId ? (rpc.id as JsonRpcId) : null;
   if (rpc.params === undefined) {
     return { ok: true, id, hasId, method: rpc.method, params: {} };
   }
-  if (typeof rpc.params !== "object" || rpc.params === null || Array.isArray(rpc.params)) {
-    return { ok: false, response: jsonRpcError(id, -32602, "Invalid params: expected an object.") };
+  if (typeof rpc.params !== 'object' || rpc.params === null || Array.isArray(rpc.params)) {
+    return { ok: false, response: jsonRpcError(id, -32602, 'Invalid params: expected an object.') };
   }
   return { ok: true, id, hasId, method: rpc.method, params: rpc.params as Record<string, unknown> };
 }
 
 function buildAcceptedNotificationResponse(headerProtocolVersion?: string): Response {
   const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
-  headers.set("Cache-Control", "no-store");
+  headers.set('Cache-Control', 'no-store');
   if (headerProtocolVersion) {
-    headers.set("Mcp-Protocol-Version", negotiateProtocolVersion(headerProtocolVersion));
+    headers.set('Mcp-Protocol-Version', negotiateProtocolVersion(headerProtocolVersion));
   }
   return new Response(null, { status: 202, headers });
 }
 
 function methodNotAllowedResponse(message: string): Response {
-  return buildJsonResponse(
-    { error: message },
-    405,
-    { Allow: "POST, OPTIONS", "Cache-Control": "no-store" }
-  );
+  return buildJsonResponse({ error: message }, 405, {
+    Allow: 'POST, OPTIONS',
+    'Cache-Control': 'no-store',
+  });
 }
 
 /**
@@ -672,10 +620,10 @@ function methodNotAllowedResponse(message: string): Response {
 export async function handleMcpRequest(
   request: Request,
   env: McpEnv | null | undefined,
-  ctx?: McpExecutionCtx
+  ctx?: McpExecutionCtx,
 ): Promise<Response> {
   const method = request.method.toUpperCase();
-  if (method === "OPTIONS") {
+  if (method === 'OPTIONS') {
     const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
     return new Response(null, { status: 204, headers });
   }
@@ -684,32 +632,38 @@ export async function handleMcpRequest(
   const user = await authenticateMcpBearerRequest(request, env);
   if (!user) return buildUnauthorizedResponse();
 
-  if (method === "GET" || method === "DELETE") {
+  if (method === 'GET' || method === 'DELETE') {
     // Stateless Streamable HTTP server: no unsolicited SSE stream or session termination.
-    return methodNotAllowedResponse("Method not allowed. Send JSON-RPC requests via POST.");
+    return methodNotAllowedResponse('Method not allowed. Send JSON-RPC requests via POST.');
   }
-  if (method !== "POST") {
-    return methodNotAllowedResponse("Method not allowed");
+  if (method !== 'POST') {
+    return methodNotAllowedResponse('Method not allowed');
   }
 
   const allowed = await checkMcpRateLimit(env, user.userId, user.clientId);
   if (!allowed) {
-    return jsonRpcError(null, -32000, "Rate limit exceeded. Please wait a minute before retrying.", 429, {
-      "Retry-After": "60",
-    });
+    return jsonRpcError(
+      null,
+      -32000,
+      'Rate limit exceeded. Please wait a minute before retrying.',
+      429,
+      {
+        'Retry-After': '60',
+      },
+    );
   }
 
   const bodyResult = await readRequestBodyWithLimit(request, MCP_MAX_REQUEST_BYTES);
   if (!bodyResult.ok) {
     return bodyResult.tooLarge
-      ? jsonRpcError(null, -32600, "Request body exceeds maximum allowed size.", 413)
-      : jsonRpcError(null, -32700, "Failed to read request body.", 400);
+      ? jsonRpcError(null, -32600, 'Request body exceeds maximum allowed size.', 413)
+      : jsonRpcError(null, -32700, 'Failed to read request body.', 400);
   }
 
   const parsed = parseJsonRpcObject(bodyResult.text);
   if (!parsed.ok) return parsed.response;
 
-  const headerProtocolVersion = request.headers.get("Mcp-Protocol-Version") ?? undefined;
+  const headerProtocolVersion = request.headers.get('Mcp-Protocol-Version') ?? undefined;
   if (!parsed.hasId) return buildAcceptedNotificationResponse(headerProtocolVersion);
 
   if (!isTrackedMcpMethod(parsed.method)) {
@@ -744,11 +698,11 @@ export async function handleMcpRequest(
  */
 export async function handleMcpWorkerRequest(
   request: Request,
-  context: RouterContextProvider
+  context: RouterContextProvider,
 ): Promise<Response | null> {
   const url = new URL(request.url);
   let pathname = url.pathname;
-  if (pathname.length > 1 && pathname.endsWith("/")) {
+  if (pathname.length > 1 && pathname.endsWith('/')) {
     pathname = pathname.slice(0, -1);
   }
 

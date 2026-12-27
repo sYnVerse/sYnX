@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { AppState, Linking, Platform } from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
-import { useToast } from "../../context/ToastContext";
-import { getCachedListName } from "../../services/listNames";
-import { deriveCalendarSettingsState, type TodoItem } from "../../shared";
-import { showAppAlert } from "../../utils/appAlert";
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { AppState, Linking, Platform } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useToast } from '../../context/ToastContext';
+import { getCachedListName } from '../../services/listNames';
+import { deriveCalendarSettingsState, type TodoItem } from '../../shared';
+import { showAppAlert } from '../../utils/appAlert';
 import {
   isCalendarSyncEnabled,
   setCalendarSyncEnabled,
@@ -23,7 +23,7 @@ import {
   DEFAULT_COMPLETED_EVENT_BEHAVIOR,
   type AvailableCalendar,
   type CompletedEventBehavior,
-} from "../../services/calendar";
+} from '../../services/calendar';
 
 export interface UseIntegrationsSettingsOptions {
   onSummaryChange?: (summary: string, warningVisible: boolean) => void;
@@ -38,11 +38,11 @@ export function useIntegrationsSettings({
   const queryClient = useQueryClient();
 
   const [calendarSync, setCalendarSync] = useState(false);
-  const [calendarPermission, setCalendarPermission] = useState<string>("Not Granted");
+  const [calendarPermission, setCalendarPermission] = useState<string>('Not Granted');
   const [calendarPermissionGranted, setCalendarPermissionGranted] = useState(true);
   const [targetCalendar, setTargetCalendar] = useState<AvailableCalendar | null>(null);
   const [completedBehavior, setCompletedBehaviorState] = useState<CompletedEventBehavior>(
-    DEFAULT_COMPLETED_EVENT_BEHAVIOR
+    DEFAULT_COMPLETED_EVENT_BEHAVIOR,
   );
   const [availableCalendars, setAvailableCalendars] = useState<AvailableCalendar[]>([]);
   const [showCalendarPicker, setShowCalendarPicker] = useState(false);
@@ -73,7 +73,7 @@ export function useIntegrationsSettings({
           }
         }
       } catch (e) {
-        console.error("Failed to read calendar settings", e);
+        console.error('Failed to read calendar settings', e);
       } finally {
         if (!cancelled) {
           setHydrated(true);
@@ -94,7 +94,7 @@ export function useIntegrationsSettings({
 
   const syncExistingTasks = useCallback(async () => {
     try {
-      const allQueries = queryClient.getQueriesData<TodoItem[]>({ queryKey: ["todos"] });
+      const allQueries = queryClient.getQueriesData<TodoItem[]>({ queryKey: ['todos'] });
       const allTasks: TodoItem[] = [];
       for (const [, tasks] of allQueries) {
         if (Array.isArray(tasks)) {
@@ -103,16 +103,16 @@ export function useIntegrationsSettings({
       }
       if (allTasks.length > 0) {
         await syncAllTasksToNativeCalendar(allTasks, (listId) =>
-          getCachedListName(queryClient, listId)
+          getCachedListName(queryClient, listId),
         );
       }
     } catch (e) {
-      console.warn("Failed to sync existing tasks to native calendar", e);
+      console.warn('Failed to sync existing tasks to native calendar', e);
     }
   }, [queryClient]);
 
   const enableCalendarSync = useCallback(async () => {
-    setCalendarPermission("Granted");
+    setCalendarPermission('Granted');
     setCalendarPermissionGranted(true);
     await setCalendarSyncEnabled(true);
     setCalendarSync(true);
@@ -121,19 +121,16 @@ export function useIntegrationsSettings({
 
     await syncExistingTasks();
 
-    if (Platform.OS === "android" && (target?.isDedicated || target?.isLocal)) {
+    if (Platform.OS === 'android' && (target?.isDedicated || target?.isLocal)) {
       showAppAlert(
-        "Calendar Sync Enabled",
+        'Calendar Sync Enabled',
         "Tasks with reminders will sync to 'sYnX Tasks'.\n\nGoogle Calendar hides local calendars by default. In Google Calendar: go to Settings → Manage accounts → Non-Google accounts, and toggle on sYnX.",
-        [
-          { text: "OK" },
-          { text: "Open Calendar", onPress: () => openCalendarApp() },
-        ]
+        [{ text: 'OK' }, { text: 'Open Calendar', onPress: () => openCalendarApp() }],
       );
     } else {
       showAppAlert(
-        "Calendar Sync Enabled",
-        `Tasks with reminders will automatically sync to your "${target?.title || "device"}" calendar.`
+        'Calendar Sync Enabled',
+        `Tasks with reminders will automatically sync to your "${target?.title || 'device'}" calendar.`,
       );
     }
   }, [syncExistingTasks]);
@@ -141,8 +138,8 @@ export function useIntegrationsSettings({
   // Re-check calendar access when the app returns to the foreground (e.g. after the user
   // changes it in system settings) so the toggle and label stay accurate.
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", async (state) => {
-      if (state !== "active") return;
+    const subscription = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active') return;
       try {
         const syncEnabled = await isCalendarSyncEnabled();
         setCalendarSync(syncEnabled);
@@ -156,7 +153,7 @@ export function useIntegrationsSettings({
           pendingCalendarEnable.current = false;
         }
       } catch (e) {
-        console.error("Failed to re-check calendar permission", e);
+        console.error('Failed to re-check calendar permission', e);
       }
     });
     return () => subscription.remove();
@@ -172,28 +169,28 @@ export function useIntegrationsSettings({
         }
         if (!permission.granted) {
           setCalendarPermission(describeCalendarPermission(permission));
-          if (permission.status === "denied" && !permission.canAskAgain) {
+          if (permission.status === 'denied' && !permission.canAskAgain) {
             showAppAlert(
-              "Calendar Access Needed",
-              "Calendar access is turned off for sYnX. Open Settings and allow Calendar access to sync task reminders to your device calendar.",
+              'Calendar Access Needed',
+              'Calendar access is turned off for sYnX. Open Settings and allow Calendar access to sync task reminders to your device calendar.',
               [
-                { text: "Cancel", style: "cancel" },
+                { text: 'Cancel', style: 'cancel' },
                 {
-                  text: "Open Settings",
+                  text: 'Open Settings',
                   onPress: () => {
                     pendingCalendarEnable.current = true;
                     Linking.openSettings().catch((e) => {
                       pendingCalendarEnable.current = false;
-                      console.error("Failed to open system settings", e);
+                      console.error('Failed to open system settings', e);
                     });
                   },
                 },
-              ]
+              ],
             );
           } else {
             showAppAlert(
-              "Permission Denied",
-              "Calendar access is required to sync task reminders to your device calendar."
+              'Permission Denied',
+              'Calendar access is required to sync task reminders to your device calendar.',
             );
           }
           return;
@@ -205,7 +202,7 @@ export function useIntegrationsSettings({
         setCalendarSync(false);
       }
     },
-    [enableCalendarSync, triggerImpact]
+    [enableCalendarSync, triggerImpact],
   );
 
   const handleOpenCalendarPicker = useCallback(async () => {
@@ -227,20 +224,17 @@ export function useIntegrationsSettings({
       setTargetCalendar(cal);
       await syncExistingTasks();
 
-      if (Platform.OS === "android" && (cal.isDedicated || cal.isLocal)) {
+      if (Platform.OS === 'android' && (cal.isDedicated || cal.isLocal)) {
         showAppAlert(
-          "Target Calendar Updated",
+          'Target Calendar Updated',
           `Target set to "${cal.title}".\n\nGoogle Calendar hides local calendars by default. In Google Calendar: go to Settings → Manage accounts → Non-Google accounts, and toggle on sYnX.`,
-          [
-            { text: "OK" },
-            { text: "Open Calendar", onPress: () => openCalendarApp() },
-          ]
+          [{ text: 'OK' }, { text: 'Open Calendar', onPress: () => openCalendarApp() }],
         );
       } else {
         showSuccess(`Target calendar set to "${cal.title}"`);
       }
     },
-    [showSuccess, syncExistingTasks, triggerImpact]
+    [showSuccess, syncExistingTasks, triggerImpact],
   );
 
   const handleCreateDedicatedCalendar = useCallback(async () => {
@@ -253,14 +247,11 @@ export function useIntegrationsSettings({
       setTargetCalendar(target);
       await syncExistingTasks();
 
-      if (Platform.OS === "android") {
+      if (Platform.OS === 'android') {
         showAppAlert(
-          "Dedicated Calendar Created",
+          'Dedicated Calendar Created',
           "Tasks will sync to 'sYnX Tasks'.\n\nGoogle Calendar hides local calendars by default. In Google Calendar: go to Settings → Manage accounts → Non-Google accounts, and toggle on sYnX.",
-          [
-            { text: "OK" },
-            { text: "Open Calendar", onPress: () => openCalendarApp() },
-          ]
+          [{ text: 'OK' }, { text: 'Open Calendar', onPress: () => openCalendarApp() }],
         );
       } else {
         showSuccess("Dedicated 'sYnX Tasks' calendar created");
@@ -280,7 +271,7 @@ export function useIntegrationsSettings({
         showError("Couldn't save calendar setting");
       }
     },
-    [completedBehavior, showError, triggerImpact]
+    [completedBehavior, showError, triggerImpact],
   );
 
   const { isWarningVisible: calendarWarningVisible } = deriveCalendarSettingsState({
@@ -290,7 +281,7 @@ export function useIntegrationsSettings({
 
   useEffect(() => {
     if (!hydrated) return;
-    const summary = calendarSync ? `On · ${targetCalendar?.title || "sYnX Tasks"}` : "Off";
+    const summary = calendarSync ? `On · ${targetCalendar?.title || 'sYnX Tasks'}` : 'Off';
     onSummaryChange?.(summary, calendarWarningVisible);
   }, [calendarSync, calendarWarningVisible, hydrated, onSummaryChange, targetCalendar]);
 

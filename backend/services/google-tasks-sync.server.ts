@@ -7,28 +7,28 @@ import {
   getUtcDateKey,
   type GoogleTasksListSetting,
   type GoogleTasksStatus,
-} from "@synx/shared";
-import { decryptGoogleToken } from "./google-crypto.server";
-import { getGoogleTasksConfig, revokeGoogleToken } from "./google-tasks-client.server";
+} from '@synx/shared';
+import { decryptGoogleToken } from './google-crypto.server';
+import { getGoogleTasksConfig, revokeGoogleToken } from './google-tasks-client.server';
 import {
   consumeGoogleQuota,
   getGoogleConnection,
   runGoogleTaskAsync,
   type GoogleTasksEnv,
   type WaitUntilCtx,
-} from "./google-tasks-core.server";
+} from './google-tasks-core.server';
 import {
   captureAndEnqueueListDelete,
   captureAndEnqueueTodoDeletes,
   pushListToGoogle,
   scheduleGoogleTasksPushForList,
-} from "./google-tasks-push.server";
+} from './google-tasks-push.server';
 import {
   importGoogleTaskLists,
   listImportableGoogleLists,
   processGoogleSyncCron,
   pullUserFromGoogle,
-} from "./google-tasks-pull.server";
+} from './google-tasks-pull.server';
 
 export {
   captureAndEnqueueListDelete,
@@ -60,7 +60,7 @@ export function scheduleGoogleTasksPull(input: {
       ctx: input.ctx,
       userId: input.userId,
       force: input.force,
-    })
+    }),
   );
 }
 
@@ -76,7 +76,7 @@ type StatusListRow = {
 };
 
 function mapStatusListRow(row: StatusListRow): GoogleTasksListSetting {
-  const isSentinel = Boolean(row.google_list_id?.startsWith("disabled:"));
+  const isSentinel = Boolean(row.google_list_id?.startsWith('disabled:'));
   return {
     listId: row.id,
     listName: row.name,
@@ -110,14 +110,15 @@ export async function getGoogleTasksStatus(input: {
          WHERE l.owner_id = ?
            AND COALESCE(l.is_wishlist, 0) = 0
            AND la.archived_at IS NULL
-         ORDER BY l.created_at DESC`
+         ORDER BY l.created_at DESC`,
       )
       .bind(input.userId, input.userId)
       .all<StatusListRow>(),
   ]);
 
   const today = getUtcDateKey(now);
-  const quotaUsed = conn && conn.daily_request_date === today ? Number(conn.daily_request_count ?? 0) : 0;
+  const quotaUsed =
+    conn && conn.daily_request_date === today ? Number(conn.daily_request_count ?? 0) : 0;
 
   return {
     configured,
@@ -153,10 +154,10 @@ export async function disconnectGoogleTasks(input: {
     }
   }
   await input.db.batch([
-    input.db.prepare("DELETE FROM google_sync_queue WHERE user_id = ?").bind(input.userId),
-    input.db.prepare("DELETE FROM google_task_links WHERE user_id = ?").bind(input.userId),
-    input.db.prepare("DELETE FROM google_list_links WHERE user_id = ?").bind(input.userId),
-    input.db.prepare("DELETE FROM google_oauth_states WHERE user_id = ?").bind(input.userId),
-    input.db.prepare("DELETE FROM google_connections WHERE user_id = ?").bind(input.userId),
+    input.db.prepare('DELETE FROM google_sync_queue WHERE user_id = ?').bind(input.userId),
+    input.db.prepare('DELETE FROM google_task_links WHERE user_id = ?').bind(input.userId),
+    input.db.prepare('DELETE FROM google_list_links WHERE user_id = ?').bind(input.userId),
+    input.db.prepare('DELETE FROM google_oauth_states WHERE user_id = ?').bind(input.userId),
+    input.db.prepare('DELETE FROM google_connections WHERE user_id = ?').bind(input.userId),
   ]);
 }

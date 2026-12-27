@@ -38,10 +38,7 @@ export function getCenteredModalLayout({
 
   const usableHeight = Math.max(0, safeWindowHeight - safeTop - safeBottom);
   const availableHeight = Math.max(0, safeWindowHeight - effectiveTop - effectiveBottom);
-  const maxHeight = Math.min(
-    availableHeight,
-    Math.round(usableHeight * VIEWPORT_HEIGHT_RATIO),
-  );
+  const maxHeight = Math.min(availableHeight, Math.round(usableHeight * VIEWPORT_HEIGHT_RATIO));
 
   return {
     usableHeight,

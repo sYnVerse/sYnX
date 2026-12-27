@@ -1,4 +1,4 @@
-import type { PriorityLevel } from "./index";
+import type { PriorityLevel } from './index';
 
 export interface GlobalSearchList {
   id: string;
@@ -55,10 +55,7 @@ export interface GlobalSearchResults {
 /**
  * Finds all non-overlapping case-insensitive substring match ranges for `query` in `text`.
  */
-export function findCaseInsensitiveMatches(
-  text: string,
-  query: string
-): TextMatchRange[] {
+export function findCaseInsensitiveMatches(text: string, query: string): TextMatchRange[] {
   const trimmed = query.trim();
   if (!trimmed || !text) return [];
 
@@ -81,7 +78,7 @@ export function findCaseInsensitiveMatches(
  */
 export function splitHighlightSegments(
   text: string,
-  ranges: ReadonlyArray<TextMatchRange>
+  ranges: ReadonlyArray<TextMatchRange>,
 ): TextHighlightSegment[] {
   if (!text) return [];
   if (!ranges || ranges.length === 0) {
@@ -145,8 +142,7 @@ export function searchCrossList(input: {
     }
   }
   matchedLists.sort((a, b) => {
-    const rankDiff =
-      matchRank(a.list.name, lowerQuery) - matchRank(b.list.name, lowerQuery);
+    const rankDiff = matchRank(a.list.name, lowerQuery) - matchRank(b.list.name, lowerQuery);
     if (rankDiff !== 0) return rankDiff;
     return a.list.name.localeCompare(b.list.name);
   });
@@ -170,8 +166,7 @@ export function searchCrossList(input: {
     if (a.item.completed !== b.item.completed) {
       return a.item.completed ? 1 : -1;
     }
-    const rankDiff =
-      matchRank(a.item.text, lowerQuery) - matchRank(b.item.text, lowerQuery);
+    const rankDiff = matchRank(a.item.text, lowerQuery) - matchRank(b.item.text, lowerQuery);
     if (rankDiff !== 0) return rankDiff;
     return a.item.text.localeCompare(b.item.text);
   });
@@ -183,7 +178,7 @@ export function searchCrossList(input: {
     if (!group) {
       group = {
         listId,
-        listName: listName || "List",
+        listName: listName || 'List',
         tasks: [],
       };
       groupsByListId.set(listId, group);

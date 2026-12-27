@@ -1,17 +1,14 @@
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
-import { href, useFetcher } from "react-router";
-import { GuestContext } from "~/guest-context";
-import { getTaskInputPlaceholder, type QuickAddListCandidate } from "@synx/shared/quick-add";
-import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
-import { priorityConfig, requestNotificationPermission } from "~/features/list/format";
-import type { PriorityLevel } from "@synx/shared";
-import {
-  computeWebQuickAddState,
-  formatLocalBaseDay,
-} from "~/features/list/quick-add-form";
-import { WebModal } from "~/components/WebModal";
-import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
-import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { href, useFetcher } from 'react-router';
+import { GuestContext } from '~/guest-context';
+import { getTaskInputPlaceholder, type QuickAddListCandidate } from '@synx/shared/quick-add';
+import { MAX_TASK_TEXT_LENGTH } from '@synx/shared/write-limits';
+import { priorityConfig, requestNotificationPermission } from '~/features/list/format';
+import type { PriorityLevel } from '@synx/shared';
+import { computeWebQuickAddState, formatLocalBaseDay } from '~/features/list/quick-add-form';
+import { WebModal } from '~/components/WebModal';
+import { UnsavedChangesModal } from '~/components/UnsavedChangesModal';
+import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
 
 export interface QuickAddTaskModalProps {
   date: Date;
@@ -31,7 +28,7 @@ export function QuickAddTaskModal({
   const fetcher = useFetcher();
   const { isLoggedIn, canSetReminders, onGuestAction } = useContext(GuestContext);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState('');
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(null);
   const [now, setNow] = useState(0);
@@ -62,9 +59,8 @@ export function QuickAddTaskModal({
     return () => clearTimeout(timer);
   }, []);
 
-  const isDirty =
-    text.trim().length > 0 || manualPriority != null || dismissedTokens.length > 0;
-  useRegisterUnsavedChanges("quick-add-task-modal", isDirty);
+  const isDirty = text.trim().length > 0 || manualPriority != null || dismissedTokens.length > 0;
+  useRegisterUnsavedChanges('quick-add-task-modal', isDirty);
 
   const requestClose = () => {
     if (isDirty) {
@@ -75,12 +71,12 @@ export function QuickAddTaskModal({
   };
 
   const handleEscapeKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== "Escape" || showDiscardPrompt) return;
+    if (e.key !== 'Escape' || showDiscardPrompt) return;
     if (quickState.chips.length > 0) {
       e.preventDefault();
       const lastChip = quickState.chips[quickState.chips.length - 1];
       setDismissedTokens((prev) =>
-        prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
+        prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken],
       );
       return;
     }
@@ -88,8 +84,8 @@ export function QuickAddTaskModal({
   });
 
   useEffect(() => {
-    window.addEventListener("keydown", handleEscapeKey);
-    return () => window.removeEventListener("keydown", handleEscapeKey);
+    window.addEventListener('keydown', handleEscapeKey);
+    return () => window.removeEventListener('keydown', handleEscapeKey);
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -101,7 +97,7 @@ export function QuickAddTaskModal({
     const scheduledDate = new Date(date);
     scheduledDate.setHours(9, 0, 0, 0);
     const reminderAt = canSetReminders
-      ? quickState.parsedReminderAt ?? scheduledDate.getTime()
+      ? (quickState.parsedReminderAt ?? scheduledDate.getTime())
       : undefined;
 
     if (canSetReminders && quickState.parsedReminderAt !== null) {
@@ -109,7 +105,7 @@ export function QuickAddTaskModal({
     }
 
     if (!isLoggedIn) {
-      onGuestAction("create", {
+      onGuestAction('create', {
         text: title,
         priority: quickState.effectivePriority,
         reminderAt,
@@ -119,7 +115,7 @@ export function QuickAddTaskModal({
     }
 
     const submitData: Record<string, string> = {
-      intent: "create",
+      intent: 'create',
       text: title,
       priority: quickState.effectivePriority,
       recurrence: quickState.effectiveRecurrence,
@@ -134,32 +130,32 @@ export function QuickAddTaskModal({
       quickState.matchedListId &&
       isLoggedIn &&
       quickState.matchedListId !== activeListId &&
-      !quickState.matchedListId.startsWith("guest_")
-        ? href("/:id", { id: quickState.matchedListId })
+      !quickState.matchedListId.startsWith('guest_')
+        ? href('/:id', { id: quickState.matchedListId })
         : undefined;
     fetcher.submit(
       submitData,
-      targetAction ? { method: "post", action: targetAction } : { method: "post" }
+      targetAction ? { method: 'post', action: targetAction } : { method: 'post' },
     );
     onClose();
   };
 
-  const formattedDateStr = date.toLocaleDateString("default", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
+  const formattedDateStr = date.toLocaleDateString('default', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
   });
 
   return (
     <>
-    <WebModal
-      open
-      onRequestClose={requestClose}
-      variant="calendar"
-      closeOnEscape={false}
-      panelClassName="relative w-full max-w-md p-5 z-10 flex flex-col gap-4 animate-fade-in animate-scale-up"
-    >
+      <WebModal
+        open
+        onRequestClose={requestClose}
+        variant="calendar"
+        closeOnEscape={false}
+        panelClassName="relative w-full max-w-md p-5 z-10 flex flex-col gap-4 animate-fade-in animate-scale-up"
+      >
         <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
           <div>
             <h3 className="font-display font-extrabold text-sm text-slate-50">Quick Add Task</h3>
@@ -175,7 +171,12 @@ export function QuickAddTaskModal({
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="quick-add-task-text" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Task Description</label>
+            <label
+              htmlFor="quick-add-task-text"
+              className="text-[10px] font-bold text-slate-500 uppercase tracking-wider"
+            >
+              Task Description
+            </label>
             <input
               id="quick-add-task-text"
               ref={inputRef}
@@ -191,7 +192,11 @@ export function QuickAddTaskModal({
               className="w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-4 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition duration-200"
             />
             {quickState.chips.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Detected task details">
+              <div
+                className="mt-1.5 flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="Detected task details"
+              >
                 {quickState.chips.map((chip) => (
                   <button
                     key={chip.key}
@@ -200,14 +205,16 @@ export function QuickAddTaskModal({
                     data-chip-kind={chip.kind}
                     onClick={() =>
                       setDismissedTokens((prev) =>
-                        prev.includes(chip.dismissToken) ? prev : [...prev, chip.dismissToken]
+                        prev.includes(chip.dismissToken) ? prev : [...prev, chip.dismissToken],
                       )
                     }
                     aria-label={`Dismiss detected detail ${chip.label}`}
                     className="inline-flex items-center gap-1.5 rounded-full bg-themeAccentBg border border-themeAccentRing text-themeAccentText px-2.5 py-0.5 text-[11px] font-semibold hover:opacity-85 transition cursor-pointer"
                   >
                     <span>{chip.label}</span>
-                    <span aria-hidden="true" className="text-[11px] leading-none opacity-80">×</span>
+                    <span aria-hidden="true" className="text-[11px] leading-none opacity-80">
+                      ×
+                    </span>
                   </button>
                 ))}
               </div>
@@ -215,9 +222,11 @@ export function QuickAddTaskModal({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Priority Level</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              Priority Level
+            </span>
             <div className="grid grid-cols-4 gap-2">
-              {(["none", "low", "medium", "high"] as const).map((p) => {
+              {(['none', 'low', 'medium', 'high'] as const).map((p) => {
                 const isSelected = quickState.effectivePriority === p;
                 const cfg = priorityConfig[p];
                 return (
@@ -226,9 +235,11 @@ export function QuickAddTaskModal({
                     type="button"
                     onClick={() => setManualPriority(p)}
                     className={`text-[10px] font-semibold py-2 rounded-lg border transition duration-200 cursor-pointer flex items-center justify-center gap-1.5
-                      ${isSelected 
-                        ? `bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold`
-                        : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-300"}`}
+                      ${
+                        isSelected
+                          ? `bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold`
+                          : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-300'
+                      }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${cfg.dot}`} />
                     {cfg.label}
@@ -254,17 +265,17 @@ export function QuickAddTaskModal({
             </button>
           </div>
         </form>
-    </WebModal>
-    <UnsavedChangesModal
-      open={showDiscardPrompt}
-      title="Unsaved changes"
-      message="You have unsaved task input. Discard it?"
-      onCancel={() => setShowDiscardPrompt(false)}
-      onDiscard={() => {
-        setShowDiscardPrompt(false);
-        onClose();
-      }}
-    />
+      </WebModal>
+      <UnsavedChangesModal
+        open={showDiscardPrompt}
+        title="Unsaved changes"
+        message="You have unsaved task input. Discard it?"
+        onCancel={() => setShowDiscardPrompt(false)}
+        onDiscard={() => {
+          setShowDiscardPrompt(false);
+          onClose();
+        }}
+      />
     </>
   );
 }

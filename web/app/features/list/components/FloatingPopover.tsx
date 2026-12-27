@@ -1,12 +1,19 @@
-import React, { useEffect, useLayoutEffect, useSyncExternalStore, useRef, useState, useCallback } from "react";
-import { createPortal } from "react-dom";
-import { computePopoverPosition } from "../popover-position";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  useRef,
+  useState,
+  useCallback,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { computePopoverPosition } from '../popover-position';
 
 interface FloatingPopoverProps {
   open: boolean;
   onClose: () => void;
   triggerRef: React.RefObject<HTMLElement | null>;
-  align?: "start" | "end";
+  align?: 'start' | 'end';
   className?: string;
   children: React.ReactNode;
 }
@@ -17,13 +24,19 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
   open,
   onClose,
   triggerRef,
-  align = "end",
-  className = "",
+  align = 'end',
+  className = '',
   children,
 }) => {
   const popoverRef = useRef<HTMLDivElement | null>(null);
-  const [coords, setCoords] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
-  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [coords, setCoords] = useState<{ top: number; left: number; maxHeight: number } | null>(
+    null,
+  );
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
 
   const updatePosition = useCallback(() => {
     if (!open || !triggerRef.current || !popoverRef.current) return;
@@ -70,11 +83,11 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
       updatePosition();
     };
 
-    window.addEventListener("scroll", handleScrollOrResize, true);
-    window.addEventListener("resize", handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
 
     let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined" && popoverRef.current) {
+    if (typeof ResizeObserver !== 'undefined' && popoverRef.current) {
       resizeObserver = new ResizeObserver(() => {
         updatePosition();
       });
@@ -82,8 +95,8 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
     }
 
     return () => {
-      window.removeEventListener("scroll", handleScrollOrResize, true);
-      window.removeEventListener("resize", handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
       resizeObserver?.disconnect();
     };
   }, [open, updatePosition]);
@@ -101,17 +114,17 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
 
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open, onClose, triggerRef]);
 
@@ -121,17 +134,17 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
     <div
       ref={popoverRef}
       style={{
-        position: "fixed",
-        top: coords ? `${coords.top}px` : "-9999px",
-        left: coords ? `${coords.left}px` : "-9999px",
+        position: 'fixed',
+        top: coords ? `${coords.top}px` : '-9999px',
+        left: coords ? `${coords.left}px` : '-9999px',
         maxHeight: coords ? `${coords.maxHeight}px` : undefined,
-        maxWidth: "calc(100vw - 16px)",
+        maxWidth: 'calc(100vw - 16px)',
         zIndex: 9999,
       }}
       className={className}
     >
       {children}
     </div>,
-    document.body
+    document.body,
   );
 };

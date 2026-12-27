@@ -1,64 +1,59 @@
-import { href } from "react-router";
-import type { ListActionContext } from "./context";
-import { redirect } from "./context";
+import { href } from 'react-router';
+import type { ListActionContext } from './context';
+import { redirect } from './context';
 import {
   deleteRequestActivitySummary,
   listActivityForOwner,
-} from "@synx/backend/services/list-activity.server";
+} from '@synx/backend/services/list-activity.server';
 import {
   prepareGuestMigrationTodos,
   resolveImportedListTitle,
-} from "@synx/backend/services/guest-migration";
+} from '@synx/backend/services/guest-migration';
 import {
   sanitizeDisplayNameInput,
   setUserTimeZone,
-} from "@synx/backend/services/user-profile.server";
+} from '@synx/backend/services/user-profile.server';
 import {
   acceptSuggestedDisplayName,
   dismissSuggestedDisplayName,
-} from "@synx/backend/services/provider-profile.server";
-import { removeSharedListAccess } from "@synx/backend/services/shared-lists.server";
+} from '@synx/backend/services/provider-profile.server';
+import { removeSharedListAccess } from '@synx/backend/services/shared-lists.server';
 import {
   approvePendingDelete,
   declinePendingDelete,
-} from "@synx/backend/services/pending-deletes.server";
-import {
-  isRecurring,
-} from "@synx/shared";
+} from '@synx/backend/services/pending-deletes.server';
+import { isRecurring } from '@synx/shared';
 import {
   MAX_LIST_NAME_LENGTH,
   MAX_TASKS_PER_LIST,
   MAX_TASK_TEXT_LENGTH,
   normalizeOptionalCategory,
   phoneSettingsError,
-} from "@synx/shared/write-limits";
-import {
-  prepareBumpListRevision,
-  type Todo,
-} from "@synx/backend/services/to-do-manager";
+} from '@synx/shared/write-limits';
+import { prepareBumpListRevision, type Todo } from '@synx/backend/services/to-do-manager';
 import {
   broadcastListDeleted,
   broadcastListUpdate,
   broadcastUserEvent,
   getListCollaboratorUserIds,
-} from "@synx/backend/services/list-sync-broadcast.server";
+} from '@synx/backend/services/list-sync-broadcast.server';
 
 export async function handleListActivity(ctx: ListActionContext) {
   const { isLoggedIn, formData, activeListId, db, userId } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const listId = (formData.get("listId") as string) || activeListId;
-  const beforeRaw = formData.get("before");
+  const listId = (formData.get('listId') as string) || activeListId;
+  const beforeRaw = formData.get('before');
   const before =
-    beforeRaw != null && String(beforeRaw) !== "" && Number.isFinite(Number(beforeRaw))
+    beforeRaw != null && String(beforeRaw) !== '' && Number.isFinite(Number(beforeRaw))
       ? Number(beforeRaw)
       : null;
   const result = await listActivityForOwner(db, listId, userId, { limit: 50, before });
-  if (result.kind === "not_found") {
+  if (result.kind === 'not_found') {
     return Response.json({ error: result.error }, { status: 404 });
   }
-  if (result.kind === "forbidden") {
+  if (result.kind === 'forbidden') {
     return Response.json({ error: result.error }, { status: 403 });
   }
   return Response.json({ success: true, entries: result.entries, listName: result.listName });
@@ -68,7 +63,7 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
   const { isLoggedIn, formData, db, userId, env, waitUntil, actorClientId } = ctx;
   const importedIds: string[] = [];
   if (isLoggedIn) {
-    const rawLists = formData.get("guestLists") as string;
+    const rawLists = formData.get('guestLists') as string;
     if (rawLists) {
       try {
         const guestLists = JSON.parse(rawLists) as Array<{
@@ -79,32 +74,32 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
           todos?: unknown[];
         }>;
         const { results: existingRows } = await db
-          .prepare("SELECT name FROM lists WHERE owner_id = ?")
+          .prepare('SELECT name FROM lists WHERE owner_id = ?')
           .bind(userId)
           .all<{ name: string }>();
         const takenTitles = (existingRows || []).map((r) => r.name);
 
         for (const gList of guestLists) {
-          const guestListId = typeof gList.id === "string" ? gList.id : "";
-          const rawName = (String(gList.name || "") || "My Tasks").trim();
+          const guestListId = typeof gList.id === 'string' ? gList.id : '';
+          const rawName = (String(gList.name || '') || 'My Tasks').trim();
           const todos = (Array.isArray(gList.todos) ? gList.todos : [])
             .filter((todo): todo is Partial<Todo> & { text: string } =>
               Boolean(
                 todo &&
-                  typeof (todo as { text?: unknown }).text === "string" &&
-                  (todo as { text: string }).text.trim()
-              )
+                typeof (todo as { text?: unknown }).text === 'string' &&
+                (todo as { text: string }).text.trim(),
+              ),
             )
             .slice(0, MAX_TASKS_PER_LIST);
-          if ((rawName || "My Tasks") === "My Tasks" && todos.length === 0) {
+          if ((rawName || 'My Tasks') === 'My Tasks' && todos.length === 0) {
             if (guestListId) importedIds.push(guestListId);
             continue;
           }
 
           const listName = resolveImportedListTitle(
-            rawName || "My Tasks",
+            rawName || 'My Tasks',
             takenTitles,
-            MAX_LIST_NAME_LENGTH
+            MAX_LIST_NAME_LENGTH,
           );
           takenTitles.push(listName);
           const category = normalizeOptionalCategory(gList.category);
@@ -112,7 +107,7 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
           const newListId = crypto.randomUUID();
           await db
             .prepare(
-              "INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category) VALUES (?, ?, ?, ?, NULL, ?)"
+              'INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category) VALUES (?, ?, ?, ?, NULL, ?)',
             )
             .bind(newListId, listName, userId, Number(gList.created_at) || Date.now(), category)
             .run();
@@ -122,16 +117,17 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
           const statements: D1PreparedStatement[] = prepared.map(
             ({ todo, id: todoId, parentId: mappedParentId }, index) => {
               const sortOrder =
-                typeof todo.sortOrder === "number" && Number.isFinite(todo.sortOrder)
+                typeof todo.sortOrder === 'number' && Number.isFinite(todo.sortOrder)
                   ? Math.round(todo.sortOrder)
                   : index;
-              const recurrence = todo.recurrence || "none";
-              const recurrenceAnchorAt = isRecurring(recurrence) && todo.reminderAt != null
-                ? (todo.recurrenceAnchorAt ?? todo.reminderAt)
-                : null;
+              const recurrence = todo.recurrence || 'none';
+              const recurrenceAnchorAt =
+                isRecurring(recurrence) && todo.reminderAt != null
+                  ? (todo.recurrenceAnchorAt ?? todo.reminderAt)
+                  : null;
               return db
                 .prepare(
-                  "INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                  'INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 )
                 .bind(
                   todoId,
@@ -139,7 +135,7 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
                   todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
                   todo.completed ? 1 : 0,
                   todo.createdAt || Date.now(),
-                  todo.priority && todo.priority !== "none" ? todo.priority : null,
+                  todo.priority && todo.priority !== 'none' ? todo.priority : null,
                   todo.reminderAt ?? null,
                   todo.reminderSent ? 1 : todo.reminderAt ? 0 : null,
                   todo.reminderAt ? userId : null,
@@ -147,9 +143,9 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
                   recurrence,
                   recurrenceAnchorAt,
                   userId,
-                  sortOrder
+                  sortOrder,
                 );
-            }
+            },
           );
           const BATCH_SIZE = 50;
           for (let i = 0; i < statements.length; i += BATCH_SIZE) {
@@ -164,18 +160,22 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
           }
         }
       } catch (e) {
-        console.error("Failed to migrate guest lists to D1:", e);
+        console.error('Failed to migrate guest lists to D1:', e);
         return Response.json(
-          { success: false, importedIds, error: "Couldn't import your guest lists. Please try again." },
-          { status: 500 }
+          {
+            success: false,
+            importedIds,
+            error: "Couldn't import your guest lists. Please try again.",
+          },
+          { status: 500 },
         );
       }
     }
   }
   if (importedIds.length > 0) {
     broadcastUserEvent({ waitUntil }, env, userId, {
-      type: "lists_changed",
-      reason: "guest_lists_imported",
+      type: 'lists_changed',
+      reason: 'guest_lists_imported',
       actorClientId,
     });
   }
@@ -185,13 +185,13 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
 export async function handleSetTimeZone(ctx: ListActionContext) {
   const { isLoggedIn, db, userId, email, formData } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const stored = await setUserTimeZone(db, userId, email, formData.get("timeZone"), {
+  const stored = await setUserTimeZone(db, userId, email, formData.get('timeZone'), {
     onlyIfUnset: false,
   });
   if (!stored) {
-    return Response.json({ error: "Invalid time zone" }, { status: 400 });
+    return Response.json({ error: 'Invalid time zone' }, { status: 400 });
   }
   return Response.json({ success: true, timeZone: stored });
 }
@@ -199,13 +199,13 @@ export async function handleSetTimeZone(ctx: ListActionContext) {
 export async function handleInitTimeZone(ctx: ListActionContext) {
   const { isLoggedIn, db, userId, email, formData } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const stored = await setUserTimeZone(db, userId, email, formData.get("timeZone"), {
+  const stored = await setUserTimeZone(db, userId, email, formData.get('timeZone'), {
     onlyIfUnset: true,
   });
   if (!stored) {
-    return Response.json({ error: "Invalid time zone" }, { status: 400 });
+    return Response.json({ error: 'Invalid time zone' }, { status: 400 });
   }
   return Response.json({ success: true, timeZone: stored });
 }
@@ -213,7 +213,7 @@ export async function handleInitTimeZone(ctx: ListActionContext) {
 export async function handleAcceptSuggestedDisplayName(ctx: ListActionContext) {
   const { isLoggedIn, db, userId } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
   const saved = await acceptSuggestedDisplayName(db, userId);
   return Response.json({ success: saved });
@@ -222,7 +222,7 @@ export async function handleAcceptSuggestedDisplayName(ctx: ListActionContext) {
 export async function handleDismissSuggestedDisplayName(ctx: ListActionContext) {
   const { isLoggedIn, db, userId } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
   await dismissSuggestedDisplayName(db, userId);
   return Response.json({ success: true });
@@ -231,9 +231,9 @@ export async function handleDismissSuggestedDisplayName(ctx: ListActionContext) 
 export async function handleSetArchiveSuggestions(ctx: ListActionContext) {
   const { isLoggedIn, db, userId, email, formData } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const enabled = formData.get("enabled") !== "false";
+  const enabled = formData.get('enabled') !== 'false';
   await db
     .prepare(
       `INSERT INTO user_settings (user_id, email, archive_suggestions_enabled)
@@ -241,7 +241,7 @@ export async function handleSetArchiveSuggestions(ctx: ListActionContext) {
        ON CONFLICT(user_id) DO UPDATE SET
          archive_suggestions_enabled = excluded.archive_suggestions_enabled`,
     )
-    .bind(userId, email || "", enabled ? 1 : 0)
+    .bind(userId, email || '', enabled ? 1 : 0)
     .run();
   return Response.json({ success: true, archiveSuggestionsEnabled: enabled });
 }
@@ -249,16 +249,19 @@ export async function handleSetArchiveSuggestions(ctx: ListActionContext) {
 export async function handleUpdateSettings(ctx: ListActionContext) {
   const { isLoggedIn, formData, db, userId, email } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required to configure notification settings" }, { status: 401 });
+    return Response.json(
+      { error: 'Sign in required to configure notification settings' },
+      { status: 401 },
+    );
   }
 
-  const emailEnabled = formData.get("emailEnabled") === "true";
-  const smsEnabled = formData.get("smsEnabled") === "true";
-  const phoneNumber = (formData.get("phoneNumber") as string) || "";
-  const phoneCarrier = (formData.get("phoneCarrier") as string) || "";
-  const discordWebhookUrlRaw = (formData.get("discordWebhookUrl") as string) || "";
+  const emailEnabled = formData.get('emailEnabled') === 'true';
+  const smsEnabled = formData.get('smsEnabled') === 'true';
+  const phoneNumber = (formData.get('phoneNumber') as string) || '';
+  const phoneCarrier = (formData.get('phoneCarrier') as string) || '';
+  const discordWebhookUrlRaw = (formData.get('discordWebhookUrl') as string) || '';
   const discordWebhookUrl = discordWebhookUrlRaw.trim();
-  const displayName = sanitizeDisplayNameInput(formData.get("displayName"));
+  const displayName = sanitizeDisplayNameInput(formData.get('displayName'));
 
   const phoneError = phoneSettingsError(phoneNumber.trim(), phoneCarrier.trim());
   if (phoneError) {
@@ -266,15 +269,17 @@ export async function handleUpdateSettings(ctx: ListActionContext) {
   }
 
   if (discordWebhookUrl) {
-    const DISCORD_WEBHOOK_REGEX = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
+    const DISCORD_WEBHOOK_REGEX =
+      /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
     if (!DISCORD_WEBHOOK_REGEX.test(discordWebhookUrl)) {
-      return Response.json({ error: "Invalid Discord Webhook URL format" }, { status: 400 });
+      return Response.json({ error: 'Invalid Discord Webhook URL format' }, { status: 400 });
     }
   }
 
   try {
-    await db.prepare(
-      `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url, display_name)
+    await db
+      .prepare(
+        `INSERT INTO user_settings (user_id, email, email_enabled, sms_enabled, phone_number, phone_carrier, discord_webhook_url, display_name)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          email = excluded.email,
@@ -283,19 +288,21 @@ export async function handleUpdateSettings(ctx: ListActionContext) {
          phone_number = excluded.phone_number,
          phone_carrier = excluded.phone_carrier,
          discord_webhook_url = excluded.discord_webhook_url,
-         display_name = excluded.display_name`
-    ).bind(
-      userId,
-      email || "",
-      emailEnabled ? 1 : 0,
-      smsEnabled ? 1 : 0,
-      phoneNumber.trim(),
-      phoneCarrier.trim(),
-      discordWebhookUrl,
-      displayName
-    ).run();
+         display_name = excluded.display_name`,
+      )
+      .bind(
+        userId,
+        email || '',
+        emailEnabled ? 1 : 0,
+        smsEnabled ? 1 : 0,
+        phoneNumber.trim(),
+        phoneCarrier.trim(),
+        discordWebhookUrl,
+        displayName,
+      )
+      .run();
   } catch (e) {
-    console.error("Failed to update settings in database:", e);
+    console.error('Failed to update settings in database:', e);
   }
 
   return Response.json({ success: true });
@@ -304,27 +311,27 @@ export async function handleUpdateSettings(ctx: ListActionContext) {
 export async function handleRemoveSharedList(ctx: ListActionContext) {
   const { isLoggedIn, formData, db, userId, activeListId, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const listId = (formData.get("listId") as string) || "";
+  const listId = (formData.get('listId') as string) || '';
   if (!listId) {
-    return Response.json({ error: "List ID is required" }, { status: 400 });
+    return Response.json({ error: 'List ID is required' }, { status: 400 });
   }
   const removed = await removeSharedListAccess(db, userId, listId);
   if (removed) {
     broadcastUserEvent({ waitUntil }, env, userId, {
-      type: "lists_changed",
+      type: 'lists_changed',
       listId,
-      reason: "shared_list_removed",
+      reason: 'shared_list_removed',
       actorClientId,
     });
   }
   const remainingOwned = await db
-    .prepare("SELECT id FROM lists WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1")
+    .prepare('SELECT id FROM lists WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1')
     .bind(userId)
     .first<{ id: string }>();
   if (activeListId === listId) {
-    return redirect(remainingOwned?.id ? href("/:id", { id: remainingOwned.id }) : href("/"));
+    return redirect(remainingOwned?.id ? href('/:id', { id: remainingOwned.id }) : href('/'));
   }
   return Response.json({ success: true });
 }
@@ -343,11 +350,11 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
     activeListId,
   } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const requestId = formData.get("requestId") as string;
+  const requestId = formData.get('requestId') as string;
   if (!requestId) {
-    return Response.json({ error: "Request ID is required" }, { status: 400 });
+    return Response.json({ error: 'Request ID is required' }, { status: 400 });
   }
   const pendingMeta = await db
     .prepare(
@@ -355,42 +362,39 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
        FROM pending_delete_requests p
        JOIN lists l ON l.id = p.list_id
        LEFT JOIN todos t ON t.id = p.target_id AND p.target_type = 'task'
-       WHERE p.id = ?`
+       WHERE p.id = ?`,
     )
     .bind(requestId)
     .first<{
       list_id: string;
-      target_type: "task" | "list" | "clear_completed";
+      target_type: 'task' | 'list' | 'clear_completed';
       target_id: string;
       share_mode: string | null;
       target_label: string | null;
     }>();
 
   const collaboratorUserIds =
-    pendingMeta?.target_type === "list"
+    pendingMeta?.target_type === 'list'
       ? await getListCollaboratorUserIds(db, pendingMeta.list_id, pendingMeta.share_mode)
       : [];
 
   const result = await approvePendingDelete(db, requestId, userId, env, waitUntil);
-  if (result.kind === "not_found") {
+  if (result.kind === 'not_found') {
     return Response.json({ error: result.error }, { status: 404 });
   }
-  if (result.kind === "forbidden") {
+  if (result.kind === 'forbidden') {
     return Response.json({ error: result.error }, { status: 403 });
   }
   scheduleActivityLog({
     listId: result.listId,
-    taskId: pendingMeta?.target_type === "task" ? pendingMeta.target_id : null,
-    action: "delete_approved",
+    taskId: pendingMeta?.target_type === 'task' ? pendingMeta.target_id : null,
+    action: 'delete_approved',
     actorId: userId,
     isOwner: true,
     shareMode: pendingMeta?.share_mode,
-    summary: deleteRequestActivitySummary(
-      result.targetType,
-      pendingMeta?.target_label
-    ),
+    summary: deleteRequestActivitySummary(result.targetType, pendingMeta?.target_label),
   });
-  if (result.targetType === "list") {
+  if (result.targetType === 'list') {
     broadcastListDeleted({ waitUntil }, env, {
       listId: result.listId,
       ownerId: userId,
@@ -405,20 +409,20 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
       shareMode: pendingMeta?.share_mode,
       actorClientId,
       actorDeviceId,
-      reason: "delete_approved",
+      reason: 'delete_approved',
     });
   }
   broadcastUserEvent({ waitUntil }, env, userId, {
-    type: "delete_requests_changed",
+    type: 'delete_requests_changed',
     listId: result.listId,
     actorClientId,
   });
-  if (result.targetType === "list" && activeListId === result.listId) {
+  if (result.targetType === 'list' && activeListId === result.listId) {
     const firstList = await db
-      .prepare("SELECT id FROM lists WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1")
+      .prepare('SELECT id FROM lists WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1')
       .bind(userId)
       .first<{ id: string }>();
-    return redirect(firstList ? href("/:id", { id: firstList.id }) : href("/"));
+    return redirect(firstList ? href('/:id', { id: firstList.id }) : href('/'));
   }
   return Response.json({ success: true, approved: true });
 }
@@ -436,11 +440,11 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
     scheduleActivityLog,
   } = ctx;
   if (!isLoggedIn) {
-    return Response.json({ error: "Sign in required" }, { status: 401 });
+    return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const requestId = formData.get("requestId") as string;
+  const requestId = formData.get('requestId') as string;
   if (!requestId) {
-    return Response.json({ error: "Request ID is required" }, { status: 400 });
+    return Response.json({ error: 'Request ID is required' }, { status: 400 });
   }
   const pendingMeta = await db
     .prepare(
@@ -448,28 +452,28 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
        FROM pending_delete_requests p
        JOIN lists l ON l.id = p.list_id
        LEFT JOIN todos t ON t.id = p.target_id AND p.target_type = 'task'
-       WHERE p.id = ?`
+       WHERE p.id = ?`,
     )
     .bind(requestId)
     .first<{
       list_id: string;
-      target_type: "task" | "list" | "clear_completed";
+      target_type: 'task' | 'list' | 'clear_completed';
       target_id: string;
       share_mode: string | null;
       target_label: string | null;
     }>();
 
   const result = await declinePendingDelete(db, requestId, userId);
-  if (result.kind === "not_found") {
+  if (result.kind === 'not_found') {
     return Response.json({ error: result.error }, { status: 404 });
   }
-  if (result.kind === "forbidden") {
+  if (result.kind === 'forbidden') {
     return Response.json({ error: result.error }, { status: 403 });
   }
   scheduleActivityLog({
     listId: result.listId,
-    taskId: pendingMeta?.target_type === "task" ? pendingMeta.target_id : null,
-    action: "delete_declined",
+    taskId: pendingMeta?.target_type === 'task' ? pendingMeta.target_id : null,
+    action: 'delete_declined',
     actorId: userId,
     isOwner: true,
     shareMode: pendingMeta?.share_mode,
@@ -483,10 +487,10 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
     shareMode: pendingMeta?.share_mode,
     actorClientId,
     actorDeviceId,
-    reason: "delete_declined",
+    reason: 'delete_declined',
   });
   broadcastUserEvent({ waitUntil }, env, userId, {
-    type: "delete_requests_changed",
+    type: 'delete_requests_changed',
     listId: result.listId,
     actorClientId,
   });

@@ -1,30 +1,30 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, Switch, TouchableOpacity, Linking, ActivityIndicator } from "react-native";
-import { RefreshCw, ExternalLink, Info, Check } from "lucide-react-native";
-import { useTheme } from "../../context/ThemeContext";
-import { useToast } from "../../context/ToastContext";
-import { showAppAlert } from "../../utils/appAlert";
-import { callMobileApi } from "../../api/callMobileApi";
-import { API_BASE_URL } from "../../api/client";
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, Switch, TouchableOpacity, Linking, ActivityIndicator } from 'react-native';
+import { RefreshCw, ExternalLink, Info, Check } from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
+import { showAppAlert } from '../../utils/appAlert';
+import { callMobileApi } from '../../api/callMobileApi';
+import { API_BASE_URL } from '../../api/client';
 import {
   API_ENDPOINTS,
   type GoogleTasksListSetting,
   type GoogleTasksStatus,
   type UpdateGoogleTasksSettingsInput,
-} from "../../shared";
-import { settingsStyles as styles } from "./settingsStyles";
+} from '../../shared';
+import { settingsStyles as styles } from './settingsStyles';
 
 function formatSyncTime(epochMs: number | null): string {
-  if (!epochMs) return "Never";
+  if (!epochMs) return 'Never';
   try {
     return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
     }).format(new Date(epochMs));
   } catch {
-    return "Recently";
+    return 'Recently';
   }
 }
 
@@ -36,7 +36,9 @@ function GoogleTasksListToggles(props: {
   const { theme } = useTheme();
   if (props.lists.length === 0) return null;
   return (
-    <View style={{ marginTop: 14, borderTopWidth: 1, borderTopColor: theme.cardBorder, paddingTop: 10 }}>
+    <View
+      style={{ marginTop: 14, borderTopWidth: 1, borderTopColor: theme.cardBorder, paddingTop: 10 }}
+    >
       <Text style={[styles.subLabel, { color: theme.textMuted, marginBottom: 6 }]}>
         SYNCED LISTS (TAP TO PAUSE/RESUME)
       </Text>
@@ -45,7 +47,12 @@ function GoogleTasksListToggles(props: {
           key={list.listId}
           disabled={props.busy}
           onPress={() => props.onToggleList(list.listId, !list.syncEnabled)}
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8 }}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingVertical: 8,
+          }}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: list.syncEnabled }}
           accessibilityLabel={`Sync list ${list.listName} to Google Tasks`}
@@ -73,7 +80,7 @@ function GoogleTasksActionButtons(props: {
 }) {
   const { theme } = useTheme();
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
       {props.status.needsReconnect ? (
         <TouchableOpacity
           style={[styles.openCalendarBtn, { backgroundColor: theme.accent }]}
@@ -86,7 +93,10 @@ function GoogleTasksActionButtons(props: {
         </TouchableOpacity>
       ) : (
         <TouchableOpacity
-          style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
+          style={[
+            styles.linkBtn,
+            { borderColor: theme.inputBorder, backgroundColor: theme.inputBg },
+          ]}
           disabled={props.busy || !props.status.syncEnabled}
           onPress={props.onSyncNow}
           accessibilityRole="button"
@@ -112,7 +122,7 @@ function GoogleTasksActionButtons(props: {
         accessibilityRole="button"
         accessibilityLabel="Disconnect Google Tasks"
       >
-        <Text style={[styles.linkBtnText, { color: "#EF4444" }]}>Disconnect</Text>
+        <Text style={[styles.linkBtnText, { color: '#EF4444' }]}>Disconnect</Text>
       </TouchableOpacity>
     </View>
   );
@@ -131,15 +141,18 @@ function GoogleTasksConnectedSection(props: {
   const { theme } = useTheme();
   const { status, busy } = props;
   const heading = status.needsReconnect
-    ? "Reconnect Google Tasks"
-    : status.googleEmail || "Google Tasks connected";
+    ? 'Reconnect Google Tasks'
+    : status.googleEmail || 'Google Tasks connected';
   return (
     <>
       <View style={styles.switchRow}>
         <View style={{ flex: 1, paddingRight: 8 }}>
-          <Text style={[styles.label, { color: theme.textPrimary }]} numberOfLines={1}>{heading}</Text>
+          <Text style={[styles.label, { color: theme.textPrimary }]} numberOfLines={1}>
+            {heading}
+          </Text>
           <Text style={[styles.hint, { color: theme.textMuted }]}>
-            Last sync: {formatSyncTime(status.lastSyncAt)} · {status.quotaUsed}/{status.quotaLimit} today
+            Last sync: {formatSyncTime(status.lastSyncAt)} · {status.quotaUsed}/{status.quotaLimit}{' '}
+            today
           </Text>
         </View>
         {!status.needsReconnect && (
@@ -154,10 +167,15 @@ function GoogleTasksConnectedSection(props: {
         )}
       </View>
       {status.lastError ? (
-        <View style={[styles.calendarWarningCard, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, marginTop: 8 }]}>
+        <View
+          style={[
+            styles.calendarWarningCard,
+            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, marginTop: 8 },
+          ]}
+        >
           <View style={styles.guidanceHeader}>
             <Info size={16} color="#D97706" />
-            <Text style={[styles.guidanceTitle, { color: "#D97706" }]}>Sync warning</Text>
+            <Text style={[styles.guidanceTitle, { color: '#D97706' }]}>Sync warning</Text>
           </View>
           <Text style={[styles.hint, { color: theme.textMuted }]}>{status.lastError}</Text>
         </View>
@@ -171,7 +189,7 @@ function GoogleTasksConnectedSection(props: {
       />
       <GoogleTasksListToggles lists={status.lists} busy={busy} onToggleList={props.onToggleList} />
       <TouchableOpacity onPress={props.onOpenPrivacy} style={{ marginTop: 10 }}>
-        <Text style={[styles.hint, { color: theme.textMuted, textDecorationLine: "underline" }]}>
+        <Text style={[styles.hint, { color: theme.textMuted, textDecorationLine: 'underline' }]}>
           Google Tasks Privacy &amp; Limited Use
         </Text>
       </TouchableOpacity>
@@ -179,14 +197,18 @@ function GoogleTasksConnectedSection(props: {
   );
 }
 
-function GoogleTasksDisconnectedSection(props: { onOpenConnect: () => void; onOpenPrivacy: () => void }) {
+function GoogleTasksDisconnectedSection(props: {
+  onOpenConnect: () => void;
+  onOpenPrivacy: () => void;
+}) {
   const { theme } = useTheme();
   return (
     <>
       <Text style={[styles.hint, { color: theme.textMuted, marginBottom: 12 }]}>
-        Sync each sYnX list to its own Google task list in the background. Opens in your browser to connect securely.
+        Sync each sYnX list to its own Google task list in the background. Opens in your browser to
+        connect securely.
       </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <TouchableOpacity
           style={[styles.openCalendarBtn, { backgroundColor: theme.accent }]}
           onPress={props.onOpenConnect}
@@ -197,7 +219,10 @@ function GoogleTasksDisconnectedSection(props: { onOpenConnect: () => void; onOp
           <Text style={styles.openCalendarBtnText}>Connect Google Tasks</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.linkBtn, { borderColor: theme.inputBorder, backgroundColor: theme.inputBg }]}
+          style={[
+            styles.linkBtn,
+            { borderColor: theme.inputBorder, backgroundColor: theme.inputBg },
+          ]}
           onPress={props.onOpenPrivacy}
           accessibilityRole="button"
           accessibilityLabel="Google Tasks Privacy Policy"
@@ -232,10 +257,18 @@ function useGoogleTasksMobileState(triggerImpact: () => void) {
   useEffect(() => {
     let active = true;
     callMobileApi<GoogleTasksStatus>(API_ENDPOINTS.googleTasks.status())
-      .then((res) => { if (active) setStatus(res.data); })
-      .catch(() => { if (active) setStatus(null); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .then((res) => {
+        if (active) setStatus(res.data);
+      })
+      .catch(() => {
+        if (active) setStatus(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const patchSettings = useCallback(
@@ -243,29 +276,37 @@ function useGoogleTasksMobileState(triggerImpact: () => void) {
       triggerImpact();
       setBusy(true);
       try {
-        const res = await callMobileApi<GoogleTasksStatus>(API_ENDPOINTS.googleTasks.settings(), payload);
+        const res = await callMobileApi<GoogleTasksStatus>(
+          API_ENDPOINTS.googleTasks.settings(),
+          payload,
+        );
         setStatus(res.data);
-        if (successToast) showToast(successToast, "info");
+        if (successToast) showToast(successToast, 'info');
       } catch {
-        showToast("Couldn't update Google Tasks sync", "error");
+        showToast("Couldn't update Google Tasks sync", 'error');
       } finally {
         setBusy(false);
       }
     },
-    [showToast, triggerImpact]
+    [showToast, triggerImpact],
   );
 
   const openWebUrl = useCallback(
     (path: string, errorText?: string) => {
-      const url = `${API_BASE_URL.replace(/\/$/, "")}${path}`;
-      void Linking.openURL(url).catch(() => { if (errorText) showToast(errorText, "error"); });
+      const url = `${API_BASE_URL.replace(/\/$/, '')}${path}`;
+      void Linking.openURL(url).catch(() => {
+        if (errorText) showToast(errorText, 'error');
+      });
     },
-    [showToast]
+    [showToast],
   );
 
   const handleOpenConnect = useCallback(() => {
     triggerImpact();
-    openWebUrl(API_ENDPOINTS.googleTasks.connect("source=mobile").path, "Couldn't open browser to connect Google Tasks");
+    openWebUrl(
+      API_ENDPOINTS.googleTasks.connect('source=mobile').path,
+      "Couldn't open browser to connect Google Tasks",
+    );
   }, [openWebUrl, triggerImpact]);
 
   const handleSyncNow = useCallback(async () => {
@@ -273,10 +314,10 @@ function useGoogleTasksMobileState(triggerImpact: () => void) {
     setBusy(true);
     try {
       await callMobileApi(API_ENDPOINTS.googleTasks.sync(), { force: true });
-      showToast("Google Tasks sync started in background", "info");
+      showToast('Google Tasks sync started in background', 'info');
       setTimeout(() => void loadStatus(), 1500);
     } catch {
-      showToast("Couldn't start Google Tasks sync", "error");
+      showToast("Couldn't start Google Tasks sync", 'error');
     } finally {
       setBusy(false);
     }
@@ -286,10 +327,10 @@ function useGoogleTasksMobileState(triggerImpact: () => void) {
     setBusy(true);
     try {
       await callMobileApi(API_ENDPOINTS.googleTasks.disconnect());
-      showToast("Disconnected Google Tasks", "info");
+      showToast('Disconnected Google Tasks', 'info');
       await loadStatus();
     } catch {
-      showToast("Couldn't disconnect Google Tasks", "error");
+      showToast("Couldn't disconnect Google Tasks", 'error');
     } finally {
       setBusy(false);
     }
@@ -297,16 +338,25 @@ function useGoogleTasksMobileState(triggerImpact: () => void) {
 
   const handleDisconnect = useCallback(() => {
     showAppAlert(
-      "Disconnect Google Tasks?",
-      "This revokes access and removes stored link records from sYnX. Your Google task lists stay in Google Tasks.",
+      'Disconnect Google Tasks?',
+      'This revokes access and removes stored link records from sYnX. Your Google task lists stay in Google Tasks.',
       [
-        { text: "Cancel", style: "cancel" },
-        { text: "Disconnect", style: "destructive", onPress: () => void runDisconnect() },
-      ]
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Disconnect', style: 'destructive', onPress: () => void runDisconnect() },
+      ],
     );
   }, [runDisconnect]);
 
-  return { status, loading, busy, patchSettings, openWebUrl, handleOpenConnect, handleSyncNow, handleDisconnect };
+  return {
+    status,
+    loading,
+    busy,
+    patchSettings,
+    openWebUrl,
+    handleOpenConnect,
+    handleSyncNow,
+    handleDisconnect,
+  };
 }
 
 function GoogleTasksCardBody(state: ReturnType<typeof useGoogleTasksMobileState>) {
@@ -314,22 +364,30 @@ function GoogleTasksCardBody(state: ReturnType<typeof useGoogleTasksMobileState>
   const { status, loading, busy } = state;
   if (loading) {
     return (
-      <View style={{ paddingVertical: 12, alignItems: "center" }}>
+      <View style={{ paddingVertical: 12, alignItems: 'center' }}>
         <ActivityIndicator size="small" color={theme.accent} />
       </View>
     );
   }
   if (!status) {
-    return <Text style={[styles.hint, { color: theme.textMuted }]}>Sign in to connect Google Tasks alongside device calendar sync.</Text>;
+    return (
+      <Text style={[styles.hint, { color: theme.textMuted }]}>
+        Sign in to connect Google Tasks alongside device calendar sync.
+      </Text>
+    );
   }
   if (!status.configured) {
-    return <Text style={[styles.hint, { color: theme.textMuted }]}>Google Tasks sync is not yet configured on this server.</Text>;
+    return (
+      <Text style={[styles.hint, { color: theme.textMuted }]}>
+        Google Tasks sync is not yet configured on this server.
+      </Text>
+    );
   }
   if (!status.connected) {
     return (
       <GoogleTasksDisconnectedSection
         onOpenConnect={state.handleOpenConnect}
-        onOpenPrivacy={() => state.openWebUrl("/privacy#google-tasks")}
+        onOpenPrivacy={() => state.openWebUrl('/privacy#google-tasks')}
       />
     );
   }
@@ -338,18 +396,25 @@ function GoogleTasksCardBody(state: ReturnType<typeof useGoogleTasksMobileState>
       status={status}
       busy={busy}
       onToggleGlobal={(val) =>
-        void state.patchSettings({ syncEnabled: val }, val ? "Google Tasks sync enabled" : "Google Tasks sync paused")
+        void state.patchSettings(
+          { syncEnabled: val },
+          val ? 'Google Tasks sync enabled' : 'Google Tasks sync paused',
+        )
       }
-      onToggleList={(listId, enabled) => void state.patchSettings({ listSync: { listId, enabled } })}
+      onToggleList={(listId, enabled) =>
+        void state.patchSettings({ listSync: { listId, enabled } })
+      }
       onSyncNow={() => void state.handleSyncNow()}
       onOpenConnect={state.handleOpenConnect}
-      onOpenPrivacy={() => state.openWebUrl("/privacy#google-tasks")}
+      onOpenPrivacy={() => state.openWebUrl('/privacy#google-tasks')}
       onDisconnect={state.handleDisconnect}
     />
   );
 }
 
-export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = ({ triggerImpact }) => {
+export const GoogleTasksSettingsCard: React.FC<GoogleTasksSettingsCardProps> = ({
+  triggerImpact,
+}) => {
   const { theme } = useTheme();
   const state = useGoogleTasksMobileState(triggerImpact);
   return (

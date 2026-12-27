@@ -1,12 +1,12 @@
-import { useEffect, useState, type RefObject } from "react";
-import { href, type FetcherWithComponents } from "react-router";
-import { GUEST_REMINDER_HINT, type GuestActionPayload } from "~/guest-context";
-import { getTaskInputPlaceholder, type QuickAddListCandidate } from "@synx/shared/quick-add";
-import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
-import { requestNotificationPermission } from "../format";
-import type { GuestList } from "../guest-lists";
-import { computeWebQuickAddState } from "../quick-add-form";
-import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
+import { useEffect, useState, type RefObject } from 'react';
+import { href, type FetcherWithComponents } from 'react-router';
+import { GUEST_REMINDER_HINT, type GuestActionPayload } from '~/guest-context';
+import { getTaskInputPlaceholder, type QuickAddListCandidate } from '@synx/shared/quick-add';
+import { MAX_TASK_TEXT_LENGTH } from '@synx/shared/write-limits';
+import { requestNotificationPermission } from '../format';
+import type { GuestList } from '../guest-lists';
+import { computeWebQuickAddState } from '../quick-add-form';
+import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
 
 interface CreateTaskFormProps {
   canEdit: boolean;
@@ -17,14 +17,14 @@ interface CreateTaskFormProps {
   inputRef: RefObject<HTMLInputElement | null>;
   keepFocusAfterCreateRef?: RefObject<boolean>;
   isCreating: boolean;
-  newPriority: "low" | "medium" | "high" | "none";
-  setNewPriority: (priority: "low" | "medium" | "high" | "none") => void;
+  newPriority: 'low' | 'medium' | 'high' | 'none';
+  setNewPriority: (priority: 'low' | 'medium' | 'high' | 'none') => void;
   newDurationMinutes: number | null;
   setNewDurationMinutes: (mins: number | null) => void;
   showDurationPicker: boolean;
   setShowDurationPicker: (show: boolean | ((prev: boolean) => boolean)) => void;
-  reminderMode: "none" | "duration" | "specific";
-  setReminderMode: (mode: "none" | "duration" | "specific") => void;
+  reminderMode: 'none' | 'duration' | 'specific';
+  setReminderMode: (mode: 'none' | 'duration' | 'specific') => void;
   reminderDuration: number;
   setReminderDuration: (mins: number) => void;
   reminderDateTime: string;
@@ -67,7 +67,7 @@ export function CreateTaskForm({
   handleGuestAction,
   showToast,
 }: CreateTaskFormProps) {
-  const [rawText, setRawText] = useState("");
+  const [rawText, setRawText] = useState('');
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPrioritySet, setManualPrioritySet] = useState(false);
   const [manualDurationSet, setManualDurationSet] = useState(false);
@@ -81,14 +81,14 @@ export function CreateTaskForm({
       manualPrioritySet ||
       manualDurationSet ||
       dismissedTokens.length > 0 ||
-      reminderMode !== "none");
-  useRegisterUnsavedChanges("create-task-form", isFormDirty);
+      reminderMode !== 'none');
+  useRegisterUnsavedChanges('create-task-form', isFormDirty);
 
   const [prevIsCreating, setPrevIsCreating] = useState(isCreating);
   if (prevIsCreating !== isCreating) {
     setPrevIsCreating(isCreating);
     if (prevIsCreating && !isCreating) {
-      setRawText("");
+      setRawText('');
       setDismissedTokens([]);
       setManualPrioritySet(false);
       setManualDurationSet(false);
@@ -121,7 +121,7 @@ export function CreateTaskForm({
     dismissed: dismissedTokens,
     manualPriority: manualPrioritySet ? newPriority : null,
     manualDuration: manualDurationSet ? newDurationMinutes : undefined,
-    manualReminderActive: reminderMode !== "none",
+    manualReminderActive: reminderMode !== 'none',
     defaultPriority: newPriority,
     defaultDurationMinutes: newDurationMinutes,
     canSetReminders,
@@ -132,8 +132,8 @@ export function CreateTaskForm({
     isFocusedWithin ||
     rawText.trim().length > 0 ||
     effectiveDurationMinutes !== null ||
-    effectivePriority !== "none" ||
-    reminderMode !== "none" ||
+    effectivePriority !== 'none' ||
+    reminderMode !== 'none' ||
     showDurationPicker ||
     showReminderPanel ||
     mobileOptionsOpen;
@@ -144,20 +144,20 @@ export function CreateTaskForm({
         <div className="flex items-center gap-2 text-indigo-300 text-xs font-semibold">
           <span>👁 View-Only Access</span>
           <span className="text-indigo-400/70 font-normal">
-            —{" "}
+            —{' '}
             {!isLoggedIn && isSharedServerList
-              ? "Sign in to edit this list."
+              ? 'Sign in to edit this list.'
               : activeListMeta?.owner_display_name
-              ? `Shared by ${activeListMeta.owner_display_name}. Editing is disabled.`
-              : "You are viewing a shared list with read-only permissions."}
+                ? `Shared by ${activeListMeta.owner_display_name}. Editing is disabled.`
+                : 'You are viewing a shared list with read-only permissions.'}
           </span>
         </div>
         {!isLoggedIn && isSharedServerList && (
           <a
             href={
-              activeListMeta?.id && !activeListMeta.id.startsWith("guest_")
-                ? `${href("/login")}?redirectTo=${encodeURIComponent(href("/:id", { id: activeListMeta.id }))}`
-                : href("/login")
+              activeListMeta?.id && !activeListMeta.id.startsWith('guest_')
+                ? `${href('/login')}?redirectTo=${encodeURIComponent(href('/:id', { id: activeListMeta.id }))}`
+                : href('/login')
             }
             className="text-xs font-semibold text-indigo-300 hover:text-white underline ml-2 shrink-0"
           >
@@ -185,20 +185,20 @@ export function CreateTaskForm({
         if (!submitTitle || isCreating) return;
 
         let timeMs = 0;
-        if (reminderMode === "duration" && now > 0) {
+        if (reminderMode === 'duration' && now > 0) {
           timeMs = now + reminderDuration * 60 * 1000;
-        } else if (reminderMode === "specific" && reminderDateTime) {
+        } else if (reminderMode === 'specific' && reminderDateTime) {
           timeMs = new Date(reminderDateTime).getTime();
         } else if (canSetReminders && parsedReminderAt !== null) {
           timeMs = parsedReminderAt;
         }
 
-        if (canSetReminders && reminderMode === "none" && parsedReminderAt !== null) {
+        if (canSetReminders && reminderMode === 'none' && parsedReminderAt !== null) {
           void requestNotificationPermission();
         }
 
         if (!isLoggedIn && !isSharedServerList) {
-          handleGuestAction("create", {
+          handleGuestAction('create', {
             text: submitTitle,
             priority: effectivePriority,
             reminderAt: timeMs > 0 ? timeMs : undefined,
@@ -208,7 +208,7 @@ export function CreateTaskForm({
         }
 
         const submitData: Record<string, string> = {
-          intent: "create",
+          intent: 'create',
           text: submitTitle,
           priority: effectivePriority,
           recurrence: effectiveRecurrence,
@@ -223,12 +223,12 @@ export function CreateTaskForm({
           matchedListId &&
           isLoggedIn &&
           matchedListId !== activeListMeta?.id &&
-          !matchedListId.startsWith("guest_")
-            ? href("/:id", { id: matchedListId })
+          !matchedListId.startsWith('guest_')
+            ? href('/:id', { id: matchedListId })
             : undefined;
         createFetcher.submit(
           submitData,
-          targetAction ? { method: "post", action: targetAction } : { method: "post" }
+          targetAction ? { method: 'post', action: targetAction } : { method: 'post' },
         );
       }}
     >
@@ -238,7 +238,7 @@ export function CreateTaskForm({
       <input
         type="hidden"
         name="durationMinutes"
-        value={effectiveDurationMinutes !== null ? String(effectiveDurationMinutes) : ""}
+        value={effectiveDurationMinutes !== null ? String(effectiveDurationMinutes) : ''}
       />
       <div className="flex flex-wrap full-lg:flex-nowrap items-center gap-2 full:gap-2.5 min-w-0">
         <div className="flex-1 relative min-w-0 order-1 full:basis-full full-lg:basis-auto">
@@ -252,18 +252,17 @@ export function CreateTaskForm({
               setRawText(e.target.value);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape" && chips.length > 0) {
+              if (e.key === 'Escape' && chips.length > 0) {
                 e.preventDefault();
                 const lastChip = chips[chips.length - 1];
                 setDismissedTokens((prev) =>
-                  prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken]
+                  prev.includes(lastChip.dismissToken) ? prev : [...prev, lastChip.dismissToken],
                 );
                 return;
               }
-              if (e.key === "Enter") {
+              if (e.key === 'Enter') {
                 const batchAdd =
-                  (e.shiftKey || e.ctrlKey || e.metaKey) &&
-                  e.currentTarget.value.trim().length > 0;
+                  (e.shiftKey || e.ctrlKey || e.metaKey) && e.currentTarget.value.trim().length > 0;
                 if (keepFocusAfterCreateRef) {
                   keepFocusAfterCreateRef.current = batchAdd;
                 }
@@ -283,37 +282,50 @@ export function CreateTaskForm({
         <button
           type="button"
           data-testid="mobile-composer-options-toggle"
-          aria-label={showMobileMetadata ? "Hide task options" : "Show task options"}
+          aria-label={showMobileMetadata ? 'Hide task options' : 'Show task options'}
           aria-expanded={showMobileMetadata}
           onClick={() => setMobileOptionsOpen((prev) => !prev)}
           className={`full:hidden order-2 shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-all duration-200 cursor-pointer ${
             showMobileMetadata
-              ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-              : "bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200"
+              ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+              : 'bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200'
           }`}
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"
+            />
           </svg>
         </button>
 
         <div
-          className={`${showMobileMetadata ? "flex" : "hidden"} full:flex flex-wrap gap-2 shrink-0 w-full full:w-auto full:flex-1 full-lg:flex-initial order-4 full:order-2`}
+          className={`${showMobileMetadata ? 'flex' : 'hidden'} full:flex flex-wrap gap-2 shrink-0 w-full full:w-auto full:flex-1 full-lg:flex-initial order-4 full:order-2`}
         >
-          <div className="relative flex-1 full:flex-initial min-w-[3rem]" title="Est. Duration in minutes">
+          <div
+            className="relative flex-1 full:flex-initial min-w-[3rem]"
+            title="Est. Duration in minutes"
+          >
             <button
               type="button"
               onClick={() => setShowDurationPicker(!showDurationPicker)}
               className={`h-full w-full rounded-xl border px-3.5 py-2.5 full:py-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer ${
                 effectiveDurationMinutes !== null
-                  ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                  : "bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                  ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+                  : 'bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200'
               }`}
               title="Set Estimated Duration"
             >
               <span>⏱️</span>
               <span className="hidden full:inline">
-                {effectiveDurationMinutes !== null ? `${effectiveDurationMinutes}m` : "Duration"}
+                {effectiveDurationMinutes !== null ? `${effectiveDurationMinutes}m` : 'Duration'}
               </span>
             </button>
           </div>
@@ -324,14 +336,38 @@ export function CreateTaskForm({
               value={effectivePriority}
               onChange={(e) => {
                 setManualPrioritySet(true);
-                setNewPriority(e.target.value as "low" | "medium" | "high" | "none");
+                setNewPriority(e.target.value as 'low' | 'medium' | 'high' | 'none');
               }}
               className="h-full w-full max-w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-350 text-xs px-3 py-2.5 full:py-3 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition-all duration-200 cursor-pointer appearance-none bg-slate-900 pr-6"
             >
-              <option value="none" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>⚪ No Priority</option>
-              <option value="low" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>🟢 Low Priority</option>
-              <option value="medium" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>🟡 Medium Priority</option>
-              <option value="high" className="bg-slate-900 text-slate-100" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>🔴 High Priority</option>
+              <option
+                value="none"
+                className="bg-slate-900 text-slate-100"
+                style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}
+              >
+                ⚪ No Priority
+              </option>
+              <option
+                value="low"
+                className="bg-slate-900 text-slate-100"
+                style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}
+              >
+                🟢 Low Priority
+              </option>
+              <option
+                value="medium"
+                className="bg-slate-900 text-slate-100"
+                style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}
+              >
+                🟡 Medium Priority
+              </option>
+              <option
+                value="high"
+                className="bg-slate-900 text-slate-100"
+                style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}
+              >
+                🔴 High Priority
+              </option>
             </select>
           </div>
 
@@ -344,22 +380,37 @@ export function CreateTaskForm({
               if (!showReminderPanel) {
                 const granted = await requestNotificationPermission();
                 if (!granted) {
-                  showToast("⚠️ Enable notifications to get alerts!");
+                  showToast('⚠️ Enable notifications to get alerts!');
                 }
               }
             }}
             className={`rounded-xl border px-3.5 py-2.5 full:py-3 text-xs font-semibold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50
-              ${reminderMode !== "none" || parsedReminderAt !== null
-                ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                : "bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200"
+              ${
+                reminderMode !== 'none' || parsedReminderAt !== null
+                  ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+                  : 'bg-white/[0.04] border-white/[0.06] text-slate-400 hover:text-slate-200'
               }`}
-            title={canSetReminders ? "Set Reminder Alert" : GUEST_REMINDER_HINT}
+            title={canSetReminders ? 'Set Reminder Alert' : GUEST_REMINDER_HINT}
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
             </svg>
             <span className="hidden full:inline">
-              {reminderMode === "none" ? "Remind" : reminderMode === "duration" ? `${reminderDuration}m` : "Time"}
+              {reminderMode === 'none'
+                ? 'Remind'
+                : reminderMode === 'duration'
+                  ? `${reminderDuration}m`
+                  : 'Time'}
             </span>
           </button>
         </div>
@@ -379,17 +430,32 @@ export function CreateTaskForm({
         >
           {isCreating ? (
             <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
             </svg>
           ) : (
-            "Add"
+            'Add'
           )}
         </button>
       </div>
 
       {chips.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Detected task details">
+        <div
+          className="mt-2 flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Detected task details"
+        >
           {chips.map((chip) => (
             <button
               key={chip.key}
@@ -398,14 +464,16 @@ export function CreateTaskForm({
               data-chip-kind={chip.kind}
               onClick={() =>
                 setDismissedTokens((prev) =>
-                  prev.includes(chip.dismissToken) ? prev : [...prev, chip.dismissToken]
+                  prev.includes(chip.dismissToken) ? prev : [...prev, chip.dismissToken],
                 )
               }
               aria-label={`Dismiss detected detail ${chip.label}`}
               className="inline-flex items-center gap-1.5 rounded-full bg-themeAccentBg border border-themeAccentRing text-themeAccentText px-2.5 py-1 text-xs font-semibold hover:opacity-85 transition cursor-pointer"
             >
               <span>{chip.label}</span>
-              <span aria-hidden="true" className="text-[11px] leading-none opacity-80">×</span>
+              <span aria-hidden="true" className="text-[11px] leading-none opacity-80">
+                ×
+              </span>
             </button>
           ))}
         </div>
@@ -436,11 +504,11 @@ export function CreateTaskForm({
 
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { label: "5m", value: 5 },
-              { label: "15m", value: 15 },
-              { label: "30m", value: 30 },
-              { label: "45m", value: 45 },
-              { label: "60m", value: 60 },
+              { label: '5m', value: 5 },
+              { label: '15m', value: 15 },
+              { label: '30m', value: 30 },
+              { label: '45m', value: 45 },
+              { label: '60m', value: 60 },
             ].map((d) => (
               <button
                 key={d.label}
@@ -452,8 +520,8 @@ export function CreateTaskForm({
                 }}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-all ${
                   effectiveDurationMinutes === d.value
-                    ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-semibold"
-                    : "bg-themeCard border-themeBorder text-slate-300 hover:bg-themeCardHover hover:text-white"
+                    ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-semibold'
+                    : 'bg-themeCard border-themeBorder text-slate-300 hover:bg-themeCardHover hover:text-white'
                 }`}
               >
                 {d.label}
@@ -468,9 +536,10 @@ export function CreateTaskForm({
                 max={480}
                 placeholder="Mins"
                 value={
-                  effectiveDurationMinutes && ![5, 15, 30, 45, 60].includes(effectiveDurationMinutes)
+                  effectiveDurationMinutes &&
+                  ![5, 15, 30, 45, 60].includes(effectiveDurationMinutes)
                     ? effectiveDurationMinutes
-                    : ""
+                    : ''
                 }
                 onChange={(e) => {
                   const val = e.target.value ? Number(e.target.value) : null;
@@ -491,7 +560,7 @@ export function CreateTaskForm({
             <button
               type="button"
               onClick={() => {
-                setReminderMode("none");
+                setReminderMode('none');
                 setShowReminderPanel(false);
               }}
               className="text-[10px] font-semibold text-rose-400 hover:underline cursor-pointer bg-transparent"
@@ -507,44 +576,48 @@ export function CreateTaskForm({
                 type="button"
                 onClick={async () => {
                   setNow(Date.now());
-                  setReminderMode("duration");
+                  setReminderMode('duration');
                   setReminderDuration(mins);
                   await requestNotificationPermission();
                 }}
                 className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition-all cursor-pointer
-                  ${reminderMode === "duration" && reminderDuration === mins
-                    ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-semibold"
-                    : "bg-themeCard border-themeBorder text-slate-400 hover:bg-themeCardHover hover:text-slate-200"
+                  ${
+                    reminderMode === 'duration' && reminderDuration === mins
+                      ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-semibold'
+                      : 'bg-themeCard border-themeBorder text-slate-400 hover:bg-themeCardHover hover:text-slate-200'
                   }`}
               >
-                ⏱ {mins < 60 ? `${mins} Min${mins > 1 ? "s" : ""}` : "1 Hour"}
+                ⏱ {mins < 60 ? `${mins} Min${mins > 1 ? 's' : ''}` : '1 Hour'}
               </button>
             ))}
 
             <button
               type="button"
               onClick={async () => {
-                setReminderMode("specific");
+                setReminderMode('specific');
                 await requestNotificationPermission();
               }}
               className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition-all cursor-pointer
-                ${reminderMode === "specific"
-                  ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                  : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:text-slate-300"
+                ${
+                  reminderMode === 'specific'
+                    ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+                    : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:text-slate-300'
                 }`}
             >
               📅 Specific Time...
             </button>
           </div>
 
-          {reminderMode === "specific" && (
+          {reminderMode === 'specific' && (
             <div className="flex flex-col gap-1.5 max-w-xs">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Choose date & time</span>
+              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                Choose date & time
+              </span>
               <input
                 type="datetime-local"
                 value={reminderDateTime}
                 onChange={(e) => setReminderDateTime(e.target.value)}
-                required={reminderMode === "specific"}
+                required={reminderMode === 'specific'}
                 className="rounded-lg bg-slate-900 border border-white/[0.08] text-slate-300 text-xs px-3 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus:border-themeAccentRing/50 transition-all cursor-pointer"
               />
             </div>

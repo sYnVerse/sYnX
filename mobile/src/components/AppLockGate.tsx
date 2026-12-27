@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   Modal,
@@ -8,19 +8,19 @@ import {
   TouchableOpacity,
   View,
   type AppStateStatus,
-} from "react-native";
-import { Lock } from "lucide-react-native";
-import * as Haptics from "expo-haptics";
-import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+} from 'react-native';
+import { Lock } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   authenticateAppLock,
   getAppLockEnabled,
   isAppLockPaused,
   shouldLockOnForeground,
   subscribeAppLockEnabled,
-} from "../services/appLock";
-import { spacing, typography } from "../theme/theme";
+} from '../services/appLock';
+import { spacing, typography } from '../theme/theme';
 
 export interface AppLockTestState {
   locked: boolean;
@@ -62,12 +62,12 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     setIsAuthenticating(true);
     setAuthError(null);
     try {
-      const result = await authenticateAppLock("Unlock sYnX");
+      const result = await authenticateAppLock('Unlock sYnX');
       if (result.success) {
         setIsLocked(false);
         setAuthError(null);
       } else {
-        setAuthError(result.error || "Authentication cancelled");
+        setAuthError(result.error || 'Authentication cancelled');
       }
     } finally {
       isAuthenticatingRef.current = false;
@@ -134,12 +134,12 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     if (testState) return;
 
     const handleAppStateChange = (nextState: AppStateStatus) => {
-      if (nextState === "background") {
+      if (nextState === 'background') {
         backgroundedAtRef.current = !isAppLockPaused() ? Date.now() : null;
         return;
       }
 
-      if (nextState === "active") {
+      if (nextState === 'active') {
         const backgroundedAt = backgroundedAtRef.current;
         backgroundedAtRef.current = null;
 
@@ -158,13 +158,15 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
       }
     };
 
-    const subscription = AppState.addEventListener("change", handleAppStateChange);
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
     return () => {
       subscription.remove();
     };
   }, [appLockEnabled, isAuthenticated, promptUnlock, testState]);
 
-  const effectiveLocked = testState ? testState.locked : isLocked && isAuthenticated && appLockEnabled;
+  const effectiveLocked = testState
+    ? testState.locked
+    : isLocked && isAuthenticated && appLockEnabled;
   const effectiveError = testState ? (testState.error ?? null) : authError;
 
   if (!effectiveLocked) {
@@ -172,7 +174,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
   }
 
   const handleUnlockPress = () => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
     void promptUnlock();
@@ -226,49 +228,49 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
 const styles = StyleSheet.create({
   gate: {
     flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
     paddingHorizontal: spacing.xl,
   },
   iconWrap: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: spacing.lg,
   },
   title: {
     fontSize: typography.xl,
-    fontWeight: "700",
-    textAlign: "center",
+    fontWeight: '700',
+    textAlign: 'center',
     marginBottom: spacing.sm,
   },
   subtitle: {
     fontSize: typography.sm,
-    textAlign: "center",
+    textAlign: 'center',
     lineHeight: 22,
     marginBottom: spacing.lg,
     maxWidth: 360,
   },
   errorText: {
     fontSize: typography.xs,
-    textAlign: "center",
+    textAlign: 'center',
     marginBottom: spacing.md,
     maxWidth: 320,
   },
   button: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
     borderRadius: 12,
     minWidth: 160,
   },
   buttonText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

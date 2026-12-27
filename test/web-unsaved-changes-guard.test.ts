@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { collectText, findFirst } from "./helpers/jsxTree";
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { collectText, findFirst } from './helpers/jsxTree';
 
 type EffectEntry = {
   deps?: unknown[];
@@ -20,11 +20,17 @@ const mocks = vi.hoisted(() => {
   let contexts = new Map<symbol, unknown>();
 
   const cleanupEffect = (entry?: EffectEntry) => {
-    if (entry && typeof entry.cleanup === "function") entry.cleanup();
+    if (entry && typeof entry.cleanup === 'function') entry.cleanup();
   };
 
   const captureProvider = (type: unknown, props: Record<string, unknown> | null) => {
-    if (type && typeof type === "object" && "_isProvider" in type && "_id" in type && typeof type._id === "symbol") {
+    if (
+      type &&
+      typeof type === 'object' &&
+      '_isProvider' in type &&
+      '_id' in type &&
+      typeof type._id === 'symbol'
+    ) {
       contexts.set(type._id, props?.value);
     }
   };
@@ -67,24 +73,28 @@ const mocks = vi.hoisted(() => {
     return { type, props: props ?? {}, key: key ?? null };
   };
 
-  const createElement = (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => {
-    if (typeof type !== "symbol") captureProvider(type, props);
+  const createElement = (
+    type: unknown,
+    props: Record<string, unknown> | null,
+    ...children: unknown[]
+  ) => {
+    if (typeof type !== 'symbol') captureProvider(type, props);
     return { type, props: { ...(props ?? {}), children }, key: null };
   };
 
   const createContext = (defaultValue: unknown) => {
-    const id = Symbol("ctx");
+    const id = Symbol('ctx');
     return { _id: id, _default: defaultValue, Provider: { _id: id, _isProvider: true } };
   };
 
   const useState = <T>(initial: T | (() => T)) => {
     const idx = hookIndex++;
     if (!(idx in hookStates)) {
-      hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       hookStates[idx] =
-        typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
     };
     return [hookStates[idx] as T, setState] as const;
   };
@@ -108,7 +118,7 @@ const mocks = vi.hoisted(() => {
     jsx,
     jsxs: jsx,
     jsxDEV: jsx,
-    Fragment: Symbol.for("react.fragment"),
+    Fragment: Symbol.for('react.fragment'),
     createElement,
     createContext,
     useContext: (ctx: { _id: symbol; _default: unknown }) =>
@@ -121,7 +131,7 @@ const mocks = vi.hoisted(() => {
   };
 
   let blockerImpl: (fn: BlockerPredicate) => unknown = () => ({
-    state: "unblocked",
+    state: 'unblocked',
     proceed: vi.fn(),
     reset: vi.fn(),
   });
@@ -139,10 +149,10 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.react);
-vi.mock("react/jsx-dev-runtime", () => mocks.react);
-vi.mock("react-router", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.react);
+vi.mock('react/jsx-dev-runtime', () => mocks.react);
+vi.mock('react-router', () => ({
   useBlocker: (fn: Parameters<ReturnType<typeof mocks.getBlockerImpl>>[0]) =>
     mocks.getBlockerImpl()(fn),
 }));
@@ -153,16 +163,16 @@ import {
   useRegisterUnsavedChanges,
   useUnsavedChangesBlocker,
   useUnsavedChangesWarning,
-} from "../web/app/hooks/useUnsavedChangesGuard";
-import { UnsavedChangesModal } from "../web/app/components/UnsavedChangesModal";
+} from '../web/app/hooks/useUnsavedChangesGuard';
+import { UnsavedChangesModal } from '../web/app/components/UnsavedChangesModal';
 
-describe("useUnsavedChangesGuard", () => {
+describe('useUnsavedChangesGuard', () => {
   let listeners: Map<string, Set<EventListener>>;
 
   beforeEach(() => {
     mocks.resetHooks();
     listeners = new Map();
-    vi.stubGlobal("window", {
+    vi.stubGlobal('window', {
       addEventListener: vi.fn((type: string, fn: EventListener) => {
         if (!listeners.has(type)) listeners.set(type, new Set());
         listeners.get(type)!.add(fn);
@@ -178,53 +188,55 @@ describe("useUnsavedChangesGuard", () => {
     vi.unstubAllGlobals();
   });
 
-  it("attaches beforeunload only when dirty, sets returnValue, and detaches when clean or unmounted", () => {
+  it('attaches beforeunload only when dirty, sets returnValue, and detaches when clean or unmounted', () => {
     mocks.beginRender();
     useUnsavedChangesWarning(false);
     mocks.flushEffects();
-    expect(listeners.get("beforeunload")?.size ?? 0).toBe(0);
+    expect(listeners.get('beforeunload')?.size ?? 0).toBe(0);
 
     mocks.beginRender();
     useUnsavedChangesWarning(true);
     mocks.flushEffects();
-    expect(listeners.get("beforeunload")?.size).toBe(1);
+    expect(listeners.get('beforeunload')?.size).toBe(1);
 
-    const handler = Array.from(listeners.get("beforeunload")!)[0];
+    const handler = Array.from(listeners.get('beforeunload')!)[0];
     const event = {
       preventDefault: vi.fn(),
       returnValue: undefined as unknown,
     };
     handler(event as unknown as Event);
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(event.returnValue).toBe("");
+    expect(event.returnValue).toBe('');
 
     // Becoming clean removes the listener immediately
     mocks.beginRender();
     useUnsavedChangesWarning(false);
     mocks.flushEffects();
-    expect(listeners.get("beforeunload")?.size ?? 0).toBe(0);
+    expect(listeners.get('beforeunload')?.size ?? 0).toBe(0);
 
     // Dirty again, then unmount removes the listener
     mocks.beginRender();
     useUnsavedChangesWarning(true);
     mocks.flushEffects();
-    expect(listeners.get("beforeunload")?.size).toBe(1);
+    expect(listeners.get('beforeunload')?.size).toBe(1);
     mocks.unmountAll();
-    expect(listeners.get("beforeunload")?.size ?? 0).toBe(0);
+    expect(listeners.get('beforeunload')?.size ?? 0).toBe(0);
   });
 
-  it("blocks internal SPA navigation via useBlocker when dirty and allows proceed/reset", () => {
+  it('blocks internal SPA navigation via useBlocker when dirty and allows proceed/reset', () => {
     const proceedMock = vi.fn();
     const resetMock = vi.fn();
-    let capturedPredicate: ((args: {
-      currentLocation: { pathname: string; search: string };
-      nextLocation: { pathname: string; search: string };
-    }) => boolean) | null = null;
+    let capturedPredicate:
+      | ((args: {
+          currentLocation: { pathname: string; search: string };
+          nextLocation: { pathname: string; search: string };
+        }) => boolean)
+      | null = null;
 
     mocks.setBlockerImpl((predicate) => {
       capturedPredicate = predicate;
       return {
-        state: "blocked",
+        state: 'blocked',
         proceed: proceedMock,
         reset: resetMock,
       };
@@ -237,21 +249,21 @@ describe("useUnsavedChangesGuard", () => {
 
     expect(
       capturedPredicate!({
-        currentLocation: { pathname: "/list-a", search: "" },
-        nextLocation: { pathname: "/list-b", search: "" },
-      })
+        currentLocation: { pathname: '/list-a', search: '' },
+        nextLocation: { pathname: '/list-b', search: '' },
+      }),
     ).toBe(true);
     expect(
       capturedPredicate!({
-        currentLocation: { pathname: "/list-a", search: "" },
-        nextLocation: { pathname: "/list-a", search: "?view=calendar" },
-      })
+        currentLocation: { pathname: '/list-a', search: '' },
+        nextLocation: { pathname: '/list-a', search: '?view=calendar' },
+      }),
     ).toBe(true);
     expect(
       capturedPredicate!({
-        currentLocation: { pathname: "/list-a", search: "" },
-        nextLocation: { pathname: "/list-a", search: "" },
-      })
+        currentLocation: { pathname: '/list-a', search: '' },
+        nextLocation: { pathname: '/list-a', search: '' },
+      }),
     ).toBe(false);
 
     // Render UnsavedChangesModal with blocker controls
@@ -262,11 +274,11 @@ describe("useUnsavedChangesGuard", () => {
     });
     const cancelBtn = findFirst(
       modalTree,
-      (n) => n.type === "button" && collectText(n).includes("Cancel")
+      (n) => n.type === 'button' && collectText(n).includes('Cancel'),
     );
     const discardBtn = findFirst(
       modalTree,
-      (n) => n.type === "button" && collectText(n).includes("Discard")
+      (n) => n.type === 'button' && collectText(n).includes('Discard'),
     );
     expect(cancelBtn).not.toBeNull();
     expect(discardBtn).not.toBeNull();
@@ -278,14 +290,16 @@ describe("useUnsavedChangesGuard", () => {
     expect(proceedMock).toHaveBeenCalledTimes(1);
   });
 
-  it("allows navigation when clean and safely no-ops outside a data router", () => {
-    let capturedPredicate: ((args: {
-      currentLocation: { pathname: string; search: string };
-      nextLocation: { pathname: string; search: string };
-    }) => boolean) | null = null;
+  it('allows navigation when clean and safely no-ops outside a data router', () => {
+    let capturedPredicate:
+      | ((args: {
+          currentLocation: { pathname: string; search: string };
+          nextLocation: { pathname: string; search: string };
+        }) => boolean)
+      | null = null;
     mocks.setBlockerImpl((predicate) => {
       capturedPredicate = predicate;
-      return { state: "unblocked", proceed: vi.fn(), reset: vi.fn() };
+      return { state: 'unblocked', proceed: vi.fn(), reset: vi.fn() };
     });
 
     mocks.beginRender();
@@ -293,13 +307,13 @@ describe("useUnsavedChangesGuard", () => {
     expect(cleanGuard.isBlocked).toBe(false);
     expect(
       capturedPredicate!({
-        currentLocation: { pathname: "/list-a", search: "" },
-        nextLocation: { pathname: "/list-b", search: "" },
-      })
+        currentLocation: { pathname: '/list-a', search: '' },
+        nextLocation: { pathname: '/list-b', search: '' },
+      }),
     ).toBe(false);
 
     mocks.setBlockerImpl(() => {
-      throw new Error("useBlocker must be used within a data router");
+      throw new Error('useBlocker must be used within a data router');
     });
     mocks.beginRender();
     const fallbackGuard = useUnsavedChangesBlocker(true);
@@ -308,17 +322,11 @@ describe("useUnsavedChangesGuard", () => {
     expect(() => fallbackGuard.reset()).not.toThrow();
   });
 
-  it("aggregates dirty state across multiple registered sources", () => {
-    function Harness({
-      firstDirty,
-      secondDirty,
-    }: {
-      firstDirty: boolean;
-      secondDirty: boolean;
-    }) {
+  it('aggregates dirty state across multiple registered sources', () => {
+    function Harness({ firstDirty, secondDirty }: { firstDirty: boolean; secondDirty: boolean }) {
       const providerEl = UnsavedChangesProvider({ children: null });
-      useRegisterUnsavedChanges("edit-task-modal:t1", firstDirty);
-      useRegisterUnsavedChanges("create-task-form", secondDirty);
+      useRegisterUnsavedChanges('edit-task-modal:t1', firstDirty);
+      useRegisterUnsavedChanges('create-task-form', secondDirty);
       return providerEl;
     }
 
@@ -349,7 +357,7 @@ describe("useUnsavedChangesGuard", () => {
     mocks.beginRender();
     const afterUnmount = Harness({ firstDirty: false, secondDirty: false });
     expect((afterUnmount.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(
-      false
+      false,
     );
   });
 });

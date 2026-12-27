@@ -1,33 +1,24 @@
-import {
-  Links,
-  Meta,
-  Outlet,
-  Scripts,
-  ScrollRestoration,
-} from "react-router";
-import type { Route } from "./+types/root";
-import { authMiddleware } from "@synx/backend/services/auth-context.server";
-import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
-import {
-  SOFTWARE_APPLICATION_JSON_LD,
-  buildDefaultMeta,
-} from "~/lib/seo";
-import { DEFAULT_WEB_THEME } from "./features/list/christmas-theme";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router';
+import type { Route } from './+types/root';
+import { authMiddleware } from '@synx/backend/services/auth-context.server';
+import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
+import { SOFTWARE_APPLICATION_JSON_LD, buildDefaultMeta } from '~/lib/seo';
+import { DEFAULT_WEB_THEME } from './features/list/christmas-theme';
 
-import "./tailwind.css";
+import './tailwind.css';
 
 export const middleware: Route.MiddlewareFunction[] = [authMiddleware];
 
 export const meta: Route.MetaFunction = () => buildDefaultMeta();
 
 export const links: Route.LinksFunction = () => [
-  { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
-  { rel: "icon", href: "/favicon.ico", sizes: "any" },
-  { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
-  { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },
-  { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
-  { rel: "mask-icon", href: "/safari-pinned-tab.svg", color: "#10B981" },
-  { rel: "manifest", href: "/manifest.webmanifest" },
+  { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+  { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
+  { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/favicon-32x32.png' },
+  { rel: 'icon', type: 'image/png', sizes: '16x16', href: '/favicon-16x16.png' },
+  { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
+  { rel: 'mask-icon', href: '/safari-pinned-tab.svg', color: '#10B981' },
+  { rel: 'manifest', href: '/manifest.webmanifest' },
 ];
 
 const THEME_INIT_SCRIPT =
@@ -46,10 +37,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           data-default-theme={DEFAULT_WEB_THEME}
           dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
         />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON_LD_STRING }}
-        />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON_LD_STRING }} />
         <Meta />
         <Links />
       </head>

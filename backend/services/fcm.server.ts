@@ -8,7 +8,7 @@ export interface FCMMessagePayload {
 
 export interface FCMSilentDataPayload {
   data: Record<string, string>;
-  androidPriority: "high" | "normal";
+  androidPriority: 'high' | 'normal';
   collapseKey?: string;
 }
 
@@ -18,11 +18,13 @@ async function dispatchFCMMessageBody(
   token: string,
   messageBody: Record<string, unknown>,
   env: FCMEnv,
-  logLabel: string
+  logLabel: string,
 ): Promise<boolean> {
   const serviceAccountRaw = env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!serviceAccountRaw) {
-    console.warn("[FCM] FIREBASE_SERVICE_ACCOUNT_JSON is not configured in Worker environment. Skipping push.");
+    console.warn(
+      '[FCM] FIREBASE_SERVICE_ACCOUNT_JSON is not configured in Worker environment. Skipping push.',
+    );
     return false;
   }
 
@@ -33,22 +35,22 @@ async function dispatchFCMMessageBody(
     const privateKeyPem = serviceAccount.private_key;
 
     if (!projectId || !clientEmail || !privateKeyPem) {
-      console.error("[FCM] Invalid service account JSON structure.");
+      console.error('[FCM] Invalid service account JSON structure.');
       return false;
     }
 
     const accessToken = await getGoogleOAuthToken(clientEmail, privateKeyPem);
     if (!accessToken) {
-      console.error("[FCM] Failed to acquire Google OAuth2 token for FCM.");
+      console.error('[FCM] Failed to acquire Google OAuth2 token for FCM.');
       return false;
     }
 
     const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
     const response = await fetch(fcmEndpoint, {
-      method: "POST",
+      method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         message: messageBody,
@@ -79,9 +81,9 @@ async function dispatchFCMMessageBody(
 export async function sendFCMPushNotification(
   token: string,
   payload: FCMMessagePayload,
-  env: FCMEnv
+  env: FCMEnv,
 ): Promise<boolean> {
-  const androidChannelId = payload.channelId || "task_reminders";
+  const androidChannelId = payload.channelId || 'task_reminders';
   const messageBody = payload.categoryId
     ? {
         token,
@@ -90,11 +92,11 @@ export async function sendFCMPushNotification(
           message: payload.body,
           categoryId: payload.categoryId,
           channelId: androidChannelId,
-          sound: "default",
+          sound: 'default',
           ...(payload.data || {}),
         },
         android: {
-          priority: "high",
+          priority: 'high',
         },
       }
     : {
@@ -105,15 +107,15 @@ export async function sendFCMPushNotification(
         },
         data: payload.data || {},
         android: {
-          priority: "high",
+          priority: 'high',
           notification: {
-            sound: "default",
+            sound: 'default',
             channel_id: androidChannelId,
           },
         },
       };
 
-  return dispatchFCMMessageBody(token, messageBody, env, "push notification");
+  return dispatchFCMMessageBody(token, messageBody, env, 'push notification');
 }
 
 /**
@@ -123,7 +125,7 @@ export async function sendFCMPushNotification(
 export async function sendFCMSilentDataPush(
   token: string,
   payload: FCMSilentDataPayload,
-  env: FCMEnv
+  env: FCMEnv,
 ): Promise<boolean> {
   const messageBody = {
     token,
@@ -134,7 +136,7 @@ export async function sendFCMSilentDataPush(
     },
   };
 
-  return dispatchFCMMessageBody(token, messageBody, env, "silent sync push");
+  return dispatchFCMMessageBody(token, messageBody, env, 'silent sync push');
 }
 
 /**
@@ -157,12 +159,12 @@ export function isInvalidTokenResponse(body: string): boolean {
 
   // Require FCM's UNREGISTERED code: a bare 404 can also mean a wrong project
   // ID, and that must not wipe every token.
-  if (errorCodes.includes("UNREGISTERED")) return true;
-  if (error?.status === "INVALID_ARGUMENT" || errorCodes.includes("INVALID_ARGUMENT")) {
+  if (errorCodes.includes('UNREGISTERED')) return true;
+  if (error?.status === 'INVALID_ARGUMENT' || errorCodes.includes('INVALID_ARGUMENT')) {
     const pointsAtToken = details.some((d) =>
-      (d?.fieldViolations ?? []).some((f) => f?.field === "message.token")
+      (d?.fieldViolations ?? []).some((f) => f?.field === 'message.token'),
     );
-    return pointsAtToken || /registration token/i.test(String(error?.message ?? ""));
+    return pointsAtToken || /registration token/i.test(String(error?.message ?? ''));
   }
   return false;
 }
@@ -170,26 +172,29 @@ export function isInvalidTokenResponse(body: string): boolean {
 /** Drops a device token FCM has rejected for good, so the cron stops sending to it. */
 export async function removeDeviceToken(db: D1Database, token: string): Promise<void> {
   try {
-    const result = await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(token).run();
+    const result = await db.prepare('DELETE FROM device_tokens WHERE token = ?').bind(token).run();
     console.warn(
-      `[FCM] Removed invalid device token ${token.substring(0, 10)}... (${result.meta?.changes ?? 0} row(s))`
+      `[FCM] Removed invalid device token ${token.substring(0, 10)}... (${result.meta?.changes ?? 0} row(s))`,
     );
   } catch (e) {
-    console.error("[FCM] Failed to remove invalid device token:", e);
+    console.error('[FCM] Failed to remove invalid device token:', e);
   }
 }
 
 /**
  * Creates RS256 signed JWT assertion to request Google OAuth2 access token
  */
-async function getGoogleOAuthToken(clientEmail: string, privateKeyPem: string): Promise<string | null> {
+async function getGoogleOAuthToken(
+  clientEmail: string,
+  privateKeyPem: string,
+): Promise<string | null> {
   try {
     const now = Math.floor(Date.now() / 1000);
-    const header = { alg: "RS256", typ: "JWT" };
+    const header = { alg: 'RS256', typ: 'JWT' };
     const claimSet = {
       iss: clientEmail,
-      scope: "https://www.googleapis.com/auth/firebase.messaging",
-      aud: "https://oauth2.googleapis.com/token",
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token',
       exp: now + 3600,
       iat: now,
     };
@@ -203,50 +208,44 @@ async function getGoogleOAuthToken(clientEmail: string, privateKeyPem: string): 
 
     const jwt = `${unsignedToken}.${signature}`;
 
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
       headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
+        'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         assertion: jwt,
       }).toString(),
     });
 
     if (!tokenRes.ok) {
-      console.error("[FCM] Google OAuth2 token request failed:", await tokenRes.text());
+      console.error('[FCM] Google OAuth2 token request failed:', await tokenRes.text());
       return null;
     }
 
     const tokenData = (await tokenRes.json()) as { access_token?: string };
     return tokenData.access_token || null;
   } catch (e) {
-    console.error("[FCM] getGoogleOAuthToken error:", e);
+    console.error('[FCM] getGoogleOAuthToken error:', e);
     return null;
   }
 }
 
 function base64UrlEncode(str: string): string {
   const bytes = new TextEncoder().encode(str);
-  let binary = "";
+  let binary = '';
   for (let i = 0; i < bytes.byteLength; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary)
-    .replace(/=/g, "")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_");
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 async function signRS256(data: string, pemKey: string): Promise<string | null> {
   try {
-    const pemHeader = "-----BEGIN PRIVATE KEY-----";
-    const pemFooter = "-----END PRIVATE KEY-----";
-    const pemContents = pemKey
-      .replace(pemHeader, "")
-      .replace(pemFooter, "")
-      .replace(/\s+/g, "");
+    const pemHeader = '-----BEGIN PRIVATE KEY-----';
+    const pemFooter = '-----END PRIVATE KEY-----';
+    const pemContents = pemKey.replace(pemHeader, '').replace(pemFooter, '').replace(/\s+/g, '');
 
     const binaryDer = atob(pemContents);
     const binaryDerBytes = new Uint8Array(binaryDer.length);
@@ -255,34 +254,31 @@ async function signRS256(data: string, pemKey: string): Promise<string | null> {
     }
 
     const importedKey = await crypto.subtle.importKey(
-      "pkcs8",
+      'pkcs8',
       binaryDerBytes.buffer,
       {
-        name: "RSASSA-PKCS1-v1_5",
-        hash: "SHA-256",
+        name: 'RSASSA-PKCS1-v1_5',
+        hash: 'SHA-256',
       },
       false,
-      ["sign"]
+      ['sign'],
     );
 
     const encoder = new TextEncoder();
     const signatureBuffer = await crypto.subtle.sign(
-      "RSASSA-PKCS1-v1_5",
+      'RSASSA-PKCS1-v1_5',
       importedKey,
-      encoder.encode(data)
+      encoder.encode(data),
     );
 
     const signatureBytes = new Uint8Array(signatureBuffer);
-    let binarySig = "";
+    let binarySig = '';
     for (let i = 0; i < signatureBytes.byteLength; i++) {
       binarySig += String.fromCharCode(signatureBytes[i]);
     }
-    return btoa(binarySig)
-      .replace(/=/g, "")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_");
+    return btoa(binarySig).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   } catch (e) {
-    console.error("[FCM] signRS256 WebCrypto error:", e);
+    console.error('[FCM] signRS256 WebCrypto error:', e);
     return null;
   }
 }

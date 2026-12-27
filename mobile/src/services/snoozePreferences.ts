@@ -1,14 +1,14 @@
-import { useEffect, useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { callMobileApi } from "../api/callMobileApi";
+import { useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   API_ENDPOINTS,
   DEFAULT_REMINDER_SNOOZE_MINUTES,
   isValidReminderSnoozeMinutes,
   resolveReminderSnoozeMinutes,
-} from "../shared";
+} from '../shared';
 
-export const STORAGE_KEY_SNOOZE_MINUTES = "SYNX_REMINDER_SNOOZE_MINUTES";
+export const STORAGE_KEY_SNOOZE_MINUTES = 'SYNX_REMINDER_SNOOZE_MINUTES';
 
 let cachedSnoozeMinutes: number = DEFAULT_REMINDER_SNOOZE_MINUTES;
 let loadPromise: Promise<number> | null = null;
@@ -30,7 +30,7 @@ export function loadSnoozePreferences(): Promise<number> {
           emit();
         }
       } catch (e) {
-        console.warn("[snoozePreferences] Failed to read snooze preference:", e);
+        console.warn('[snoozePreferences] Failed to read snooze preference:', e);
       }
       return cachedSnoozeMinutes;
     })();
@@ -49,7 +49,7 @@ export async function readSnoozeMinutesForNotification(): Promise<number> {
     cachedSnoozeMinutes = resolved;
     return resolved;
   } catch (e) {
-    console.warn("[snoozePreferences] Failed to read notification snooze preference:", e);
+    console.warn('[snoozePreferences] Failed to read notification snooze preference:', e);
     return DEFAULT_REMINDER_SNOOZE_MINUTES;
   }
 }
@@ -76,7 +76,7 @@ export async function setSnoozeMinutesLocal(minutes: number | null): Promise<num
   try {
     await AsyncStorage.setItem(STORAGE_KEY_SNOOZE_MINUTES, String(resolved));
   } catch (e) {
-    console.warn("[snoozePreferences] Failed to save snooze preference locally:", e);
+    console.warn('[snoozePreferences] Failed to save snooze preference locally:', e);
   }
   return resolved;
 }
@@ -86,14 +86,14 @@ export async function syncSnoozeMinutesFromServer(): Promise<number> {
   await loadSnoozePreferences();
   try {
     const res = await callMobileApi<{ settings?: { snoozeMinutes?: number } }>(
-      API_ENDPOINTS.settings.get()
+      API_ENDPOINTS.settings.get(),
     );
     const serverVal = res.data?.settings?.snoozeMinutes;
     if (isValidReminderSnoozeMinutes(serverVal)) {
       return await setSnoozeMinutesLocal(serverVal);
     }
   } catch (e) {
-    console.warn("[snoozePreferences] Failed to sync snooze preference from server:", e);
+    console.warn('[snoozePreferences] Failed to sync snooze preference from server:', e);
   }
   return cachedSnoozeMinutes;
 }
@@ -104,7 +104,7 @@ export async function syncSnoozeMinutesFromServer(): Promise<number> {
  */
 export async function updateSnoozeMinutesPreference(minutes: number): Promise<number> {
   if (!isValidReminderSnoozeMinutes(minutes)) {
-    throw new Error("Snooze duration must be a whole number of minutes between 1 and 1,440");
+    throw new Error('Snooze duration must be a whole number of minutes between 1 and 1,440');
   }
   await loadSnoozePreferences();
   const previous = cachedSnoozeMinutes;
@@ -112,7 +112,7 @@ export async function updateSnoozeMinutesPreference(minutes: number): Promise<nu
   try {
     const res = await callMobileApi<{ settings?: { snoozeMinutes?: number } }>(
       API_ENDPOINTS.settings.update(),
-      { snoozeMinutes: minutes }
+      { snoozeMinutes: minutes },
     );
     const serverVal = res.data?.settings?.snoozeMinutes;
     if (isValidReminderSnoozeMinutes(serverVal)) {
@@ -135,7 +135,7 @@ export async function clearSnoozePreferences(): Promise<void> {
   try {
     await AsyncStorage.removeItem(STORAGE_KEY_SNOOZE_MINUTES);
   } catch (e) {
-    console.warn("[snoozePreferences] Failed to remove local snooze preference:", e);
+    console.warn('[snoozePreferences] Failed to remove local snooze preference:', e);
   }
 }
 

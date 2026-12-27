@@ -1,9 +1,9 @@
-import { X_SYNX_CLIENT_ID_HEADER } from "@synx/shared";
+import { X_SYNX_CLIENT_ID_HEADER } from '@synx/shared';
 
 let tabClientId: string | null = null;
 
 function createTabClientId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
   return `web_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -25,7 +25,7 @@ export function getWebSyncClientId(): string {
  * fetcher/form submissions and API calls automatically include `X-sYnX-Client-Id`.
  */
 export function installWebSyncFetchHeader(): void {
-  if (typeof window === "undefined" || typeof window.fetch !== "function") return;
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const g = window as Window & { __synxSyncFetchInstalled?: boolean };
   if (g.__synxSyncFetchInstalled) return;
   g.__synxSyncFetchInstalled = true;
@@ -34,24 +34,17 @@ export function installWebSyncFetchHeader(): void {
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     try {
       const rawUrl =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input.url;
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const resolved = new URL(rawUrl, window.location.href);
       const method = (
-        init?.method ?? (input instanceof Request ? input.method : "GET")
+        init?.method ?? (input instanceof Request ? input.method : 'GET')
       ).toUpperCase();
       const isMutating =
-        method === "POST" ||
-        method === "PUT" ||
-        method === "PATCH" ||
-        method === "DELETE";
+        method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
 
       if (resolved.origin === window.location.origin && isMutating) {
         const headers = new Headers(
-          init?.headers ?? (input instanceof Request ? input.headers : undefined)
+          init?.headers ?? (input instanceof Request ? input.headers : undefined),
         );
         if (!headers.has(X_SYNX_CLIENT_ID_HEADER)) {
           headers.set(X_SYNX_CLIENT_ID_HEADER, getWebSyncClientId());

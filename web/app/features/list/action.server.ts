@@ -1,15 +1,15 @@
-import type { ActionFunctionArgs } from "react-router";
-import { getRequestWebAuth } from "@synx/backend/services/auth-context.server";
-import { CompletionAttributionError, TodoManager } from "@synx/backend/services/to-do-manager";
-import { logListActivity } from "@synx/backend/services/list-activity.server";
-import type { ListActionContext } from "./actions/context";
-import { getActiveListAccess, checkListAccessGate } from "./actions/access.server";
-import { ACCOUNT_INTENTS, LIST_INTENTS } from "./actions/index.server";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
+import type { ActionFunctionArgs } from 'react-router';
+import { getRequestWebAuth } from '@synx/backend/services/auth-context.server';
+import { CompletionAttributionError, TodoManager } from '@synx/backend/services/to-do-manager';
+import { logListActivity } from '@synx/backend/services/list-activity.server';
+import type { ListActionContext } from './actions/context';
+import { getActiveListAccess, checkListAccessGate } from './actions/access.server';
+import { ACCOUNT_INTENTS, LIST_INTENTS } from './actions/index.server';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
 import {
   getRequestClientId,
   getRequestDeviceId,
-} from "@synx/backend/services/list-sync-broadcast.server";
+} from '@synx/backend/services/list-sync-broadcast.server';
 
 export async function action({ request, context, params }: ActionFunctionArgs) {
   const { env, ctx: execCtx } = getCloudflareContext(context);
@@ -19,16 +19,14 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
   const waitUntil = execCtx?.waitUntil?.bind(execCtx);
 
   const formData = await request.formData();
-  const intent = formData.get("intent");
-  if (typeof intent !== "string" || !intent) {
-    return Response.json({ error: "Invalid intent" }, { status: 400 });
+  const intent = formData.get('intent');
+  if (typeof intent !== 'string' || !intent) {
+    return Response.json({ error: 'Invalid intent' }, { status: 400 });
   }
   const actorClientId = getRequestClientId(request, formData);
   const actorDeviceId = getRequestDeviceId(request);
 
-  const scheduleActivityLog = (
-    input: Parameters<typeof logListActivity>[1]
-  ) => {
+  const scheduleActivityLog = (input: Parameters<typeof logListActivity>[1]) => {
     const promise = logListActivity(db, { ...input, request });
     if (waitUntil) waitUntil(promise);
     else void promise;
@@ -36,7 +34,9 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
 
   // Own keys only: a plain lookup would match Object.prototype names such as
   // "constructor" (which would return ctx, env included, to the client).
-  const accountHandler = Object.hasOwn(ACCOUNT_INTENTS, intent) ? ACCOUNT_INTENTS[intent] : undefined;
+  const accountHandler = Object.hasOwn(ACCOUNT_INTENTS, intent)
+    ? ACCOUNT_INTENTS[intent]
+    : undefined;
   if (accountHandler) {
     const ctx: ListActionContext = {
       request,
@@ -68,7 +68,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
 
   const listHandler = Object.hasOwn(LIST_INTENTS, intent) ? LIST_INTENTS[intent] : undefined;
   if (!listHandler) {
-    return Response.json({ error: "Invalid intent" }, { status: 400 });
+    return Response.json({ error: 'Invalid intent' }, { status: 400 });
   }
 
   const access = await getActiveListAccess(db, activeListId, userId, isLoggedIn);
@@ -109,7 +109,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
     const isNotFound = error instanceof Error && /not found/i.test(error.message);
     return Response.json(
       { error: isNotFound ? error.message : "Couldn't save, change undone" },
-      { status: isNotFound ? 404 : 500 }
+      { status: isNotFound ? 404 : 500 },
     );
   }
 }

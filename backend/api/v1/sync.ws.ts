@@ -1,32 +1,32 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { resolveSyncUpgradeSession } from "../../services/auth.server";
-import { SYNC_INTERNAL_HEADERS } from "../../durable-objects/list-sync-do";
-import { cloneSanitizedSyncUpgradeHeaders } from "../../services/list-sync-broadcast.server";
-import { X_SYNX_CLIENT_ID_HEADER } from "@synx/shared";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { resolveSyncUpgradeSession } from '../../services/auth.server';
+import { SYNC_INTERNAL_HEADERS } from '../../durable-objects/list-sync-do';
+import { cloneSanitizedSyncUpgradeHeaders } from '../../services/list-sync-broadcast.server';
+import { X_SYNX_CLIENT_ID_HEADER } from '@synx/shared';
 
 /**
  * GET /api/v1/sync/ws
  * Upgrades an authenticated user (cookie or bearer) to their `user:{userId}` channel in `ListSyncDO`.
  */
 export async function loader({ request, context }: ApiRouteArgs) {
-  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+  if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
     return Response.json(
-      { error: "Expected WebSocket upgrade" },
-      { status: 426, headers: { Upgrade: "websocket" } }
+      { error: 'Expected WebSocket upgrade' },
+      { status: 426, headers: { Upgrade: 'websocket' } },
     );
   }
 
   const user = await getRequestApiAuth(request, context);
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const { env } = getCloudflareContext(context);
   const db = env.DB as D1Database;
   if (!env.LIST_SYNC_DO) {
-    return Response.json({ error: "Live sync unavailable" }, { status: 503 });
+    return Response.json({ error: 'Live sync unavailable' }, { status: 503 });
   }
 
   const sessionResolution = await resolveSyncUpgradeSession(db, request, user.token);
@@ -38,13 +38,13 @@ export async function loader({ request, context }: ApiRouteArgs) {
   const url = new URL(request.url);
   const clientId =
     request.headers.get(X_SYNX_CLIENT_ID_HEADER)?.trim() ||
-    url.searchParams.get("clientId")?.trim() ||
-    "";
+    url.searchParams.get('clientId')?.trim() ||
+    '';
 
   const headers = cloneSanitizedSyncUpgradeHeaders(request.headers);
-  headers.set(SYNC_INTERNAL_HEADERS.channel, "user");
+  headers.set(SYNC_INTERNAL_HEADERS.channel, 'user');
   headers.set(SYNC_INTERNAL_HEADERS.userId, user.userId);
-  headers.set(SYNC_INTERNAL_HEADERS.isGuest, "0");
+  headers.set(SYNC_INTERNAL_HEADERS.isGuest, '0');
   if (sessionId) {
     headers.set(SYNC_INTERNAL_HEADERS.sessionId, sessionId);
   }
@@ -53,5 +53,5 @@ export async function loader({ request, context }: ApiRouteArgs) {
   }
 
   const stub = env.LIST_SYNC_DO.get(env.LIST_SYNC_DO.idFromName(`user:${user.userId}`));
-  return stub.fetch(new Request(request.url, { method: "GET", headers }));
+  return stub.fetch(new Request(request.url, { method: 'GET', headers }));
 }

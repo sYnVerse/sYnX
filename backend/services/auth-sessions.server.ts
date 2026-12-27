@@ -1,10 +1,7 @@
-import { decodeJwt } from "jose";
-import {
-  ACCESS_TOKEN_MAX_AGE_SECONDS,
-  REFRESH_TOKEN_MAX_AGE_SECONDS,
-} from "./auth-cookies.server";
+import { decodeJwt } from 'jose';
+import { ACCESS_TOKEN_MAX_AGE_SECONDS, REFRESH_TOKEN_MAX_AGE_SECONDS } from './auth-cookies.server';
 
-export type AuthSessionSource = "web" | "mobile";
+export type AuthSessionSource = 'web' | 'mobile';
 
 /** Keep revoked session rows for 24h (well past 15-minute access JWT expiry) before pruning. */
 export const REVOKED_SESSION_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -12,22 +9,22 @@ export const REVOKED_SESSION_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const LAST_SEEN_UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 
 export type AccessTokenSessionStatus =
-  | { status: "active"; sessionId: string }
-  | { status: "revoked"; sessionId: string }
-  | { status: "untracked" };
+  | { status: 'active'; sessionId: string }
+  | { status: 'revoked'; sessionId: string }
+  | { status: 'untracked' };
 
 export async function hashAccessToken(token: string): Promise<string> {
   const bytes = new TextEncoder().encode(token);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 export function getAccessTokenExpiryMs(token: string): number | undefined {
   try {
     const payload = decodeJwt(token);
-    if (typeof payload.exp === "number" && Number.isFinite(payload.exp)) {
+    if (typeof payload.exp === 'number' && Number.isFinite(payload.exp)) {
       return payload.exp * 1000;
     }
   } catch {
@@ -78,14 +75,7 @@ export async function createAuthSession(
         `INSERT INTO auth_sessions (id, user_id, source, created_at, last_seen_at, expires_at, revoked_at, revoked_reason)
          VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)`,
       )
-      .bind(
-        sessionId,
-        options.userId,
-        options.source,
-        nowMs,
-        nowMs,
-        sessionExpiresAt,
-      ),
+      .bind(sessionId, options.userId, options.source, nowMs, nowMs, sessionExpiresAt),
     db
       .prepare(
         `INSERT OR REPLACE INTO auth_session_tokens (token_hash, session_id, user_id, created_at, expires_at)
@@ -194,25 +184,21 @@ export async function checkAccessTokenSession(
     }>();
 
   if (!row) {
-    return { status: "untracked" };
+    return { status: 'untracked' };
   }
 
-  if (
-    row.revoked_at !== null ||
-    row.session_expires_at <= nowMs ||
-    row.token_expires_at <= nowMs
-  ) {
-    return { status: "revoked", sessionId: row.session_id };
+  if (row.revoked_at !== null || row.session_expires_at <= nowMs || row.token_expires_at <= nowMs) {
+    return { status: 'revoked', sessionId: row.session_id };
   }
 
   if (nowMs - row.last_seen_at >= LAST_SEEN_UPDATE_INTERVAL_MS) {
     await db
-      .prepare("UPDATE auth_sessions SET last_seen_at = ? WHERE id = ?")
+      .prepare('UPDATE auth_sessions SET last_seen_at = ? WHERE id = ?')
       .bind(nowMs, row.session_id)
       .run();
   }
 
-  return { status: "active", sessionId: row.session_id };
+  return { status: 'active', sessionId: row.session_id };
 }
 
 export async function isAuthSessionRevoked(
@@ -222,7 +208,7 @@ export async function isAuthSessionRevoked(
 ): Promise<boolean> {
   const nowMs = now ?? Date.now();
   const row = await db
-    .prepare("SELECT revoked_at, expires_at FROM auth_sessions WHERE id = ?")
+    .prepare('SELECT revoked_at, expires_at FROM auth_sessions WHERE id = ?')
     .bind(sessionId)
     .first<{ revoked_at: number | null; expires_at: number }>();
 
@@ -254,7 +240,7 @@ async function findRevokeTargetSessionId(
   db: D1Database,
   tokenHash: string,
   userId: string,
-  sessionId?: string | null
+  sessionId?: string | null,
 ): Promise<string | null> {
   const byToken = await db
     .prepare(
@@ -269,7 +255,7 @@ async function findRevokeTargetSessionId(
   if (!sessionId) return null;
 
   const byId = await db
-    .prepare("SELECT id FROM auth_sessions WHERE id = ? AND user_id = ?")
+    .prepare('SELECT id FROM auth_sessions WHERE id = ? AND user_id = ?')
     .bind(sessionId, userId)
     .first<{ id: string }>();
   return byId?.id ?? null;
@@ -289,11 +275,7 @@ export async function revokeAuthSessionForToken(
 ): Promise<{ sessionId: string }> {
   const nowMs = options.now ?? Date.now();
   const tokenHash = await hashAccessToken(options.token);
-  const tokenExpiresAt = defaultAccessExpiresAt(
-    nowMs,
-    options.token,
-    options.accessExpiresAt,
-  );
+  const tokenExpiresAt = defaultAccessExpiresAt(nowMs, options.token, options.accessExpiresAt);
 
   const targetSessionId = await findRevokeTargetSessionId(
     db,
@@ -347,13 +329,7 @@ export async function revokeAuthSessionForToken(
         `INSERT OR REPLACE INTO auth_session_tokens (token_hash, session_id, user_id, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?)`,
       )
-      .bind(
-        tokenHash,
-        revokedSessionId,
-        options.userId,
-        nowMs,
-        tokenExpiresAt,
-      ),
+      .bind(tokenHash, revokedSessionId, options.userId, nowMs, tokenExpiresAt),
   ]);
 
   return { sessionId: revokedSessionId };
@@ -367,9 +343,7 @@ export async function pruneExpiredAuthSessions(
   const revokedCutoff = nowMs - REVOKED_SESSION_RETENTION_MS;
 
   const [tokensResult, sessionsResult] = await db.batch([
-    db
-      .prepare("DELETE FROM auth_session_tokens WHERE expires_at <= ?")
-      .bind(nowMs),
+    db.prepare('DELETE FROM auth_session_tokens WHERE expires_at <= ?').bind(nowMs),
     db
       .prepare(
         `DELETE FROM auth_sessions

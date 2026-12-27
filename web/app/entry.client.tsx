@@ -1,14 +1,14 @@
-import * as Sentry from "@sentry/react-router";
+import * as Sentry from '@sentry/react-router';
 import {
   RESTRICTIVE_DATA_COLLECTION,
   scrubBreadcrumb,
   scrubEvent,
   scrubSpan,
-} from "@synx/shared/sentry-scrub";
-import { startTransition, StrictMode } from "react";
-import { hydrateRoot } from "react-dom/client";
-import { HydratedRouter } from "react-router/dom";
-import { installWebSyncFetchHeader } from "./features/list/realtime-client-id";
+} from '@synx/shared/sentry-scrub';
+import { startTransition, StrictMode } from 'react';
+import { hydrateRoot } from 'react-dom/client';
+import { HydratedRouter } from 'react-router/dom';
+import { installWebSyncFetchHeader } from './features/list/realtime-client-id';
 
 const sentryDsn = import.meta.env.VITE_SENTRY_DSN;
 

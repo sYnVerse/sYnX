@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { findFirst, collectText } from "./helpers/jsxTree";
-import { searchCrossList } from "../shared/global-search";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { findFirst, collectText } from './helpers/jsxTree';
+import { searchCrossList } from '../shared/global-search';
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = { ...jsxRuntime };
   react.default = react;
 
@@ -44,97 +44,86 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("react-native", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('react-native', () => ({
   View: mocks.View,
   Text: mocks.Text,
   ScrollView: mocks.ScrollView,
   TouchableOpacity: mocks.TouchableOpacity,
   ActivityIndicator: mocks.ActivityIndicator,
-  StyleSheet: { create: <T,>(styles: T) => styles },
+  StyleSheet: { create: <T>(styles: T) => styles },
 }));
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   FolderKanban: mocks.IconMock,
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: {
-      accent: "#6366f1",
-      accentLight: "#e0e7ff",
-      cardBg: "#1e293b",
-      cardBorder: "#334155",
-      textMuted: "#94a3b8",
-      textPrimary: "#f8fafc",
+      accent: '#6366f1',
+      accentLight: '#e0e7ff',
+      cardBg: '#1e293b',
+      cardBorder: '#334155',
+      textMuted: '#94a3b8',
+      textPrimary: '#f8fafc',
     },
   }),
 }));
 
-import { GlobalSearchResults } from "../mobile/src/components/GlobalSearchResults";
+import { GlobalSearchResults } from '../mobile/src/components/GlobalSearchResults';
 
-describe("mobile GlobalSearchResults (#395)", () => {
+describe('mobile GlobalSearchResults (#395)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("renders grouped list/task matches and invokes tap-to-navigate callbacks", () => {
+  it('renders grouped list/task matches and invokes tap-to-navigate callbacks', () => {
     const onSelectList = vi.fn();
     const onSelectTask = vi.fn();
 
     const resultsWithTasks = searchCrossList({
-      lists: [{ id: "l1", name: "Groceries" }],
+      lists: [{ id: 'l1', name: 'Groceries' }],
       todos: [
         {
-          id: "t1",
-          listId: "l1",
-          listName: "Groceries",
-          text: "Buy groceries",
+          id: 't1',
+          listId: 'l1',
+          listName: 'Groceries',
+          text: 'Buy groceries',
           completed: false,
         },
       ],
-      query: "grocer",
+      query: 'grocer',
     });
 
     const tree = GlobalSearchResults({
-      query: "grocer",
+      query: 'grocer',
       results: resultsWithTasks,
       onSelectList,
       onSelectTask,
     });
 
-    const listBtn = findFirst(
-      tree,
-      (node) => node.props.testID === "mobile-global-search-list-l1"
-    );
-    const taskBtn = findFirst(
-      tree,
-      (node) => node.props.testID === "mobile-global-search-task-t1"
-    );
+    const listBtn = findFirst(tree, (node) => node.props.testID === 'mobile-global-search-list-l1');
+    const taskBtn = findFirst(tree, (node) => node.props.testID === 'mobile-global-search-task-t1');
     expect(listBtn).toBeTruthy();
     expect(taskBtn).toBeTruthy();
 
     (listBtn!.props.onPress as () => void)();
     (taskBtn!.props.onPress as () => void)();
-    expect(onSelectList).toHaveBeenCalledWith({ id: "l1", name: "Groceries" });
-    expect(onSelectTask).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "t1", listId: "l1" })
-    );
+    expect(onSelectList).toHaveBeenCalledWith({ id: 'l1', name: 'Groceries' });
+    expect(onSelectTask).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', listId: 'l1' }));
   });
 
-  it("renders empty no-results state when nothing matches", () => {
+  it('renders empty no-results state when nothing matches', () => {
     const tree = GlobalSearchResults({
-      query: "zzzz",
-      results: searchCrossList({ lists: [], todos: [], query: "zzzz" }),
+      query: 'zzzz',
+      results: searchCrossList({ lists: [], todos: [], query: 'zzzz' }),
       onSelectList: vi.fn(),
       onSelectTask: vi.fn(),
     });
 
-    const empty = findFirst(
-      tree,
-      (node) => node.props.testID === "global-search-empty"
-    );
+    const empty = findFirst(tree, (node) => node.props.testID === 'global-search-empty');
     expect(empty).toBeTruthy();
-    expect(collectText(tree)).toContain("No matching lists or tasks");
+    expect(collectText(tree)).toContain('No matching lists or tasks');
   });
 });

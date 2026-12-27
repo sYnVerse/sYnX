@@ -1,12 +1,12 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { Pin, Check, MoreHorizontal, Circle } from "lucide-react-native";
-import type { TodoList, TodoItem } from "../shared";
-import type { ListPreviewTasksResult } from "../shared/mobile-ux";
-import type { ListsViewMode } from "../services/listViewPreferences";
-import { useTheme } from "../context/ThemeContext";
-import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
-import { formatListRowTitleAndEmoji, formatListRowMeta } from "../utils/format";
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Pin, Check, MoreHorizontal, Circle } from 'lucide-react-native';
+import type { TodoList, TodoItem } from '../shared';
+import type { ListPreviewTasksResult } from '../shared/mobile-ux';
+import type { ListsViewMode } from '../services/listViewPreferences';
+import { useTheme } from '../context/ThemeContext';
+import { typography, spacing, MIN_TOUCH_TARGET } from '../theme/theme';
+import { formatListRowTitleAndEmoji, formatListRowMeta } from '../utils/format';
 
 export interface ListRowProps {
   item: TodoList;
@@ -56,11 +56,11 @@ export const ListRow: React.FC<ListRowProps> = ({
     ownerDisplayName: ownerName,
   });
 
-  const showPreview = viewMode === "details" && isActive && !pickingPinnedList;
+  const showPreview = viewMode === 'details' && isActive && !pickingPinnedList;
 
   const accessibilityLabel = pickingPinnedList
     ? `Show ${item.name} on the widget`
-    : `List ${title}${isPinned ? ", Pinned" : ""}${isActive ? ", Active" : ""}. ${metaText}`;
+    : `List ${title}${isPinned ? ', Pinned' : ''}${isActive ? ', Active' : ''}. ${metaText}`;
 
   return (
     <TouchableOpacity
@@ -83,20 +83,25 @@ export const ListRow: React.FC<ListRowProps> = ({
       accessibilityState={{ selected: pickingPinnedList ? isPinned : isActive }}
       accessibilityLabel={accessibilityLabel}
       accessibilityActions={[
-        { name: "activate", label: "Open list" },
-        ...(!pickingPinnedList ? [{ name: "longpress", label: `Actions for ${item.name}` }] : []),
+        { name: 'activate', label: 'Open list' },
+        ...(!pickingPinnedList ? [{ name: 'longpress', label: `Actions for ${item.name}` }] : []),
       ]}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "activate") {
+        if (event.nativeEvent.actionName === 'activate') {
           onPress(item);
-        } else if (event.nativeEvent.actionName === "longpress" && !pickingPinnedList) {
+        } else if (event.nativeEvent.actionName === 'longpress' && !pickingPinnedList) {
           onOpenActions(item);
         }
       }}
     >
       <View style={styles.rowMain}>
         {emoji ? (
-          <View style={[styles.emojiContainer, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
+          <View
+            style={[
+              styles.emojiContainer,
+              { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+            ]}
+          >
             <Text style={styles.emojiText}>{emoji}</Text>
           </View>
         ) : null}
@@ -117,20 +122,18 @@ export const ListRow: React.FC<ListRowProps> = ({
                 style={[
                   styles.doneBadge,
                   {
-                    backgroundColor: "rgba(245, 158, 11, 0.18)",
-                    borderColor: "rgba(245, 158, 11, 0.35)",
+                    backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
                   },
                 ]}
                 accessibilityLabel={
-                  unsavedDraftCount === 1
-                    ? "1 unsaved edit"
-                    : `${unsavedDraftCount} unsaved edits`
+                  unsavedDraftCount === 1 ? '1 unsaved edit' : `${unsavedDraftCount} unsaved edits`
                 }
               >
                 <Text
                   style={[
                     styles.doneBadgeText,
-                    { color: resolvedMode === "dark" ? "#F59E0B" : "#B45309" },
+                    { color: resolvedMode === 'dark' ? '#F59E0B' : '#B45309' },
                   ]}
                   maxFontSizeMultiplier={1.2}
                 >
@@ -276,16 +279,16 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   rowMain: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   emojiContainer: {
     width: 36,
     height: 36,
     borderRadius: 10,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: spacing.sm,
   },
   emojiText: {
@@ -293,44 +296,44 @@ const styles = StyleSheet.create({
   },
   textContainer: {
     flex: 1,
-    justifyContent: "center",
+    justifyContent: 'center',
   },
   titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
   titleText: {
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
     flexShrink: 1,
   },
   statusBadge: {
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   doneBadge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 999,
     borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   doneBadgeText: {
     fontSize: 10,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   metaText: {
     fontSize: typography.xs,
     marginTop: 2,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   moreBtn: {
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     marginLeft: spacing.xs,
   },
   previewSection: {
@@ -340,29 +343,29 @@ const styles = StyleSheet.create({
   },
   previewSectionTitle: {
     fontSize: typography.xs - 1,
-    fontWeight: "700",
+    fontWeight: '700',
     letterSpacing: 0.8,
     marginBottom: 6,
-    textTransform: "uppercase",
+    textTransform: 'uppercase',
   },
   previewMessage: {
     fontSize: typography.xs,
-    fontStyle: "italic",
+    fontStyle: 'italic',
     paddingVertical: 4,
   },
   taskGroup: {
     marginBottom: 4,
   },
   taskItemRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingVertical: 2,
   },
   taskItemText: {
     flex: 1,
     fontSize: typography.sm,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   subtaskRow: {
     paddingLeft: 24,
@@ -371,21 +374,21 @@ const styles = StyleSheet.create({
   subtaskText: {
     flex: 1,
     fontSize: typography.xs,
-    fontWeight: "400",
+    fontWeight: '400',
   },
   durationBadge: {
     fontSize: typography.xs - 1,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   completedCountText: {
     paddingLeft: 24,
     fontSize: typography.xs - 1,
-    fontStyle: "italic",
+    fontStyle: 'italic',
     marginTop: 1,
   },
   footerCompletedText: {
     fontSize: typography.xs - 1,
-    fontStyle: "italic",
+    fontStyle: 'italic',
     marginTop: 4,
   },
 });

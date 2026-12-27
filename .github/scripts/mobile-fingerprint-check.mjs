@@ -13,93 +13,96 @@
  * Otherwise, we symlink the existing node_modules into the temp worktree so pure-JS
  * PRs finish in a few seconds.
  */
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 import {
   buildFingerprintSummary,
   formatFingerprintDiff,
   hasNativeInstallChanges,
-} from "./mobile-fingerprint-helpers.mjs";
+} from './mobile-fingerprint-helpers.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, "../..");
+const repoRoot = path.resolve(__dirname, '../..');
 const require = createRequire(import.meta.url);
 
 function runGit(args, options = {}) {
-  return execFileSync("git", args, {
+  return execFileSync('git', args, {
     cwd: repoRoot,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
     ...options,
   }).trim();
 }
 
 function symlinkIfExists(target, linkPath) {
   if (!fs.existsSync(target) || fs.existsSync(linkPath)) return;
-  const type = process.platform === "win32" ? "junction" : "dir";
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
   fs.symlinkSync(target, linkPath, type);
 }
 
 function appendStepSummary(markdown) {
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
   if (!summaryPath) return;
-  fs.appendFileSync(summaryPath, markdown, "utf8");
+  fs.appendFileSync(summaryPath, markdown, 'utf8');
 }
 
 function loadExpoFingerprint() {
-  const mobileDir = path.join(repoRoot, "mobile");
-  return require(require.resolve("@expo/fingerprint", { paths: [mobileDir, repoRoot] }));
+  const mobileDir = path.join(repoRoot, 'mobile');
+  return require(require.resolve('@expo/fingerprint', { paths: [mobileDir, repoRoot] }));
 }
 
 async function main() {
   const { createFingerprintAsync, diffFingerprints } = loadExpoFingerprint();
-  const mobileDir = path.join(repoRoot, "mobile");
+  const mobileDir = path.join(repoRoot, 'mobile');
 
-  runGit(["fetch", "--no-tags", "--depth=1", "origin", "main"]);
+  runGit(['fetch', '--no-tags', '--depth=1', 'origin', 'main']);
 
-  const diffOutput = runGit(["diff", "--name-only", "origin/main", "HEAD"]);
+  const diffOutput = runGit(['diff', '--name-only', 'origin/main', 'HEAD']);
   const changedFiles = diffOutput ? diffOutput.split(/\r?\n/) : [];
   const needsFreshInstall = hasNativeInstallChanges(changedFiles);
 
   console.log(
-    `Computing HEAD Android runtime fingerprint (needsFreshBaseInstall=${needsFreshInstall})...`
+    `Computing HEAD Android runtime fingerprint (needsFreshBaseInstall=${needsFreshInstall})...`,
   );
   const headFingerprint = await createFingerprintAsync(mobileDir, {
-    platforms: ["android"],
+    platforms: ['android'],
   });
 
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "synx-fp-base-"));
-  const worktreeDir = path.join(tempRoot, "repo");
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'synx-fp-base-'));
+  const worktreeDir = path.join(tempRoot, 'repo');
   let worktreeAdded = false;
 
   try {
-    runGit(["worktree", "add", "--detach", worktreeDir, "origin/main"]);
+    runGit(['worktree', 'add', '--detach', worktreeDir, 'origin/main']);
     worktreeAdded = true;
 
-    const baseMobileDir = path.join(worktreeDir, "mobile");
+    const baseMobileDir = path.join(worktreeDir, 'mobile');
     if (needsFreshInstall) {
       console.log(
-        "Native install inputs changed; running npm ci in temporary origin/main worktree..."
+        'Native install inputs changed; running npm ci in temporary origin/main worktree...',
       );
-      execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund"], {
+      execFileSync('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], {
         cwd: worktreeDir,
-        stdio: "inherit",
-        shell: process.platform === "win32",
+        stdio: 'inherit',
+        shell: process.platform === 'win32',
       });
     } else {
-      symlinkIfExists(path.join(repoRoot, "node_modules"), path.join(worktreeDir, "node_modules"));
-      symlinkIfExists(path.join(mobileDir, "node_modules"), path.join(baseMobileDir, "node_modules"));
+      symlinkIfExists(path.join(repoRoot, 'node_modules'), path.join(worktreeDir, 'node_modules'));
+      symlinkIfExists(
+        path.join(mobileDir, 'node_modules'),
+        path.join(baseMobileDir, 'node_modules'),
+      );
     }
 
-    console.log("Computing origin/main Android runtime fingerprint...");
+    console.log('Computing origin/main Android runtime fingerprint...');
     const baseFingerprint = await createFingerprintAsync(baseMobileDir, {
-      platforms: ["android"],
+      platforms: ['android'],
     });
 
     if (baseFingerprint.hash === headFingerprint.hash) {
@@ -110,7 +113,7 @@ async function main() {
           baseHash: baseFingerprint.hash,
           headHash: headFingerprint.hash,
           usedFreshInstall: needsFreshInstall,
-        })
+        }),
       );
       return;
     }
@@ -118,9 +121,9 @@ async function main() {
     const diffItems = diffFingerprints(baseFingerprint, headFingerprint);
     const formattedLines = formatFingerprintDiff(diffItems);
     console.log(
-      `::warning::Android runtime fingerprint changed (${baseFingerprint.hash} -> ${headFingerprint.hash}). Merging to main will trigger a native Android APK build instead of an OTA update.`
+      `::warning::Android runtime fingerprint changed (${baseFingerprint.hash} -> ${headFingerprint.hash}). Merging to main will trigger a native Android APK build instead of an OTA update.`,
     );
-    console.log("Changed sources:");
+    console.log('Changed sources:');
     for (const line of formattedLines) {
       console.log(`  ${line}`);
     }
@@ -130,30 +133,29 @@ async function main() {
         headHash: headFingerprint.hash,
         diffItems,
         usedFreshInstall: needsFreshInstall,
-      })
+      }),
     );
   } finally {
     if (worktreeAdded) {
       try {
-        runGit(["worktree", "remove", "--force", worktreeDir]);
+        runGit(['worktree', 'remove', '--force', worktreeDir]);
       } catch (cleanupErr) {
-        console.warn("Failed to remove temporary git worktree:", cleanupErr?.message ?? cleanupErr);
+        console.warn('Failed to remove temporary git worktree:', cleanupErr?.message ?? cleanupErr);
       }
     }
     try {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     } catch (rmErr) {
-      console.warn("Failed to remove temporary fingerprint dir:", rmErr?.message ?? rmErr);
+      console.warn('Failed to remove temporary fingerprint dir:', rmErr?.message ?? rmErr);
     }
   }
 }
 
-const isEntrypoint =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
 
 if (isEntrypoint) {
   main().catch((err) => {
-    console.error("mobile-fingerprint-check failed:", err);
+    console.error('mobile-fingerprint-check failed:', err);
     process.exit(1);
   });
 }

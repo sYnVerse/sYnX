@@ -1,20 +1,21 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { ReactNode } from "react";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { ReactNode } from 'react';
 import {
   buildListWidgetSnapshot,
   WIDGET_UNDO_WINDOW_MS,
   type ListWidgetSnapshot,
-} from "../shared/widget-snapshot";
-import type { TodoItem, TodoList } from "../shared";
+} from '../shared/widget-snapshot';
+import type { TodoItem, TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
   const widgetSnapshots = new Map<string, Record<string, unknown>>();
-  const interactionListeners = new Set<(event: { source: string; target: string; timestamp: number }) => void>();
+  const interactionListeners = new Set<
+    (event: { source: string; target: string; timestamp: number }) => void
+  >();
   const appStateListeners = new Set<(nextState: string) => void>();
 
   const makePrimitive =
-    (type: string) =>
-    (props: Record<string, unknown> & { children?: ReactNode }) => ({
+    (type: string) => (props: Record<string, unknown> & { children?: ReactNode }) => ({
       type,
       props,
     });
@@ -24,11 +25,11 @@ const mocks = vi.hoisted(() => {
       onClick?: () => unknown;
       target?: string;
       children?: ReactNode;
-    }
+    },
   ) => {
     const { onClick, ...rest } = props;
     return {
-      type: "Button",
+      type: 'Button',
       props: {
         ...rest,
         onButtonPressed: onClick ? () => onClick() : undefined,
@@ -38,7 +39,7 @@ const mocks = vi.hoisted(() => {
 
   const reactNative = {
     AppState: {
-      currentState: "active",
+      currentState: 'active',
       addEventListener: vi.fn((_type: string, cb: (state: string) => void) => {
         appStateListeners.add(cb);
         return {
@@ -48,23 +49,25 @@ const mocks = vi.hoisted(() => {
         };
       }),
     },
-    Platform: { OS: "android" },
+    Platform: { OS: 'android' },
   };
 
   const expoWidgets = {
-    createWidget: vi.fn((name: string, _layout: unknown, initialProps?: Record<string, unknown>) => {
-      if (initialProps && !widgetSnapshots.has(name)) {
-        widgetSnapshots.set(name, { ...initialProps });
-      }
-      return {
-        reload: vi.fn(),
-        updateTimeline: vi.fn(),
-        updateSnapshot: vi.fn((props: Record<string, unknown>) => {
-          widgetSnapshots.set(name, props);
-        }),
-        getSnapshot: vi.fn(() => widgetSnapshots.get(name) ?? null),
-      };
-    }),
+    createWidget: vi.fn(
+      (name: string, _layout: unknown, initialProps?: Record<string, unknown>) => {
+        if (initialProps && !widgetSnapshots.has(name)) {
+          widgetSnapshots.set(name, { ...initialProps });
+        }
+        return {
+          reload: vi.fn(),
+          updateTimeline: vi.fn(),
+          updateSnapshot: vi.fn((props: Record<string, unknown>) => {
+            widgetSnapshots.set(name, props);
+          }),
+          getSnapshot: vi.fn(() => widgetSnapshots.get(name) ?? null),
+        };
+      },
+    ),
     addUserInteractionListener: vi.fn(
       (cb: (event: { source: string; target: string; timestamp: number }) => void) => {
         interactionListeners.add(cb);
@@ -73,37 +76,37 @@ const mocks = vi.hoisted(() => {
             interactionListeners.delete(cb);
           },
         };
-      }
+      },
     ),
   };
 
   const jetpackCompose = {
-    Box: makePrimitive("Box"),
-    Row: makePrimitive("Row"),
-    Column: makePrimitive("Column"),
-    Text: makePrimitive("Text"),
+    Box: makePrimitive('Box'),
+    Row: makePrimitive('Row'),
+    Column: makePrimitive('Column'),
+    Text: makePrimitive('Text'),
     Button,
-    LazyColumn: makePrimitive("LazyColumn"),
-    Image: makePrimitive("Image"),
-    LinearProgressIndicator: makePrimitive("LinearProgressIndicator"),
+    LazyColumn: makePrimitive('LazyColumn'),
+    Image: makePrimitive('Image'),
+    LinearProgressIndicator: makePrimitive('LinearProgressIndicator'),
   };
 
   const modifiers = {
     padding: (start: number, top: number, end: number, bottom: number) => ({
-      $type: "padding",
+      $type: 'padding',
       start,
       top,
       end,
       bottom,
     }),
-    paddingAll: (all: number) => ({ $type: "paddingAll", all }),
-    fillMaxSize: () => ({ $type: "fillMaxSize" }),
-    fillMaxWidth: () => ({ $type: "fillMaxWidth" }),
-    size: (width: number, height: number) => ({ $type: "size", width, height }),
-    width: (width: number) => ({ $type: "width", width }),
-    background: (color: string) => ({ $type: "background", color }),
-    cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
-    openURL: (url: string) => ({ $type: "openURL", url }),
+    paddingAll: (all: number) => ({ $type: 'paddingAll', all }),
+    fillMaxSize: () => ({ $type: 'fillMaxSize' }),
+    fillMaxWidth: () => ({ $type: 'fillMaxWidth' }),
+    size: (width: number, height: number) => ({ $type: 'size', width, height }),
+    width: (width: number) => ({ $type: 'width', width }),
+    background: (color: string) => ({ $type: 'background', color }),
+    cornerRadius: (radius: number) => ({ $type: 'cornerRadius', radius }),
+    openURL: (url: string) => ({ $type: 'openURL', url }),
   };
 
   const apiClient = {
@@ -122,70 +125,67 @@ const mocks = vi.hoisted(() => {
     modifiers,
     apiClient,
     notifyOpenSubtasksForTask: vi.fn(async () => undefined),
-    getLastActiveListId: vi.fn<() => Promise<string | null>>(async () => "list-pinned"),
+    getLastActiveListId: vi.fn<() => Promise<string | null>>(async () => 'list-pinned'),
     setLastActiveListId: vi.fn<(listId: string | null) => Promise<void>>(async () => undefined),
     getPinnedWidgetConfig: vi.fn<
-      (userId?: string) => Promise<{ mode: "list" | "reminders"; listId: string } | null>
-    >(
-      async () => ({ mode: "list", listId: "list-pinned" })
-    ),
+      (userId?: string) => Promise<{ mode: 'list' | 'reminders'; listId: string } | null>
+    >(async () => ({ mode: 'list', listId: 'list-pinned' })),
     setPinnedWidgetConfig: vi.fn<
-      (config: { mode: "list" | "reminders"; listId: string } | null, userId?: string) => Promise<void>
+      (
+        config: { mode: 'list' | 'reminders'; listId: string } | null,
+        userId?: string,
+      ) => Promise<void>
     >(async () => undefined),
     getPinnedWidgetConfigState: vi.fn<
-      (userId?: string) => Promise<
-        | { status: "pinned"; config: { mode: "list" | "reminders"; listId: string } }
-        | { status: "unpinned" }
-        | { status: "missing" }
-        | { status: "error" }
+      (
+        userId?: string,
+      ) => Promise<
+        | { status: 'pinned'; config: { mode: 'list' | 'reminders'; listId: string } }
+        | { status: 'unpinned' }
+        | { status: 'missing' }
+        | { status: 'error' }
       >
     >(async () => ({
-      status: "pinned",
-      config: { mode: "list", listId: "list-pinned" },
+      status: 'pinned',
+      config: { mode: 'list', listId: 'list-pinned' },
     })),
-    getAccessToken: vi.fn<() => Promise<string | null>>(async () => "mock-token"),
+    getAccessToken: vi.fn<() => Promise<string | null>>(async () => 'mock-token'),
   };
 });
 
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("expo-widgets", () => mocks.expoWidgets);
-vi.mock("../node_modules/expo-widgets", () => mocks.expoWidgets);
-vi.mock("@expo/ui/jetpack-compose", () => mocks.jetpackCompose);
-vi.mock("../node_modules/@expo/ui/jetpack-compose", () => mocks.jetpackCompose);
-vi.mock(
-  "../node_modules/@expo/ui/build/jetpack-compose/index.js",
-  () => mocks.jetpackCompose
-);
-vi.mock("@expo/ui/jetpack-compose/modifiers", () => mocks.modifiers);
-vi.mock("../node_modules/@expo/ui/jetpack-compose/modifiers", () => mocks.modifiers);
-vi.mock(
-  "../node_modules/@expo/ui/build/jetpack-compose/modifiers/index.js",
-  () => mocks.modifiers
-);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('expo-widgets', () => mocks.expoWidgets);
+vi.mock('../node_modules/expo-widgets', () => mocks.expoWidgets);
+vi.mock('@expo/ui/jetpack-compose', () => mocks.jetpackCompose);
+vi.mock('../node_modules/@expo/ui/jetpack-compose', () => mocks.jetpackCompose);
+vi.mock('../node_modules/@expo/ui/build/jetpack-compose/index.js', () => mocks.jetpackCompose);
+vi.mock('@expo/ui/jetpack-compose/modifiers', () => mocks.modifiers);
+vi.mock('../node_modules/@expo/ui/jetpack-compose/modifiers', () => mocks.modifiers);
+vi.mock('../node_modules/@expo/ui/build/jetpack-compose/modifiers/index.js', () => mocks.modifiers);
 
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   apiClient: mocks.apiClient,
   secureSessionStore: { getAccessToken: mocks.getAccessToken },
-  getActiveAccountId: vi.fn().mockResolvedValue("user-1"),
+  getActiveAccountId: vi.fn().mockResolvedValue('user-1'),
   readMobileAccountStore: vi.fn(async () => ({ activeUserId: null, accounts: [] })),
   resolveAccountRequestAuth: vi.fn(async () => ({ isNonActiveAccount: false })),
   executeWithAccountAuth: vi.fn(async (_auth: unknown, fn: (cfg?: unknown) => Promise<unknown>) =>
-    fn(undefined)
+    fn(undefined),
   ),
 }));
-vi.mock("../mobile/src/services/calendar", () => ({
+vi.mock('../mobile/src/services/calendar', () => ({
   reconcileTasksWithNativeCalendar: vi.fn(async () => 0),
 }));
-vi.mock("../mobile/src/services/listNames", () => ({
-  getCachedListName: vi.fn(() => "Pinned"),
+vi.mock('../mobile/src/services/listNames', () => ({
+  getCachedListName: vi.fn(() => 'Pinned'),
 }));
-vi.mock("../mobile/src/services/taskSortPreferences", () => ({
-  getTaskSortPreferences: vi.fn(() => ({ appDefault: "created", overrides: {} })),
+vi.mock('../mobile/src/services/taskSortPreferences', () => ({
+  getTaskSortPreferences: vi.fn(() => ({ appDefault: 'created', overrides: {} })),
   loadTaskSortPreferences: vi.fn(async () => undefined),
   subscribeTaskSortPreferences: vi.fn(() => () => undefined),
 }));
-vi.mock("../mobile/src/services/widgetPreferences", () => ({
+vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getLastActiveListId: mocks.getLastActiveListId,
   setLastActiveListId: mocks.setLastActiveListId,
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
@@ -193,19 +193,19 @@ vi.mock("../mobile/src/services/widgetPreferences", () => ({
   getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
   getAgendaIncludeSharedLists: vi.fn(async () => true),
 }));
-vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
+vi.mock('../mobile/src/services/subtaskPromptNotification', () => ({
   notifyOpenSubtasksForTask: mocks.notifyOpenSubtasksForTask,
 }));
 
-import pinnedListWidgetHandle, { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
-import currentListWidgetHandle from "../mobile/src/widgets/CurrentListWidget";
-import agendaWidgetHandle, { initialAgendaSnapshot } from "../mobile/src/widgets/AgendaWidget";
+import pinnedListWidgetHandle, { PinnedListWidget } from '../mobile/src/widgets/PinnedListWidget';
+import currentListWidgetHandle from '../mobile/src/widgets/CurrentListWidget';
+import agendaWidgetHandle, { initialAgendaSnapshot } from '../mobile/src/widgets/AgendaWidget';
 import {
   drainAndReplayPendingWidgetOps,
   startWidgetSyncService,
   syncAllWidgets,
   syncPinnedList,
-} from "../mobile/src/services/widgetSync";
+} from '../mobile/src/services/widgetSync';
 
 interface WidgetElementNode {
   type: unknown;
@@ -219,9 +219,9 @@ interface WidgetElementNode {
 function normalizeWidgetTree(node: unknown): unknown {
   while (
     node &&
-    typeof node === "object" &&
-    "type" in node &&
-    typeof (node as WidgetElementNode).type === "function"
+    typeof node === 'object' &&
+    'type' in node &&
+    typeof (node as WidgetElementNode).type === 'function'
   ) {
     const el = node as WidgetElementNode;
     node = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
@@ -229,10 +229,10 @@ function normalizeWidgetTree(node: unknown): unknown {
   if (Array.isArray(node)) {
     return node.flat(Infinity).map((c) => normalizeWidgetTree(c));
   }
-  if (node && typeof node === "object" && "type" in node && "props" in node) {
+  if (node && typeof node === 'object' && 'type' in node && 'props' in node) {
     const el = node as WidgetElementNode;
     const props = { ...el.props };
-    if ("children" in props) {
+    if ('children' in props) {
       props.children = normalizeWidgetTree(props.children);
     }
     return { ...el, props };
@@ -249,24 +249,24 @@ function findButtonByTarget(node: unknown, target: string): WidgetElementNode | 
     }
     return null;
   }
-  if (typeof node === "object" && "type" in node && "props" in node) {
+  if (typeof node === 'object' && 'type' in node && 'props' in node) {
     const el = node as WidgetElementNode;
-    if (el.type === "Button" && el.props.target === target) return el;
-    if ("children" in el.props) return findButtonByTarget(el.props.children, target);
+    if (el.type === 'Button' && el.props.target === target) return el;
+    if ('children' in el.props) return findButtonByTarget(el.props.children, target);
   }
   return null;
 }
 
 function getPinnedSnapshot(): ListWidgetSnapshot {
-  return mocks.widgetSnapshots.get("PinnedListWidget") as unknown as ListWidgetSnapshot;
+  return mocks.widgetSnapshots.get('PinnedListWidget') as unknown as ListWidgetSnapshot;
 }
 
 function simulateNativeWidgetTap(target: string, at: number): void {
   const prevSnap = getPinnedSnapshot();
-  const nowSpy = vi.spyOn(Date, "now").mockReturnValue(at);
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(at);
   try {
     const tree = normalizeWidgetTree(
-      PinnedListWidget(prevSnap, { colorScheme: "dark", width: 320, height: 220 })
+      PinnedListWidget(prevSnap, { colorScheme: 'dark', width: 320, height: 220 }),
     );
     const btn = findButtonByTarget(tree, target);
     expect(btn).not.toBeNull();
@@ -284,8 +284,8 @@ function simulateNativeWidgetTap(target: string, at: number): void {
 
 function createFakeQueryClient(initialList: TodoList, initialTodos: TodoItem[]) {
   const data = new Map<string, unknown>([
-    [JSON.stringify(["list_meta", initialList.id]), initialList],
-    [JSON.stringify(["todos", initialList.id]), initialTodos],
+    [JSON.stringify(['list_meta', initialList.id]), initialList],
+    [JSON.stringify(['todos', initialList.id]), initialTodos],
   ]);
 
   const qc = {
@@ -293,7 +293,8 @@ function createFakeQueryClient(initialList: TodoList, initialTodos: TodoItem[]) 
     setQueryData: (key: unknown[], updater: unknown) => {
       const k = JSON.stringify(key);
       const prev = data.get(k);
-      const next = typeof updater === "function" ? (updater as (p: unknown) => unknown)(prev) : updater;
+      const next =
+        typeof updater === 'function' ? (updater as (p: unknown) => unknown)(prev) : updater;
       data.set(k, next);
       return next;
     },
@@ -307,50 +308,50 @@ function createFakeQueryClient(initialList: TodoList, initialTodos: TodoItem[]) 
 }
 
 const sampleList: TodoList = {
-  id: "list-pinned",
-  name: "Errands",
-  ownerId: "u-1",
+  id: 'list-pinned',
+  name: 'Errands',
+  ownerId: 'u-1',
   createdAt: 1000,
-  shareMode: "private",
+  shareMode: 'private',
   isOwner: true,
   canEdit: true,
 };
 
 const sampleTodos: TodoItem[] = [
   {
-    id: "p-1",
-    listId: "list-pinned",
-    text: "Buy milk",
+    id: 'p-1',
+    listId: 'list-pinned',
+    text: 'Buy milk',
     completed: false,
-    priority: "none",
-    recurrence: "none",
+    priority: 'none',
+    recurrence: 'none',
     reminderSent: false,
     createdAt: 2000,
   },
   {
-    id: "p-2",
-    listId: "list-pinned",
-    text: "Mail package",
+    id: 'p-2',
+    listId: 'list-pinned',
+    text: 'Mail package',
     completed: false,
-    priority: "none",
-    recurrence: "none",
+    priority: 'none',
+    recurrence: 'none',
     reminderSent: false,
     createdAt: 1000,
   },
 ];
 
-describe("mobile widgetSync replay & undo window timing (#254)", () => {
+describe('mobile widgetSync replay & undo window timing (#254)', () => {
   const baseTime = 1_700_000_000_000;
 
   beforeEach(() => {
     mocks.widgetSnapshots.clear();
     mocks.interactionListeners.clear();
     mocks.appStateListeners.clear();
-    mocks.reactNative.AppState.currentState = "background";
+    mocks.reactNative.AppState.currentState = 'background';
     vi.clearAllMocks();
     mocks.apiClient.get.mockReset();
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === "/api/v1/lists") {
+      if (url === '/api/v1/lists') {
         return { data: { lists: [] } };
       }
       return { data: {} };
@@ -359,12 +360,12 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     mocks.notifyOpenSubtasksForTask.mockReset();
     const initialSnap = buildListWidgetSnapshot(sampleList, sampleTodos, {
       now: baseTime,
-      sortMode: "created",
+      sortMode: 'created',
     });
     pinnedListWidgetHandle.updateSnapshot(initialSnap);
     currentListWidgetHandle.updateSnapshot({
       ...initialSnap,
-      listId: "",
+      listId: '',
       isLoggedIn: false,
       tasks: [],
     });
@@ -376,15 +377,15 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
     vi.restoreAllMocks();
   });
 
-  it("clearing handled ops keeps taps made while the replay request is in flight", async () => {
-    simulateNativeWidgetTap("complete:p-1", baseTime + 100);
+  it('clearing handled ops keeps taps made while the replay request is in flight', async () => {
+    simulateNativeWidgetTap('complete:p-1', baseTime + 100);
 
     let resolveFirstPost!: (value: unknown) => void;
     mocks.apiClient.post.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveFirstPost = resolve;
-        })
+        }),
     );
 
     const drainPromise = drainAndReplayPendingWidgetOps(undefined, { flushPendingUndo: true });
@@ -393,7 +394,7 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       await vi.waitFor(() => expect(mocks.apiClient.post).toHaveBeenCalledTimes(1));
 
       // While p-1 replay is in-flight, user taps p-2 on the widget (>800ms later).
-      simulateNativeWidgetTap("complete:p-2", baseTime + 1_100);
+      simulateNativeWidgetTap('complete:p-2', baseTime + 1_100);
     } finally {
       resolveFirstPost?.({
         data: { success: true, todo: { ...sampleTodos[0], completed: true } },
@@ -403,15 +404,15 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
 
     const after = getPinnedSnapshot();
     // p-1 was handled and cleared; p-2 was tapped during replay and stays queued for retry!
-    expect(after.pendingOps.map((o) => o.todoId)).toEqual(["p-2"]);
-    expect(after.tasks.find((t) => t.id === "p-2")).toMatchObject({
-      id: "p-2",
+    expect(after.pendingOps.map((o) => o.todoId)).toEqual(['p-2']);
+    expect(after.tasks.find((t) => t.id === 'p-2')).toMatchObject({
+      id: 'p-2',
       completed: true,
       pendingCompletedAt: baseTime + 1_100,
     });
   });
 
-  it("holds home-screen check-offs for the ~10s undo window and reconciles undo to completed:false", async () => {
+  it('holds home-screen check-offs for the ~10s undo window and reconciles undo to completed:false', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
@@ -426,31 +427,31 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       mocks.apiClient.post.mockClear();
 
       // Re-seed snapshot (as startWidgetSyncService wrote it) and tap p-1 on the home screen.
-      simulateNativeWidgetTap("complete:p-1", baseTime + 500);
+      simulateNativeWidgetTap('complete:p-1', baseTime + 500);
       for (const listener of mocks.interactionListeners) {
-        listener({ source: "PinnedListWidget", target: "complete:p-1", timestamp: baseTime + 500 });
+        listener({ source: 'PinnedListWidget', target: 'complete:p-1', timestamp: baseTime + 500 });
       }
       await vi.advanceTimersByTimeAsync(2_000);
       expect(mocks.apiClient.post).not.toHaveBeenCalled();
 
       // Tap Undo inside the 10-second window.
-      simulateNativeWidgetTap("undo:p-1", baseTime + 2_500);
+      simulateNativeWidgetTap('undo:p-1', baseTime + 2_500);
       for (const listener of mocks.interactionListeners) {
-        listener({ source: "PinnedListWidget", target: "undo:p-1", timestamp: baseTime + 2_500 });
+        listener({ source: 'PinnedListWidget', target: 'undo:p-1', timestamp: baseTime + 2_500 });
       }
       await vi.advanceTimersByTimeAsync(50);
 
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
       expect(mocks.apiClient.post).toHaveBeenCalledWith(
-        "/api/v1/todos/p-1/completed",
-        expect.objectContaining({ completed: false, source: "widget" })
+        '/api/v1/todos/p-1/completed',
+        expect.objectContaining({ completed: false, source: 'widget' }),
       );
     } finally {
       stop();
     }
   });
 
-  it("flushes pending check-offs immediately when opening the app instead of waiting 10s", async () => {
+  it('flushes pending check-offs immediately when opening the app instead of waiting 10s', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
@@ -463,40 +464,40 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       await vi.advanceTimersByTimeAsync(10);
       mocks.apiClient.post.mockClear();
 
-      simulateNativeWidgetTap("complete:p-1", baseTime + 500);
+      simulateNativeWidgetTap('complete:p-1', baseTime + 500);
       for (const listener of mocks.interactionListeners) {
-        listener({ source: "PinnedListWidget", target: "complete:p-1", timestamp: baseTime + 500 });
+        listener({ source: 'PinnedListWidget', target: 'complete:p-1', timestamp: baseTime + 500 });
       }
       await vi.advanceTimersByTimeAsync(1_000);
       expect(mocks.apiClient.post).not.toHaveBeenCalled();
 
       // User opens the app before 10 seconds elapse.
-      mocks.reactNative.AppState.currentState = "active";
+      mocks.reactNative.AppState.currentState = 'active';
       for (const cb of mocks.appStateListeners) {
-        cb("active");
+        cb('active');
       }
       await vi.advanceTimersByTimeAsync(50);
 
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
       expect(mocks.apiClient.post).toHaveBeenCalledWith(
-        "/api/v1/todos/p-1/completed",
+        '/api/v1/todos/p-1/completed',
         expect.objectContaining({
           completed: true,
           completedAt: baseTime + 500,
-          source: "widget",
-        })
+          source: 'widget',
+        }),
       );
 
       // Pinned widget now has p-1 flushed without waiting the remaining ~9s.
       const finalSnap = getPinnedSnapshot();
       expect(finalSnap.pendingOps).toEqual([]);
-      expect(finalSnap.tasks.map((t) => t.id)).toEqual(["p-2"]);
+      expect(finalSnap.tasks.map((t) => t.id)).toEqual(['p-2']);
     } finally {
       stop();
     }
   });
 
-  it("auto-drains pending check-offs once the 10s undo window timer elapses", async () => {
+  it('auto-drains pending check-offs once the 10s undo window timer elapses', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
@@ -509,9 +510,9 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       await vi.advanceTimersByTimeAsync(10);
       mocks.apiClient.post.mockClear();
 
-      simulateNativeWidgetTap("complete:p-1", baseTime + 100);
+      simulateNativeWidgetTap('complete:p-1', baseTime + 100);
       for (const listener of mocks.interactionListeners) {
-        listener({ source: "PinnedListWidget", target: "complete:p-1", timestamp: baseTime + 100 });
+        listener({ source: 'PinnedListWidget', target: 'complete:p-1', timestamp: baseTime + 100 });
       }
 
       await vi.advanceTimersByTimeAsync(WIDGET_UNDO_WINDOW_MS - 100);
@@ -520,53 +521,53 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       await vi.advanceTimersByTimeAsync(150);
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
       const finalSnap = getPinnedSnapshot();
-      expect(finalSnap.tasks.map((t) => t.id)).toEqual(["p-2"]);
+      expect(finalSnap.tasks.map((t) => t.id)).toEqual(['p-2']);
     } finally {
       stop();
     }
   });
 
-  it("clears the pinned widget when explicitly unpinned, while still preserving snapListId when storage is missing", async () => {
+  it('clears the pinned widget when explicitly unpinned, while still preserving snapListId when storage is missing', async () => {
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
     pinnedListWidgetHandle.updateSnapshot(
-      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime }),
     );
 
-    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "missing" });
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'missing' });
     await syncAllWidgets(qc);
-    expect(getPinnedSnapshot().listId).toBe("list-pinned");
+    expect(getPinnedSnapshot().listId).toBe('list-pinned');
 
-    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'unpinned' });
     await syncAllWidgets(qc);
-    expect(getPinnedSnapshot().listId).toBe("");
+    expect(getPinnedSnapshot().listId).toBe('');
     expect(getPinnedSnapshot().isLoggedIn).toBe(true);
 
-    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "unpinned" });
+    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'unpinned' });
     mocks.getAccessToken.mockResolvedValueOnce(null);
     await syncAllWidgets(qc);
-    expect(getPinnedSnapshot().listId).toBe("");
+    expect(getPinnedSnapshot().listId).toBe('');
     expect(getPinnedSnapshot().isLoggedIn).toBe(false);
   });
 
-  it("checks the server before replaying widget check-off and restores the row open when open subtasks exist (#285)", async () => {
+  it('checks the server before replaying widget check-off and restores the row open when open subtasks exist (#285)', async () => {
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
     pinnedListWidgetHandle.updateSnapshot(
-      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime }),
     );
-    simulateNativeWidgetTap("complete:p-1", baseTime + 100);
+    simulateNativeWidgetTap('complete:p-1', baseTime + 100);
 
     mocks.apiClient.get.mockResolvedValueOnce({
       data: {
         todos: [
           sampleTodos[0],
           {
-            id: "sub-new",
-            listId: "list-pinned",
-            parentId: "p-1",
-            text: "Subtask added elsewhere",
+            id: 'sub-new',
+            listId: 'list-pinned',
+            parentId: 'p-1',
+            text: 'Subtask added elsewhere',
             completed: false,
-            priority: "none",
-            recurrence: "none",
+            priority: 'none',
+            recurrence: 'none',
             reminderSent: false,
             createdAt: baseTime,
           },
@@ -578,84 +579,90 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
 
     await drainAndReplayPendingWidgetOps(qc, { flushPendingUndo: true, now: baseTime + 200 });
 
-    expect(mocks.apiClient.get).toHaveBeenCalledWith("/api/v1/todos?listId=list-pinned", expect.any(Object));
+    expect(mocks.apiClient.get).toHaveBeenCalledWith(
+      '/api/v1/todos?listId=list-pinned',
+      expect.any(Object),
+    );
     expect(mocks.apiClient.post).not.toHaveBeenCalled();
     expect(mocks.notifyOpenSubtasksForTask).toHaveBeenCalledWith({
-      todoId: "p-1",
-      listId: "list-pinned",
-      taskText: "Buy milk",
+      todoId: 'p-1',
+      listId: 'list-pinned',
+      taskText: 'Buy milk',
       openCount: 1,
     });
     const snapAfter = getPinnedSnapshot();
     expect(snapAfter.pendingOps).toHaveLength(0);
-    const restored = snapAfter.tasks.find((t) => t.id === "p-1");
+    const restored = snapAfter.tasks.find((t) => t.id === 'p-1');
     expect(restored?.completed).toBe(false);
     expect(restored?.pendingCompletedAt).toBeUndefined();
     expect(restored?.hasOpenSubtasks).toBe(true);
   });
 
-  it("drops queued op and notifies user when widget replay POST returns 409 open_subtasks (#285)", async () => {
+  it('drops queued op and notifies user when widget replay POST returns 409 open_subtasks (#285)', async () => {
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
     pinnedListWidgetHandle.updateSnapshot(
-      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime })
+      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime }),
     );
-    simulateNativeWidgetTap("complete:p-1", baseTime + 100);
+    simulateNativeWidgetTap('complete:p-1', baseTime + 100);
 
-    mocks.apiClient.get.mockRejectedValueOnce(new Error("Temporary GET glitch"));
+    mocks.apiClient.get.mockRejectedValueOnce(new Error('Temporary GET glitch'));
     mocks.apiClient.post.mockRejectedValueOnce({
       response: {
         status: 409,
-        data: { code: "open_subtasks", openSubtaskCount: 2 },
+        data: { code: 'open_subtasks', openSubtaskCount: 2 },
       },
     });
     mocks.notifyOpenSubtasksForTask.mockClear();
 
-    await drainAndReplayPendingWidgetOps(qc, { flushPendingUndo: true, now: baseTime + WIDGET_UNDO_WINDOW_MS + 1 });
+    await drainAndReplayPendingWidgetOps(qc, {
+      flushPendingUndo: true,
+      now: baseTime + WIDGET_UNDO_WINDOW_MS + 1,
+    });
 
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
     expect(mocks.notifyOpenSubtasksForTask).toHaveBeenCalledWith({
-      todoId: "p-1",
-      listId: "list-pinned",
-      taskText: "Buy milk",
+      todoId: 'p-1',
+      listId: 'list-pinned',
+      taskText: 'Buy milk',
       openCount: 2,
     });
     const snapAfter = getPinnedSnapshot();
     expect(snapAfter.pendingOps).toHaveLength(0);
-    expect(snapAfter.tasks.find((t) => t.id === "p-1")?.completed).toBe(false);
+    expect(snapAfter.tasks.find((t) => t.id === 'p-1')?.completed).toBe(false);
   });
 
-  it("does not unpin or clear widget on 403 requiresAuth: true, while unpinning on 403 requiresAuth: false and 404 (#355)", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it('does not unpin or clear widget on 403 requiresAuth: true, while unpinning on 403 requiresAuth: false and 404 (#355)', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const initialSnap = buildListWidgetSnapshot(sampleList, sampleTodos, {
       now: baseTime,
-      sortMode: "created",
+      sortMode: 'created',
     });
 
     try {
       // 403 with requiresAuth: true -> transient auth failure; preserve pinned config and snapshot
       mocks.apiClient.get.mockRejectedValueOnce({
-        response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: true } },
+        response: { status: 403, data: { code: 'PRIVATE_LIST', requiresAuth: true } },
       });
-      await syncPinnedList("list-pinned");
+      await syncPinnedList('list-pinned');
       expect(mocks.setPinnedWidgetConfig).not.toHaveBeenCalled();
-      expect(getPinnedSnapshot().listId).toBe("list-pinned");
+      expect(getPinnedSnapshot().listId).toBe('list-pinned');
 
       // syncAllWidgets with 403 requiresAuth: true on both active and pinned list preserves config & lastActiveListId
       mocks.apiClient.get.mockRejectedValue({
-        response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: true } },
+        response: { status: 403, data: { code: 'PRIVATE_LIST', requiresAuth: true } },
       });
       await syncAllWidgets();
       expect(mocks.setPinnedWidgetConfig).not.toHaveBeenCalled();
       expect(mocks.setLastActiveListId).not.toHaveBeenCalled();
-      expect(getPinnedSnapshot().listId).toBe("list-pinned");
+      expect(getPinnedSnapshot().listId).toBe('list-pinned');
 
       // 403 with requiresAuth: false -> genuine access revocation; unpins and clears widget
       mocks.apiClient.get.mockRejectedValueOnce({
-        response: { status: 403, data: { code: "PRIVATE_LIST", requiresAuth: false } },
+        response: { status: 403, data: { code: 'PRIVATE_LIST', requiresAuth: false } },
       });
-      await syncPinnedList("list-pinned");
-      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, "user-1");
-      expect(getPinnedSnapshot().listId).toBe("");
+      await syncPinnedList('list-pinned');
+      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, 'user-1');
+      expect(getPinnedSnapshot().listId).toBe('');
 
       // Restore snapshot, then 404 -> deleted list; unpins and clears widget
       mocks.setPinnedWidgetConfig.mockClear();
@@ -663,26 +670,26 @@ describe("mobile widgetSync replay & undo window timing (#254)", () => {
       mocks.apiClient.get.mockRejectedValueOnce({
         response: { status: 404 },
       });
-      await syncPinnedList("list-pinned");
-      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, "user-1");
-      expect(getPinnedSnapshot().listId).toBe("");
+      await syncPinnedList('list-pinned');
+      expect(mocks.setPinnedWidgetConfig).toHaveBeenCalledWith(null, 'user-1');
+      expect(getPinnedSnapshot().listId).toBe('');
     } finally {
       warnSpy.mockRestore();
     }
   });
 
-  it("leaves pinnedListWidget untouched when getPinnedWidgetConfigState returns error (#355)", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    mocks.apiClient.get.mockRejectedValue(new Error("Offline"));
-    const updateSnapshotSpy = vi.spyOn(pinnedListWidgetHandle, "updateSnapshot");
+  it('leaves pinnedListWidget untouched when getPinnedWidgetConfigState returns error (#355)', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.apiClient.get.mockRejectedValue(new Error('Offline'));
+    const updateSnapshotSpy = vi.spyOn(pinnedListWidgetHandle, 'updateSnapshot');
     updateSnapshotSpy.mockClear();
 
     try {
-      mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: "error" });
+      mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'error' });
       await syncAllWidgets();
       expect(updateSnapshotSpy).not.toHaveBeenCalled();
       expect(mocks.setPinnedWidgetConfig).not.toHaveBeenCalled();
-      expect(getPinnedSnapshot().listId).toBe("list-pinned");
+      expect(getPinnedSnapshot().listId).toBe('list-pinned');
     } finally {
       warnSpy.mockRestore();
     }

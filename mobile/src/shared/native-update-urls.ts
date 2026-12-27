@@ -1,6 +1,6 @@
-export const APP_UPDATE_NOTIFICATION_CHANNEL = "app_updates";
-export const APP_UPDATE_NOTIFICATION_KIND_OTA = "ota_update";
-export const APP_UPDATE_NOTIFICATION_KIND_NATIVE = "native_update";
+export const APP_UPDATE_NOTIFICATION_CHANNEL = 'app_updates';
+export const APP_UPDATE_NOTIFICATION_KIND_OTA = 'ota_update';
+export const APP_UPDATE_NOTIFICATION_KIND_NATIVE = 'native_update';
 
 export type MobileUpdateNotificationTap =
   | {
@@ -22,34 +22,31 @@ export type MobileUpdateNotificationTap =
  * Hosts a native update `downloadUrl` may point at.
  */
 export const UPDATE_DOWNLOAD_ALLOWED_HOSTS: readonly string[] = [
-  "synx.christran.io",
-  "apk.christran.io",
+  'synx.christran.io',
+  'apk.christran.io',
 ];
 
 /**
  * Hosts an iOS native update URL may point at (App Store and TestFlight only).
  */
 export const IOS_UPDATE_ALLOWED_HOSTS: readonly string[] = [
-  "apps.apple.com",
-  "itunes.apple.com",
-  "testflight.apple.com",
+  'apps.apple.com',
+  'itunes.apple.com',
+  'testflight.apple.com',
 ];
 
-const IOS_STORE_ONLY_HOSTS: readonly string[] = [
-  "apps.apple.com",
-  "itunes.apple.com",
-];
+const IOS_STORE_ONLY_HOSTS: readonly string[] = ['apps.apple.com', 'itunes.apple.com'];
 
 const BLOCKED_IOS_BINARY_EXT_RE = /\.(ipa|apk|zip|plist)$/i;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function hasForbiddenUrlParts(parsed: URL): boolean {
@@ -64,7 +61,7 @@ export function isHttpsUpdateUrl(value: unknown): value is string {
   if (!candidate) return false;
   try {
     const parsed = new URL(candidate);
-    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+    return parsed.protocol === 'https:' && parsed.hostname.length > 0;
   } catch {
     return false;
   }
@@ -73,7 +70,7 @@ export function isHttpsUpdateUrl(value: unknown): value is string {
 function matchesAllowedHostPattern(host: string, entry: string): boolean {
   const pattern = entry.trim().toLowerCase();
   if (!pattern) return false;
-  if (!pattern.startsWith("*.")) return host === pattern;
+  if (!pattern.startsWith('*.')) return host === pattern;
   const suffix = pattern.slice(1);
   return host.length > suffix.length && host.endsWith(suffix);
 }
@@ -81,19 +78,19 @@ function matchesAllowedHostPattern(host: string, entry: string): boolean {
 /** Returns true when `hostname` matches an entry of the update download host allowlist. */
 export function isAllowedUpdateDownloadHost(
   hostname: unknown,
-  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS
+  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS,
 ): boolean {
-  if (typeof hostname !== "string") return false;
-  const host = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (typeof hostname !== 'string') return false;
+  const host = hostname.trim().toLowerCase().replace(/\.$/, '');
   if (!host) return false;
   return allowedHosts.some((entry) => matchesAllowedHostPattern(host, entry));
 }
 
 function isAllowedIosProtocolHost(parsed: URL): boolean {
-  if (parsed.protocol === "https:") {
+  if (parsed.protocol === 'https:') {
     return isAllowedUpdateDownloadHost(parsed.hostname, IOS_UPDATE_ALLOWED_HOSTS);
   }
-  if (parsed.protocol === "itms-apps:") {
+  if (parsed.protocol === 'itms-apps:') {
     return isAllowedUpdateDownloadHost(parsed.hostname, IOS_STORE_ONLY_HOSTS);
   }
   return false;
@@ -123,7 +120,7 @@ export function isAllowedIosUpdateUrl(value: unknown): value is string {
  */
 export function isAllowedUpdateDownloadUrl(
   value: unknown,
-  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS
+  allowedHosts: readonly string[] = UPDATE_DOWNLOAD_ALLOWED_HOSTS,
 ): value is string {
   const candidate = nonEmptyString(value);
   if (!candidate || !isHttpsUpdateUrl(candidate)) return false;
@@ -137,11 +134,11 @@ export function isAllowedUpdateDownloadUrl(
 }
 
 function extractNotificationDataRecord(
-  content: Record<string, unknown> | null
+  content: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
   const direct = asRecord(content?.data);
   if (direct) return direct;
-  if (typeof content?.dataString !== "string") return null;
+  if (typeof content?.dataString !== 'string') return null;
   try {
     return asRecord(JSON.parse(content.dataString));
   } catch {
@@ -152,16 +149,16 @@ function extractNotificationDataRecord(
 function resolveTapEvent(rawEvent: unknown): Record<string, unknown> | null {
   const root = asRecord(rawEvent);
   if (!root) return null;
-  const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
+  const event = typeof root.actionIdentifier === 'string' ? root : asRecord(root.data);
   if (!event || !nonEmptyString(event.actionIdentifier)) return null;
   return event;
 }
 
 function buildNotificationCommonFields(
   request: Record<string, unknown> | null,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
 ): { notificationId: string; channel?: string; runtimeVersion?: string } {
-  const notificationId = typeof request?.identifier === "string" ? request.identifier : "";
+  const notificationId = typeof request?.identifier === 'string' ? request.identifier : '';
   const channel = nonEmptyString(data.channel);
   const runtimeVersion = nonEmptyString(data.runtimeVersion);
   return {
@@ -173,7 +170,7 @@ function buildNotificationCommonFields(
 
 function buildNotificationTap(
   request: Record<string, unknown> | null,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
 ): MobileUpdateNotificationTap | null {
   const common = buildNotificationCommonFields(request, data);
   if (data.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
@@ -196,7 +193,7 @@ function buildNotificationTap(
  * notification dispatched by `/api/v1/mobile/update-notify`.
  */
 export function extractMobileUpdateNotificationTap(
-  rawEvent: unknown
+  rawEvent: unknown,
 ): MobileUpdateNotificationTap | null {
   const event = resolveTapEvent(rawEvent);
   if (!event) return null;

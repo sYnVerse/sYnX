@@ -1,7 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { callMobileApi } from "../api/callMobileApi";
-import { API_ENDPOINTS, describeTimeZone, getLocalTimeZone, isValidTimeZone } from "../shared";
-import { showAppAlert } from "../utils/appAlert";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { callMobileApi } from '../api/callMobileApi';
+import { API_ENDPOINTS, describeTimeZone, getLocalTimeZone, isValidTimeZone } from '../shared';
+import { showAppAlert } from '../utils/appAlert';
 
 /**
  * Home time zone: the zone repeating reminders keep their local clock time in.
@@ -10,7 +10,7 @@ import { showAppAlert } from "../utils/appAlert";
  */
 
 /** Device zone the user chose to keep their home zone for (don't ask again there). */
-const KEPT_FOR_DEVICE_ZONE_KEY = "home_time_zone_kept_for_device_zone";
+const KEPT_FOR_DEVICE_ZONE_KEY = 'home_time_zone_kept_for_device_zone';
 
 /** Home zone the server has for this user (undefined = not known yet). */
 let knownHomeTimeZone: string | null | undefined;
@@ -53,7 +53,7 @@ export function travelPromptCopy(deviceZone: string, homeZone: string) {
   const device = describeTimeZone(deviceZone);
   const home = describeTimeZone(homeZone);
   return {
-    title: "Time zone changed",
+    title: 'Time zone changed',
     message:
       `You're now in ${device} (${deviceZone}). Your repeating reminders use ${home} (${homeZone}). ` +
       `Switch them to ${device}, or keep ${home}?`,
@@ -72,7 +72,7 @@ function showTravelPrompt(deviceZone: string, homeZone: string): void {
     [
       {
         text: copy.keepLabel,
-        style: "cancel",
+        style: 'cancel',
         onPress: () => {
           promptOpen = false;
           AsyncStorage.setItem(KEPT_FOR_DEVICE_ZONE_KEY, deviceZone).catch(() => {});
@@ -83,7 +83,10 @@ function showTravelPrompt(deviceZone: string, homeZone: string): void {
         onPress: () => {
           promptOpen = false;
           setHomeTimeZone(deviceZone).catch(() => {
-            showAppAlert("Couldn't update time zone", "Check your connection and try again from Settings.");
+            showAppAlert(
+              "Couldn't update time zone",
+              'Check your connection and try again from Settings.',
+            );
           });
         },
       },
@@ -94,7 +97,7 @@ function showTravelPrompt(deviceZone: string, homeZone: string): void {
       onDismiss: () => {
         promptOpen = false;
       },
-    }
+    },
   );
 }
 
@@ -119,7 +122,7 @@ export async function checkHomeTimeZone(homeFromServer?: string | null): Promise
         {
           timeZone: deviceZone,
           onlyIfUnset: true,
-        }
+        },
       );
       setKnownHomeTimeZone((res.data?.timeZone as string | undefined) ?? deviceZone);
       return;

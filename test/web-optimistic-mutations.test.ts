@@ -1,8 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { env } from "cloudflare:test";
-import type { ActionFunctionArgs } from "react-router";
-import type { Todo } from "../backend/services/to-do-manager";
-import { ROLLBACK_ERROR_MESSAGE, formatSaveError } from "../web/app/features/list/hooks/useOptimisticField";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { env } from 'cloudflare:test';
+import type { ActionFunctionArgs } from 'react-router';
+import type { Todo } from '../backend/services/to-do-manager';
+import {
+  ROLLBACK_ERROR_MESSAGE,
+  formatSaveError,
+} from '../web/app/features/list/hooks/useOptimisticField';
 
 const harness = vi.hoisted(() => {
   type HookState = {
@@ -10,7 +13,7 @@ const harness = vi.hoisted(() => {
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
   };
   const instances = new Map<string, HookState>();
-  let currentPath = "root";
+  let currentPath = 'root';
   let hookIdx = 0;
   let pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
@@ -40,7 +43,7 @@ const harness = vi.hoisted(() => {
   const contextValues = new Map<symbol, any>();
 
   function createContext<T>(defaultValue: T) {
-    const id = Symbol("Context");
+    const id = Symbol('Context');
     return {
       id,
       _currentValue: defaultValue,
@@ -58,11 +61,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -110,7 +113,7 @@ const harness = vi.hoisted(() => {
 
   function useOptimistic<TState, TAction>(
     passthrough: TState,
-    reducer: (state: TState, action: TAction) => TState
+    reducer: (state: TState, action: TAction) => TState,
   ): [TState, (action: TAction) => void] {
     const path = currentPath;
     const idx = hookIdx++;
@@ -136,7 +139,7 @@ const harness = vi.hoisted(() => {
     activeTransitions++;
     try {
       const result = scope();
-      if (result && typeof (result as Promise<void>).then === "function") {
+      if (result && typeof (result as Promise<void>).then === 'function') {
         (result as Promise<void>).finally(() => {
           activeTransitions = Math.max(0, activeTransitions - 1);
           scheduleRender();
@@ -166,7 +169,7 @@ const harness = vi.hoisted(() => {
           eff.cleanup = undefined;
         }
         const cleanup = eff.fn();
-        if (typeof cleanup === "function") {
+        if (typeof cleanup === 'function') {
           eff.cleanup = cleanup;
         }
       }
@@ -218,7 +221,7 @@ const harness = vi.hoisted(() => {
 });
 
 type MockFetcherState = {
-  state: "idle" | "submitting" | "loading";
+  state: 'idle' | 'submitting' | 'loading';
   data: any;
   formData: FormData | undefined;
   submitCalls: Array<{ payload: Record<string, string>; seq: number }>;
@@ -236,7 +239,7 @@ const fetcherMocks = vi.hoisted(() => {
     let entry = fetchers.get(k);
     if (!entry) {
       entry = {
-        state: "idle",
+        state: 'idle',
         data: undefined,
         formData: undefined,
         submitCalls: [],
@@ -276,8 +279,8 @@ const fetcherMocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react")>();
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
   return {
     ...actual,
     createContext: harness.createContext,
@@ -291,21 +294,21 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("react/jsx-runtime", () => {
+vi.mock('react/jsx-runtime', () => {
   const createEl = (type: any, props: any, key?: any) => ({
     type,
     key: key ?? null,
     props: props || {},
   });
   return {
-    Fragment: Symbol.for("react.fragment"),
+    Fragment: Symbol.for('react.fragment'),
     jsx: createEl,
     jsxs: createEl,
   };
 });
 
-vi.mock("react-router", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-router")>();
+vi.mock('react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-router')>();
   return {
     ...actual,
     useFetcher: (opts?: { key?: string }) => {
@@ -324,7 +327,7 @@ vi.mock("react-router", async (importOriginal) => {
           const seq = fetcherMocks.nextSeq();
           const fd = new FormData();
           for (const [k, v] of Object.entries(target)) fd.set(k, v);
-          entry.state = "submitting";
+          entry.state = 'submitting';
           entry.formData = fd;
           entry.submitCalls.push({ payload: { ...target }, seq });
           fetcherMocks.triggerRerender();
@@ -332,31 +335,31 @@ vi.mock("react-router", async (importOriginal) => {
             entry.pendingResolvers.push(resolve);
           });
         },
-        Form: (props: any) => ({ type: "form", props }),
+        Form: (props: any) => ({ type: 'form', props }),
       };
     },
   };
 });
 
-vi.mock("../web/app/features/list/components/ReminderPicker", () => ({
+vi.mock('../web/app/features/list/components/ReminderPicker', () => ({
   ReminderPicker: () => null,
 }));
-vi.mock("../web/app/features/list/components/CompletedSectionToggle", () => ({
+vi.mock('../web/app/features/list/components/CompletedSectionToggle', () => ({
   CompletedSectionToggle: () => null,
 }));
-vi.mock("../web/app/features/list/components/FloatingPopover", () => ({
+vi.mock('../web/app/features/list/components/FloatingPopover', () => ({
   FloatingPopover: ({ open, children }: { open: boolean; children?: any }) =>
-    open ? { type: "div", props: { children } } : null,
+    open ? { type: 'div', props: { children } } : null,
 }));
 
-import { GuestContext } from "../web/app/guest-context";
-import { TodoItem } from "../web/app/features/list/components/TodoItem";
-import { PriorityPicker } from "../web/app/features/list/components/pickers";
-import { action as listAction } from "../web/app/features/list/action.server";
-import { TodoManager } from "../backend/services/to-do-manager";
+import { GuestContext } from '../web/app/guest-context';
+import { TodoItem } from '../web/app/features/list/components/TodoItem';
+import { PriorityPicker } from '../web/app/features/list/components/pickers';
+import { action as listAction } from '../web/app/features/list/action.server';
+import { TodoManager } from '../backend/services/to-do-manager';
 
 function findElements(node: any, pred: (el: any) => boolean, out: any[] = []): any[] {
-  if (!node || typeof node !== "object") return out;
+  if (!node || typeof node !== 'object') return out;
   if (Array.isArray(node)) {
     for (const child of node) findElements(child, pred, out);
     return out;
@@ -369,13 +372,13 @@ function findElements(node: any, pred: (el: any) => boolean, out: any[] = []): a
 }
 
 function textOf(node: any): string {
-  if (node == null || typeof node === "boolean") return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(textOf).join("");
-  if (typeof node === "object" && node.props?.children !== undefined) {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node === 'object' && node.props?.children !== undefined) {
     return textOf(node.props.children);
   }
-  return "";
+  return '';
 }
 
 async function flushMicrotasks(rounds = 6) {
@@ -385,16 +388,16 @@ async function flushMicrotasks(rounds = 6) {
 }
 
 const baseTodo: Todo = {
-  id: "todo-1",
-  listId: "list-1",
-  text: "Buy milk",
+  id: 'todo-1',
+  listId: 'list-1',
+  text: 'Buy milk',
   completed: false,
   createdAt: 1000,
-  priority: "none",
-  recurrence: "none",
+  priority: 'none',
+  recurrence: 'none',
 };
 
-describe("web optimistic mutations (#170)", () => {
+describe('web optimistic mutations (#170)', () => {
   let serverTodo: Todo;
   let onNotify: ReturnType<typeof vi.fn<(msg: string) => void>>;
   let currentTree: any;
@@ -404,13 +407,13 @@ describe("web optimistic mutations (#170)", () => {
     harness.contextValues.set((GuestContext as any).id, {
       isLoggedIn: true,
       canSetReminders: true,
-      currentUserId: "user-1",
-      listOwnerId: "user-1",
+      currentUserId: 'user-1',
+      listOwnerId: 'user-1',
       onGuestAction: vi.fn(),
     });
     const render = () => {
-      currentTree = harness.runRender("TodoItem", () =>
-        TodoItem({ todo: serverTodo, canEdit: true, onNotify })
+      currentTree = harness.runRender('TodoItem', () =>
+        TodoItem({ todo: serverTodo, canEdit: true, onNotify }),
       );
       harness.flushEffects();
     };
@@ -420,18 +423,18 @@ describe("web optimistic mutations (#170)", () => {
     return { render };
   }
 
-  function mountPriorityPicker(initialPriority: Todo["priority"] = "none") {
+  function mountPriorityPicker(initialPriority: Todo['priority'] = 'none') {
     serverTodo = { ...baseTodo, priority: initialPriority };
     harness.contextValues.set((GuestContext as any).id, {
       isLoggedIn: true,
       canSetReminders: true,
-      currentUserId: "user-1",
-      listOwnerId: "user-1",
+      currentUserId: 'user-1',
+      listOwnerId: 'user-1',
       onGuestAction: vi.fn(),
     });
     const render = () => {
-      currentTree = harness.runRender("PriorityPicker", () =>
-        PriorityPicker({ currentPriority: serverTodo.priority, todoId: serverTodo.id, onNotify })
+      currentTree = harness.runRender('PriorityPicker', () =>
+        PriorityPicker({ currentPriority: serverTodo.priority, todoId: serverTodo.id, onNotify }),
       );
       harness.flushEffects();
     };
@@ -457,61 +460,63 @@ describe("web optimistic mutations (#170)", () => {
   const submitToggle = () => {
     const toggleForm = findElements(
       currentTree,
-      (el) => el.type === "form" && findElements(el, (c) => c.type === "button" && "data-checked" in c.props).length > 0
+      (el) =>
+        el.type === 'form' &&
+        findElements(el, (c) => c.type === 'button' && 'data-checked' in c.props).length > 0,
     )[0];
     toggleForm.props.onSubmit({ preventDefault: () => {} });
   };
 
-  it("reverts check-off and shows visible error when server action fails", async () => {
+  it('reverts check-off and shows visible error when server action fails', async () => {
     const { render } = mountTodoItem();
     const getCheckbox = () =>
-      findElements(currentTree, (el) => el.type === "button" && "data-checked" in el.props)[0];
+      findElements(currentTree, (el) => el.type === 'button' && 'data-checked' in el.props)[0];
 
-    expect(getCheckbox().props["data-checked"]).toBe(false);
+    expect(getCheckbox().props['data-checked']).toBe(false);
 
     // Submit check-off: optimistically checked before server responds
     submitToggle();
     await flushMicrotasks();
-    expect(getCheckbox().props["data-checked"]).toBe(true);
+    expect(getCheckbox().props['data-checked']).toBe(true);
 
-    const toggleState = fetcherMocks.fetchers.get("todo-toggle-todo-1")!;
+    const toggleState = fetcherMocks.fetchers.get('todo-toggle-todo-1')!;
     expect(toggleState.submitCalls[0].payload).toEqual({
-      intent: "setCompleted",
-      id: "todo-1",
-      completed: "true",
+      intent: 'setCompleted',
+      id: 'todo-1',
+      completed: 'true',
     });
 
     // Server write fails (fetcher.data contains error, loader keeps completed=false)
-    toggleState.state = "idle";
-    toggleState.data = { error: "D1 unavailable" };
-    fetcherMocks.resolveEntry("todo-toggle-todo-1");
+    toggleState.state = 'idle';
+    toggleState.data = { error: 'D1 unavailable' };
+    fetcherMocks.resolveEntry('todo-toggle-todo-1');
     render();
     await flushMicrotasks();
 
-    expect(getCheckbox().props["data-checked"]).toBe(false);
+    expect(getCheckbox().props['data-checked']).toBe(false);
     expect(onNotify).toHaveBeenCalledTimes(1);
-    expect(onNotify).toHaveBeenCalledWith(formatSaveError("D1 unavailable"));
+    expect(onNotify).toHaveBeenCalledWith(formatSaveError('D1 unavailable'));
     expect(onNotify.mock.calls[0][0]).toContain(ROLLBACK_ERROR_MESSAGE);
   });
 
-  it("handles rapid check/uncheck out-of-order responses and ends in last intended state", async () => {
+  it('handles rapid check/uncheck out-of-order responses and ends in last intended state', async () => {
     const { render } = mountTodoItem();
     const getCheckbox = () =>
-      findElements(currentTree, (el) => el.type === "button" && "data-checked" in el.props)[0];
+      findElements(currentTree, (el) => el.type === 'button' && 'data-checked' in el.props)[0];
 
     // Rapid click 1 (false -> true) then click 2 (true -> false) while pending
     submitToggle();
     await flushMicrotasks();
-    expect(getCheckbox().props["data-checked"]).toBe(true);
+    expect(getCheckbox().props['data-checked']).toBe(true);
 
     submitToggle();
     await flushMicrotasks();
-    expect(getCheckbox().props["data-checked"]).toBe(false);
+    expect(getCheckbox().props['data-checked']).toBe(false);
 
-    const toggleState = fetcherMocks.fetchers.get("todo-toggle-todo-1")!;
+    const toggleState = fetcherMocks.fetchers.get('todo-toggle-todo-1')!;
     expect(toggleState.submitCalls.map((c) => c.payload)).toEqual([
-      { intent: "setCompleted", id: "todo-1", completed: "true" },
-      { intent: "setCompleted", id: "todo-1", completed: "false" },
+      { intent: 'setCompleted', id: 'todo-1', completed: 'true' },
+      { intent: 'setCompleted', id: 'todo-1', completed: 'false' },
     ]);
 
     // Simulate out-of-order response from call #1 arriving while call #2 is still in flight
@@ -519,117 +524,128 @@ describe("web optimistic mutations (#170)", () => {
     // Fetcher remains non-idle until latest keyed request (#2) completes
     render();
     await flushMicrotasks();
-    expect(getCheckbox().props["data-checked"]).toBe(false);
+    expect(getCheckbox().props['data-checked']).toBe(false);
 
     // Final request (#2: completed=false) settles and loader revalidates to false
     serverTodo = { ...serverTodo, completed: false };
-    toggleState.state = "idle";
+    toggleState.state = 'idle';
     toggleState.data = { success: true, todo: serverTodo };
-    fetcherMocks.resolveEntry("todo-toggle-todo-1");
+    fetcherMocks.resolveEntry('todo-toggle-todo-1');
     render();
     await flushMicrotasks();
 
-    expect(getCheckbox().props["data-checked"]).toBe(false);
+    expect(getCheckbox().props['data-checked']).toBe(false);
     expect(onNotify).not.toHaveBeenCalled();
   });
 
-  it("repeating task shows done optimistically while saving and uses server reminder date after revalidation", async () => {
+  it('repeating task shows done optimistically while saving and uses server reminder date after revalidation', async () => {
     const originalReminder = 1_700_000_000_000;
     const serverNextReminder = originalReminder + 86_400_000;
     const { render } = mountTodoItem({
       ...baseTodo,
-      recurrence: "daily",
+      recurrence: 'daily',
       reminderAt: originalReminder,
     });
 
     const getCheckbox = () =>
-      findElements(currentTree, (el) => el.type === "button" && "data-checked" in el.props)[0];
+      findElements(currentTree, (el) => el.type === 'button' && 'data-checked' in el.props)[0];
 
     submitToggle();
     await flushMicrotasks();
 
     // Shows checked optimistically without fabricating a client reminder timestamp
-    expect(getCheckbox().props["data-checked"]).toBe(true);
+    expect(getCheckbox().props['data-checked']).toBe(true);
     expect(serverTodo.reminderAt).toBe(originalReminder);
 
     // Server returns rescheduled todo and revalidation updates loader prop
-    const toggleState = fetcherMocks.fetchers.get("todo-toggle-todo-1")!;
+    const toggleState = fetcherMocks.fetchers.get('todo-toggle-todo-1')!;
     serverTodo = {
       ...serverTodo,
       completed: false,
       reminderAt: serverNextReminder,
     };
-    toggleState.state = "idle";
+    toggleState.state = 'idle';
     toggleState.data = { success: true, rescheduled: true, todo: serverTodo };
-    fetcherMocks.resolveEntry("todo-toggle-todo-1");
+    fetcherMocks.resolveEntry('todo-toggle-todo-1');
     render();
     await flushMicrotasks();
 
     // After flash clears, settled state shows server reminder date and completed=false, plus toast
     vi.advanceTimersByTime(450);
     await flushMicrotasks();
-    expect(getCheckbox().props["data-checked"]).toBe(false);
+    expect(getCheckbox().props['data-checked']).toBe(false);
     expect(serverTodo.reminderAt).toBe(serverNextReminder);
     expect(onNotify).toHaveBeenCalledTimes(1);
-    expect(onNotify.mock.calls[0][0]).toContain("Rescheduled for");
+    expect(onNotify.mock.calls[0][0]).toContain('Rescheduled for');
   });
 
-  it("optimistic check-off and server state match after success", async () => {
+  it('optimistic check-off and server state match after success', async () => {
     const { render } = mountTodoItem();
     const getCheckbox = () =>
-      findElements(currentTree, (el) => el.type === "button" && "data-checked" in el.props)[0];
+      findElements(currentTree, (el) => el.type === 'button' && 'data-checked' in el.props)[0];
 
     submitToggle();
     await flushMicrotasks();
-    expect(getCheckbox().props["data-checked"]).toBe(true);
+    expect(getCheckbox().props['data-checked']).toBe(true);
 
-    const toggleState = fetcherMocks.fetchers.get("todo-toggle-todo-1")!;
+    const toggleState = fetcherMocks.fetchers.get('todo-toggle-todo-1')!;
     serverTodo = { ...serverTodo, completed: true };
-    toggleState.state = "idle";
+    toggleState.state = 'idle';
     toggleState.data = { success: true, todo: serverTodo };
-    fetcherMocks.resolveEntry("todo-toggle-todo-1");
+    fetcherMocks.resolveEntry('todo-toggle-todo-1');
     render();
     await flushMicrotasks();
 
-    expect(getCheckbox().props["data-checked"]).toBe(true);
+    expect(getCheckbox().props['data-checked']).toBe(true);
     expect(onNotify).not.toHaveBeenCalled();
   });
 
-  it("reverts rename and priority optimistically when saving fails, and keeps updated state on success", async () => {
+  it('reverts rename and priority optimistically when saving fails, and keeps updated state on success', async () => {
     // 1) Rename rollback on failure
     const item = mountTodoItem();
     const getMoreButton = () =>
-      findElements(currentTree, (el) => el.type === "button" && el.props["data-testid"] === "task-more-actions")[0];
+      findElements(
+        currentTree,
+        (el) => el.type === 'button' && el.props['data-testid'] === 'task-more-actions',
+      )[0];
     const getRenameMenuItem = () =>
-      findElements(currentTree, (el) => el.type === "button" && el.props.role === "menuitem" && textOf(el) === "Rename")[0];
+      findElements(
+        currentTree,
+        (el) => el.type === 'button' && el.props.role === 'menuitem' && textOf(el) === 'Rename',
+      )[0];
     const getTitleSpan = () =>
-      findElements(currentTree, (el) => el.props["data-testid"] === "task-title")[0];
+      findElements(currentTree, (el) => el.props['data-testid'] === 'task-title')[0];
 
     getMoreButton().props.onClick();
     await flushMicrotasks();
     getRenameMenuItem().props.onClick();
     await flushMicrotasks();
 
-    const editInput = findElements(currentTree, (el) => el.type === "input" && el.props.type === "text")[0];
-    editInput.props.onChange({ target: { value: "Buy oat milk" } });
+    const editInput = findElements(
+      currentTree,
+      (el) => el.type === 'input' && el.props.type === 'text',
+    )[0];
+    editInput.props.onChange({ target: { value: 'Buy oat milk' } });
     await flushMicrotasks();
 
     const editForm = findElements(
       currentTree,
-      (el) => el.type === "form" && findElements(el, (c) => c.type === "button" && textOf(c) === "Save").length > 0
+      (el) =>
+        el.type === 'form' &&
+        findElements(el, (c) => c.type === 'button' && textOf(c) === 'Save').length > 0,
     )[0];
     editForm.props.onSubmit({ preventDefault: () => {} });
     await flushMicrotasks();
 
-    expect(textOf(getTitleSpan())).toBe("Buy oat milk");
-    const editFetcher = fetcherMocks.fetchers.get("todo-edit-todo-1")!;
-    editFetcher.state = "idle";
+    expect(textOf(getTitleSpan())).toBe('Buy oat milk');
+    const editFetcher = fetcherMocks.fetchers.get('todo-edit-todo-1')!;
+    editFetcher.state = 'idle';
     editFetcher.data = undefined; // e.g. dropped network response
-    fetcherMocks.resolveEntry("todo-edit-todo-1");
+    fetcherMocks.resolveEntry('todo-edit-todo-1');
     item.render();
     await flushMicrotasks();
 
-    expect(textOf(getTitleSpan())).toBe("Buy milk");
+    expect(textOf(getTitleSpan())).toBe('Buy milk');
     expect(onNotify).toHaveBeenCalledWith(ROLLBACK_ERROR_MESSAGE);
 
     // 2) Priority optimistic update + rollback on failure
@@ -637,38 +653,44 @@ describe("web optimistic mutations (#170)", () => {
     fetcherMocks.reset();
     onNotify.mockReset();
 
-    const picker = mountPriorityPicker("none");
+    const picker = mountPriorityPicker('none');
     const getTrigger = () =>
-      findElements(currentTree, (el) => el.type === "button" && "aria-busy" in el.props)[0];
+      findElements(currentTree, (el) => el.type === 'button' && 'aria-busy' in el.props)[0];
 
     getTrigger().props.onClick();
     await flushMicrotasks();
-    const highBtn = findElements(currentTree, (el) => el.type === "button" && textOf(el) === "High")[0];
+    const highBtn = findElements(
+      currentTree,
+      (el) => el.type === 'button' && textOf(el) === 'High',
+    )[0];
     highBtn.props.onClick();
     await flushMicrotasks();
 
-    expect(textOf(getTrigger())).toContain("High");
-    const priorityFetcher = fetcherMocks.fetchers.get("todo-priority-todo-1")!;
+    expect(textOf(getTrigger())).toContain('High');
+    const priorityFetcher = fetcherMocks.fetchers.get('todo-priority-todo-1')!;
     expect(priorityFetcher.submitCalls[0].payload).toEqual({
-      intent: "updatePriority",
-      id: "todo-1",
-      priority: "high",
+      intent: 'updatePriority',
+      id: 'todo-1',
+      priority: 'high',
     });
 
-    priorityFetcher.state = "idle";
-    priorityFetcher.data = { error: "Forbidden" };
-    fetcherMocks.resolveEntry("todo-priority-todo-1");
+    priorityFetcher.state = 'idle';
+    priorityFetcher.data = { error: 'Forbidden' };
+    fetcherMocks.resolveEntry('todo-priority-todo-1');
     picker.render();
     await flushMicrotasks();
 
-    expect(textOf(getTrigger())).toContain("None");
-    expect(onNotify).toHaveBeenCalledWith(formatSaveError("Forbidden"));
+    expect(textOf(getTrigger())).toContain('None');
+    expect(onNotify).toHaveBeenCalledWith(formatSaveError('Forbidden'));
   });
 
-  it("shows slow pending indicator after 10 seconds and clears it once settled", async () => {
+  it('shows slow pending indicator after 10 seconds and clears it once settled', async () => {
     const { render } = mountTodoItem();
     const getSlowBadge = () =>
-      findElements(currentTree, (el) => el.type === "span" && el.props["data-slow-pending"] === "true");
+      findElements(
+        currentTree,
+        (el) => el.type === 'span' && el.props['data-slow-pending'] === 'true',
+      );
 
     submitToggle();
     await flushMicrotasks();
@@ -681,35 +703,35 @@ describe("web optimistic mutations (#170)", () => {
     vi.advanceTimersByTime(1);
     await flushMicrotasks();
     expect(getSlowBadge()).toHaveLength(1);
-    expect(textOf(getSlowBadge()[0])).toContain("Saving");
+    expect(textOf(getSlowBadge()[0])).toContain('Saving');
 
-    const toggleState = fetcherMocks.fetchers.get("todo-toggle-todo-1")!;
+    const toggleState = fetcherMocks.fetchers.get('todo-toggle-todo-1')!;
     serverTodo = { ...serverTodo, completed: true };
-    toggleState.state = "idle";
+    toggleState.state = 'idle';
     toggleState.data = { success: true, todo: serverTodo };
-    fetcherMocks.resolveEntry("todo-toggle-todo-1");
+    fetcherMocks.resolveEntry('todo-toggle-todo-1');
     render();
     await flushMicrotasks();
     expect(getSlowBadge()).toHaveLength(0);
   });
 });
 
-describe("server idempotency and D1 error safeguards (#170)", () => {
-  it("handles duplicate submissions idempotently in real D1", async () => {
+describe('server idempotency and D1 error safeguards (#170)', () => {
+  it('handles duplicate submissions idempotently in real D1', async () => {
     const listId = `list-opt-${crypto.randomUUID()}`;
-    const userId = "user-opt-1";
-    await env.DB.prepare("INSERT INTO lists (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)")
-      .bind(listId, "Optimistic List", userId, Date.now())
+    const userId = 'user-opt-1';
+    await env.DB.prepare('INSERT INTO lists (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)')
+      .bind(listId, 'Optimistic List', userId, Date.now())
       .run();
 
     const manager = new TodoManager(env.DB, listId);
-    const created = await manager.create("Idempotent task");
+    const created = await manager.create('Idempotent task');
 
     const postIntent = async (fields: Record<string, string>) => {
       const formData = new FormData();
       for (const [k, v] of Object.entries(fields)) formData.set(k, v);
       const req = new Request(`http://localhost/${listId}`, {
-        method: "POST",
+        method: 'POST',
         headers: {
           Cookie: `synx_auth_session=e2e_test_session:${userId}:opt@example.com`,
         },
@@ -718,7 +740,7 @@ describe("server idempotency and D1 error safeguards (#170)", () => {
       const res = await listAction({
         request: req,
         params: { id: listId },
-        context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: "true" } } },
+        context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
       } as unknown as ActionFunctionArgs);
       if (res instanceof Response) {
         return { status: res.status, data: await res.json() };
@@ -727,46 +749,46 @@ describe("server idempotency and D1 error safeguards (#170)", () => {
     };
 
     // Duplicate setCompleted=true twice
-    const r1 = await postIntent({ intent: "setCompleted", id: created.id, completed: "true" });
-    const r2 = await postIntent({ intent: "setCompleted", id: created.id, completed: "true" });
+    const r1 = await postIntent({ intent: 'setCompleted', id: created.id, completed: 'true' });
+    const r2 = await postIntent({ intent: 'setCompleted', id: created.id, completed: 'true' });
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
     expect((r2.data as { todo: Todo }).todo.completed).toBe(true);
 
     // Duplicate priority & rename
-    const p1 = await postIntent({ intent: "updatePriority", id: created.id, priority: "high" });
-    const p2 = await postIntent({ intent: "updatePriority", id: created.id, priority: "high" });
+    const p1 = await postIntent({ intent: 'updatePriority', id: created.id, priority: 'high' });
+    const p2 = await postIntent({ intent: 'updatePriority', id: created.id, priority: 'high' });
     expect((p1.data as { success: boolean }).success).toBe(true);
-    expect((p2.data as { todo: Todo }).todo.priority).toBe("high");
+    expect((p2.data as { todo: Todo }).todo.priority).toBe('high');
 
-    const t1 = await postIntent({ intent: "updateText", id: created.id, text: "Updated title" });
-    const t2 = await postIntent({ intent: "updateText", id: created.id, text: "Updated title" });
+    const t1 = await postIntent({ intent: 'updateText', id: created.id, text: 'Updated title' });
+    const t2 = await postIntent({ intent: 'updateText', id: created.id, text: 'Updated title' });
     expect((t1.data as { success: boolean }).success).toBe(true);
-    expect((t2.data as { todo: Todo }).todo.text).toBe("Updated title");
+    expect((t2.data as { todo: Todo }).todo.text).toBe('Updated title');
   });
 
-  it("returns an error status and never reports success when D1 fails", async () => {
+  it('returns an error status and never reports success when D1 fails', async () => {
     const failingDb = {
       batch: async (stmts: Array<{ run: () => Promise<unknown> }>) =>
         Promise.all(stmts.map((s) => s.run())),
       prepare: (sql: string) => ({
         bind: () => ({
           first: async () => {
-            if (sql.includes("SELECT owner_id, share_mode FROM lists")) {
-              return { owner_id: "user-opt-err", share_mode: "private" };
+            if (sql.includes('SELECT owner_id, share_mode FROM lists')) {
+              return { owner_id: 'user-opt-err', share_mode: 'private' };
             }
-            if (sql.includes("SELECT * FROM todos WHERE id = ?")) {
+            if (sql.includes('SELECT * FROM todos WHERE id = ?')) {
               return {
-                id: "todo-err-1",
-                list_id: "list-err-1",
-                text: "Original",
+                id: 'todo-err-1',
+                list_id: 'list-err-1',
+                text: 'Original',
                 completed: 0,
                 created_at: 1000,
-                priority: "none",
+                priority: 'none',
                 reminder_at: null,
                 reminder_sent: null,
                 parent_id: null,
-                recurrence: "none",
+                recurrence: 'none',
                 duration_minutes: null,
               };
             }
@@ -774,8 +796,8 @@ describe("server idempotency and D1 error safeguards (#170)", () => {
           },
           all: async () => ({ results: [] }),
           run: async () => {
-            if (sql.includes("UPDATE todos")) {
-              throw new Error("D1_ERROR: disk I/O failed");
+            if (sql.includes('UPDATE todos')) {
+              throw new Error('D1_ERROR: disk I/O failed');
             }
             return { success: true };
           },
@@ -784,24 +806,24 @@ describe("server idempotency and D1 error safeguards (#170)", () => {
     };
 
     const formData = new FormData();
-    formData.set("intent", "setCompleted");
-    formData.set("id", "todo-err-1");
-    formData.set("completed", "true");
+    formData.set('intent', 'setCompleted');
+    formData.set('id', 'todo-err-1');
+    formData.set('completed', 'true');
 
-    const req = new Request("http://localhost/list-err-1", {
-      method: "POST",
+    const req = new Request('http://localhost/list-err-1', {
+      method: 'POST',
       headers: {
-        Cookie: "synx_auth_session=e2e_test_session:user-opt-err:err@example.com",
+        Cookie: 'synx_auth_session=e2e_test_session:user-opt-err:err@example.com',
       },
       body: formData,
     });
 
     const res = await listAction({
       request: req,
-      params: { id: "list-err-1" },
+      params: { id: 'list-err-1' },
       context: {
         cloudflare: {
-          env: { DB: failingDb, ALLOW_DEV_TEST_AUTH: "true" },
+          env: { DB: failingDb, ALLOW_DEV_TEST_AUTH: 'true' },
         },
       },
     } as unknown as ActionFunctionArgs);

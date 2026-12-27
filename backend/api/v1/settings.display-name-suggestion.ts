@@ -1,13 +1,13 @@
-import type { ApiRouteArgs } from "../types";
-import { DisplayNameSuggestionActionSchema } from "@synx/shared";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
+import type { ApiRouteArgs } from '../types';
+import { DisplayNameSuggestionActionSchema } from '@synx/shared';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
 import {
   acceptSuggestedDisplayName,
   dismissSuggestedDisplayName,
-} from "../../services/provider-profile.server";
-import { resolveDisplayName } from "../../services/user-profile.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+} from '../../services/provider-profile.server';
+import { resolveDisplayName } from '../../services/user-profile.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 
 /**
  * POST /api/v1/settings/display-name-suggestion
@@ -17,16 +17,16 @@ import { internalServerError, parseJsonBody } from "../../services/request-body.
  * only when none is set yet. Both answers stop the suggestion from being offered
  * again. Responds with { success, displayName, displayNameSet }.
  */
-export async function action({  request, context  }: ApiRouteArgs) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+export async function action({ request, context }: ApiRouteArgs) {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
   const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const bodyResult = await parseJsonBody(request, DisplayNameSuggestionActionSchema);
@@ -36,26 +36,25 @@ export async function action({  request, context  }: ApiRouteArgs) {
   const { action: decision } = bodyResult.data;
 
   try {
-    const saved =
-      decision === "accept" ? await acceptSuggestedDisplayName(db, user.userId) : false;
-    if (decision === "dismiss") await dismissSuggestedDisplayName(db, user.userId);
+    const saved = decision === 'accept' ? await acceptSuggestedDisplayName(db, user.userId) : false;
+    if (decision === 'dismiss') await dismissSuggestedDisplayName(db, user.userId);
 
     const row = await db
-      .prepare("SELECT display_name FROM user_settings WHERE user_id = ?")
+      .prepare('SELECT display_name FROM user_settings WHERE user_id = ?')
       .bind(user.userId)
       .first<{ display_name?: string | null }>();
     const displayNameSet = Boolean(row?.display_name && String(row.display_name).trim());
 
     return Response.json({
-      success: decision === "dismiss" || saved,
+      success: decision === 'dismiss' || saved,
       displayName: resolveDisplayName(row?.display_name),
       displayNameSet,
     });
   } catch (err: unknown) {
     return internalServerError(
-      "settings.display-name-suggestion",
-      "Failed to update display name suggestion",
-      err
+      'settings.display-name-suggestion',
+      'Failed to update display name suggestion',
+      err,
     );
   }
 }

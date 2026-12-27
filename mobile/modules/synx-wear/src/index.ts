@@ -1,9 +1,5 @@
-import { NativeModule, requireOptionalNativeModule, type EventSubscription } from "expo";
-import type {
-  SynxWearModuleEvents,
-  WatchCompleteEvent,
-  WatchRefreshEvent,
-} from "./SynxWear.types";
+import { NativeModule, requireOptionalNativeModule, type EventSubscription } from 'expo';
+import type { SynxWearModuleEvents, WatchCompleteEvent, WatchRefreshEvent } from './SynxWear.types';
 
 declare class SynxWearNativeModule extends NativeModule<SynxWearModuleEvents> {
   isAvailable(): boolean;
@@ -15,7 +11,7 @@ declare class SynxWearNativeModule extends NativeModule<SynxWearModuleEvents> {
 }
 
 // `null` on web, iOS, unit tests, and older native APKs built before adding synx-wear.
-const SynxWear = requireOptionalNativeModule<SynxWearNativeModule>("SynxWear");
+const SynxWear = requireOptionalNativeModule<SynxWearNativeModule>('SynxWear');
 
 export function isWearBridgeAvailable(): boolean {
   try {
@@ -40,7 +36,7 @@ export async function pushTodayTasksToWatch(payloadJson: string): Promise<boolea
 }
 
 export async function clearTodayTasksOnWatch(
-  loggedOutPayloadJson?: string | null
+  loggedOutPayloadJson?: string | null,
 ): Promise<boolean> {
   if (!SynxWear) return false;
   return await SynxWear.clearTodayTasks(loggedOutPayloadJson ?? null);
@@ -65,21 +61,21 @@ export async function consumeWatchRefreshRequestedNative(): Promise<boolean> {
 }
 
 export function addWatchCompleteListener(
-  listener: (event: WatchCompleteEvent) => void
+  listener: (event: WatchCompleteEvent) => void,
 ): EventSubscription {
   if (!SynxWear) {
     return { remove() {} };
   }
-  return SynxWear.addListener("onWatchComplete", listener);
+  return SynxWear.addListener('onWatchComplete', listener);
 }
 
 export function addWatchRefreshListener(
-  listener: (event: WatchRefreshEvent) => void
+  listener: (event: WatchRefreshEvent) => void,
 ): EventSubscription {
   if (!SynxWear) {
     return { remove() {} };
   }
-  return SynxWear.addListener("onWatchRefresh", listener);
+  return SynxWear.addListener('onWatchRefresh', listener);
 }
 
 export type { SynxWearModuleEvents, WatchCompleteEvent, WatchRefreshEvent };

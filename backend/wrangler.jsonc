@@ -10,22 +10,22 @@
   "upload_source_maps": true,
   "main": "./server.ts",
   "assets": {
-    "directory": "../web/build/client"
+    "directory": "../web/build/client",
   },
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
-    "enabled": true
+    "enabled": true,
   },
   "version_metadata": {
-    "binding": "CF_VERSION_METADATA"
+    "binding": "CF_VERSION_METADATA",
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "synx-db",
       "database_id": "0201d5b3-1df0-4dfe-a47c-22bb1dd9f878",
-      "migrations_dir": "migrations"
-    }
+      "migrations_dir": "migrations",
+    },
   ],
   // Rate limit for writes by guests (not signed in) on lists shared as
   // "anyone can edit". Checked per guest id and per IP in
@@ -36,28 +36,26 @@
       "namespace_id": "4201",
       "simple": {
         "limit": 60,
-        "period": 60
-      }
-    }
+        "period": 60,
+      },
+    },
   ],
   "durable_objects": {
     "bindings": [
       {
         "name": "LIST_SYNC_DO",
-        "class_name": "ListSyncDO"
-      }
-    ]
+        "class_name": "ListSyncDO",
+      },
+    ],
   },
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["ListSyncDO"]
-    }
+      "new_sqlite_classes": ["ListSyncDO"],
+    },
   ],
   "triggers": {
-    "crons": [
-      "* * * * *"
-    ]
+    "crons": ["* * * * *"],
   },
   // Worker Previews: every pull request gets its own Preview URL. Previews
   // don't inherit anything above, so only what's listed here exists on them.
@@ -78,8 +76,8 @@
         "binding": "DB",
         "database_name": "synx-preview",
         "database_id": "dd5b8ab6-9068-4c87-b1ea-5c9afeade6e3",
-        "migrations_dir": "migrations"
-      }
+        "migrations_dir": "migrations",
+      },
     ],
     "ratelimits": [
       {
@@ -87,17 +85,17 @@
         "namespace_id": "4202",
         "simple": {
           "limit": 60,
-          "period": 60
-        }
-      }
+          "period": 60,
+        },
+      },
     ],
     "durable_objects": {
       "bindings": [
         {
           "name": "LIST_SYNC_DO",
-          "class_name": "ListSyncDO"
-        }
-      ]
-    }
-  }
+          "class_name": "ListSyncDO",
+        },
+      ],
+    },
+  },
 }

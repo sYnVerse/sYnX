@@ -1,1 +1,1 @@
-export { default } from "./e2e/playwright.config";
+export { default } from './e2e/playwright.config';

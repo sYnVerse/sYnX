@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import tabShellSource from "../mobile/src/navigation/TabShellScreens.tsx?raw";
-import tasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import tabShellSource from '../mobile/src/navigation/TabShellScreens.tsx?raw';
+import tasksScreenSource from '../mobile/src/screens/TasksScreen.tsx?raw';
 
 const mocks = vi.hoisted(() => {
   const viewport = {
@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => {
     if (Array.isArray(style)) {
       return Object.assign({}, ...style.map(flattenStyle));
     }
-    if (typeof style === "object") {
+    if (typeof style === 'object') {
       return style as Record<string, unknown>;
     }
     return {};
@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => {
   const reactNative = {
     View,
     Text,
-    Platform: { OS: "android" },
+    Platform: { OS: 'android' },
     useWindowDimensions: () => ({
       width: viewport.width,
       height: viewport.height,
@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => {
       fontScale: 1,
     }),
     Dimensions: {
-      addEventListener: (_type: "change", handler: () => void) => {
+      addEventListener: (_type: 'change', handler: () => void) => {
         dimensionsListeners.push(handler);
         return {
           remove: () => {
@@ -62,7 +62,7 @@ const mocks = vi.hoisted(() => {
     useSafeAreaInsets: () => viewport.insets,
   };
 
-  type HingeMock = { angle: number; status: "closed" | "partiallyOpen" | "fullyOpen" | "unknown" };
+  type HingeMock = { angle: number; status: 'closed' | 'partiallyOpen' | 'fullyOpen' | 'unknown' };
   let hingeListener: ((event: { hinge: HingeMock | null }) => void) | null = null;
   const hingeRemoveSpy = vi.fn();
   const expoHinge = {
@@ -84,7 +84,7 @@ const mocks = vi.hoisted(() => {
   const resetHookState = () => {
     stateSlot = undefined;
     stateInitialized = false;
-    if (typeof lastCleanup === "function") {
+    if (typeof lastCleanup === 'function') {
       lastCleanup();
     }
     lastCleanup = undefined;
@@ -95,17 +95,17 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react = {
     default: {},
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       if (!stateInitialized) {
-        stateSlot = typeof initial === "function" ? (initial as () => T)() : initial;
+        stateSlot = typeof initial === 'function' ? (initial as () => T)() : initial;
         stateInitialized = true;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        stateSlot = typeof next === "function" ? (next as (p: T) => T)(stateSlot as T) : next;
+        stateSlot = typeof next === 'function' ? (next as (p: T) => T)(stateSlot as T) : next;
       };
       return [stateSlot as T, setState] as const;
     },
@@ -129,7 +129,7 @@ const mocks = vi.hoisted(() => {
     },
     resetHookState,
     unmountEffect: () => {
-      if (typeof lastCleanup === "function") {
+      if (typeof lastCleanup === 'function') {
         lastCleanup();
       }
       lastCleanup = undefined;
@@ -149,30 +149,30 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
-vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
-vi.mock("expo-hinge", () => mocks.expoHinge);
-vi.mock("../node_modules/expo-hinge", () => mocks.expoHinge);
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('react-native-safe-area-context', () => mocks.safeAreaContext);
+vi.mock('../node_modules/react-native-safe-area-context', () => mocks.safeAreaContext);
+vi.mock('expo-hinge', () => mocks.expoHinge);
+vi.mock('../node_modules/expo-hinge', () => mocks.expoHinge);
 
 import {
   computeResponsiveLayout,
   normalizeHingePayload,
   useResponsiveLayout,
-} from "../mobile/src/hooks/useResponsiveLayout";
-import { subscribeAppOrientation } from "../mobile/src/services/screenOrientation";
-import { ScreenContainer } from "../mobile/src/components/ScreenContainer";
+} from '../mobile/src/hooks/useResponsiveLayout';
+import { subscribeAppOrientation } from '../mobile/src/services/screenOrientation';
+import { ScreenContainer } from '../mobile/src/components/ScreenContainer';
 
 const DeviceType = {
   UNKNOWN: 0,
@@ -189,7 +189,7 @@ const OrientationLock = {
 type El = { type: unknown; props: Record<string, unknown>; key: unknown };
 
 function findByTestID(node: unknown, testID: string): El | null {
-  if (!node || typeof node !== "object") return null;
+  if (!node || typeof node !== 'object') return null;
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findByTestID(child, testID);
@@ -202,8 +202,8 @@ function findByTestID(node: unknown, testID: string): El | null {
   return findByTestID(el.props?.children, testID);
 }
 
-describe("computeResponsiveLayout", () => {
-  it("treats phone (390x844) and folded cover (360x800) as single-pane", () => {
+describe('computeResponsiveLayout', () => {
+  it('treats phone (390x844) and folded cover (360x800) as single-pane', () => {
     expect(computeResponsiveLayout({ width: 390, height: 844, hinge: null })).toEqual({
       width: 390,
       height: 844,
@@ -225,11 +225,11 @@ describe("computeResponsiveLayout", () => {
     });
   });
 
-  it("enables two-pane with 24dp gutter on unfolded foldable (673x841)", () => {
+  it('enables two-pane with 24dp gutter on unfolded foldable (673x841)', () => {
     const layout = computeResponsiveLayout({
       width: 673,
       height: 841,
-      hinge: { angle: 180, status: "fullyOpen" },
+      hinge: { angle: 180, status: 'fullyOpen' },
     });
 
     expect(layout.isTwoPane).toBe(true);
@@ -238,7 +238,7 @@ describe("computeResponsiveLayout", () => {
     expect(layout.paneGap).toBe(24);
   });
 
-  it("enables isWideTablet on landscape tablet (1280x800)", () => {
+  it('enables isWideTablet on landscape tablet (1280x800)', () => {
     const layout = computeResponsiveLayout({
       width: 1280,
       height: 800,
@@ -251,11 +251,11 @@ describe("computeResponsiveLayout", () => {
     expect(layout.paneGap).toBe(24);
   });
 
-  it("detects tabletop posture only when partiallyOpen in landscape", () => {
+  it('detects tabletop posture only when partiallyOpen in landscape', () => {
     const landscapeHalfOpen = computeResponsiveLayout({
       width: 841,
       height: 673,
-      hinge: { angle: 110, status: "partiallyOpen" },
+      hinge: { angle: 110, status: 'partiallyOpen' },
     });
     expect(landscapeHalfOpen.isTabletop).toBe(true);
     expect(landscapeHalfOpen.isTwoPane).toBe(true);
@@ -263,7 +263,7 @@ describe("computeResponsiveLayout", () => {
     const portraitHalfOpen = computeResponsiveLayout({
       width: 673,
       height: 841,
-      hinge: { angle: 110, status: "partiallyOpen" },
+      hinge: { angle: 110, status: 'partiallyOpen' },
     });
     expect(portraitHalfOpen.isTabletop).toBe(false);
     expect(portraitHalfOpen.isTwoPane).toBe(true);
@@ -271,7 +271,7 @@ describe("computeResponsiveLayout", () => {
     const fullyOpenLandscape = computeResponsiveLayout({
       width: 841,
       height: 673,
-      hinge: { angle: 180, status: "fullyOpen" },
+      hinge: { angle: 180, status: 'fullyOpen' },
     });
     expect(fullyOpenLandscape.isTabletop).toBe(false);
 
@@ -283,7 +283,7 @@ describe("computeResponsiveLayout", () => {
     expect(nullHingeLandscape.isTabletop).toBe(false);
   });
 
-  it("respects exact breakpoint boundaries at 599/600 and 899/900", () => {
+  it('respects exact breakpoint boundaries at 599/600 and 899/900', () => {
     const at599 = computeResponsiveLayout({ width: 599, height: 800, hinge: null });
     expect(at599.isTwoPane).toBe(false);
     expect(at599.isWideTablet).toBe(false);
@@ -304,21 +304,21 @@ describe("computeResponsiveLayout", () => {
   });
 });
 
-describe("subscribeAppOrientation", () => {
+describe('subscribeAppOrientation', () => {
   beforeEach(() => {
-    mocks.reactNative.Platform.OS = "android";
+    mocks.reactNative.Platform.OS = 'android';
     mocks.resetListeners();
     vi.clearAllMocks();
   });
 
-  it("re-evaluates on Dimensions change, deduplicates identical states, and cleans up", async () => {
+  it('re-evaluates on Dimensions change, deduplicates identical states, and cleans up', async () => {
     let currentDeviceType = DeviceType.PHONE;
     const getDeviceTypeAsync = vi.fn(async () => currentDeviceType);
     const lockAsync = vi.fn().mockResolvedValue(undefined);
     const unlockAsync = vi.fn().mockResolvedValue(undefined);
 
     const unsub = subscribeAppOrientation({
-      platformOS: "android",
+      platformOS: 'android',
       DeviceType,
       OrientationLock,
       getDeviceTypeAsync,
@@ -358,8 +358,8 @@ describe("subscribeAppOrientation", () => {
     expect(mocks.getListenerCount()).toBe(0);
   });
 
-  it("no-ops on web without registering a Dimensions listener or calling getDeviceTypeAsync", () => {
-    mocks.reactNative.Platform.OS = "web";
+  it('no-ops on web without registering a Dimensions listener or calling getDeviceTypeAsync', () => {
+    mocks.reactNative.Platform.OS = 'web';
     const getDeviceTypeAsync = vi.fn().mockResolvedValue(DeviceType.PHONE);
     const lockAsync = vi.fn().mockResolvedValue(undefined);
     const unlockAsync = vi.fn().mockResolvedValue(undefined);
@@ -381,19 +381,19 @@ describe("subscribeAppOrientation", () => {
     expect(mocks.removeSpy).not.toHaveBeenCalled();
   });
 
-  it("skips lockAsync/unlockAsync if unsub() is called while getDeviceTypeAsync() is pending", async () => {
+  it('skips lockAsync/unlockAsync if unsub() is called while getDeviceTypeAsync() is pending', async () => {
     let resolveDeviceType!: (value: number) => void;
     const getDeviceTypeAsync = vi.fn(
       () =>
         new Promise<number>((resolve) => {
           resolveDeviceType = resolve;
-        })
+        }),
     );
     const lockAsync = vi.fn().mockResolvedValue(undefined);
     const unlockAsync = vi.fn().mockResolvedValue(undefined);
 
     const unsub = subscribeAppOrientation({
-      platformOS: "android",
+      platformOS: 'android',
       DeviceType,
       OrientationLock,
       getDeviceTypeAsync,
@@ -413,10 +413,10 @@ describe("subscribeAppOrientation", () => {
   });
 });
 
-describe("useResponsiveLayout and normalizeHingePayload", () => {
+describe('useResponsiveLayout and normalizeHingePayload', () => {
   beforeEach(() => {
     mocks.resetHookState();
-    mocks.reactNative.Platform.OS = "android";
+    mocks.reactNative.Platform.OS = 'android';
     mocks.viewport.width = 841;
     mocks.viewport.height = 673;
     mocks.expoHinge.getHinge.mockReset();
@@ -425,33 +425,33 @@ describe("useResponsiveLayout and normalizeHingePayload", () => {
     mocks.hingeRemoveSpy.mockClear();
   });
 
-  it("normalizes both HingeChangeEvent and direct Hinge payloads and rejects invalid values", () => {
-    expect(normalizeHingePayload({ hinge: { angle: 115, status: "partiallyOpen" } })).toEqual({
+  it('normalizes both HingeChangeEvent and direct Hinge payloads and rejects invalid values', () => {
+    expect(normalizeHingePayload({ hinge: { angle: 115, status: 'partiallyOpen' } })).toEqual({
       angle: 115,
-      status: "partiallyOpen",
+      status: 'partiallyOpen',
     });
-    expect(normalizeHingePayload({ angle: 180, status: "fullyOpen" })).toEqual({
+    expect(normalizeHingePayload({ angle: 180, status: 'fullyOpen' })).toEqual({
       angle: 180,
-      status: "fullyOpen",
+      status: 'fullyOpen',
     });
     expect(normalizeHingePayload({ hinge: null })).toBeNull();
     expect(normalizeHingePayload(null)).toBeNull();
-    expect(normalizeHingePayload({ hinge: { angle: NaN, status: "partiallyOpen" } })).toBeNull();
-    expect(normalizeHingePayload({ angle: 90, status: "bogus" })).toBeNull();
+    expect(normalizeHingePayload({ hinge: { angle: NaN, status: 'partiallyOpen' } })).toBeNull();
+    expect(normalizeHingePayload({ angle: 90, status: 'bogus' })).toBeNull();
   });
 
-  it("handles real expo-hinge listener payload shape and updates tabletop state", () => {
-    mocks.expoHinge.getHinge.mockReturnValue({ angle: 180, status: "fullyOpen" });
+  it('handles real expo-hinge listener payload shape and updates tabletop state', () => {
+    mocks.expoHinge.getHinge.mockReturnValue({ angle: 180, status: 'fullyOpen' });
 
     const initial = useResponsiveLayout({ expoHinge: mocks.expoHinge });
-    expect(initial.hinge).toEqual({ angle: 180, status: "fullyOpen" });
+    expect(initial.hinge).toEqual({ angle: 180, status: 'fullyOpen' });
     expect(initial.isTabletop).toBe(false);
     expect(mocks.expoHinge.addHingeListener).toHaveBeenCalledTimes(1);
 
     // Emit real expo-hinge HingeChangeEvent shape: { hinge: { angle, status } }
-    mocks.emitHingeChange({ hinge: { angle: 110, status: "partiallyOpen" } });
+    mocks.emitHingeChange({ hinge: { angle: 110, status: 'partiallyOpen' } });
     const updated = useResponsiveLayout({ expoHinge: mocks.expoHinge });
-    expect(updated.hinge).toEqual({ angle: 110, status: "partiallyOpen" });
+    expect(updated.hinge).toEqual({ angle: 110, status: 'partiallyOpen' });
     expect(updated.isTabletop).toBe(true);
 
     // Emit null hinge when window stops providing updates
@@ -465,19 +465,19 @@ describe("useResponsiveLayout and normalizeHingePayload", () => {
     expect(mocks.hingeRemoveSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("safely falls back to hinge: null on web or when expo-hinge throws", () => {
-    mocks.reactNative.Platform.OS = "web";
+  it('safely falls back to hinge: null on web or when expo-hinge throws', () => {
+    mocks.reactNative.Platform.OS = 'web';
     const webLayout = useResponsiveLayout();
     expect(webLayout.hinge).toBeNull();
     expect(webLayout.isTabletop).toBe(false);
 
     mocks.resetHookState();
-    mocks.reactNative.Platform.OS = "android";
+    mocks.reactNative.Platform.OS = 'android';
     mocks.expoHinge.getHinge.mockImplementation(() => {
-      throw new Error("Native module missing");
+      throw new Error('Native module missing');
     });
     mocks.expoHinge.addHingeListener.mockImplementation(() => {
-      throw new Error("Native module missing");
+      throw new Error('Native module missing');
     });
 
     const fallbackLayout = useResponsiveLayout({ expoHinge: mocks.expoHinge });
@@ -486,30 +486,30 @@ describe("useResponsiveLayout and normalizeHingePayload", () => {
   });
 });
 
-describe("ScreenContainer", () => {
+describe('ScreenContainer', () => {
   beforeEach(() => {
     mocks.resetHookState();
-    mocks.reactNative.Platform.OS = "android";
+    mocks.reactNative.Platform.OS = 'android';
     mocks.expoHinge.getHinge.mockReturnValue(null);
     mocks.viewport.width = 390;
     mocks.viewport.height = 844;
     mocks.viewport.insets = { top: 24, bottom: 20, left: 0, right: 0 };
   });
 
-  it("preserves single-pane maxWidth on phones even when expandForTwoPane is true", () => {
+  it('preserves single-pane maxWidth on phones even when expandForTwoPane is true', () => {
     const el = ScreenContainer({
       maxWidth: 840,
       expandForTwoPane: true,
-      children: "Phone",
+      children: 'Phone',
     }) as unknown as El;
 
-    const inner = findByTestID(el, "screen-container-inner");
+    const inner = findByTestID(el, 'screen-container-inner');
     expect(inner).not.toBeNull();
     const innerStyle = mocks.flattenStyle(inner!.props.style);
     expect(innerStyle.maxWidth).toBe(840);
   });
 
-  it("expands maxWidth to 1200 and applies horizontal safe-area insets on wide screens", () => {
+  it('expands maxWidth to 1200 and applies horizontal safe-area insets on wide screens', () => {
     mocks.viewport.width = 1024;
     mocks.viewport.height = 768;
     mocks.viewport.insets = { top: 24, bottom: 20, left: 16, right: 16 };
@@ -517,44 +517,46 @@ describe("ScreenContainer", () => {
     const el = ScreenContainer({
       maxWidth: 840,
       expandForTwoPane: true,
-      children: "Tablet",
+      children: 'Tablet',
     }) as unknown as El;
 
     const outerStyle = mocks.flattenStyle(el.props.style);
     expect(outerStyle.paddingLeft).toBe(16);
     expect(outerStyle.paddingRight).toBe(16);
 
-    const inner = findByTestID(el, "screen-container-inner");
+    const inner = findByTestID(el, 'screen-container-inner');
     expect(inner).not.toBeNull();
     const innerStyle = mocks.flattenStyle(inner!.props.style);
     expect(innerStyle.maxWidth).toBe(1200);
   });
 
-  it("preserves maxWidth when expandForTwoPane is false on wide screens", () => {
+  it('preserves maxWidth when expandForTwoPane is false on wide screens', () => {
     mocks.viewport.width = 1024;
     mocks.viewport.height = 768;
 
     const el = ScreenContainer({
       maxWidth: 720,
-      children: "Centered",
+      children: 'Centered',
     }) as unknown as El;
 
-    const inner = findByTestID(el, "screen-container-inner");
+    const inner = findByTestID(el, 'screen-container-inner');
     expect(inner).not.toBeNull();
     const innerStyle = mocks.flattenStyle(inner!.props.style);
     expect(innerStyle.maxWidth).toBe(720);
   });
 });
 
-describe("two-pane TasksScreen Switch lists header button", () => {
-  it("omits onSwitchLists in BottomTabNavigator during two-pane mode and keeps it on single-pane phones", () => {
+describe('two-pane TasksScreen Switch lists header button', () => {
+  it('omits onSwitchLists in BottomTabNavigator during two-pane mode and keeps it on single-pane phones', () => {
     expect(tabShellSource).toMatch(
       /onSwitchLists=\{shell\.isTwoPane\s*\?\s*undefined\s*:\s*\(\)\s*=>\s*shell\.handleTabSwitch\(['"]lists['"]\)\}/,
     );
-    expect(tabShellSource).not.toMatch(/onSwitchLists=\{\(\)\s*=>\s*shell\.handleTabSwitch\(['"]lists['"]\)\}/);
+    expect(tabShellSource).not.toMatch(
+      /onSwitchLists=\{\(\)\s*=>\s*shell\.handleTabSwitch\(['"]lists['"]\)\}/,
+    );
   });
 
-  it("conditionally renders the Switch lists button in TasksScreen only when onSwitchLists is provided", () => {
+  it('conditionally renders the Switch lists button in TasksScreen only when onSwitchLists is provided', () => {
     expect(tasksScreenSource).toMatch(
       /\{onSwitchLists\s*\?\s*\(\s*<TouchableOpacity[\s\S]*?accessibilityLabel="Switch lists"[\s\S]*?<FolderKanban[\s\S]*?<\/TouchableOpacity>\s*\)\s*:\s*null\}/,
     );

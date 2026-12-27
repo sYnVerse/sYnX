@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState } from 'react';
 import {
   UNSAVED_EDIT_BADGE_LABEL,
   formatLoggedTodayBadge,
@@ -10,9 +10,9 @@ import {
   type RecoveredTaskDraft,
   type SmartViewKind,
   type SmartViewTask,
-} from "@synx/shared";
-import { priorityConfig } from "../format";
-import { ChristmasSparkleBurst } from "./ChristmasDecorations";
+} from '@synx/shared';
+import { priorityConfig } from '../format';
+import { ChristmasSparkleBurst } from './ChristmasDecorations';
 
 export interface SmartViewPanelProps {
   kind: SmartViewKind;
@@ -51,42 +51,42 @@ const VIEW_META: Record<
   { title: string; subtitle: string; emptyTitle: string; emptyBody: string }
 > = {
   today: {
-    title: "Today",
-    subtitle: "Tasks due today across all your lists",
-    emptyTitle: "Nothing due today",
-    emptyBody: "Tasks with a reminder scheduled for today will appear here.",
+    title: 'Today',
+    subtitle: 'Tasks due today across all your lists',
+    emptyTitle: 'Nothing due today',
+    emptyBody: 'Tasks with a reminder scheduled for today will appear here.',
   },
   overdue: {
-    title: "Overdue",
-    subtitle: "Tasks past their scheduled reminder across all lists",
-    emptyTitle: "All caught up",
-    emptyBody: "You have no overdue tasks across your lists.",
+    title: 'Overdue',
+    subtitle: 'Tasks past their scheduled reminder across all lists',
+    emptyTitle: 'All caught up',
+    emptyBody: 'You have no overdue tasks across your lists.',
   },
   upcoming: {
-    title: "Upcoming",
-    subtitle: "Tasks due over the next 7 days across all lists",
-    emptyTitle: "Clear week ahead",
-    emptyBody: "Tasks scheduled in the next 7 days will appear here.",
+    title: 'Upcoming',
+    subtitle: 'Tasks due over the next 7 days across all lists',
+    emptyTitle: 'Clear week ahead',
+    emptyBody: 'Tasks scheduled in the next 7 days will appear here.',
   },
   unscheduled: {
-    title: "Unscheduled",
-    subtitle: "Tasks without a scheduled reminder across all your lists",
-    emptyTitle: "No unscheduled tasks",
-    emptyBody: "Tasks without a scheduled reminder across all your lists will appear here.",
+    title: 'Unscheduled',
+    subtitle: 'Tasks without a scheduled reminder across all your lists',
+    emptyTitle: 'No unscheduled tasks',
+    emptyBody: 'Tasks without a scheduled reminder across all your lists will appear here.',
   },
 };
 
 function formatReminderShort(reminderAt: number | null | undefined): string {
-  if (!reminderAt) return "";
+  if (!reminderAt) return '';
   try {
     return new Date(reminderAt).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
     });
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -94,7 +94,7 @@ function formatElapsedShort(startedAt: number, nowMs: number): string {
   const secs = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
   const mins = Math.floor(secs / 60);
   const rem = secs % 60;
-  return `${mins}:${String(rem).padStart(2, "0")}`;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
 export function SmartViewPanel({
@@ -131,9 +131,7 @@ export function SmartViewPanel({
   const [expandedParentIds, setExpandedParentIds] = useState<Set<string>>(() => new Set());
   const [sparkleState, setSparkleState] = useState<{ taskId: string; seq: number } | null>(null);
   const triggerTaskSparkle = (task: SmartViewTask) => {
-    const hasOpenSubtasks = (subtasksByParentId?.[task.id] ?? []).some(
-      (s) => !s.completed
-    );
+    const hasOpenSubtasks = (subtasksByParentId?.[task.id] ?? []).some((s) => !s.completed);
     if (!task.completed && !hasOpenSubtasks && festiveSparklesEnabled) {
       setSparkleState((prev) => ({
         taskId: task.id,
@@ -143,13 +141,12 @@ export function SmartViewPanel({
     onToggleComplete(task);
   };
   const meta = VIEW_META[kind];
-  const loggedTodayBadge =
-    kind === "today" ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
+  const loggedTodayBadge = kind === 'today' ? formatLoggedTodayBadge(loggedTodaySeconds) : null;
   const hasSelectableTasks = tasks.some((t) => t.canEdit !== false);
   const hasEditableOverdue =
-    kind === "overdue" && Boolean(onRescheduleOverdue) && hasSelectableTasks;
+    kind === 'overdue' && Boolean(onRescheduleOverdue) && hasSelectableTasks;
   const todayBounds =
-    kind === "today" && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
+    kind === 'today' && nowMs != null ? getSmartViewBounds(nowMs, timeZone) : undefined;
 
   return (
     <section
@@ -165,9 +162,9 @@ export function SmartViewPanel({
             </h2>
             <span
               className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                kind === "overdue" && tasks.length > 0
-                  ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
-                  : "bg-white/[0.06] text-slate-300"
+                kind === 'overdue' && tasks.length > 0
+                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                  : 'bg-white/[0.06] text-slate-300'
               }`}
             >
               {tasks.length}
@@ -185,14 +182,11 @@ export function SmartViewPanel({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasEditableOverdue && onRescheduleOverdue && (
-            <div
-              className="flex items-center gap-1.5"
-              data-testid="smart-view-overdue-actions"
-            >
+            <div className="flex items-center gap-1.5" data-testid="smart-view-overdue-actions">
               <button
                 type="button"
                 disabled={isReschedulingOverdue}
-                onClick={() => void onRescheduleOverdue("today")}
+                onClick={() => void onRescheduleOverdue('today')}
                 data-testid="smart-view-reschedule-today"
                 className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/30 disabled:opacity-50 transition-colors cursor-pointer"
               >
@@ -201,7 +195,7 @@ export function SmartViewPanel({
               <button
                 type="button"
                 disabled={isReschedulingOverdue}
-                onClick={() => void onRescheduleOverdue("tomorrow")}
+                onClick={() => void onRescheduleOverdue('tomorrow')}
                 data-testid="smart-view-reschedule-tomorrow"
                 className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.1] disabled:opacity-50 transition-colors cursor-pointer"
               >
@@ -209,9 +203,13 @@ export function SmartViewPanel({
               </button>
             </div>
           )}
-          {(hasSelectableTasks || isSelectionMode) && onEnterSelectionMode && (
-            isSelectionMode ? (
-              <div className="flex items-center gap-1.5" data-testid="smart-view-selection-controls">
+          {(hasSelectableTasks || isSelectionMode) &&
+            onEnterSelectionMode &&
+            (isSelectionMode ? (
+              <div
+                className="flex items-center gap-1.5"
+                data-testid="smart-view-selection-controls"
+              >
                 <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
                   {selectedCount} selected
                 </span>
@@ -221,7 +219,7 @@ export function SmartViewPanel({
                   data-testid="smart-view-select-all"
                   className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
                 >
-                  {isAllSelected ? "Deselect all" : "Select all"}
+                  {isAllSelected ? 'Deselect all' : 'Select all'}
                 </button>
                 <button
                   type="button"
@@ -241,8 +239,7 @@ export function SmartViewPanel({
               >
                 Select
               </button>
-            )
-          )}
+            ))}
           <button
             type="button"
             onClick={onBack}
@@ -271,7 +268,7 @@ export function SmartViewPanel({
             const canEdit = task.canEdit !== false;
             const isSelected = Boolean(selectedIds?.has(task.id));
             const prio =
-              task.priority && task.priority !== "none"
+              task.priority && task.priority !== 'none'
                 ? priorityConfig[task.priority as keyof typeof priorityConfig]
                 : null;
             const isRunning = task.startedAt != null;
@@ -301,9 +298,9 @@ export function SmartViewPanel({
                 }}
                 className={`flex flex-col gap-2.5 rounded-xl border p-3.5 transition-colors ${
                   isSelectionMode && isSelected
-                    ? "border-themeAccentRing/60 bg-themeAccentBg/20"
-                    : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04]"
-                } ${isSelectionMode && canEdit ? "cursor-pointer select-none" : ""}`}
+                    ? 'border-themeAccentRing/60 bg-themeAccentBg/20'
+                    : 'border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04]'
+                } ${isSelectionMode && canEdit ? 'cursor-pointer select-none' : ''}`}
               >
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -323,10 +320,10 @@ export function SmartViewPanel({
                         }}
                         className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
                           !canEdit
-                            ? "border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed"
+                            ? 'border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed'
                             : isSelected
-                              ? "bg-themeAccentFrom border-themeAccentFrom cursor-pointer"
-                              : "border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer"
+                              ? 'bg-themeAccentFrom border-themeAccentFrom cursor-pointer'
+                              : 'border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer'
                         }`}
                       >
                         {isSelected && (
@@ -350,8 +347,8 @@ export function SmartViewPanel({
                           aria-label={`Mark "${task.text}" complete`}
                           className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                             canEdit
-                              ? "border-slate-500 hover:border-themeAccentRing cursor-pointer"
-                              : "border-slate-700 opacity-50 cursor-not-allowed"
+                              ? 'border-slate-500 hover:border-themeAccentRing cursor-pointer'
+                              : 'border-slate-700 opacity-50 cursor-not-allowed'
                           }`}
                         />
                         {festiveSparklesEnabled && sparkleState?.taskId === task.id && (
@@ -425,7 +422,7 @@ export function SmartViewPanel({
                             className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 border border-white/[0.1] transition-colors cursor-pointer"
                           >
                             <svg
-                              className={`w-2.5 h-2.5 transition-transform duration-150 ${isExpanded ? "rotate-90" : ""}`}
+                              className={`w-2.5 h-2.5 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -434,48 +431,49 @@ export function SmartViewPanel({
                               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
                             </svg>
                             <span>
-                              {completedSubtaskCount}/{subtasks.length}{" "}
-                              {subtasks.length === 1 ? "subtask" : "subtasks"}
+                              {completedSubtaskCount}/{subtasks.length}{' '}
+                              {subtasks.length === 1 ? 'subtask' : 'subtasks'}
                             </span>
                           </button>
                         )}
-                        {task.reminderAt != null && (() => {
-                          const passedToday =
-                            kind === "today" &&
-                            nowMs != null &&
-                            isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
-                          return (
-                            <span
-                              data-testid={
-                                passedToday
-                                  ? `smart-view-reminder-passed-${task.id}`
-                                  : `smart-view-reminder-${task.id}`
-                              }
-                              className={`text-[11px] ${
-                                kind === "overdue"
-                                  ? "text-rose-300 font-medium"
-                                  : passedToday
-                                  ? "text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-medium"
-                                  : "text-slate-400"
-                              }`}
-                            >
-                              {formatReminderShort(task.reminderAt)}
-                            </span>
-                          );
-                        })()}
+                        {task.reminderAt != null &&
+                          (() => {
+                            const passedToday =
+                              kind === 'today' &&
+                              nowMs != null &&
+                              isReminderTimePassedToday(task, nowMs, timeZone, todayBounds);
+                            return (
+                              <span
+                                data-testid={
+                                  passedToday
+                                    ? `smart-view-reminder-passed-${task.id}`
+                                    : `smart-view-reminder-${task.id}`
+                                }
+                                className={`text-[11px] ${
+                                  kind === 'overdue'
+                                    ? 'text-rose-300 font-medium'
+                                    : passedToday
+                                      ? 'text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-md font-medium'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {formatReminderShort(task.reminderAt)}
+                              </span>
+                            );
+                          })()}
                       </div>
                     </div>
                   </div>
 
                   {!isSelectionMode && canEdit && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {kind === "unscheduled" && canSetReminders && onQuickSchedule && (
+                      {kind === 'unscheduled' && canSetReminders && onQuickSchedule && (
                         <>
                           <button
                             type="button"
                             disabled={isQuickScheduling}
                             data-testid={`smart-view-quick-today-${task.id}`}
-                            onClick={() => void onQuickSchedule(task, "today")}
+                            onClick={() => void onQuickSchedule(task, 'today')}
                             className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-themeAccentRing/30 bg-themeAccentBg/60 text-themeAccentText hover:bg-themeAccentBg disabled:opacity-50 transition-colors cursor-pointer"
                           >
                             Today
@@ -484,7 +482,7 @@ export function SmartViewPanel({
                             type="button"
                             disabled={isQuickScheduling}
                             data-testid={`smart-view-quick-tomorrow-${task.id}`}
-                            onClick={() => void onQuickSchedule(task, "tomorrow")}
+                            onClick={() => void onQuickSchedule(task, 'tomorrow')}
                             className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-white/[0.08] bg-white/[0.03] text-slate-200 hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer"
                           >
                             Tomorrow
@@ -496,13 +494,13 @@ export function SmartViewPanel({
                         onClick={() => onToggleTimer(task, Date.now())}
                         className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
                           isRunning
-                            ? "bg-amber-500/20 text-amber-200 border-amber-400/40"
-                            : "bg-white/[0.03] text-slate-300 border-white/[0.08] hover:bg-white/[0.06]"
+                            ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                            : 'bg-white/[0.03] text-slate-300 border-white/[0.08] hover:bg-white/[0.06]'
                         }`}
                       >
                         {isRunning
                           ? `Stop (${formatElapsedShort(task.startedAt!, timerNow)})`
-                          : "Start"}
+                          : 'Start'}
                       </button>
                       <button
                         type="button"
@@ -549,11 +547,11 @@ export function SmartViewPanel({
                                 }}
                                 className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
                                   sub.completed
-                                    ? `bg-themeAccentFrom border-themeAccentFrom text-white christmas-check-done${isSelectionMode ? " opacity-50" : ""}`
+                                    ? `bg-themeAccentFrom border-themeAccentFrom text-white christmas-check-done${isSelectionMode ? ' opacity-50' : ''}`
                                     : subCompleteDisabled
-                                      ? "border-slate-700 opacity-50"
-                                      : "border-slate-500 hover:border-themeAccentRing"
-                                } ${subCompleteDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+                                      ? 'border-slate-700 opacity-50'
+                                      : 'border-slate-500 hover:border-themeAccentRing'
+                                } ${subCompleteDisabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                               >
                                 {sub.completed && (
                                   <svg
@@ -588,13 +586,13 @@ export function SmartViewPanel({
                                 }
                               }}
                               className={`text-left text-xs truncate transition-colors ${
-                                isSelectionMode ? "cursor-default" : "cursor-pointer"
+                                isSelectionMode ? 'cursor-default' : 'cursor-pointer'
                               } ${
                                 sub.completed
-                                  ? "line-through text-slate-500"
+                                  ? 'line-through text-slate-500'
                                   : isSelectionMode
-                                    ? "text-slate-300"
-                                    : "text-slate-200 hover:text-themeAccentText"
+                                    ? 'text-slate-300'
+                                    : 'text-slate-200 hover:text-themeAccentText'
                               }`}
                             >
                               {sub.text}

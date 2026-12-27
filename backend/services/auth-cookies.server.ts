@@ -3,19 +3,19 @@
  * Kept free of Remix imports so unit tests can exercise them in isolation.
  */
 
-export const AUTH_SESSION_COOKIE = "synx_auth_session";
-export const AUTH_REFRESH_COOKIE = "synx_refresh_session";
-export const AUTH_SESSION_ID_COOKIE = "synx_session_id";
-export const ACCOUNT_VAULT_COOKIE = "synx_account_vault";
-export const GUEST_SESSION_COOKIE = "guest_session";
-export const WISHLIST_CLAIMER_COOKIE = "synx_wishlist_claimer";
+export const AUTH_SESSION_COOKIE = 'synx_auth_session';
+export const AUTH_REFRESH_COOKIE = 'synx_refresh_session';
+export const AUTH_SESSION_ID_COOKIE = 'synx_session_id';
+export const ACCOUNT_VAULT_COOKIE = 'synx_account_vault';
+export const GUEST_SESSION_COOKIE = 'guest_session';
+export const WISHLIST_CLAIMER_COOKIE = 'synx_wishlist_claimer';
 export const ACCESS_TOKEN_MAX_AGE_SECONDS = 15 * 60; // 15 minutes (900s)
 export const REFRESH_TOKEN_MAX_AGE_SECONDS = 14 * 24 * 60 * 60; // 14 days (1,209,600s)
 export const GUEST_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days (2,592,000s)
 export const WISHLIST_CLAIMER_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 1 year (31,536,000s)
 
 /** Short-lived host-only cookie holding OAuth `state` + PKCE `verifier` for the web BFF. */
-export const PKCE_COOKIE_NAME = "synx_oauth_pkce";
+export const PKCE_COOKIE_NAME = 'synx_oauth_pkce';
 export const PKCE_MAX_AGE_SECONDS = 300; // 5 minutes
 
 /**
@@ -27,10 +27,10 @@ export function parseCookieValue(
   name: string,
 ): string | null {
   if (!cookieHeader || !name) return null;
-  for (const part of cookieHeader.split(";")) {
+  for (const part of cookieHeader.split(';')) {
     const trimmed = part.trim();
     if (!trimmed) continue;
-    const eqIndex = trimmed.indexOf("=");
+    const eqIndex = trimmed.indexOf('=');
     if (eqIndex <= 0) continue;
     const key = trimmed.slice(0, eqIndex).trim();
     if (key !== name) continue;
@@ -53,12 +53,12 @@ export type OAuthPkceChallenge = {
 };
 
 const AUTH_ENDPOINT_PATHS = new Set([
-  "/login",
-  "/logout",
-  "/callback",
-  "/mobile/callback",
-  "/accounts/switch",
-  "/accounts/select",
+  '/login',
+  '/logout',
+  '/callback',
+  '/mobile/callback',
+  '/accounts/switch',
+  '/accounts/select',
 ]);
 
 /**
@@ -71,27 +71,27 @@ const AUTH_ENDPOINT_PATHS = new Set([
 export function parseSafeRedirectTo(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
     return undefined;
   }
-  const pathname = trimmed.split("?")[0].toLowerCase();
+  const pathname = trimmed.split('?')[0].toLowerCase();
   return AUTH_ENDPOINT_PATHS.has(pathname) ? undefined : trimmed;
 }
 
 export function getCookieDomain(requestUrl: string): string {
   const url = new URL(requestUrl);
   const hostname = url.hostname;
-  if (hostname.endsWith(".christran.io")) {
-    return ".christran.io";
+  if (hostname.endsWith('.christran.io')) {
+    return '.christran.io';
   }
-  return "";
+  return '';
 }
 
 export function getCookieAttributes(requestUrl: string, maxAge: number = 0): string {
   const url = new URL(requestUrl);
   const domain = getCookieDomain(requestUrl);
-  const domainAttr = domain ? `; Domain=${domain}` : "";
-  const secureAttr = url.protocol === "https:" ? "; Secure" : "";
+  const domainAttr = domain ? `; Domain=${domain}` : '';
+  const secureAttr = url.protocol === 'https:' ? '; Secure' : '';
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${domainAttr}${secureAttr}`;
 }
 
@@ -99,12 +99,9 @@ export function getCookieAttributes(requestUrl: string, maxAge: number = 0): str
  * Host-only cookie attributes (no Domain) so the cookie stays on this app origin
  * (synx.christran.io or localhost), adding Secure on HTTPS.
  */
-export function getHostOnlyCookieAttributes(
-  requestUrl: string,
-  maxAge: number = 0,
-): string {
+export function getHostOnlyCookieAttributes(requestUrl: string, maxAge: number = 0): string {
   const url = new URL(requestUrl);
-  const secureAttr = url.protocol === "https:" ? "; Secure" : "";
+  const secureAttr = url.protocol === 'https:' ? '; Secure' : '';
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureAttr}`;
 }
 
@@ -208,10 +205,10 @@ export function serializeWishlistClaimerCookie(
 /** Clear session + refresh + host-only session id + any in-flight PKCE cookie (e.g. /logout?local=true). */
 export function buildAuthClearCookieHeaders(requestUrl: string): Headers {
   const headers = new Headers();
-  headers.append("Set-Cookie", clearAuthSessionCookie(requestUrl));
-  headers.append("Set-Cookie", clearAuthRefreshCookie(requestUrl));
-  headers.append("Set-Cookie", clearAuthSessionIdCookie(requestUrl));
-  headers.append("Set-Cookie", clearPkceCookie(requestUrl));
+  headers.append('Set-Cookie', clearAuthSessionCookie(requestUrl));
+  headers.append('Set-Cookie', clearAuthRefreshCookie(requestUrl));
+  headers.append('Set-Cookie', clearAuthSessionIdCookie(requestUrl));
+  headers.append('Set-Cookie', clearPkceCookie(requestUrl));
   return headers;
 }
 
@@ -223,32 +220,32 @@ export function buildAuthClearCookieHeaders(requestUrl: string): Headers {
  */
 export function buildCentralLogoutClearHeaders(requestUrl: string): Headers {
   const headers = new Headers();
-  headers.append("Set-Cookie", clearPkceCookie(requestUrl));
+  headers.append('Set-Cookie', clearPkceCookie(requestUrl));
   return headers;
 }
 
 export function parseAuthSessionCookie(request: Request): string | null {
-  return parseCookieValue(request.headers.get("Cookie"), AUTH_SESSION_COOKIE);
+  return parseCookieValue(request.headers.get('Cookie'), AUTH_SESSION_COOKIE);
 }
 
 export function parseSessionIdCookie(request: Request): string | null {
-  return parseCookieValue(request.headers.get("Cookie"), AUTH_SESSION_ID_COOKIE);
+  return parseCookieValue(request.headers.get('Cookie'), AUTH_SESSION_ID_COOKIE);
 }
 
 export function parseAccountVaultCookie(request: Request): string | null {
-  return parseCookieValue(request.headers.get("Cookie"), ACCOUNT_VAULT_COOKIE);
+  return parseCookieValue(request.headers.get('Cookie'), ACCOUNT_VAULT_COOKIE);
 }
 
 export function parseGuestSessionCookie(request: Request): string | null {
-  return parseCookieValue(request.headers.get("Cookie"), GUEST_SESSION_COOKIE);
+  return parseCookieValue(request.headers.get('Cookie'), GUEST_SESSION_COOKIE);
 }
 
 export function parseWishlistClaimerCookie(request: Request): string | null {
-  return parseCookieValue(request.headers.get("Cookie"), WISHLIST_CLAIMER_COOKIE);
+  return parseCookieValue(request.headers.get('Cookie'), WISHLIST_CLAIMER_COOKIE);
 }
 
 export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
-  const raw = parseCookieValue(request.headers.get("Cookie"), PKCE_COOKIE_NAME);
+  const raw = parseCookieValue(request.headers.get('Cookie'), PKCE_COOKIE_NAME);
   if (!raw) return null;
 
   try {
@@ -259,9 +256,9 @@ export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
       addAccount?: unknown;
     };
     if (
-      typeof parsed.state !== "string" ||
+      typeof parsed.state !== 'string' ||
       !parsed.state ||
-      typeof parsed.verifier !== "string" ||
+      typeof parsed.verifier !== 'string' ||
       !parsed.verifier
     ) {
       return null;
@@ -271,7 +268,7 @@ export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
       verifier: parsed.verifier,
     };
     const safeRedirect = parseSafeRedirectTo(
-      typeof parsed.redirectTo === "string" ? parsed.redirectTo : undefined,
+      typeof parsed.redirectTo === 'string' ? parsed.redirectTo : undefined,
     );
     if (safeRedirect) {
       challenge.redirectTo = safeRedirect;
@@ -286,5 +283,5 @@ export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
 }
 
 export function parseRefreshCookie(request: Request): string | null {
-  return parseCookieValue(request.headers.get("Cookie"), AUTH_REFRESH_COOKIE);
+  return parseCookieValue(request.headers.get('Cookie'), AUTH_REFRESH_COOKIE);
 }

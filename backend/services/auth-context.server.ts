@@ -1,14 +1,6 @@
-import {
-  createContext,
-  type MiddlewareFunction,
-  type RouterContextProvider,
-} from "react-router";
-import {
-  getOptionalUser,
-  verifyBearerToken,
-  type OptionalUserResult,
-} from "./auth.server";
-import { getCloudflareContext } from "./context.server";
+import { createContext, type MiddlewareFunction, type RouterContextProvider } from 'react-router';
+import { getOptionalUser, verifyBearerToken, type OptionalUserResult } from './auth.server';
+import { getCloudflareContext } from './context.server';
 
 export interface VerifiedBearerUser {
   userId: string;
@@ -33,46 +25,42 @@ export const webAuthContext = createContext<OptionalUserResult | null>(null);
 export const apiAuthContext = createContext<ApiAuthContextValue | null>(null);
 
 const PUBLIC_API_PATHS = new Set([
-  "/api/v1/mobile/update-notify",
-  "/api/v1/mobile/version",
-  "/api/v1/dev/test-login",
+  '/api/v1/mobile/update-notify',
+  '/api/v1/mobile/version',
+  '/api/v1/dev/test-login',
 ]);
 
 const SKIP_WEB_AUTH_PREFIXES = [
-  "/login",
-  "/callback",
-  "/logout",
-  "/mobile/callback",
-  "/download/android",
-  "/accounts/switch",
-  "/accounts/select",
-  "/mcp",
-  "/.well-known",
+  '/login',
+  '/callback',
+  '/logout',
+  '/mobile/callback',
+  '/download/android',
+  '/accounts/switch',
+  '/accounts/select',
+  '/mcp',
+  '/.well-known',
 ];
 
 function isContextProvider(context: unknown): context is RouterContextProvider {
   return (
     Boolean(context) &&
-    typeof (context as { get?: unknown }).get === "function" &&
-    typeof (context as { set?: unknown }).set === "function"
+    typeof (context as { get?: unknown }).get === 'function' &&
+    typeof (context as { set?: unknown }).set === 'function'
   );
 }
 
 /** Returns true for API routes whose handlers read `apiAuthContext`. */
 export function shouldResolveApiAuth(pathname: string): boolean {
-  if (!pathname.startsWith("/api/v1/")) return false;
+  if (!pathname.startsWith('/api/v1/')) return false;
   return !PUBLIC_API_PATHS.has(pathname);
 }
 
 /** Returns true for SSR / single-fetch web routes that read `webAuthContext`. */
 export function shouldResolveWebAuth(pathname: string): boolean {
-  if (pathname === "/api" || pathname.startsWith("/api/")) return false;
+  if (pathname === '/api' || pathname.startsWith('/api/')) return false;
   for (const prefix of SKIP_WEB_AUTH_PREFIXES) {
-    if (
-      pathname === prefix ||
-      pathname === `${prefix}.data` ||
-      pathname.startsWith(`${prefix}/`)
-    ) {
+    if (pathname === prefix || pathname === `${prefix}.data` || pathname.startsWith(`${prefix}/`)) {
       return false;
     }
   }
@@ -86,14 +74,14 @@ export function shouldResolveWebAuth(pathname: string): boolean {
 export async function resolveApiAuthInContext(
   request: Request,
   context: Readonly<RouterContextProvider>,
-  pathname = new URL(request.url).pathname
+  pathname = new URL(request.url).pathname,
 ): Promise<void> {
   const { env } = getCloudflareContext(context);
 
   if (!shouldResolveApiAuth(pathname)) return;
 
   let user: VerifiedBearerUser | null = null;
-  if (request.method === "DELETE" && pathname === "/api/v1/devices") {
+  if (request.method === 'DELETE' && pathname === '/api/v1/devices') {
     user = await verifyBearerToken(request, env).catch(() => null);
   } else {
     user = await verifyBearerToken(request, env);
@@ -105,10 +93,7 @@ export async function resolveApiAuthInContext(
  * Root React Router server middleware: resolves auth/session once per incoming
  * request and stores it via `context.set(...)` for downstream loaders/actions.
  */
-export const authMiddleware: MiddlewareFunction<Response> = async (
-  { request, context },
-  next
-) => {
+export const authMiddleware: MiddlewareFunction<Response> = async ({ request, context }, next) => {
   const { env } = getCloudflareContext(context);
   const pathname = new URL(request.url).pathname;
 
@@ -128,7 +113,7 @@ export const authMiddleware: MiddlewareFunction<Response> = async (
  */
 export async function getRequestWebAuth(
   request: Request,
-  context: unknown
+  context: unknown,
 ): Promise<OptionalUserResult> {
   if (isContextProvider(context)) {
     const existing = context.get(webAuthContext);
@@ -149,7 +134,7 @@ export async function getRequestWebAuth(
  */
 export async function getRequestApiAuth(
   request: Request,
-  context: unknown
+  context: unknown,
 ): Promise<VerifiedBearerUser | null> {
   if (isContextProvider(context)) {
     const existing = context.get(apiAuthContext);

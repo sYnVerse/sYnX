@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { findFirst } from "./helpers/jsxTree";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -18,17 +18,17 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -42,8 +42,10 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
-    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
-      getSnapshot(),
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
   };
   react.default = react;
 
@@ -79,37 +81,37 @@ const mocks = vi.hoisted(() => {
     TouchableOpacity,
     ScrollView,
     ActivityIndicator,
-    Platform: { OS: "ios" as "ios" | "android" | "web" },
+    Platform: { OS: 'ios' as 'ios' | 'android' | 'web' },
     Keyboard: { dismiss: vi.fn(), addListener: () => ({ remove: () => {} }) },
     StyleSheet: {
       create: <T>(styles: T) => styles,
-      absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+      absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
     },
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardActiveBg: "#1E2540",
-    cardBorder: "rgba(255, 255, 255, 0.08)",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    tabBarBg: "rgba(30, 41, 59, 0.9)",
-    tabBarBorder: "rgba(255, 255, 255, 0.1)",
-    inputBg: "#0F172A",
-    inputBorder: "#334155",
-    inputPlaceholder: "#64748B",
-    danger: "#EF4444",
-    success: "#22C55E",
-    shadowColor: "#000000",
-    badgeSuccessBg: "#064E3B",
-    badgeSuccessFg: "#6EE7B7",
-    badgeSuccessBorder: "#047857",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardActiveBg: '#1E2540',
+    cardBorder: 'rgba(255, 255, 255, 0.08)',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    tabBarBg: 'rgba(30, 41, 59, 0.9)',
+    tabBarBorder: 'rgba(255, 255, 255, 0.1)',
+    inputBg: '#0F172A',
+    inputBorder: '#334155',
+    inputPlaceholder: '#64748B',
+    danger: '#EF4444',
+    success: '#22C55E',
+    shadowColor: '#000000',
+    badgeSuccessBg: '#064E3B',
+    badgeSuccessFg: '#6EE7B7',
+    badgeSuccessBorder: '#047857',
   };
 
   return {
@@ -126,19 +128,19 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("lucide-react-native", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('lucide-react-native', () => ({
   CalendarClock: mocks.IconStub,
   Copy: mocks.IconStub,
   Mic: mocks.IconStub,
@@ -146,7 +148,7 @@ vi.mock("lucide-react-native", () => ({
   Trash2: mocks.IconStub,
   X: mocks.IconStub,
 }));
-vi.mock("expo-speech-recognition", () => ({
+vi.mock('expo-speech-recognition', () => ({
   ExpoSpeechRecognitionModule: {
     isRecognitionAvailable: vi.fn(() => false),
     requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
@@ -156,54 +158,54 @@ vi.mock("expo-speech-recognition", () => ({
   },
   useSpeechRecognitionEvent: vi.fn(),
 }));
-vi.mock("expo-localization", () => ({
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("expo-clipboard", () => ({
+vi.mock('expo-clipboard', () => ({
   setStringAsync: vi.fn().mockResolvedValue(true),
 }));
-vi.mock("expo-device", () => ({
+vi.mock('expo-device', () => ({
   manufacturer: null,
   modelName: null,
   osName: null,
   osVersion: null,
 }));
-vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light" },
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light' },
   impactAsync: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("@tanstack/react-query", () => ({
+vi.mock('@tanstack/react-query', () => ({
   useQuery: () => ({ data: undefined }),
 }));
-vi.mock("@expo/ui/community/datetime-picker", () => ({
+vi.mock('@expo/ui/community/datetime-picker', () => ({
   DateTimePicker: mocks.DateTimePicker,
 }));
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: mocks.theme,
-    resolvedMode: "dark",
+    resolvedMode: 'dark',
     hapticsEnabled: false,
   }),
 }));
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn(), showToast: vi.fn() }),
 }));
-vi.mock("../mobile/src/context/PushPromptContext", () => ({
+vi.mock('../mobile/src/context/PushPromptContext', () => ({
   usePushPrompt: () => ({ maybeShowPushSoftAsk: vi.fn() }),
 }));
-vi.mock("../mobile/src/hooks/useQuickAddPreferences", () => ({
+vi.mock('../mobile/src/hooks/useQuickAddPreferences', () => ({
   useQuickAddPreferences: () => ({ smartQuickAddEnabled: false }),
 }));
 
-import { TaskModal } from "../mobile/src/components/TaskModal";
+import { TaskModal } from '../mobile/src/components/TaskModal';
 
-describe("Issue #308 smarter field focus & keyboard dismissal (mobile TaskModal)", () => {
+describe('Issue #308 smarter field focus & keyboard dismissal (mobile TaskModal)', () => {
   beforeEach(() => {
     mocks.resetHooks();
   });
@@ -222,16 +224,16 @@ describe("Issue #308 smarter field focus & keyboard dismissal (mobile TaskModal)
 
     const scrollView = findFirst(tree, (el) => el.type === mocks.ScrollView);
     expect(scrollView).not.toBeNull();
-    expect(scrollView!.props.keyboardDismissMode).toBe("on-drag");
-    expect(scrollView!.props.keyboardShouldPersistTaps).toBe("handled");
+    expect(scrollView!.props.keyboardDismissMode).toBe('on-drag');
+    expect(scrollView!.props.keyboardShouldPersistTaps).toBe('handled');
   });
 
-  it("disables autoFocus on TextInput when editing an existing task", () => {
+  it('disables autoFocus on TextInput when editing an existing task', () => {
     mocks.beginRender();
     const tree = TaskModal({
       visible: true,
       isEditing: true,
-      initialText: "Existing task",
+      initialText: 'Existing task',
       onClose: vi.fn(),
       onSave: vi.fn(),
     });

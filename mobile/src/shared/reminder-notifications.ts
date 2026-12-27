@@ -1,13 +1,13 @@
-import type { SubtaskCompletionAction } from "./index";
+import type { SubtaskCompletionAction } from './index';
 
-export const REMINDER_NOTIFICATION_CATEGORY = "task_reminder";
-export const REMINDER_ACTION_COMPLETE = "complete_task";
-export const REMINDER_ACTION_SNOOZE = "snooze_task";
+export const REMINDER_NOTIFICATION_CATEGORY = 'task_reminder';
+export const REMINDER_ACTION_COMPLETE = 'complete_task';
+export const REMINDER_ACTION_SNOOZE = 'snooze_task';
 
-export const SUBTASK_CONFIRM_NOTIFICATION_CATEGORY = "task_reminder_subtask_confirm";
-export const REMINDER_ACTION_COMPLETE_ALL = "complete_task_and_subtasks";
-export const REMINDER_ACTION_COMPLETE_PARENT_ONLY = "complete_task_only";
-export const REMINDER_ACTION_CANCEL_SUBTASK_PROMPT = "cancel_subtask_prompt";
+export const SUBTASK_CONFIRM_NOTIFICATION_CATEGORY = 'task_reminder_subtask_confirm';
+export const REMINDER_ACTION_COMPLETE_ALL = 'complete_task_and_subtasks';
+export const REMINDER_ACTION_COMPLETE_PARENT_ONLY = 'complete_task_only';
+export const REMINDER_ACTION_CANCEL_SUBTASK_PROMPT = 'cancel_subtask_prompt';
 
 const REMINDER_ACTION_IDS = new Set([
   REMINDER_ACTION_COMPLETE,
@@ -27,13 +27,13 @@ export const MIN_REMINDER_SNOOZE_MINUTES = 1;
 export const MAX_REMINDER_SNOOZE_MINUTES = 1440;
 export const REMINDER_SNOOZE_PRESET_MINUTES = [5, 10, 15, 30, 60] as const;
 
-export const REMINDER_NOTIFICATION_ID_PREFIX = "reminder_";
-export const SUBTASK_PROMPT_NOTIFICATION_KIND = "subtask_prompt";
-export const SUBTASK_PROMPT_NOTIFICATION_ID_PREFIX = "subtask_prompt_";
+export const REMINDER_NOTIFICATION_ID_PREFIX = 'reminder_';
+export const SUBTASK_PROMPT_NOTIFICATION_KIND = 'subtask_prompt';
+export const SUBTASK_PROMPT_NOTIFICATION_ID_PREFIX = 'subtask_prompt_';
 
 export function isValidReminderSnoozeMinutes(value: unknown): value is number {
   return (
-    typeof value === "number" &&
+    typeof value === 'number' &&
     Number.isInteger(value) &&
     value >= MIN_REMINDER_SNOOZE_MINUTES &&
     value <= MAX_REMINDER_SNOOZE_MINUTES
@@ -49,7 +49,7 @@ function parseIntegerMinutesString(raw: string): number | null {
 
 export function resolveReminderSnoozeMinutes(value: unknown): number {
   if (isValidReminderSnoozeMinutes(value)) return value;
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const parsed = parseIntegerMinutesString(value);
     if (parsed !== null) return parsed;
   }
@@ -57,22 +57,22 @@ export function resolveReminderSnoozeMinutes(value: unknown): number {
 }
 
 export function parseReminderSnoozeMinutesInput(
-  value: unknown
+  value: unknown,
 ): { ok: true; minutes: number | null } | { ok: false; error: string } {
   if (value === null) return { ok: true, minutes: null };
   if (isValidReminderSnoozeMinutes(value)) return { ok: true, minutes: value };
   return {
     ok: false,
-    error: "Snooze duration must be a whole number of minutes between 1 and 1,440",
+    error: 'Snooze duration must be a whole number of minutes between 1 and 1,440',
   };
 }
 
 export function parseCustomSnoozeMinutesInput(
-  raw: string
+  raw: string,
 ): { ok: true; minutes: number } | { ok: false; error: string } {
   const parsed = parseIntegerMinutesString(raw);
   if (parsed !== null) return { ok: true, minutes: parsed };
-  return { ok: false, error: "Enter a whole number between 1 and 1,440 minutes" };
+  return { ok: false, error: 'Enter a whole number between 1 and 1,440 minutes' };
 }
 
 export function reminderSnoozeDurationMs(minutes?: number | null): number {
@@ -81,7 +81,7 @@ export function reminderSnoozeDurationMs(minutes?: number | null): number {
 
 export function formatReminderSnoozeLabel(minutes?: number | null): string {
   const m = resolveReminderSnoozeMinutes(minutes);
-  return m === 1 ? "1 min" : `${m} min`;
+  return m === 1 ? '1 min' : `${m} min`;
 }
 
 export function reminderNotificationIdentifier(todoId: string): string {
@@ -94,7 +94,7 @@ export function subtaskPromptNotificationIdentifier(todoId: string): string {
 
 export function computeSnoozedReminderAt(
   now: number = Date.now(),
-  durationMs: number = DEFAULT_REMINDER_SNOOZE_MS
+  durationMs: number = DEFAULT_REMINDER_SNOOZE_MS,
 ): number {
   return now + durationMs;
 }
@@ -112,17 +112,17 @@ export interface ReminderNotificationActionPayload {
 }
 
 export function isRepeatingTaskRecurrence(recurrence: unknown): boolean {
-  return typeof recurrence === "string" && recurrence.length > 0 && recurrence !== "none";
+  return typeof recurrence === 'string' && recurrence.length > 0 && recurrence !== 'none';
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 interface UnwrappedNotificationEvent {
@@ -133,7 +133,7 @@ interface UnwrappedNotificationEvent {
 }
 
 function parseDataStringJson(raw: unknown): Record<string, unknown> | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== 'string') return null;
   try {
     return asRecord(JSON.parse(raw));
   } catch {
@@ -143,22 +143,20 @@ function parseDataStringJson(raw: unknown): Record<string, unknown> | null {
 
 function unwrapNotificationEvent(
   rawEvent: unknown,
-  mergeDataString: boolean
+  mergeDataString: boolean,
 ): UnwrappedNotificationEvent | null {
   const root = asRecord(rawEvent);
   if (!root) return null;
-  const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
+  const event = typeof root.actionIdentifier === 'string' ? root : asRecord(root.data);
   const actionIdentifier = event ? nonEmptyString(event.actionIdentifier) : undefined;
   if (!event || !actionIdentifier) return null;
 
   const request = asRecord(asRecord(event.notification)?.request);
   const content = asRecord(request?.content);
-  const notificationId = typeof request?.identifier === "string" ? request.identifier : "";
+  const notificationId = typeof request?.identifier === 'string' ? request.identifier : '';
   let data = asRecord(content?.data);
 
-  const shouldParseString = mergeDataString
-    ? !data || !nonEmptyString(data.todoId)
-    : !data;
+  const shouldParseString = mergeDataString ? !data || !nonEmptyString(data.todoId) : !data;
   if (shouldParseString) {
     const parsed = parseDataStringJson(content?.dataString);
     if (parsed) {
@@ -169,8 +167,8 @@ function unwrapNotificationEvent(
 }
 
 function parseOptionalReminderTimestamp(rawValue: unknown): number | undefined {
-  if (typeof rawValue === "number" && Number.isFinite(rawValue)) return rawValue;
-  if (typeof rawValue === "string" && rawValue.trim().length > 0) {
+  if (typeof rawValue === 'number' && Number.isFinite(rawValue)) return rawValue;
+  if (typeof rawValue === 'string' && rawValue.trim().length > 0) {
     const parsed = Number(rawValue);
     if (Number.isFinite(parsed)) return parsed;
   }
@@ -179,7 +177,7 @@ function parseOptionalReminderTimestamp(rawValue: unknown): number | undefined {
 
 function resolveTodoIdFromNotification(
   data: Record<string, unknown> | null,
-  notificationId: string
+  notificationId: string,
 ): string | undefined {
   const direct = nonEmptyString(data?.todoId);
   if (direct) return direct;
@@ -197,7 +195,7 @@ function resolveTodoIdFromNotification(
  * `NotificationResponse` listener event or a background `TaskManager` payload.
  */
 export function extractReminderNotificationActionPayload(
-  rawEvent: unknown
+  rawEvent: unknown,
 ): ReminderNotificationActionPayload | null {
   const unwrapped = unwrapNotificationEvent(rawEvent, true);
   if (!unwrapped || !isReminderActionIdentifier(unwrapped.actionIdentifier)) return null;
@@ -210,7 +208,7 @@ export function extractReminderNotificationActionPayload(
   const recurrence = nonEmptyString(data?.recurrence);
   const accountUserId = nonEmptyString(data?.accountUserId);
   const parsedReminderAt = parseOptionalReminderTimestamp(
-    data?.expectedReminderAt ?? data?.reminderAt
+    data?.expectedReminderAt ?? data?.reminderAt,
   );
 
   return {
@@ -222,13 +220,14 @@ export function extractReminderNotificationActionPayload(
     ...(recurrence ? { recurrence } : {}),
     ...(parsedReminderAt !== undefined ? { reminderAt: parsedReminderAt } : {}),
     title: nonEmptyString(content?.title) ?? nonEmptyString(data?.title),
-    body: nonEmptyString(content?.body) ?? nonEmptyString(data?.message) ?? nonEmptyString(data?.body),
+    body:
+      nonEmptyString(content?.body) ?? nonEmptyString(data?.message) ?? nonEmptyString(data?.body),
   };
 }
 
 export type PendingNotificationOp =
   | {
-      kind: "complete";
+      kind: 'complete';
       opId?: string;
       todoId: string;
       listId?: string;
@@ -239,7 +238,7 @@ export type PendingNotificationOp =
       expectedReminderAt?: number | null;
     }
   | {
-      kind: "snooze";
+      kind: 'snooze';
       opId?: string;
       todoId: string;
       listId?: string;
@@ -255,7 +254,7 @@ function parsePendingNotificationOp(entry: unknown): PendingNotificationOp | nul
   const item = asRecord(entry);
   if (!item) return null;
   const todoId = nonEmptyString(item.todoId);
-  const at = typeof item.at === "number" && Number.isFinite(item.at) ? item.at : null;
+  const at = typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : null;
   if (!todoId || at === null) return null;
 
   const opId = nonEmptyString(item.opId);
@@ -264,7 +263,7 @@ function parsePendingNotificationOp(entry: unknown): PendingNotificationOp | nul
   const expectedReminderAt =
     item.expectedReminderAt === null
       ? null
-      : typeof item.expectedReminderAt === "number" && Number.isFinite(item.expectedReminderAt)
+      : typeof item.expectedReminderAt === 'number' && Number.isFinite(item.expectedReminderAt)
         ? item.expectedReminderAt
         : undefined;
   const common = {
@@ -276,19 +275,28 @@ function parsePendingNotificationOp(entry: unknown): PendingNotificationOp | nul
     at,
   };
 
-  if (item.kind === "complete" && item.completed === true) {
+  if (item.kind === 'complete' && item.completed === true) {
     const subtaskAction =
-      item.subtaskAction === "complete" || item.subtaskAction === "promote"
+      item.subtaskAction === 'complete' || item.subtaskAction === 'promote'
         ? item.subtaskAction
         : undefined;
-    return { ...common, kind: "complete", completed: true, ...(subtaskAction ? { subtaskAction } : {}) };
+    return {
+      ...common,
+      kind: 'complete',
+      completed: true,
+      ...(subtaskAction ? { subtaskAction } : {}),
+    };
   }
-  if (item.kind === "snooze" && typeof item.reminderAt === "number" && Number.isFinite(item.reminderAt)) {
+  if (
+    item.kind === 'snooze' &&
+    typeof item.reminderAt === 'number' &&
+    Number.isFinite(item.reminderAt)
+  ) {
     const title = nonEmptyString(item.title);
     const body = nonEmptyString(item.body);
     return {
       ...common,
-      kind: "snooze",
+      kind: 'snooze',
       reminderAt: item.reminderAt,
       ...(title ? { title } : {}),
       ...(body ? { body } : {}),
@@ -310,14 +318,14 @@ export function extractPendingNotificationOps(raw: unknown): PendingNotification
 /** Copy for the follow-up notification. */
 export function formatSubtaskPromptNotification(
   taskTitle: string | undefined,
-  openSubtaskCount?: number
+  openSubtaskCount?: number,
 ): { title: string; body: string } {
   const name = taskTitle?.trim();
-  const title = name ? `Finish "${name}"?` : "Finish this task?";
+  const title = name ? `Finish "${name}"?` : 'Finish this task?';
   if (openSubtaskCount === undefined) {
     return { title, body: "We couldn't check its subtasks. Tap to finish it in the app." };
   }
-  const count = openSubtaskCount === 1 ? "1 open subtask" : `${openSubtaskCount} open subtasks`;
+  const count = openSubtaskCount === 1 ? '1 open subtask' : `${openSubtaskCount} open subtasks`;
   return { title, body: `It still has ${count}. Tap to choose whether to complete them too.` };
 }
 
@@ -332,7 +340,7 @@ export interface SubtaskPromptNotificationTap {
  * Returns the task to ask about when the user tapped the follow-up subtask notification.
  */
 export function extractSubtaskPromptNotificationTap(
-  rawEvent: unknown
+  rawEvent: unknown,
 ): SubtaskPromptNotificationTap | null {
   const unwrapped = unwrapNotificationEvent(rawEvent, false);
   if (!unwrapped || isReminderActionIdentifier(unwrapped.actionIdentifier)) return null;
@@ -364,7 +372,12 @@ export function extractNotificationTapTarget(rawEvent: unknown): NotificationTap
   const unwrapped = unwrapNotificationEvent(rawEvent, false);
   if (!unwrapped || isReminderActionIdentifier(unwrapped.actionIdentifier)) return null;
   const data = unwrapped.data;
-  if (!data || data.kind === "ota_update" || data.kind === "native_update" || data.type === "sync_list") {
+  if (
+    !data ||
+    data.kind === 'ota_update' ||
+    data.kind === 'native_update' ||
+    data.type === 'sync_list'
+  ) {
     return null;
   }
 

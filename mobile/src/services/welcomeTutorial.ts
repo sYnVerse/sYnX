@@ -1,8 +1,8 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { CHANGELOG_KEY, markChangelogSeen } from "./changelogSeen";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CHANGELOG_KEY, markChangelogSeen } from './changelogSeen';
 
 /** Device-local flag: welcome / mini tutorial completed or skipped. */
-export const WELCOME_COMPLETED_KEY = "synx_welcome_completed";
+export const WELCOME_COMPLETED_KEY = 'synx_welcome_completed';
 
 type WelcomeSettledListener = () => void;
 const settledListeners = new Set<WelcomeSettledListener>();
@@ -35,7 +35,7 @@ function emitWelcomeSettled(): void {
 export async function isWelcomeSettled(): Promise<boolean> {
   try {
     const value = await AsyncStorage.getItem(WELCOME_COMPLETED_KEY);
-    if (value === "1") {
+    if (value === '1') {
       return true;
     }
 
@@ -56,7 +56,7 @@ export async function isWelcomeSettled(): Promise<boolean> {
 /** Marks the tour done and notifies anyone waiting on it (see `waitUntilWelcomeSettled`). */
 export async function markWelcomeCompleted(): Promise<void> {
   try {
-    await AsyncStorage.setItem(WELCOME_COMPLETED_KEY, "1");
+    await AsyncStorage.setItem(WELCOME_COMPLETED_KEY, '1');
   } catch {
     // Best effort.
   }

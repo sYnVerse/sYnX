@@ -1,8 +1,12 @@
 import { AppState, Platform } from 'react-native';
 import type { QueryClient } from '@tanstack/react-query';
 import { addUserInteractionListener } from 'expo-widgets';
-import currentListWidget, { initialSnapshot as initialCurrentSnapshot } from '../widgets/CurrentListWidget';
-import pinnedListWidget, { initialSnapshot as initialPinnedSnapshot } from '../widgets/PinnedListWidget';
+import currentListWidget, {
+  initialSnapshot as initialCurrentSnapshot,
+} from '../widgets/CurrentListWidget';
+import pinnedListWidget, {
+  initialSnapshot as initialPinnedSnapshot,
+} from '../widgets/PinnedListWidget';
 import listProgressWidget, { initialProgressSnapshot } from '../widgets/ListProgressWidget';
 import agendaWidget, { initialAgendaSnapshot } from '../widgets/AgendaWidget';
 import {
@@ -153,15 +157,15 @@ function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, any
 function writeListWidgetSnapshot(
   widget: ListWidgetHandle,
   snapshot: ListWidgetSnapshot,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
 ): void {
   const prevSnap = readWidgetSnapshot(widget);
   // Cold start can briefly return null from getSnapshot(). Writing over that
   // would clobber SharedPreferences rows that still hold pending check-offs.
   // Only skip while the launch wait is still running; the sync that follows it
   // rewrites the widget, and a widget that is still empty afterwards is new.
-  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshotCount > 0) {
-    console.warn("[widgetSync] Skipping widget write; native snapshot unreadable");
+  if (Platform.OS === 'android' && prevSnap == null && awaitingNativeSnapshotCount > 0) {
+    console.warn('[widgetSync] Skipping widget write; native snapshot unreadable');
     return;
   }
   const queued = extractReplayableWidgetOps(prevSnap);
@@ -175,15 +179,15 @@ function writeListWidgetSnapshot(
 
 function writeAgendaWidgetSnapshot(
   snapshot: AgendaWidgetSnapshot,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
 ): void {
   if (options?.isAccountSwitch) {
     agendaWidget.updateSnapshot(toNativeWidgetProps(snapshot));
     return;
   }
   const prevSnap = readWidgetSnapshot(agendaWidget);
-  if (Platform.OS === "android" && prevSnap == null && awaitingNativeSnapshotCount > 0) {
-    console.warn("[widgetSync] Skipping agenda widget write; native snapshot unreadable");
+  if (Platform.OS === 'android' && prevSnap == null && awaitingNativeSnapshotCount > 0) {
+    console.warn('[widgetSync] Skipping agenda widget write; native snapshot unreadable');
     return;
   }
   const queued = extractReplayableWidgetOps(prevSnap);
@@ -223,7 +227,7 @@ function hasActivePendingWidgetTasks(): boolean {
 function clearHandledWidgetOps(
   widget: InteractiveWidgetHandle,
   handled: WidgetPendingOp[],
-  options?: WidgetSyncOptions & { restoreOpenSubtasksIds?: Set<string> }
+  options?: WidgetSyncOptions & { restoreOpenSubtasksIds?: Set<string> },
 ): void {
   if (!handled.length) return;
   const snap = readWidgetSnapshot(widget);
@@ -236,7 +240,7 @@ function clearHandledWidgetOps(
   const handledCompletedIds = new Set(
     handled
       .filter((o) => o.completed && !restoreOpenSubtasksIds?.has(o.todoId))
-      .map((o) => o.todoId)
+      .map((o) => o.todoId),
   );
   const latestPendingAt = getLatestPendingCompletedAt(snap.tasks);
   const shouldFlushRows =
@@ -247,11 +251,7 @@ function clearHandledWidgetOps(
   let nextTasks = snap.tasks;
   if ((shouldFlushRows || hasRestores) && Array.isArray(snap.tasks)) {
     nextTasks = snap.tasks.flatMap((rawTask: WidgetTaskItem) => {
-      if (
-        rawTask &&
-        restoreOpenSubtasksIds?.has(rawTask.id) &&
-        !remainingTodoIds.has(rawTask.id)
-      ) {
+      if (rawTask && restoreOpenSubtasksIds?.has(rawTask.id) && !remainingTodoIds.has(rawTask.id)) {
         const restored = { ...rawTask, completed: false, hasOpenSubtasks: true };
         delete restored.pendingCompletedAt;
         return [restored];
@@ -274,7 +274,9 @@ function clearHandledWidgetOps(
     });
   }
 
-  widget.updateSnapshot(toNativeWidgetProps({ ...snap, tasks: nextTasks, pendingOps: remaining } as any));
+  widget.updateSnapshot(
+    toNativeWidgetProps({ ...snap, tasks: nextTasks, pendingOps: remaining } as any),
+  );
 }
 
 /**
@@ -287,7 +289,7 @@ function clearHandledWidgetOps(
  */
 export async function drainAndReplayPendingWidgetOps(
   queryClient?: QueryClient,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
 ): Promise<void> {
   if (Platform.OS !== 'android') {
     return;
@@ -334,14 +336,12 @@ export async function drainAndReplayPendingWidgetOps(
       }
 
       const handledTodoIds = new Set(
-        outboxOutcomes.filter((o) => o.status !== 'retry').map((o) => o.op.todoId)
+        outboxOutcomes.filter((o) => o.status !== 'retry').map((o) => o.op.todoId),
       );
       const handled = allOps.filter((op) => handledTodoIds.has(op.todoId));
 
       const restoreOpenSubtasksIds = new Set(
-        outboxOutcomes
-          .filter((o) => o.status === 'open_subtasks')
-          .map((o) => o.op.todoId)
+        outboxOutcomes.filter((o) => o.status === 'open_subtasks').map((o) => o.op.todoId),
       );
 
       if (queryClient) {
@@ -357,10 +357,10 @@ export async function drainAndReplayPendingWidgetOps(
         }
         for (const [listId, listOutcomes] of appliedByList) {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
-            applyReplayedWidgetOpsToTodos(old, listOutcomes)
+            applyReplayedWidgetOpsToTodos(old, listOutcomes),
           );
           queryClient.setQueryData<TodoItem[]>(['active_list_todos_preview', listId], (old) =>
-            applyReplayedWidgetOpsToTodos(old, listOutcomes)
+            applyReplayedWidgetOpsToTodos(old, listOutcomes),
           );
         }
       }
@@ -379,14 +379,12 @@ export async function drainAndReplayPendingWidgetOps(
       });
 
       const hasRejectedOrConflict = outboxOutcomes.some(
-        (o) => o.status === 'rejected' || o.status === 'conflict'
+        (o) => o.status === 'rejected' || o.status === 'conflict',
       );
       await reconcileOutboxOutcomes(outboxOutcomes, {
         queryClient,
         // Trigger widget refresh when rejected/conflict outcomes stale-out cached rows.
-        syncWidgets: hasRejectedOrConflict
-          ? () => syncAllWidgets(queryClient, options)
-          : undefined,
+        syncWidgets: hasRejectedOrConflict ? () => syncAllWidgets(queryClient, options) : undefined,
       });
     } while (drainRequestedWhileBusy);
   } catch (e) {
@@ -404,7 +402,7 @@ type ResolveListMetaResult =
 
 async function resolveListMetaWithStatus(
   listId: string,
-  queryClient?: QueryClient
+  queryClient?: QueryClient,
 ): Promise<ResolveListMetaResult> {
   if (queryClient) {
     const cached = queryClient.getQueryData<TodoList>(['list_meta', listId]);
@@ -454,7 +452,7 @@ async function resolveListMetaWithStatus(
  */
 export async function resolveListMeta(
   listId: string,
-  queryClient?: QueryClient
+  queryClient?: QueryClient,
 ): Promise<TodoList | null> {
   const result = await resolveListMetaWithStatus(listId, queryClient);
   return result.status === 'found' ? result.list : null;
@@ -465,7 +463,7 @@ export async function resolveListMeta(
  */
 export async function resolveListTodos(
   listId: string,
-  queryClient?: QueryClient
+  queryClient?: QueryClient,
 ): Promise<TodoItem[]> {
   if (queryClient) {
     const cached = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
@@ -511,7 +509,7 @@ export async function syncActiveList(
   providedMeta?: TodoList,
   providedTodos?: TodoItem[],
   queryClient?: QueryClient,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
 ): Promise<void> {
   try {
     const targetId = listId || (await getLastActiveListId());
@@ -523,7 +521,7 @@ export async function syncActiveList(
     if (metaResult.status === 'error') {
       options?.onError?.(
         'CurrentListWidget',
-        metaResult.error ?? 'Failed to resolve active list metadata'
+        metaResult.error ?? 'Failed to resolve active list metadata',
       );
       return;
     }
@@ -568,7 +566,7 @@ export async function syncActiveList(
           sortMode: fallbackSortMode,
           now: options?.now,
         }),
-        options
+        options,
       );
       const fallbackProgressSnap = buildProgressWidgetSnapshot(fallbackList, fallbackTodos, {
         sortMode: fallbackSortMode,
@@ -593,7 +591,7 @@ export async function syncActiveList(
     writeListWidgetSnapshot(
       currentListWidget,
       buildListWidgetSnapshot(meta, todos, { sortMode, now: options?.now }),
-      options
+      options,
     );
 
     const progressSnap = buildProgressWidgetSnapshot(meta, todos, { sortMode, now: options?.now });
@@ -627,7 +625,7 @@ export async function syncPinnedList(
   providedTodos?: TodoItem[],
   queryClient?: QueryClient,
   options?: WidgetSyncOptions,
-  userId?: string | null
+  userId?: string | null,
 ): Promise<void> {
   try {
     const accountId = userId === undefined ? await getActiveAccountId() : userId;
@@ -649,7 +647,7 @@ export async function syncPinnedList(
     if (metaResult.status === 'error') {
       options?.onError?.(
         'PinnedListWidget',
-        metaResult.error ?? 'Failed to resolve pinned list metadata'
+        metaResult.error ?? 'Failed to resolve pinned list metadata',
       );
       return;
     }
@@ -674,7 +672,7 @@ export async function syncPinnedList(
             sortMode: await resolveWidgetSortMode(targetId),
             now: options?.now,
           }),
-      options
+      options,
     );
   } catch (e) {
     console.warn('[widgetSync] Error syncing pinned list widget:', e);
@@ -689,7 +687,7 @@ export async function syncPinnedList(
 export async function syncAgendaWidget(
   queryClient?: QueryClient,
   options?: WidgetSyncOptions,
-  userId?: string | null
+  userId?: string | null,
 ): Promise<void> {
   try {
     const token = await secureSessionStore.getAccessToken();
@@ -717,14 +715,14 @@ export async function syncAgendaWidget(
     }
 
     const activeLists = lists.filter(
-      (l) => !l.isArchived && (includeSharedLists || l.isOwner !== false)
+      (l) => !l.isArchived && (includeSharedLists || l.isOwner !== false),
     );
 
     const entries: AgendaListEntry[] = await Promise.all(
       activeLists.map(async (list) => ({
         list,
         todos: await resolveListTodos(list.id, queryClient),
-      }))
+      })),
     );
 
     const snapshot = buildAgendaWidgetSnapshot(entries, {
@@ -745,38 +743,47 @@ export async function syncAgendaWidget(
 export async function syncAllWidgets(
   queryClient?: QueryClient,
   options?: WidgetSyncOptions,
-  userId?: string | null
+  userId?: string | null,
 ): Promise<void> {
   try {
     const accountWasExplicitlySelected = Boolean(options?.isAccountSwitch);
     const accountId = userId === undefined ? await getActiveAccountId() : userId;
     const pinnedState =
-      typeof getPinnedWidgetConfigState === "function"
+      typeof getPinnedWidgetConfigState === 'function'
         ? await getPinnedWidgetConfigState(accountId ?? undefined)
         : null;
     const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
     const snapListId =
-      typeof pinnedSnap?.listId === "string" && pinnedSnap.listId.trim().length > 0
+      typeof pinnedSnap?.listId === 'string' && pinnedSnap.listId.trim().length > 0
         ? pinnedSnap.listId
         : null;
 
     let pinnedSync: Promise<void>;
     if (pinnedState) {
-      if (pinnedState.status === "pinned") {
-        pinnedSync = syncPinnedList(pinnedState.config.listId, undefined, undefined, queryClient, options, accountId);
-      } else if (pinnedState.status === "unpinned") {
+      if (pinnedState.status === 'pinned') {
+        pinnedSync = syncPinnedList(
+          pinnedState.config.listId,
+          undefined,
+          undefined,
+          queryClient,
+          options,
+          accountId,
+        );
+      } else if (pinnedState.status === 'unpinned') {
         pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
-      } else if (pinnedState.status === "error") {
+      } else if (pinnedState.status === 'error') {
         pinnedSync = Promise.resolve();
       } else {
         // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
-        pinnedSync = !accountWasExplicitlySelected && snapListId
-          ? syncPinnedList(snapListId, undefined, undefined, queryClient, options, accountId)
-          : syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
+        pinnedSync =
+          !accountWasExplicitlySelected && snapListId
+            ? syncPinnedList(snapListId, undefined, undefined, queryClient, options, accountId)
+            : syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
       }
     } else {
       const pinnedConfig = await getPinnedWidgetConfig(accountId ?? undefined);
-      const pinnedListId = pinnedConfig?.listId ?? (accountWasExplicitlySelected ? null : snapListId);
+      const pinnedListId =
+        pinnedConfig?.listId ?? (accountWasExplicitlySelected ? null : snapListId);
       pinnedSync = pinnedListId
         ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options, accountId)
         : pinnedConfig === null && (!snapListId || accountWasExplicitlySelected)
@@ -859,7 +866,7 @@ function buildWidgetDiagnosticEntry(
   widgetName: WidgetDiagnosticEntry['widgetName'],
   widget: { getSnapshot?: () => unknown },
   syncErrors: string[],
-  before?: WidgetPreRefreshSnapshot
+  before?: WidgetPreRefreshSnapshot,
 ): WidgetDiagnosticEntry {
   const { snapshot, error: readError } = readSnapshotForDiagnostics(widget);
   const combinedErrors = [...syncErrors];
@@ -877,7 +884,8 @@ function buildWidgetDiagnosticEntry(
   }
 
   const isAgenda = widgetName === 'AgendaWidget';
-  const listId = !isAgenda && typeof snapshot.listId === 'string' ? snapshot.listId || null : undefined;
+  const listId =
+    !isAgenda && typeof snapshot.listId === 'string' ? snapshot.listId || null : undefined;
   const listTitle =
     !isAgenda && typeof snapshot.listTitle === 'string' ? snapshot.listTitle || null : undefined;
   const itemCount = Array.isArray(snapshot.tasks) ? snapshot.tasks.length : undefined;
@@ -967,7 +975,7 @@ function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
       lines.push(`  Progress: ${progress} | Pending ops: ${entry.pendingOpsCount}`);
     }
     lines.push(
-      `  Last updated: ${entry.lastUpdated ? new Date(entry.lastUpdated).toISOString() : 'never'}`
+      `  Last updated: ${entry.lastUpdated ? new Date(entry.lastUpdated).toISOString() : 'never'}`,
     );
   }
   if (entry.error) {
@@ -981,7 +989,7 @@ function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
 }
 
 export function formatWidgetDiagnosticsSummary(
-  report: Omit<WidgetDiagnosticsReport, 'summary'>
+  report: Omit<WidgetDiagnosticsReport, 'summary'>,
 ): string {
   const lines: string[] = [
     `sYnX Widget Diagnostics (${report.appVersion})`,
@@ -1011,7 +1019,7 @@ export function formatWidgetDiagnosticsSummary(
  */
 export async function refreshWidgetsWithDiagnostics(
   queryClient: QueryClient,
-  options?: RefreshWidgetsWithDiagnosticsOptions
+  options?: RefreshWidgetsWithDiagnosticsOptions,
 ): Promise<WidgetDiagnosticsReport> {
   const now = options?.now ?? Date.now();
   const drainErrors: string[] = [];
@@ -1026,7 +1034,7 @@ export async function refreshWidgetsWithDiagnostics(
 
   const captureBeforeSnapshot = (
     widgetName: WidgetDiagnosticEntry['widgetName'],
-    widget: { getSnapshot?: () => unknown }
+    widget: { getSnapshot?: () => unknown },
   ): WidgetPreRefreshSnapshot =>
     toPreRefreshSnapshot(buildWidgetDiagnosticEntry(widgetName, widget, []));
 
@@ -1078,25 +1086,25 @@ export async function refreshWidgetsWithDiagnostics(
         'CurrentListWidget',
         currentListWidget,
         perWidgetErrors.get('CurrentListWidget') ?? [],
-        beforeSnapshots.currentListWidget
+        beforeSnapshots.currentListWidget,
       ),
       pinnedListWidget: buildWidgetDiagnosticEntry(
         'PinnedListWidget',
         pinnedListWidget,
         perWidgetErrors.get('PinnedListWidget') ?? [],
-        beforeSnapshots.pinnedListWidget
+        beforeSnapshots.pinnedListWidget,
       ),
       listProgressWidget: buildWidgetDiagnosticEntry(
         'ListProgressWidget',
         listProgressWidget,
         perWidgetErrors.get('ListProgressWidget') ?? [],
-        beforeSnapshots.listProgressWidget
+        beforeSnapshots.listProgressWidget,
       ),
       agendaWidget: buildWidgetDiagnosticEntry(
         'AgendaWidget',
         agendaWidget,
         perWidgetErrors.get('AgendaWidget') ?? [],
-        beforeSnapshots.agendaWidget
+        beforeSnapshots.agendaWidget,
       ),
     },
   };
@@ -1112,7 +1120,7 @@ export async function refreshWidgetsWithDiagnostics(
  */
 export async function syncWidgetsFromCache(
   queryClient: QueryClient,
-  options?: WidgetSyncOptions
+  options?: WidgetSyncOptions,
 ): Promise<void> {
   await syncAllWidgets(queryClient, options);
 }
@@ -1153,7 +1161,7 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
       await drainAndReplayPendingWidgetOps(queryClient, { flushPendingUndo: true });
       await syncAllWidgets(queryClient, { flushPendingUndo: true });
     })().catch((e) => {
-      console.warn("[widgetSync] Error during flushAndSync:", e);
+      console.warn('[widgetSync] Error during flushAndSync:', e);
     });
   };
 
@@ -1209,7 +1217,9 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
     if (
       event?.type === 'updated' &&
       Array.isArray(event.query.queryKey) &&
-      ['todos', 'list_meta', 'lists', 'active_list_todos_preview'].includes(String(event.query.queryKey[0]))
+      ['todos', 'list_meta', 'lists', 'active_list_todos_preview'].includes(
+        String(event.query.queryKey[0]),
+      )
     ) {
       scheduleSync();
     }

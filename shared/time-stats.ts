@@ -4,9 +4,9 @@ import {
   getLocalTimeZone,
   isValidTimeZone,
   toWallClock,
-} from "./time-zone";
+} from './time-zone';
 
-export type TimeStatsRangeKey = "7d" | "30d" | "90d" | "all";
+export type TimeStatsRangeKey = '7d' | '30d' | '90d' | 'all';
 
 export interface TimeStatsSummary {
   totalSeconds: number;
@@ -85,37 +85,37 @@ const MAX_VALID_DURATION_SECONDS = 12 * 60 * 60;
 const MAX_ALL_DAILY_SERIES_DAYS = 365;
 const FORGOTTEN_TIMER_MAX_SECONDS = 4 * 60 * 60;
 const RANGE_DAYS_MAP: Readonly<Record<TimeStatsRangeKey, number | null>> = {
-  "7d": 7,
-  "30d": 30,
-  "90d": 90,
+  '7d': 7,
+  '30d': 30,
+  '90d': 90,
   all: null,
 };
 
 export function isValidTimeStatsRange(value: unknown): value is TimeStatsRangeKey {
-  return value === "7d" || value === "30d" || value === "90d" || value === "all";
+  return value === '7d' || value === '30d' || value === '90d' || value === 'all';
 }
 
 function resolveTimeZone(timeZone: string | null | undefined): string {
   if (timeZone && isValidTimeZone(timeZone)) return timeZone;
-  return getLocalTimeZone() ?? "UTC";
+  return getLocalTimeZone() ?? 'UTC';
 }
 
 function formatLocalDateKey(epochMs: number, timeZone: string): string {
   const w = toWallClock(epochMs, timeZone);
-  return `${String(w.year).padStart(4, "0")}-${String(w.month).padStart(2, "0")}-${String(w.day).padStart(2, "0")}`;
+  return `${String(w.year).padStart(4, '0')}-${String(w.month).padStart(2, '0')}-${String(w.day).padStart(2, '0')}`;
 }
 
 function startOfLocalDayMs(epochMs: number, timeZone: string): number {
   const w = toWallClock(epochMs, timeZone);
   return fromWallClock(
     { year: w.year, month: w.month, day: w.day, hour: 0, minute: 0, second: 0, millisecond: 0 },
-    timeZone
+    timeZone,
   );
 }
 
 function isValidDuration(durationSeconds: number | null | undefined): durationSeconds is number {
   return (
-    typeof durationSeconds === "number" &&
+    typeof durationSeconds === 'number' &&
     Number.isFinite(durationSeconds) &&
     durationSeconds >= 0 &&
     durationSeconds <= MAX_VALID_DURATION_SECONDS
@@ -177,9 +177,13 @@ function createAccumulator(hasRange: boolean): TimeStatsAccumulator {
 function recordEstimateAccuracy(
   acc: TimeStatsAccumulator,
   validDur: number,
-  estimatedMinutes: number | null
+  estimatedMinutes: number | null,
 ): void {
-  if (typeof estimatedMinutes !== "number" || !Number.isFinite(estimatedMinutes) || estimatedMinutes <= 0) {
+  if (
+    typeof estimatedMinutes !== 'number' ||
+    !Number.isFinite(estimatedMinutes) ||
+    estimatedMinutes <= 0
+  ) {
     return;
   }
   const estimatedSeconds = estimatedMinutes * 60;
@@ -195,16 +199,21 @@ function recordTimedRow(
   acc: TimeStatsAccumulator,
   row: TimeStatsCompletionRow,
   completedAt: number,
-  validDur: number
+  validDur: number,
 ): void {
   acc.totalSeconds += validDur;
   acc.timedCount += 1;
   if (validDur > acc.longestSessionSeconds) acc.longestSessionSeconds = validDur;
 
   const isListDeleted = row.listName == null;
-  const listName = row.listName?.trim() || "Deleted list";
+  const listName = row.listName?.trim() || 'Deleted list';
 
-  const listEntry = acc.listMap.get(row.listId) ?? { listName, listDeleted: isListDeleted, totalSeconds: 0, timedCount: 0 };
+  const listEntry = acc.listMap.get(row.listId) ?? {
+    listName,
+    listDeleted: isListDeleted,
+    totalSeconds: 0,
+    timedCount: 0,
+  };
   listEntry.totalSeconds += validDur;
   listEntry.timedCount += 1;
   if (!isListDeleted) {
@@ -240,7 +249,12 @@ function recordTimedRow(
 function accumulateRow(
   acc: TimeStatsAccumulator,
   row: TimeStatsCompletionRow,
-  bounds: { timeZone: string; tomorrowStartMs: number; periodStartMs: number | null; prevPeriodStartMs: number | null }
+  bounds: {
+    timeZone: string;
+    tomorrowStartMs: number;
+    periodStartMs: number | null;
+    prevPeriodStartMs: number | null;
+  },
 ): void {
   const completedAt = Number(row.completedAt);
   if (!Number.isFinite(completedAt) || completedAt >= bounds.tomorrowStartMs) return;
@@ -257,7 +271,8 @@ function accumulateRow(
     completedAt >= bounds.prevPeriodStartMs &&
     completedAt < bounds.periodStartMs;
   if (inPreviousPeriod) {
-    if (validDur != null) acc.previousPeriodTotalSeconds = (acc.previousPeriodTotalSeconds ?? 0) + validDur;
+    if (validDur != null)
+      acc.previousPeriodTotalSeconds = (acc.previousPeriodTotalSeconds ?? 0) + validDur;
     return;
   }
   if (bounds.periodStartMs != null && completedAt < bounds.periodStartMs) return;
@@ -266,7 +281,11 @@ function accumulateRow(
     acc.earliestCurrentCompletedAt = completedAt;
   }
 
-  const dayBucket = acc.currentDailyMap.get(dateKey) ?? { totalSeconds: 0, timedCount: 0, untimedCount: 0 };
+  const dayBucket = acc.currentDailyMap.get(dateKey) ?? {
+    totalSeconds: 0,
+    timedCount: 0,
+    untimedCount: 0,
+  };
   if (validDur != null) {
     dayBucket.totalSeconds += validDur;
     dayBucket.timedCount += 1;
@@ -282,12 +301,17 @@ function buildDailySeries(
   acc: TimeStatsAccumulator,
   periodStartMs: number | null,
   todayStartMs: number,
-  timeZone: string
+  timeZone: string,
 ): TimeStatsDailyPoint[] {
   let seriesStartMs = periodStartMs;
   if (seriesStartMs == null && acc.earliestCurrentCompletedAt != null) {
     const earliestDayStart = startOfLocalDayMs(acc.earliestCurrentCompletedAt, timeZone);
-    const minAllStart = addCalendarInterval(todayStartMs, "day", -(MAX_ALL_DAILY_SERIES_DAYS - 1), timeZone);
+    const minAllStart = addCalendarInterval(
+      todayStartMs,
+      'day',
+      -(MAX_ALL_DAILY_SERIES_DAYS - 1),
+      timeZone,
+    );
     seriesStartMs = Math.max(earliestDayStart, minAllStart);
   }
   if (seriesStartMs == null) return [];
@@ -303,7 +327,7 @@ function buildDailySeries(
       timedCount: bucket?.timedCount ?? 0,
       untimedCount: bucket?.untimedCount ?? 0,
     });
-    cursorMs = addCalendarInterval(cursorMs, "day", 1, timeZone);
+    cursorMs = addCalendarInterval(cursorMs, 'day', 1, timeZone);
   }
   return series;
 }
@@ -311,25 +335,26 @@ function buildDailySeries(
 function computeStreakDays(
   allDaysSeconds: Map<string, number>,
   todayStartMs: number,
-  timeZone: string
+  timeZone: string,
 ): number {
   const todayKey = formatLocalDateKey(todayStartMs, timeZone);
-  let cursorMs = (allDaysSeconds.get(todayKey) ?? 0) > 0
-    ? todayStartMs
-    : addCalendarInterval(todayStartMs, "day", -1, timeZone);
+  let cursorMs =
+    (allDaysSeconds.get(todayKey) ?? 0) > 0
+      ? todayStartMs
+      : addCalendarInterval(todayStartMs, 'day', -1, timeZone);
 
   let streak = 0;
   for (let i = 0; i < 3650; i++) {
     if ((allDaysSeconds.get(formatLocalDateKey(cursorMs, timeZone)) ?? 0) <= 0) break;
     streak += 1;
-    cursorMs = addCalendarInterval(cursorMs, "day", -1, timeZone);
+    cursorMs = addCalendarInterval(cursorMs, 'day', -1, timeZone);
   }
   return streak;
 }
 
 function buildListBreakdown(
   listMap: Map<string, ListAgg>,
-  totalSeconds: number
+  totalSeconds: number,
 ): TimeStatsListBreakdown[] {
   return Array.from(listMap.entries())
     .map(([listId, item]) => ({
@@ -338,7 +363,8 @@ function buildListBreakdown(
       ...(item.listDeleted ? { listDeleted: true } : {}),
       totalSeconds: item.totalSeconds,
       timedCount: item.timedCount,
-      sharePercent: totalSeconds > 0 ? Math.round((item.totalSeconds / totalSeconds) * 1000) / 10 : 0,
+      sharePercent:
+        totalSeconds > 0 ? Math.round((item.totalSeconds / totalSeconds) * 1000) / 10 : 0,
     }))
     .sort((a, b) => b.totalSeconds - a.totalSeconds || b.timedCount - a.timedCount);
 }
@@ -363,19 +389,19 @@ function buildTopTasks(taskMap: Map<string, TaskAgg>): TimeStatsTopTask[] {
  */
 export function computeTimeStats(
   rows: ReadonlyArray<TimeStatsCompletionRow>,
-  options: ComputeTimeStatsOptions
+  options: ComputeTimeStatsOptions,
 ): TimeStatsResponse {
   const timeZone = resolveTimeZone(options.timeZone);
   const filterListId = options.listId ?? null;
   const filteredRows = filterListId ? rows.filter((row) => row.listId === filterListId) : rows;
   const todayStartMs = startOfLocalDayMs(options.nowMs ?? Date.now(), timeZone);
-  const tomorrowStartMs = addCalendarInterval(todayStartMs, "day", 1, timeZone);
+  const tomorrowStartMs = addCalendarInterval(todayStartMs, 'day', 1, timeZone);
   const rangeDays = RANGE_DAYS_MAP[options.range];
   const periodStartMs =
-    rangeDays != null ? addCalendarInterval(todayStartMs, "day", -(rangeDays - 1), timeZone) : null;
+    rangeDays != null ? addCalendarInterval(todayStartMs, 'day', -(rangeDays - 1), timeZone) : null;
   const prevPeriodStartMs =
     rangeDays != null && periodStartMs != null
-      ? addCalendarInterval(periodStartMs, "day", -rangeDays, timeZone)
+      ? addCalendarInterval(periodStartMs, 'day', -rangeDays, timeZone)
       : null;
 
   const acc = createAccumulator(rangeDays != null);
@@ -406,7 +432,8 @@ export function computeTimeStats(
       onTargetCount: acc.onTargetCount,
       underCount: acc.underCount,
       overCount: acc.overCount,
-      avgDeltaPercent: acc.comparedCount > 0 ? Math.round(acc.deltaPercentSum / acc.comparedCount) : null,
+      avgDeltaPercent:
+        acc.comparedCount > 0 ? Math.round(acc.deltaPercentSum / acc.comparedCount) : null,
     },
     topTasks: buildTopTasks(acc.taskMap),
   };
@@ -421,7 +448,12 @@ export function getEstimateCalibrationSuggestion(input: {
   avgSeconds: number | null | undefined;
   estimatedMinutes: number | null | undefined;
 }): number | null {
-  if (input.timedCount < 3 || input.avgSeconds == null || !Number.isFinite(input.avgSeconds) || input.avgSeconds <= 0) {
+  if (
+    input.timedCount < 3 ||
+    input.avgSeconds == null ||
+    !Number.isFinite(input.avgSeconds) ||
+    input.avgSeconds <= 0
+  ) {
     return null;
   }
   const suggestedMinutes = Math.max(1, Math.round(input.avgSeconds / 60));
@@ -436,11 +468,12 @@ export function getEstimateCalibrationSuggestion(input: {
  */
 export function isForgottenTimer(
   elapsedSeconds: number,
-  estimatedMinutes?: number | null
+  estimatedMinutes?: number | null,
 ): boolean {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return false;
   if (elapsedSeconds > FORGOTTEN_TIMER_MAX_SECONDS) return true;
-  const hasEstimate = estimatedMinutes != null && Number.isFinite(estimatedMinutes) && estimatedMinutes > 0;
+  const hasEstimate =
+    estimatedMinutes != null && Number.isFinite(estimatedMinutes) && estimatedMinutes > 0;
   return Boolean(hasEstimate && elapsedSeconds > (estimatedMinutes as number) * 60 * 3);
 }
 
@@ -457,8 +490,8 @@ export function formatLoggedTodayBadge(totalSeconds: number | null | undefined):
  */
 export function formatDurationCompact(seconds: number): string {
   const safe = Math.max(0, Math.round(seconds));
-  if (safe === 0) return "0m";
-  if (safe < 60) return "<1m";
+  if (safe === 0) return '0m';
+  if (safe < 60) return '<1m';
   const totalMinutes = Math.floor(safe / 60);
   if (totalMinutes < 60) return `${totalMinutes}m`;
   const hours = Math.floor(totalMinutes / 60);
@@ -470,7 +503,7 @@ export function formatDurationCompact(seconds: number): string {
  * Formats an ISO YYYY-MM-DD date string into MM/DD for compact chart axes.
  */
 export function formatShortDate(dateStr: string): string {
-  const parts = dateStr.split("-");
+  const parts = dateStr.split('-');
   return parts.length === 3 ? `${parts[1]}/${parts[2]}` : dateStr;
 }
 
@@ -481,7 +514,7 @@ export function formatStickyElapsed(startedAt: number, nowMs: number): string {
   const totalSeconds = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
   if (totalSeconds < 3600) {
     const mins = Math.floor(totalSeconds / 60);
-    return `${mins}:${String(totalSeconds % 60).padStart(2, "0")}`;
+    return `${mins}:${String(totalSeconds % 60).padStart(2, '0')}`;
   }
   const hours = Math.floor(totalSeconds / 3600);
   const mins = Math.floor((totalSeconds % 3600) / 60);

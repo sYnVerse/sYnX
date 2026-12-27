@@ -3,7 +3,7 @@
  * Pure logic — storage and fetch are injected so vitest can cover refresh behavior.
  */
 
-import type { RefreshFailureReason } from "./mobile-session-refresh";
+import type { RefreshFailureReason } from './mobile-session-refresh';
 
 export {
   refreshTokenPair,
@@ -14,35 +14,33 @@ export {
   type RefreshResult,
   type SessionRefreshController,
   type AccountRefreshTokenLookup,
-} from "./mobile-session-refresh";
+} from './mobile-session-refresh';
 
-export const MOBILE_ACCESS_TOKEN_KEY = "synx_access_token";
-export const MOBILE_REFRESH_TOKEN_KEY = "synx_refresh_token";
-export const MOBILE_SESSION_ID_KEY = "synx_session_id";
-export const MOBILE_ACCOUNTS_STORE_KEY = "synx_mobile_accounts_v1";
+export const MOBILE_ACCESS_TOKEN_KEY = 'synx_access_token';
+export const MOBILE_REFRESH_TOKEN_KEY = 'synx_refresh_token';
+export const MOBILE_SESSION_ID_KEY = 'synx_session_id';
+export const MOBILE_ACCOUNTS_STORE_KEY = 'synx_mobile_accounts_v1';
 export const MAX_MOBILE_ACCOUNTS = 5;
 
 /** Short non-sensitive account identifier for diagnostic logs. */
 export function formatShortAccountId(userId: string | null | undefined): string {
-  const trimmed = typeof userId === "string" ? userId.trim() : "";
-  if (!trimmed) return "none";
+  const trimmed = typeof userId === 'string' ? userId.trim() : '';
+  if (!trimmed) return 'none';
   if (trimmed.length <= 12) return trimmed;
   return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
 }
 
 /** Best-effort decode of JWT payload for mobile OAuth access tokens. */
-export function tryDecodeMobileJwtUser(
-  token: string,
-): { userId: string; email: string } | null {
+export function tryDecodeMobileJwtUser(token: string): { userId: string; email: string } | null {
   try {
-    const parts = token.split(".");
-    if (parts.length < 2 || typeof atob !== "function") return null;
-    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const b64 = padded + "=".repeat((4 - (padded.length % 4)) % 4);
+    const parts = token.split('.');
+    if (parts.length < 2 || typeof atob !== 'function') return null;
+    const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const b64 = padded + '='.repeat((4 - (padded.length % 4)) % 4);
     const payload = JSON.parse(atob(b64)) as Record<string, unknown>;
     const props = (payload.properties as Record<string, unknown>) || payload;
-    const userId = String(props.id || props.sub || props.userId || "");
-    const email = String(props.email || "");
+    const userId = String(props.id || props.sub || props.userId || '');
+    const email = String(props.email || '');
     if (!userId && !email) return null;
     return { userId: userId || email, email: email || userId };
   } catch {
@@ -69,25 +67,24 @@ export function createEmptyMobileAccountStore(): MobileAccountStore {
   return { activeUserId: null, accounts: [] };
 }
 
-function parseStoredAccountEntry(
-  entry: unknown,
-  seen: Set<string>
-): StoredMobileAccount | null {
-  if (!entry || typeof entry !== "object") return null;
+function parseStoredAccountEntry(entry: unknown, seen: Set<string>): StoredMobileAccount | null {
+  if (!entry || typeof entry !== 'object') return null;
   const rec = entry as Record<string, unknown>;
-  const userId = typeof rec.userId === "string" ? rec.userId.trim() : "";
-  const accessToken = typeof rec.accessToken === "string" ? rec.accessToken : "";
+  const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
+  const accessToken = typeof rec.accessToken === 'string' ? rec.accessToken : '';
   if (!userId || !accessToken || seen.has(userId)) return null;
   seen.add(userId);
-  const email = typeof rec.email === "string" ? rec.email.trim() : "";
+  const email = typeof rec.email === 'string' ? rec.email.trim() : '';
   return {
     userId,
     email: email || userId,
-    displayName: typeof rec.displayName === "string" ? rec.displayName : null,
+    displayName: typeof rec.displayName === 'string' ? rec.displayName : null,
     accessToken,
-    refreshToken: typeof rec.refreshToken === "string" && rec.refreshToken ? rec.refreshToken : null,
-    sessionId: typeof rec.sessionId === "string" && rec.sessionId ? rec.sessionId : null,
-    updatedAt: typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt) ? rec.updatedAt : 0,
+    refreshToken:
+      typeof rec.refreshToken === 'string' && rec.refreshToken ? rec.refreshToken : null,
+    sessionId: typeof rec.sessionId === 'string' && rec.sessionId ? rec.sessionId : null,
+    updatedAt:
+      typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : 0,
   };
 }
 
@@ -103,8 +100,9 @@ export function parseMobileAccountStore(raw: string | null | undefined): MobileA
         if (account) accounts.push(account);
       }
     }
-    const candidate = typeof parsed?.activeUserId === "string" ? parsed.activeUserId : null;
-    const activeUserId = candidate && accounts.some((a) => a.userId === candidate) ? candidate : null;
+    const candidate = typeof parsed?.activeUserId === 'string' ? parsed.activeUserId : null;
+    const activeUserId =
+      candidate && accounts.some((a) => a.userId === candidate) ? candidate : null;
     return { activeUserId, accounts: accounts.slice(0, MAX_MOBILE_ACCOUNTS) };
   } catch {
     return createEmptyMobileAccountStore();
@@ -118,9 +116,7 @@ export function serializeMobileAccountStore(store: MobileAccountStore): string {
   });
 }
 
-export function getActiveMobileAccount(
-  store: MobileAccountStore,
-): StoredMobileAccount | null {
+export function getActiveMobileAccount(store: MobileAccountStore): StoredMobileAccount | null {
   if (!store.activeUserId) return null;
   return store.accounts.find((a) => a.userId === store.activeUserId) ?? null;
 }
@@ -157,10 +153,10 @@ export function upsertMobileAccount(
   store: MobileAccountStore,
   account: StoredMobileAccount,
   maxAccounts: number = MAX_MOBILE_ACCOUNTS,
-): { ok: true; store: MobileAccountStore } | { ok: false; reason: "limit_reached" } {
+): { ok: true; store: MobileAccountStore } | { ok: false; reason: 'limit_reached' } {
   const existingIndex = store.accounts.findIndex((a) => a.userId === account.userId);
   if (existingIndex === -1 && store.accounts.length >= maxAccounts) {
-    return { ok: false, reason: "limit_reached" };
+    return { ok: false, reason: 'limit_reached' };
   }
 
   const nextAccounts = [...store.accounts];
@@ -192,7 +188,11 @@ export function switchMobileAccount(
   const nextAccounts = store.accounts
     .map((a, i) => (i === idx ? updated : a))
     .sort((a, b) => b.updatedAt - a.updatedAt);
-  return { ok: true, account: updated, store: { activeUserId: updated.userId, accounts: nextAccounts } };
+  return {
+    ok: true,
+    account: updated,
+    store: { activeUserId: updated.userId, accounts: nextAccounts },
+  };
 }
 
 export function updateMobileAccountTokens(
@@ -232,10 +232,10 @@ export function updateMobileAccountProfile(
 }
 
 export type MobileSignOutOutcome =
-  | { outcome: "signed_out"; store: MobileAccountStore }
-  | { outcome: "auto_switched"; store: MobileAccountStore; nextAccount: StoredMobileAccount }
+  | { outcome: 'signed_out'; store: MobileAccountStore }
+  | { outcome: 'auto_switched'; store: MobileAccountStore; nextAccount: StoredMobileAccount }
   | {
-      outcome: "select_account";
+      outcome: 'select_account';
       store: MobileAccountStore;
       remainingAccounts: StoredMobileAccount[];
     };
@@ -253,17 +253,17 @@ export function removeMobileAccountOnSignOut(
     : [...store.accounts];
 
   if (remaining.length === 0) {
-    return { outcome: "signed_out", store: createEmptyMobileAccountStore() };
+    return { outcome: 'signed_out', store: createEmptyMobileAccountStore() };
   }
   if (remaining.length === 1) {
     return {
-      outcome: "auto_switched",
+      outcome: 'auto_switched',
       nextAccount: remaining[0],
       store: { activeUserId: remaining[0].userId, accounts: remaining },
     };
   }
   return {
-    outcome: "select_account",
+    outcome: 'select_account',
     remainingAccounts: remaining,
     store: { activeUserId: null, accounts: remaining },
   };
@@ -274,11 +274,11 @@ export function clearAllMobileAccounts(): MobileAccountStore {
 }
 
 export type SwitchAccountErrorCode =
-  | "account_not_found"
-  | "session_expired"
-  | "network"
-  | "refresh_failed"
-  | "storage_error";
+  | 'account_not_found'
+  | 'session_expired'
+  | 'network'
+  | 'refresh_failed'
+  | 'storage_error';
 
 export type SwitchAccountResult =
   | { ok: true; account: StoredMobileAccount }
@@ -289,25 +289,27 @@ export type SwitchAccountResult =
       reason?: RefreshFailureReason;
     };
 
-export function mapRefreshFailureToSwitchError(
-  reason: RefreshFailureReason,
-): { error: SwitchAccountErrorCode; message: string; reason: RefreshFailureReason } {
-  if (reason === "invalid_grant" || reason === "no_refresh_token") {
+export function mapRefreshFailureToSwitchError(reason: RefreshFailureReason): {
+  error: SwitchAccountErrorCode;
+  message: string;
+  reason: RefreshFailureReason;
+} {
+  if (reason === 'invalid_grant' || reason === 'no_refresh_token') {
     return {
-      error: "session_expired",
+      error: 'session_expired',
       message: "That account's session expired. Please sign in again.",
       reason,
     };
   }
-  if (reason === "network") {
+  if (reason === 'network') {
     return {
-      error: "network",
+      error: 'network',
       message: "Couldn't switch accounts while offline. Check your connection and try again.",
       reason,
     };
   }
   return {
-    error: "refresh_failed",
+    error: 'refresh_failed',
     message: "Couldn't switch accounts right now. Please try again.",
     reason,
   };
@@ -315,15 +317,15 @@ export function mapRefreshFailureToSwitchError(
 
 /** Formats a user-facing notice when an account's session expires and is cleared. */
 export function formatSessionExpiredMessage(email?: string | null): string {
-  const trimmed = typeof email === "string" ? email.trim() : "";
+  const trimmed = typeof email === 'string' ? email.trim() : '';
   return trimmed
     ? `Session expired for ${trimmed}. Please sign in again.`
-    : "Your session expired. Please sign in again.";
+    : 'Your session expired. Please sign in again.';
 }
 
 /**
  * Sign the user out only when the refresh token is missing or rejected.
  */
 export function shouldSignOutAfterRefreshFailure(reason: RefreshFailureReason): boolean {
-  return reason === "no_refresh_token" || reason === "invalid_grant";
+  return reason === 'no_refresh_token' || reason === 'invalid_grant';
 }

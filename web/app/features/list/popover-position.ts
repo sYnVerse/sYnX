@@ -16,7 +16,7 @@ export interface ComputePopoverOptions {
   triggerRect: RectLike;
   popoverSize: SizeLike;
   viewport: SizeLike;
-  align?: "start" | "end";
+  align?: 'start' | 'end';
   offset?: number;
   padding?: number;
 }
@@ -24,7 +24,7 @@ export interface ComputePopoverOptions {
 export interface PopoverPosition {
   top: number;
   left: number;
-  placement: "top" | "bottom";
+  placement: 'top' | 'bottom';
   maxHeight: number;
 }
 
@@ -34,14 +34,7 @@ export interface PopoverPosition {
  * screen boundaries horizontally.
  */
 export function computePopoverPosition(options: ComputePopoverOptions): PopoverPosition {
-  const {
-    triggerRect,
-    popoverSize,
-    viewport,
-    align = "end",
-    offset = 4,
-    padding = 8,
-  } = options;
+  const { triggerRect, popoverSize, viewport, align = 'end', offset = 4, padding = 8 } = options;
 
   const spaceBelow = viewport.height - triggerRect.bottom - offset - padding;
   const spaceAbove = triggerRect.top - offset - padding;
@@ -49,29 +42,26 @@ export function computePopoverPosition(options: ComputePopoverOptions): PopoverP
   const fitsBelow = spaceBelow >= popoverSize.height;
   const fitsAbove = spaceAbove >= popoverSize.height;
 
-  let placement: "top" | "bottom" = "bottom";
+  let placement: 'top' | 'bottom' = 'bottom';
   let top: number;
   let maxHeight: number;
 
   if (fitsBelow) {
-    placement = "bottom";
+    placement = 'bottom';
     top = triggerRect.bottom + offset;
     maxHeight = Math.max(80, spaceBelow);
   } else if (fitsAbove || spaceAbove > spaceBelow) {
-    placement = "top";
+    placement = 'top';
     top = Math.max(padding, triggerRect.top - offset - popoverSize.height);
     maxHeight = Math.max(80, spaceAbove);
   } else {
-    placement = "bottom";
+    placement = 'bottom';
     top = triggerRect.bottom + offset;
     maxHeight = Math.max(80, spaceBelow);
   }
 
   // Horizontal calculation & screen-edge clamp
-  const initialLeft =
-    align === "start"
-      ? triggerRect.left
-      : triggerRect.right - popoverSize.width;
+  const initialLeft = align === 'start' ? triggerRect.left : triggerRect.right - popoverSize.width;
 
   const maxLeft = Math.max(padding, viewport.width - popoverSize.width - padding);
   const left = Math.min(Math.max(padding, initialLeft), maxLeft);

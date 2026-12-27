@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useEffectEvent, useRef, useCallback } from "react";
+import React, { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,8 @@ import {
   AppState,
   BackHandler,
   Image,
-} from "react-native";
-import * as Haptics from "expo-haptics";
+} from 'react-native';
+import * as Haptics from 'expo-haptics';
 import {
   Palette,
   Bell,
@@ -18,86 +18,86 @@ import {
   Info,
   ChevronLeft,
   ChevronRight,
-} from "lucide-react-native";
+} from 'lucide-react-native';
 import {
   getUpdateState,
   reloadToApplyUpdate,
   subscribeUpdateState,
   useUpdatesBridge,
   type UpdateState,
-} from "../services/updates";
-import { useAuth } from "../context/AuthContext";
-import { showAppAlert } from "../utils/appAlert";
-import { callMobileApi } from "../api/callMobileApi";
+} from '../services/updates';
+import { useAuth } from '../context/AuthContext';
+import { showAppAlert } from '../utils/appAlert';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   getPushPermissionStatus,
   hasStoredPushToken,
   isPushDisabledByUser,
-} from "../services/notifications";
-import { useTheme } from "../context/ThemeContext";
-import { useTaskSortPreferences } from "../hooks/useTaskSortPreferences";
-import { setArchiveSuggestionsEnabledLocal } from "../services/archivePreferences";
-import { setSnoozeMinutesLocal } from "../services/snoozePreferences";
-import { useToast } from "../context/ToastContext";
+} from '../services/notifications';
+import { useTheme } from '../context/ThemeContext';
+import { useTaskSortPreferences } from '../hooks/useTaskSortPreferences';
+import { setArchiveSuggestionsEnabledLocal } from '../services/archivePreferences';
+import { setSnoozeMinutesLocal } from '../services/snoozePreferences';
+import { useToast } from '../context/ToastContext';
 import {
   resolveReminderSnoozeMinutes,
   TASK_SORT_OPTIONS,
   derivePushSettingsState,
   deriveCalendarSettingsState,
   API_ENDPOINTS,
-} from "../shared";
-import { getKnownHomeTimeZone } from "../services/timeZoneSync";
-import { subscribeDisplayNameSuggestion } from "../services/displayNameSuggestion";
-import { MOBILE_VERSION } from "../constants/changelog";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
-import { getTabScreenBottomPadding, type ThemeMode } from "../theme/theme";
-import { getErrorMessage } from "../utils/feedback";
+} from '../shared';
+import { getKnownHomeTimeZone } from '../services/timeZoneSync';
+import { subscribeDisplayNameSuggestion } from '../services/displayNameSuggestion';
+import { MOBILE_VERSION } from '../constants/changelog';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { getTabScreenBottomPadding, type ThemeMode } from '../theme/theme';
+import { getErrorMessage } from '../utils/feedback';
 import {
   isCalendarSyncEnabled,
   subscribeCalendarSyncEnabled,
   checkCalendarPermissions,
   getTargetCalendar,
-} from "../services/calendar";
-import { AccountSettingsSection } from "../components/settings/AccountSettingsSection";
-import { AppearanceSettingsSection } from "../components/settings/AppearanceSettingsSection";
-import { TasksSettingsSection } from "../components/settings/TasksSettingsSection";
-import { NotificationsSettingsSection } from "../components/settings/NotificationsSettingsSection";
-import { IntegrationsSettingsSection } from "../components/settings/IntegrationsSettingsSection";
-import { AboutSettingsSection } from "../components/settings/AboutSettingsSection";
+} from '../services/calendar';
+import { AccountSettingsSection } from '../components/settings/AccountSettingsSection';
+import { AppearanceSettingsSection } from '../components/settings/AppearanceSettingsSection';
+import { TasksSettingsSection } from '../components/settings/TasksSettingsSection';
+import { NotificationsSettingsSection } from '../components/settings/NotificationsSettingsSection';
+import { IntegrationsSettingsSection } from '../components/settings/IntegrationsSettingsSection';
+import { AboutSettingsSection } from '../components/settings/AboutSettingsSection';
 import {
   formatNotificationsSummary,
   type NotificationChannelsState,
   type SettingsSectionActions,
-} from "../hooks/settings/useNotificationsSettings";
+} from '../hooks/settings/useNotificationsSettings';
 import {
   computeAccountInitials,
   type InitialAccountSettings,
-} from "../hooks/settings/useAccountSettings";
-import { settingsStyles as styles } from "../components/settings/settingsStyles";
+} from '../hooks/settings/useAccountSettings';
+import { settingsStyles as styles } from '../components/settings/settingsStyles';
 
 export type SettingsSectionId =
-  | "account"
-  | "appearance"
-  | "tasks"
-  | "notifications"
-  | "integrations"
-  | "about";
+  | 'account'
+  | 'appearance'
+  | 'tasks'
+  | 'notifications'
+  | 'integrations'
+  | 'about';
 
 const SECTION_TITLES: Record<SettingsSectionId, string> = {
-  account: "Account",
-  appearance: "Appearance",
-  tasks: "Tasks",
-  notifications: "Notifications",
-  integrations: "Integrations",
-  about: "About",
+  account: 'Account',
+  appearance: 'Appearance',
+  tasks: 'Tasks',
+  notifications: 'Notifications',
+  integrations: 'Integrations',
+  about: 'About',
 };
 
 const THEME_SUMMARY_LABELS: Record<ThemeMode, string> = {
-  system: "System",
-  dark: "Dark",
-  light: "Light",
-  christmas: "Christmas",
+  system: 'System',
+  dark: 'Dark',
+  light: 'Light',
+  christmas: 'Christmas',
 };
 
 interface RemoteSettingsSnapshot extends NotificationChannelsState {
@@ -107,10 +107,10 @@ interface RemoteSettingsSnapshot extends NotificationChannelsState {
 const EMPTY_REMOTE_SETTINGS: RemoteSettingsSnapshot = {
   emailEnabled: false,
   smsEnabled: false,
-  phoneNumber: "",
-  phoneCarrier: "",
-  discordWebhookUrl: "",
-  displayName: "",
+  phoneNumber: '',
+  phoneCarrier: '',
+  discordWebhookUrl: '',
+  displayName: '',
 };
 
 interface SettingsScreenProps {
@@ -163,22 +163,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }, [handledSectionRequestId, onSectionRequestHandled]);
 
   const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);
-  const [initialChannels, setInitialChannels] = useState<NotificationChannelsState>(
-    EMPTY_REMOTE_SETTINGS
-  );
+  const [initialChannels, setInitialChannels] =
+    useState<NotificationChannelsState>(EMPTY_REMOTE_SETTINGS);
   const [initialAccount, setInitialAccount] = useState<InitialAccountSettings>({
-    displayName: "",
+    displayName: '',
     avatarUrl: null,
     suggestedName: null,
     homeTimeZone: getKnownHomeTimeZone(),
   });
 
   // Hub summary state
-  const [hubDisplayName, setHubDisplayName] = useState("");
+  const [hubDisplayName, setHubDisplayName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const [notificationsSummary, setNotificationsSummary] = useState("Push Off");
-  const [integrationsSummary, setIntegrationsSummary] = useState("Off");
+  const [notificationsSummary, setNotificationsSummary] = useState('Push Off');
+  const [integrationsSummary, setIntegrationsSummary] = useState('Off');
   const [calendarWarningVisible, setCalendarWarningVisible] = useState(false);
 
   // Active section dirty & save/reset coordination
@@ -194,7 +193,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }, []);
 
   const triggerImpact = useCallback(() => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
   }, [hapticsEnabled]);
@@ -204,7 +203,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       isDirtyRef.current = dirty;
       onDirtyChange?.(dirty);
     },
-    [onDirtyChange]
+    [onDirtyChange],
   );
 
   const handleRegisterSectionActions = useCallback(
@@ -212,7 +211,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       sectionActionsRef.current = actions;
       onRegisterActions?.(actions);
     },
-    [onRegisterActions]
+    [onRegisterActions],
   );
 
   // Tells the parent the form is clean without making the load below depend on
@@ -240,10 +239,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           emailEnabled: channels.emailEnabled,
           smsEnabled: channels.smsEnabled,
           discordWebhookUrl: channels.discordWebhookUrl,
-        })
+        }),
       );
     } catch (e) {
-      console.error("Failed to read push state", e);
+      console.error('Failed to read push state', e);
     }
 
     try {
@@ -256,12 +255,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setCalendarWarningVisible(isWarningVisible);
       if (syncEnabled && permission.granted) {
         const target = await getTargetCalendar();
-        setIntegrationsSummary(`On · ${target?.title || "sYnX Tasks"}`);
+        setIntegrationsSummary(`On · ${target?.title || 'sYnX Tasks'}`);
       } else {
-        setIntegrationsSummary(syncEnabled ? "On · sYnX Tasks" : "Off");
+        setIntegrationsSummary(syncEnabled ? 'On · sYnX Tasks' : 'Off');
       }
     } catch (e) {
-      console.error("Failed to read calendar settings", e);
+      console.error('Failed to read calendar settings', e);
     }
   }, []);
 
@@ -288,12 +287,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           const loaded: RemoteSettingsSnapshot = {
             emailEnabled: Boolean(res.data.settings.emailEnabled),
             smsEnabled: Boolean(res.data.settings.smsEnabled),
-            phoneNumber: res.data.settings.phoneNumber || "",
-            phoneCarrier: res.data.settings.phoneCarrier || "",
-            discordWebhookUrl: res.data.settings.discordWebhookUrl || "",
+            phoneNumber: res.data.settings.phoneNumber || '',
+            phoneCarrier: res.data.settings.phoneCarrier || '',
+            discordWebhookUrl: res.data.settings.discordWebhookUrl || '',
             displayName: res.data.settings.displayNameSet
-              ? String(res.data.settings.displayName || "")
-              : "",
+              ? String(res.data.settings.displayName || '')
+              : '',
           };
           latestRemote.current = loaded;
           const loadedChannels: NotificationChannelsState = {
@@ -304,11 +303,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             discordWebhookUrl: loaded.discordWebhookUrl,
           };
           const loadedAvatar =
-            typeof res.data.settings.avatarUrl === "string"
-              ? res.data.settings.avatarUrl
-              : null;
+            typeof res.data.settings.avatarUrl === 'string' ? res.data.settings.avatarUrl : null;
           const loadedSuggestedName =
-            typeof res.data.settings.suggestedDisplayName === "string"
+            typeof res.data.settings.suggestedDisplayName === 'string'
               ? res.data.settings.suggestedDisplayName
               : null;
           const loadedTimeZone = res.data.settings.timeZone ?? null;
@@ -324,21 +321,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           setAvatarUrl(loadedAvatar);
           setRemoteLoaded(true);
 
-          if (typeof res.data.settings.archiveSuggestionsEnabled === "boolean") {
-            void setArchiveSuggestionsEnabledLocal(
-              res.data.settings.archiveSuggestionsEnabled
-            );
+          if (typeof res.data.settings.archiveSuggestionsEnabled === 'boolean') {
+            void setArchiveSuggestionsEnabledLocal(res.data.settings.archiveSuggestionsEnabled);
           }
-          if (typeof res.data.settings.snoozeMinutes === "number") {
-            const resolvedSnooze = resolveReminderSnoozeMinutes(
-              res.data.settings.snoozeMinutes
-            );
+          if (typeof res.data.settings.snoozeMinutes === 'number') {
+            const resolvedSnooze = resolveReminderSnoozeMinutes(res.data.settings.snoozeMinutes);
             void setSnoozeMinutesLocal(resolvedSnooze);
           }
           markLoadedClean();
         }
       } catch (e) {
-        console.error("Failed to load settings", e);
+        console.error('Failed to load settings', e);
       }
 
       await refreshHubPermissionSummaries();
@@ -348,8 +341,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   useEffect(() => {
     if (activeSection !== null) return;
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
         void refreshHubPermissionSummaries();
       }
     });
@@ -359,7 +352,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   useEffect(() => {
     return subscribeCalendarSyncEnabled((enabled) => {
       if (!enabled) {
-        setIntegrationsSummary("Off");
+        setIntegrationsSummary('Off');
         setCalendarWarningVisible(false);
       }
     });
@@ -368,7 +361,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   useEffect(
     () =>
       subscribeDisplayNameSuggestion((outcome) => {
-        if (outcome.kind === "accepted") {
+        if (outcome.kind === 'accepted') {
           latestRemote.current = {
             ...latestRemote.current,
             displayName: outcome.displayName,
@@ -383,7 +376,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           setInitialAccount((prev) => ({ ...prev, suggestedName: null }));
         }
       }),
-    []
+    [],
   );
 
   const saveRemotePatch = useCallback(
@@ -405,21 +398,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         setInitialAccount((prev) => ({ ...prev, displayName: payload.displayName }));
         return true;
       } catch (e: unknown) {
-        showError(getErrorMessage(e, "Failed to save settings"));
+        showError(getErrorMessage(e, 'Failed to save settings'));
         return false;
       }
     },
-    [showError]
+    [showError],
   );
 
   const handleSaveChannels = useCallback(
     (channels: NotificationChannelsState) => saveRemotePatch(channels),
-    [saveRemotePatch]
+    [saveRemotePatch],
   );
 
   const handleSaveDisplayName = useCallback(
     (displayName: string) => saveRemotePatch({ displayName }),
-    [saveRemotePatch]
+    [saveRemotePatch],
   );
 
   const handleIntegrationsSummaryChange = useCallback(
@@ -427,7 +420,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setIntegrationsSummary(summary);
       setCalendarWarningVisible(warningVisible);
     },
-    []
+    [],
   );
 
   const executeReload = async () => {
@@ -435,10 +428,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     try {
       const ok = await reloadToApplyUpdate();
       if (!ok) {
-        showError("Could not restart app.");
+        showError('Could not restart app.');
       }
     } catch (e: unknown) {
-      showError(getErrorMessage(e, "Restart failed"));
+      showError(getErrorMessage(e, 'Restart failed'));
     } finally {
       setReloadingUpdate(false);
     }
@@ -448,20 +441,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     triggerImpact();
     if (isDirtyRef.current && sectionActionsRef.current) {
       showAppAlert(
-        "Unsaved Settings",
-        "You have unsaved changes. Would you like to save or discard your changes before restarting?",
+        'Unsaved Settings',
+        'You have unsaved changes. Would you like to save or discard your changes before restarting?',
         [
-          { text: "Cancel", style: "cancel" },
+          { text: 'Cancel', style: 'cancel' },
           {
-            text: "Discard & Restart",
-            style: "destructive",
+            text: 'Discard & Restart',
+            style: 'destructive',
             onPress: () => {
               sectionActionsRef.current?.reset();
               void executeReload();
             },
           },
           {
-            text: "Save & Restart",
+            text: 'Save & Restart',
             onPress: async () => {
               const saved = await sectionActionsRef.current?.save();
               if (saved) {
@@ -469,22 +462,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               }
             },
           },
-        ]
+        ],
       );
     } else {
-      showAppAlert(
-        "Restart sYnX",
-        "The app will restart to apply the latest update.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Restart Now",
-            onPress: () => {
-              void executeReload();
-            },
+      showAppAlert('Restart sYnX', 'The app will restart to apply the latest update.', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Restart Now',
+          onPress: () => {
+            void executeReload();
           },
-        ]
-      );
+        },
+      ]);
     }
   };
 
@@ -495,20 +484,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
 
     showAppAlert(
-      "Unsaved Settings",
-      "You have unsaved setting changes. Would you like to save or discard your changes?",
+      'Unsaved Settings',
+      'You have unsaved setting changes. Would you like to save or discard your changes?',
       [
-        { text: "Cancel", style: "cancel" },
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: "Discard",
-          style: "destructive",
+          text: 'Discard',
+          style: 'destructive',
           onPress: () => {
             sectionActionsRef.current?.reset();
             setActiveSection(null);
           },
         },
         {
-          text: "Save",
+          text: 'Save',
           onPress: async () => {
             const saved = await sectionActionsRef.current?.save();
             if (saved) {
@@ -516,14 +505,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             }
           },
         },
-      ]
+      ],
     );
   }, []);
 
   // Android hardware back returns from any section sub-view to the Settings menu hub on phones.
   useEffect(() => {
     if (isTwoPane || activeSection === null) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       requestReturnToHub();
       return true;
     });
@@ -532,17 +521,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const accountInitials = computeAccountInitials(hubDisplayName, user?.email);
   const activeTaskOrderLabel =
-    TASK_SORT_OPTIONS.find((opt) => opt.value === taskSortMode)?.label ?? "Manual";
+    TASK_SORT_OPTIONS.find((opt) => opt.value === taskSortMode)?.label ?? 'Manual';
 
-  const hasUpdateBadge =
-    updateState.isUpdatePending || updateState.nativeUpdate.isUpdateRequired;
+  const hasUpdateBadge = updateState.isUpdatePending || updateState.nativeUpdate.isUpdateRequired;
   const updateBadgeText = updateState.nativeUpdate.isUpdateRequired
-    ? "Update required"
+    ? 'Update required'
     : updateState.isRollBackToEmbedded
-      ? "Rollback ready"
-      : "Update ready";
+      ? 'Rollback ready'
+      : 'Update ready';
 
-  const displayedSection: SettingsSectionId = activeSection ?? "account";
+  const displayedSection: SettingsSectionId = activeSection ?? 'account';
 
   const openSection = (section: SettingsSectionId) => {
     triggerImpact();
@@ -551,20 +539,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
     if (isDirtyRef.current && sectionActionsRef.current) {
       showAppAlert(
-        "Unsaved Settings",
-        "You have unsaved setting changes. Would you like to save or discard your changes?",
+        'Unsaved Settings',
+        'You have unsaved setting changes. Would you like to save or discard your changes?',
         [
-          { text: "Cancel", style: "cancel" },
+          { text: 'Cancel', style: 'cancel' },
           {
-            text: "Discard",
-            style: "destructive",
+            text: 'Discard',
+            style: 'destructive',
             onPress: () => {
               sectionActionsRef.current?.reset();
               setActiveSection(section);
             },
           },
           {
-            text: "Save",
+            text: 'Save',
             onPress: async () => {
               const saved = await sectionActionsRef.current?.save();
               if (saved) {
@@ -572,7 +560,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               }
             },
           },
-        ]
+        ],
       );
       return;
     }
@@ -605,7 +593,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </Text>
       </View>
 
-      {section === "account" && (
+      {section === 'account' && (
         <AccountSettingsSection
           initialAccount={initialAccount}
           accountLoaded={remoteLoaded}
@@ -617,15 +605,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         />
       )}
 
-      {section === "appearance" && (
-        <AppearanceSettingsSection triggerImpact={triggerImpact} />
-      )}
+      {section === 'appearance' && <AppearanceSettingsSection triggerImpact={triggerImpact} />}
 
-      {section === "tasks" && (
-        <TasksSettingsSection triggerImpact={triggerImpact} />
-      )}
+      {section === 'tasks' && <TasksSettingsSection triggerImpact={triggerImpact} />}
 
-      {section === "notifications" && (
+      {section === 'notifications' && (
         <NotificationsSettingsSection
           initialChannels={initialChannels}
           channelsLoaded={remoteLoaded}
@@ -637,14 +621,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         />
       )}
 
-      {section === "integrations" && (
+      {section === 'integrations' && (
         <IntegrationsSettingsSection
           onSummaryChange={handleIntegrationsSummaryChange}
           triggerImpact={triggerImpact}
         />
       )}
 
-      {section === "about" && (
+      {section === 'about' && (
         <AboutSettingsSection
           updateState={updateState}
           reloadingUpdate={reloadingUpdate}
@@ -656,7 +640,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   );
 
   const menuRows: {
-    id: Exclude<SettingsSectionId, "account">;
+    id: Exclude<SettingsSectionId, 'account'>;
     title: string;
     summary: string;
     icon: React.ReactNode;
@@ -664,34 +648,34 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     badgeWarn?: boolean;
   }[] = [
     {
-      id: "appearance",
-      title: "Appearance",
+      id: 'appearance',
+      title: 'Appearance',
       summary: THEME_SUMMARY_LABELS[themeMode],
       icon: <Palette size={18} color={theme.accent} />,
     },
     {
-      id: "tasks",
-      title: "Tasks",
+      id: 'tasks',
+      title: 'Tasks',
       summary: activeTaskOrderLabel,
       icon: <Sparkles size={18} color={theme.accent} />,
     },
     {
-      id: "notifications",
-      title: "Notifications",
+      id: 'notifications',
+      title: 'Notifications',
       summary: notificationsSummary,
       icon: <Bell size={18} color={theme.accent} />,
     },
     {
-      id: "integrations",
-      title: "Integrations",
+      id: 'integrations',
+      title: 'Integrations',
       summary: integrationsSummary,
       icon: <CalendarIcon size={18} color={theme.accent} />,
-      badge: calendarWarningVisible ? "Permission off" : undefined,
+      badge: calendarWarningVisible ? 'Permission off' : undefined,
       badgeWarn: calendarWarningVisible,
     },
     {
-      id: "about",
-      title: "About",
+      id: 'about',
+      title: 'About',
       summary: MOBILE_VERSION,
       icon: <Info size={18} color={theme.accent} />,
       badge: hasUpdateBadge ? updateBadgeText : undefined,
@@ -707,14 +691,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         style={[
           styles.accountHubCard,
           {
-            backgroundColor: isTwoPane && displayedSection === "account" ? theme.accentLight : theme.cardBg,
-            borderColor: isTwoPane && displayedSection === "account" ? theme.accent : theme.cardBorder,
+            backgroundColor:
+              isTwoPane && displayedSection === 'account' ? theme.accentLight : theme.cardBg,
+            borderColor:
+              isTwoPane && displayedSection === 'account' ? theme.accent : theme.cardBorder,
           },
         ]}
-        onPress={() => openSection("account")}
+        onPress={() => openSection('account')}
         accessibilityRole="button"
         accessibilityLabel="Account"
-        accessibilityState={isTwoPane ? { selected: displayedSection === "account" } : undefined}
+        accessibilityState={isTwoPane ? { selected: displayedSection === 'account' } : undefined}
       >
         <View
           style={[styles.avatar, { backgroundColor: theme.accentLight, borderColor: theme.accent }]}
@@ -733,17 +719,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </View>
         <View style={styles.accountText}>
           <Text style={[styles.accountHubName, { color: theme.textPrimary }]} numberOfLines={1}>
-            {hubDisplayName.trim() || user?.email || "sYnID user"}
+            {hubDisplayName.trim() || user?.email || 'sYnID user'}
           </Text>
           <Text style={[styles.accountHubEmail, { color: theme.textMuted }]} numberOfLines={1}>
-            {user?.email || "sYnID user"}
+            {user?.email || 'sYnID user'}
           </Text>
         </View>
-        <ChevronRight size={18} color={isTwoPane && displayedSection === "account" ? theme.accent : theme.textMuted} />
+        <ChevronRight
+          size={18}
+          color={isTwoPane && displayedSection === 'account' ? theme.accent : theme.textMuted}
+        />
       </TouchableOpacity>
 
       {/* Five single-word menu rows */}
-      <View style={[styles.menuCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
+      <View
+        style={[styles.menuCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}
+      >
         {menuRows.map((row, idx) => {
           const isSelected = isTwoPane && displayedSection === row.id;
           return (
@@ -771,7 +762,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   >
                     {row.title}
                   </Text>
-                  <Text style={[styles.menuRowSummary, { color: theme.textMuted }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.menuRowSummary, { color: theme.textMuted }]}
+                    numberOfLines={1}
+                  >
                     {row.summary}
                   </Text>
                 </View>
@@ -781,8 +775,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       styles.menuBadge,
                       row.badgeWarn
                         ? {
-                            backgroundColor: "rgba(217, 119, 6, 0.14)",
-                            borderColor: "rgba(217, 119, 6, 0.4)",
+                            backgroundColor: 'rgba(217, 119, 6, 0.14)',
+                            borderColor: 'rgba(217, 119, 6, 0.4)',
                           }
                         : {
                             backgroundColor: theme.accentLight,
@@ -793,7 +787,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     <Text
                       style={[
                         styles.menuBadgeText,
-                        { color: row.badgeWarn ? "#d97706" : theme.accent },
+                        { color: row.badgeWarn ? '#d97706' : theme.accent },
                       ]}
                     >
                       {row.badge}

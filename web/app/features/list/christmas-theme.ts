@@ -1,22 +1,22 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore } from 'react';
 
-export const CHRISTMAS_THEME_ID = "christmas";
+export const CHRISTMAS_THEME_ID = 'christmas';
 // Temporary seasonal default — revert to "midnight" after the holidays.
 export const DEFAULT_WEB_THEME = CHRISTMAS_THEME_ID;
-export const FESTIVE_ANIMATIONS_STORAGE_KEY = "synx_festive_animations";
+export const FESTIVE_ANIMATIONS_STORAGE_KEY = 'synx_festive_animations';
 
 export function resolveWebTheme(storedTheme: string | null | undefined): string {
   return storedTheme || DEFAULT_WEB_THEME;
 }
 
 export const WINTER_NIGHT_PALETTE = {
-  background: "#09141C",
-  card: "#122533",
-  icyBorder: "rgba(186, 230, 253, 0.16)",
-  accentPrimary: "#E11D48",
-  accentSecondary: "#DC2626",
-  success: "#16A34A",
-  gold: "#F59E0B",
+  background: '#09141C',
+  card: '#122533',
+  icyBorder: 'rgba(186, 230, 253, 0.16)',
+  accentPrimary: '#E11D48',
+  accentSecondary: '#DC2626',
+  success: '#16A34A',
+  gold: '#F59E0B',
 } as const;
 
 export interface SnowflakeSpec {
@@ -39,7 +39,7 @@ export const CHRISTMAS_SNOWFLAKES: readonly SnowflakeSpec[] = Array.from(
     delaySec: -((i * 1.9) % 12),
     opacity: Number((0.28 + (i % 5) * 0.11).toFixed(2)),
     swayPx: (i % 2 === 0 ? 1 : -1) * (8 + (i % 4) * 4),
-  })
+  }),
 );
 
 export interface SparkleSpec {
@@ -52,14 +52,14 @@ export interface SparkleSpec {
 }
 
 export const CHECKOFF_SPARKLES: readonly SparkleSpec[] = [
-  { id: 0, xPx: -13, yPx: -12, color: "#F59E0B", sizePx: 7, delayMs: 0 },
-  { id: 1, xPx: 14, yPx: -11, color: "#BAE6FD", sizePx: 6, delayMs: 30 },
-  { id: 2, xPx: -12, yPx: 13, color: "#E0F2FE", sizePx: 6, delayMs: 45 },
-  { id: 3, xPx: 13, yPx: 12, color: "#FBBF24", sizePx: 7, delayMs: 20 },
+  { id: 0, xPx: -13, yPx: -12, color: '#F59E0B', sizePx: 7, delayMs: 0 },
+  { id: 1, xPx: 14, yPx: -11, color: '#BAE6FD', sizePx: 6, delayMs: 30 },
+  { id: 2, xPx: -12, yPx: 13, color: '#E0F2FE', sizePx: 6, delayMs: 45 },
+  { id: 3, xPx: 13, yPx: 12, color: '#FBBF24', sizePx: 7, delayMs: 20 },
 ];
 
 export function resolveFestiveAnimationsEnabled(storedValue: string | null): boolean {
-  return storedValue !== "false";
+  return storedValue !== 'false';
 }
 
 export function shouldRunFestiveAnimations({
@@ -82,21 +82,21 @@ export function shouldRunFestiveAnimations({
 }
 
 const subscribeReducedMotion = (onStoreChange: () => void) => {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return () => {};
   }
-  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-  if (typeof mq.addEventListener === "function") {
-    mq.addEventListener("change", onStoreChange);
-    return () => mq.removeEventListener("change", onStoreChange);
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onStoreChange);
+    return () => mq.removeEventListener('change', onStoreChange);
   }
   mq.addListener(onStoreChange);
   return () => mq.removeListener(onStoreChange);
 };
 
 const getReducedMotionSnapshot = () =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
     : false;
 
 const getFalseServerSnapshot = () => false;
@@ -105,25 +105,25 @@ export function usePrefersReducedMotion(): boolean {
   return useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
-    getFalseServerSnapshot
+    getFalseServerSnapshot,
   );
 }
 
 const subscribeDocumentHidden = (onStoreChange: () => void) => {
-  if (typeof document === "undefined") {
+  if (typeof document === 'undefined') {
     return () => {};
   }
-  document.addEventListener("visibilitychange", onStoreChange);
-  return () => document.removeEventListener("visibilitychange", onStoreChange);
+  document.addEventListener('visibilitychange', onStoreChange);
+  return () => document.removeEventListener('visibilitychange', onStoreChange);
 };
 
 const getDocumentHiddenSnapshot = () =>
-  typeof document !== "undefined" ? Boolean(document.hidden) : false;
+  typeof document !== 'undefined' ? Boolean(document.hidden) : false;
 
 export function useDocumentHidden(): boolean {
   return useSyncExternalStore(
     subscribeDocumentHidden,
     getDocumentHiddenSnapshot,
-    getFalseServerSnapshot
+    getFalseServerSnapshot,
   );
 }

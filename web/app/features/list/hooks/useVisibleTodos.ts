@@ -1,12 +1,7 @@
-import {
-  countTaskProgress,
-  sortTasks,
-  splitCompletedTasks,
-  type TaskSortMode,
-} from "@synx/shared";
-import type { Todo } from "@synx/backend/services/to-do-manager";
+import { countTaskProgress, sortTasks, splitCompletedTasks, type TaskSortMode } from '@synx/shared';
+import type { Todo } from '@synx/backend/services/to-do-manager';
 
-export type Filter = "all" | "active" | "completed";
+export type Filter = 'all' | 'active' | 'completed';
 
 interface UseVisibleTodosOptions {
   todos: Todo[];
@@ -15,30 +10,28 @@ interface UseVisibleTodosOptions {
   sortBy: TaskSortMode;
 }
 
-export function useVisibleTodos({
-  todos,
-  filter,
-  searchQuery,
-  sortBy,
-}: UseVisibleTodosOptions) {
+export function useVisibleTodos({ todos, filter, searchQuery, sortBy }: UseVisibleTodosOptions) {
   const optimisticTodos: Todo[] = [...todos];
 
   // 1. Group all subtasks by parentId from optimisticTodos
-  const allSubtasksByParent = optimisticTodos.reduce((acc, t) => {
-    if (t.parentId) {
-      if (!acc[t.parentId]) acc[t.parentId] = [];
-      acc[t.parentId].push(t);
-    }
-    return acc;
-  }, {} as Record<string, Todo[]>);
+  const allSubtasksByParent = optimisticTodos.reduce(
+    (acc, t) => {
+      if (t.parentId) {
+        if (!acc[t.parentId]) acc[t.parentId] = [];
+        acc[t.parentId].push(t);
+      }
+      return acc;
+    },
+    {} as Record<string, Todo[]>,
+  );
 
   // 2. Get all top-level parent tasks
   const allParents = optimisticTodos.filter((t) => !t.parentId);
 
   // 3. Filter parent tasks by status (All, Active, Completed) AND search query (matching parent text OR any subtask text)
   const filteredParents = allParents.filter((parent) => {
-    if (filter === "active" && parent.completed) return false;
-    if (filter === "completed" && !parent.completed) return false;
+    if (filter === 'active' && parent.completed) return false;
+    if (filter === 'completed' && !parent.completed) return false;
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
@@ -72,14 +65,14 @@ export function useVisibleTodos({
   // in the same sort. The "Completed" filter already shows only those, so it
   // lists them directly; under "Active" there are none.
   const { active: activeParents, completed: completedParents } =
-    filter === "all"
+    filter === 'all'
       ? splitCompletedTasks(visibleParents)
       : { active: visibleParents, completed: [] as Todo[] };
 
   const totalCount = optimisticTodos.filter((t) => !t.parentId).length;
   const completedCount = optimisticTodos.filter((t) => !t.parentId && t.completed).length;
   const clearCompletedNeedsApproval = optimisticTodos.some(
-    (t) => t.completed && !t.canDeleteDirectly
+    (t) => t.completed && !t.canDeleteDirectly,
   );
   const activeCount = totalCount - completedCount;
   // The progress ring counts subtasks too, the same way as the mobile widget.

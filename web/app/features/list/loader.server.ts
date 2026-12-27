@@ -1,32 +1,35 @@
-import { data, href, redirect } from "react-router";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
+import { data, href, redirect } from 'react-router';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
 import {
   getAuthSettings,
   parseAccountVaultCookie,
   serializeGuestSessionCookie,
-} from "@synx/backend/services/auth.server";
+} from '@synx/backend/services/auth.server';
 import {
   listVaultAccounts,
   type WebAccountSummary,
-} from "@synx/backend/services/account-vault.server";
-import { getRequestWebAuth } from "@synx/backend/services/auth-context.server";
+} from '@synx/backend/services/account-vault.server';
+import { getRequestWebAuth } from '@synx/backend/services/auth-context.server';
 import {
   DEFAULT_DISPLAY_NAME,
   getDisplayNamesForUsers,
   resolveDisplayName,
   syncUserProfileOnSignIn,
-} from "@synx/backend/services/user-profile.server";
+} from '@synx/backend/services/user-profile.server';
 import {
   providerProfileFields,
   syncProviderProfile,
-} from "@synx/backend/services/provider-profile.server";
-import { listSharedWithMe, recordSharedListAccess } from "@synx/backend/services/shared-lists.server";
-import { getArchivedListMap } from "@synx/backend/services/list-archives.server";
+} from '@synx/backend/services/provider-profile.server';
+import {
+  listSharedWithMe,
+  recordSharedListAccess,
+} from '@synx/backend/services/shared-lists.server';
+import { getArchivedListMap } from '@synx/backend/services/list-archives.server';
 import {
   listPendingDeletesForList,
   listPendingDeletesForOwner,
-} from "@synx/backend/services/pending-deletes.server";
-import { listActivityForOwner } from "@synx/backend/services/list-activity.server";
+} from '@synx/backend/services/pending-deletes.server';
+import { listActivityForOwner } from '@synx/backend/services/list-activity.server';
 import {
   canDeleteTaskDirectly,
   canEditList,
@@ -35,25 +38,40 @@ import {
   type PendingDeleteRequest,
   type ShareMode,
   type TaskCompletionStats,
-} from "@synx/shared";
-import type { ListRow } from "@synx/backend/services/api-helpers.server";
-import { getListCompletionStats, type Todo, type TodoRow } from "@synx/backend/services/to-do-manager";
+} from '@synx/shared';
+import type { ListRow } from '@synx/backend/services/api-helpers.server';
+import {
+  getListCompletionStats,
+  type Todo,
+  type TodoRow,
+} from '@synx/backend/services/to-do-manager';
 import {
   getWishlistClaimerTokenHash,
   projectTodoClaimState,
-} from "@synx/backend/services/wishlist.server";
-import type { GuestList } from "./guest-lists";
+} from '@synx/backend/services/wishlist.server';
+import type { GuestList } from './guest-lists';
 
 type LoaderListRow = ListRow & { owner_display_name?: string };
 
-export const loader = async ({ request, params, context }: { request: Request; params: Record<string, string | undefined>; context: unknown }) => {
+export const loader = async ({
+  request,
+  params,
+  context,
+}: {
+  request: Request;
+  params: Record<string, string | undefined>;
+  context: unknown;
+}) => {
   const { env, ctx: execCtx } = getCloudflareContext(context);
-  const { userId, email, isLoggedIn, guestId, isNewGuest, accessToken } = await getRequestWebAuth(request, context);
+  const { userId, email, isLoggedIn, guestId, isNewGuest, accessToken } = await getRequestWebAuth(
+    request,
+    context,
+  );
   const db = env.DB;
 
   const headers = new Headers();
   if (isNewGuest && guestId) {
-    headers.append("Set-Cookie", serializeGuestSessionCookie(request.url, guestId));
+    headers.append('Set-Cookie', serializeGuestSessionCookie(request.url, guestId));
   }
 
   // Keep profile (email) in sync on signed-in page loads — display name is never derived from email
@@ -61,13 +79,16 @@ export const loader = async ({ request, params, context }: { request: Request; p
     try {
       await syncUserProfileOnSignIn(db, userId, email);
     } catch (e) {
-      console.error("Failed to sync user profile:", e);
+      console.error('Failed to sync user profile:', e);
     }
   }
 
   // Provider photo / suggested name from sYnID (throttled, best-effort, off the
   // response path so a slow or missing /userinfo never delays the page).
-  const providerProfile: Promise<{ avatarUrl: string | null; suggestedDisplayName: string | null }> =
+  const providerProfile: Promise<{
+    avatarUrl: string | null;
+    suggestedDisplayName: string | null;
+  }> =
     isLoggedIn && userId
       ? (async () => {
           try {
@@ -79,7 +100,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
             });
             const row = await db
               .prepare(
-                "SELECT display_name, avatar_url, suggested_display_name, display_name_suggestion_dismissed FROM user_settings WHERE user_id = ?"
+                'SELECT display_name, avatar_url, suggested_display_name, display_name_suggestion_dismissed FROM user_settings WHERE user_id = ?',
               )
               .bind(userId)
               .first<{
@@ -90,7 +111,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
               }>();
             return providerProfileFields(row);
           } catch (e) {
-            console.error("Failed to sync/load provider profile:", e);
+            console.error('Failed to sync/load provider profile:', e);
             return {
               avatarUrl: null,
               suggestedDisplayName: null,
@@ -99,7 +120,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
         })()
       : Promise.resolve({ avatarUrl: null, suggestedDisplayName: null });
 
-  if (isLoggedIn && execCtx && typeof execCtx.waitUntil === "function") {
+  if (isLoggedIn && execCtx && typeof execCtx.waitUntil === 'function') {
     execCtx.waitUntil(providerProfile.catch(() => {}));
   }
 
@@ -110,10 +131,13 @@ export const loader = async ({ request, params, context }: { request: Request; p
   if (isLoggedIn) {
     // Load owned lists from D1
     try {
-      const { results: listRows } = await db.prepare("SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at ASC").bind(userId).all<ListRow>();
+      const { results: listRows } = await db
+        .prepare('SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at ASC')
+        .bind(userId)
+        .all<ListRow>();
       lists = listRows || [];
     } catch (e) {
-      console.error("Failed to load lists:", e);
+      console.error('Failed to load lists:', e);
     }
 
     // Load previously opened shared lists (still public); private lists drop out here
@@ -124,21 +148,24 @@ export const loader = async ({ request, params, context }: { request: Request; p
         if (!ownedIds.has(row.id)) lists.push(row);
       }
     } catch (e) {
-      console.error("Failed to load shared-with-me lists:", e);
+      console.error('Failed to load shared-with-me lists:', e);
     }
 
     activeListExists = lists.some((l) => l.id === activeListId);
 
     if (!activeListExists && activeListId) {
       try {
-        const sharedList = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(activeListId).first<ListRow>();
-        if (sharedList && sharedList.share_mode && sharedList.share_mode !== "private") {
+        const sharedList = await db
+          .prepare('SELECT * FROM lists WHERE id = ?')
+          .bind(activeListId)
+          .first<ListRow>();
+        if (sharedList && sharedList.share_mode && sharedList.share_mode !== 'private') {
           lists.push(sharedList);
           activeListExists = true;
           await recordSharedListAccess(db, userId, activeListId, sharedList.owner_id === userId);
         }
       } catch (e) {
-        console.error("Failed to query shared list:", e);
+        console.error('Failed to query shared list:', e);
       }
     } else if (activeListExists && activeListId) {
       const active = lists.find((l) => l.id === activeListId);
@@ -151,13 +178,16 @@ export const loader = async ({ request, params, context }: { request: Request; p
     if (lists.length === 0) {
       const defaultListId = crypto.randomUUID();
       try {
-        await db.prepare("INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl) VALUES (?, ?, ?, ?, ?)")
-          .bind(defaultListId, "My Tasks", userId, Date.now(), null)
+        await db
+          .prepare(
+            'INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind(defaultListId, 'My Tasks', userId, Date.now(), null)
           .run();
       } catch (e) {
-        console.error("Failed to create default list:", e);
+        console.error('Failed to create default list:', e);
       }
-      return redirect(href("/:id", { id: defaultListId }));
+      return redirect(href('/:id', { id: defaultListId }));
     }
 
     if (!activeListExists && lists.length > 0) {
@@ -168,22 +198,25 @@ export const loader = async ({ request, params, context }: { request: Request; p
       ).catch(() => new Map<string, number>());
       const firstActive = lists.find((l) => !archivedForRedirect.has(l.id));
       if (firstActive) {
-        return redirect(href("/:id", { id: firstActive.id }));
+        return redirect(href('/:id', { id: firstActive.id }));
       }
-      return redirect(href("/:id", { id: lists[0].id }));
+      return redirect(href('/:id', { id: lists[0].id }));
     }
   } else {
     // Guest user (isLoggedIn === false): DO NOT touch D1 for personal guest lists!
     // Check if params.id matches a shared list from D1
     if (activeListId) {
       try {
-        const sharedList = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(activeListId).first<ListRow>();
-        if (sharedList && sharedList.share_mode && sharedList.share_mode !== "private") {
+        const sharedList = await db
+          .prepare('SELECT * FROM lists WHERE id = ?')
+          .bind(activeListId)
+          .first<ListRow>();
+        if (sharedList && sharedList.share_mode && sharedList.share_mode !== 'private') {
           lists.push(sharedList);
           activeListExists = true;
         }
       } catch (e) {
-        console.error("Failed to query shared list for guest:", e);
+        console.error('Failed to query shared list for guest:', e);
       }
     }
   }
@@ -192,14 +225,14 @@ export const loader = async ({ request, params, context }: { request: Request; p
   try {
     const ownerNames = await getDisplayNamesForUsers(
       db,
-      lists.map((l) => l.owner_id)
+      lists.map((l) => l.owner_id),
     );
     lists = lists.map((l) => ({
       ...l,
       owner_display_name: ownerNames.get(l.owner_id) || DEFAULT_DISPLAY_NAME,
     }));
   } catch (e) {
-    console.error("Failed to resolve owner display names:", e);
+    console.error('Failed to resolve owner display names:', e);
     lists = lists.map((l) => ({
       ...l,
       owner_display_name: DEFAULT_DISPLAY_NAME,
@@ -211,13 +244,16 @@ export const loader = async ({ request, params, context }: { request: Request; p
   const listIds = lists.map((l) => l.id);
   if (listIds.length > 0) {
     try {
-      const placeholders = listIds.map(() => "?").join(",");
-      const { results } = await db.prepare(`
+      const placeholders = listIds.map(() => '?').join(',');
+      const { results } = await db
+        .prepare(`
         SELECT * FROM todos WHERE list_id IN (${placeholders})
-      `).bind(...listIds).all<TodoRow>();
+      `)
+        .bind(...listIds)
+        .all<TodoRow>();
       allTodos = results || [];
     } catch (e) {
-      console.error("Failed to query todos:", e);
+      console.error('Failed to query todos:', e);
     }
   }
 
@@ -230,12 +266,12 @@ export const loader = async ({ request, params, context }: { request: Request; p
       pendingDeleteRequests = await listPendingDeletesForList(db, activeListId);
       pendingTaskIds = new Set(
         pendingDeleteRequests
-          .filter((r) => r.targetType === "task" && r.targetId)
-          .map((r) => r.targetId)
+          .filter((r) => r.targetType === 'task' && r.targetId)
+          .map((r) => r.targetId),
       );
     }
   } catch (e) {
-    console.error("Failed to load active list pending deletes:", e);
+    console.error('Failed to load active list pending deletes:', e);
   }
 
   // Owners see every pending request across their lists in the review panel and sidebar badge.
@@ -243,7 +279,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
   const ownedPendingDeleteRequests: Promise<PendingDeleteRequest[]> =
     isLoggedIn && userId
       ? listPendingDeletesForOwner(db, userId).catch((e) => {
-          console.error("Failed to load pending deletes for owner:", e);
+          console.error('Failed to load pending deletes for owner:', e);
           return [];
         })
       : Promise.resolve([]);
@@ -256,11 +292,11 @@ export const loader = async ({ request, params, context }: { request: Request; p
         const activeMeta = lists.find((l) => l.id === activeListId);
         if (activeMeta && activeMeta.owner_id === userId) {
           const activity = await listActivityForOwner(db, activeListId, userId, { limit: 50 });
-          if (activity.kind === "ok") return activity.entries;
+          if (activity.kind === 'ok') return activity.entries;
         }
       }
     } catch (e) {
-      console.error("Failed to load list activity:", e);
+      console.error('Failed to load list activity:', e);
     }
     return [];
   })();
@@ -274,7 +310,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
         lists.map((l) => l.id),
       );
     } catch (e) {
-      console.error("Failed to load archived list state:", e);
+      console.error('Failed to load archived list state:', e);
     }
   }
 
@@ -294,16 +330,21 @@ export const loader = async ({ request, params, context }: { request: Request; p
         text: t.text,
         completed: Boolean(t.completed),
         createdAt: Number(t.created_at),
-        priority: (t.priority || "none") as "low" | "medium" | "high" | "none",
+        priority: (t.priority || 'none') as 'low' | 'medium' | 'high' | 'none',
         reminderAt: t.reminder_at ? Number(t.reminder_at) : undefined,
         reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
         reminderUserId: t.reminder_user_id || undefined,
         parentId: t.parent_id || undefined,
-        recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
-        durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
-        startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
+        recurrence: normalizeRecurrence(t.recurrence || 'none') ?? 'none',
+        durationMinutes:
+          t.duration_minutes !== null && t.duration_minutes !== undefined
+            ? Number(t.duration_minutes)
+            : undefined,
+        startedAt:
+          t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
         startedBy: t.started_by || undefined,
-        sortOrder: t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
+        sortOrder:
+          t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
         pendingDelete: pendingTaskIds.has(t.id),
         createdBy: t.created_by || undefined,
         version: Number(t.version ?? 1),
@@ -321,7 +362,11 @@ export const loader = async ({ request, params, context }: { request: Request; p
           taskId: t.id,
           userId: isLoggedIn ? userId : null,
           isOwner: isLoggedIn && list.owner_id === userId,
-          canEdit: canEditList((list.share_mode || "private") as ShareMode, isLoggedIn && list.owner_id === userId, isLoggedIn),
+          canEdit: canEditList(
+            (list.share_mode || 'private') as ShareMode,
+            isLoggedIn && list.owner_id === userId,
+            isLoggedIn,
+          ),
         }),
       }))
       .sort((a, b) => {
@@ -360,9 +405,9 @@ export const loader = async ({ request, params, context }: { request: Request; p
   let settings = {
     emailEnabled: false,
     smsEnabled: false,
-    phoneNumber: "",
-    phoneCarrier: "",
-    discordWebhookUrl: "",
+    phoneNumber: '',
+    phoneCarrier: '',
+    discordWebhookUrl: '',
     displayName: DEFAULT_DISPLAY_NAME,
     displayNameSet: false,
     timeZone: null as string | null,
@@ -374,28 +419,33 @@ export const loader = async ({ request, params, context }: { request: Request; p
   };
   if (userId && isLoggedIn) {
     try {
-      const settingsVal = await db.prepare("SELECT * FROM user_settings WHERE user_id = ?").bind(userId).first<{
-        email_enabled?: number | boolean | null;
-        sms_enabled?: number | boolean | null;
-        phone_number?: string | null;
-        phone_carrier?: string | null;
-        discord_webhook_url?: string | null;
-        display_name?: string | null;
-        time_zone?: string | null;
-        archive_suggestions_enabled?: number | boolean | null;
-        avatar_url?: string | null;
-        suggested_display_name?: string | null;
-        display_name_suggestion_dismissed?: number | null;
-      }>();
+      const settingsVal = await db
+        .prepare('SELECT * FROM user_settings WHERE user_id = ?')
+        .bind(userId)
+        .first<{
+          email_enabled?: number | boolean | null;
+          sms_enabled?: number | boolean | null;
+          phone_number?: string | null;
+          phone_carrier?: string | null;
+          discord_webhook_url?: string | null;
+          display_name?: string | null;
+          time_zone?: string | null;
+          archive_suggestions_enabled?: number | boolean | null;
+          avatar_url?: string | null;
+          suggested_display_name?: string | null;
+          display_name_suggestion_dismissed?: number | null;
+        }>();
       if (settingsVal) {
         settings = {
           emailEnabled: Boolean(settingsVal.email_enabled),
           smsEnabled: Boolean(settingsVal.sms_enabled),
-          phoneNumber: settingsVal.phone_number || "",
-          phoneCarrier: settingsVal.phone_carrier || "",
-          discordWebhookUrl: settingsVal.discord_webhook_url || "",
+          phoneNumber: settingsVal.phone_number || '',
+          phoneCarrier: settingsVal.phone_carrier || '',
+          discordWebhookUrl: settingsVal.discord_webhook_url || '',
           displayName: resolveDisplayName(settingsVal.display_name),
-          displayNameSet: Boolean(settingsVal.display_name && String(settingsVal.display_name).trim()),
+          displayNameSet: Boolean(
+            settingsVal.display_name && String(settingsVal.display_name).trim(),
+          ),
           timeZone: settingsVal.time_zone || null,
           archiveSuggestionsEnabled:
             settingsVal.archive_suggestions_enabled === undefined ||
@@ -406,7 +456,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
         };
       }
     } catch (e) {
-      console.error("Failed to load settings:", e);
+      console.error('Failed to load settings:', e);
     }
   }
 
@@ -415,7 +465,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
     try {
       completionStatsByTodoId = await getListCompletionStats(db, activeListId, userId);
     } catch (e) {
-      console.error("Failed to load task completion stats:", e);
+      console.error('Failed to load task completion stats:', e);
     }
   }
 
@@ -435,7 +485,7 @@ export const loader = async ({ request, params, context }: { request: Request; p
           ? vaultAccounts
           : [activeSummary, ...vaultAccounts];
       } catch (e) {
-        console.error("Failed to load signed-in vault accounts:", e);
+        console.error('Failed to load signed-in vault accounts:', e);
         signedInAccounts = [activeSummary];
       }
     } else {

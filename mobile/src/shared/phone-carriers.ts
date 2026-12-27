@@ -15,18 +15,18 @@ export interface PhoneCarrier {
 }
 
 export const PHONE_CARRIERS: readonly PhoneCarrier[] = [
-  { id: "verizon", label: "Verizon", gatewayDomain: "vtext.com" },
-  { id: "att", label: "AT&T", gatewayDomain: "txt.att.net" },
-  { id: "tmobile", label: "T-Mobile", gatewayDomain: "tmomail.net" },
-  { id: "sprint", label: "Sprint", gatewayDomain: "messaging.sprintpcs.com" },
-  { id: "googlefi", label: "Google Fi", gatewayDomain: "msg.fi.google.com" },
-  { id: "boost", label: "Boost Mobile", gatewayDomain: "myboostmobile.com" },
-  { id: "cricket", label: "Cricket Wireless", gatewayDomain: "sms.cricketwireless.net" },
-  { id: "uscellular", label: "US Cellular", gatewayDomain: "email.uscc.net" },
+  { id: 'verizon', label: 'Verizon', gatewayDomain: 'vtext.com' },
+  { id: 'att', label: 'AT&T', gatewayDomain: 'txt.att.net' },
+  { id: 'tmobile', label: 'T-Mobile', gatewayDomain: 'tmomail.net' },
+  { id: 'sprint', label: 'Sprint', gatewayDomain: 'messaging.sprintpcs.com' },
+  { id: 'googlefi', label: 'Google Fi', gatewayDomain: 'msg.fi.google.com' },
+  { id: 'boost', label: 'Boost Mobile', gatewayDomain: 'myboostmobile.com' },
+  { id: 'cricket', label: 'Cricket Wireless', gatewayDomain: 'sms.cricketwireless.net' },
+  { id: 'uscellular', label: 'US Cellular', gatewayDomain: 'email.uscc.net' },
 ];
 
 /** Label shown when no carrier is picked (SMS goes through Twilio). */
-export const NO_PHONE_CARRIER_LABEL = "None (Twilio)";
+export const NO_PHONE_CARRIER_LABEL = 'None (Twilio)';
 
 /** Carrier for a saved value, matched case-insensitively, or undefined. */
 export function findPhoneCarrier(value: string | null | undefined): PhoneCarrier | undefined {

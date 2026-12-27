@@ -4,10 +4,10 @@
 
 Security updates are applied to the latest `main` branch and the current production deployments of **sYnX Web** (`synx.christran.io`) and **sYnX Mobile**.
 
-| Surface | Supported Version |
-| :--- | :--- |
-| Web & Cloudflare Worker API | Latest `main` (`5.x`) |
-| Mobile (Android / iOS) | Latest release (`3.x`) |
+| Surface                     | Supported Version      |
+| :-------------------------- | :--------------------- |
+| Web & Cloudflare Worker API | Latest `main` (`5.x`)  |
+| Mobile (Android / iOS)      | Latest release (`3.x`) |
 
 ## Reporting a Vulnerability
 

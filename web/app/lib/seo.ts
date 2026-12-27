@@ -1,29 +1,29 @@
-import type { MetaDescriptor } from "react-router";
+import type { MetaDescriptor } from 'react-router';
 
-export const SITE_URL = "https://synx.christran.io";
-export const SITE_NAME = "sYnX";
-export const DEFAULT_TITLE = "sYnX | Sync your tasks. Execute your day.";
+export const SITE_URL = 'https://synx.christran.io';
+export const SITE_NAME = 'sYnX';
+export const DEFAULT_TITLE = 'sYnX | Sync your tasks. Execute your day.';
 export const DEFAULT_DESCRIPTION =
-  "sYnX: Sync your tasks. Execute your day. Real-time collaborative to-do lists, smart scheduling, and spoiler-free wishlists across Web and Android.";
+  'sYnX: Sync your tasks. Execute your day. Real-time collaborative to-do lists, smart scheduling, and spoiler-free wishlists across Web and Android.';
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.png`;
 
 export const SOFTWARE_APPLICATION_JSON_LD = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "sYnX",
-  applicationCategory: "ProductivityApplication",
-  operatingSystem: "Web, Android",
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'sYnX',
+  applicationCategory: 'ProductivityApplication',
+  operatingSystem: 'Web, Android',
   url: SITE_URL,
   description: DEFAULT_DESCRIPTION,
   offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
   },
   author: {
-    "@type": "Person",
-    name: "Chris Tran",
-    url: "https://christran.io",
+    '@type': 'Person',
+    name: 'Chris Tran',
+    url: 'https://christran.io',
   },
 } as const;
 
@@ -31,7 +31,7 @@ export function buildDefaultMeta({
   title = DEFAULT_TITLE,
   description = DEFAULT_DESCRIPTION,
   canonicalUrl,
-  ogType = "website",
+  ogType = 'website',
   noindex = false,
 }: {
   title?: string;
@@ -42,27 +42,27 @@ export function buildDefaultMeta({
 } = {}): MetaDescriptor[] {
   const descriptors: MetaDescriptor[] = [
     { title },
-    { name: "description", content: description },
-    { property: "og:title", content: title },
-    { property: "og:description", content: description },
-    { property: "og:type", content: ogType },
-    { property: "og:site_name", content: SITE_NAME },
-    { property: "og:image", content: DEFAULT_OG_IMAGE },
-    { property: "og:image:width", content: "1200" },
-    { property: "og:image:height", content: "630" },
-    { name: "twitter:card", content: "summary_large_image" },
-    { name: "twitter:title", content: title },
-    { name: "twitter:description", content: description },
-    { name: "twitter:image", content: DEFAULT_OG_IMAGE },
+    { name: 'description', content: description },
+    { property: 'og:title', content: title },
+    { property: 'og:description', content: description },
+    { property: 'og:type', content: ogType },
+    { property: 'og:site_name', content: SITE_NAME },
+    { property: 'og:image', content: DEFAULT_OG_IMAGE },
+    { property: 'og:image:width', content: '1200' },
+    { property: 'og:image:height', content: '630' },
+    { name: 'twitter:card', content: 'summary_large_image' },
+    { name: 'twitter:title', content: title },
+    { name: 'twitter:description', content: description },
+    { name: 'twitter:image', content: DEFAULT_OG_IMAGE },
   ];
 
   if (canonicalUrl) {
-    descriptors.push({ property: "og:url", content: canonicalUrl });
-    descriptors.push({ tagName: "link", rel: "canonical", href: canonicalUrl });
+    descriptors.push({ property: 'og:url', content: canonicalUrl });
+    descriptors.push({ tagName: 'link', rel: 'canonical', href: canonicalUrl });
   }
 
   if (noindex) {
-    descriptors.push({ name: "robots", content: "noindex, nofollow" });
+    descriptors.push({ name: 'robots', content: 'noindex, nofollow' });
   }
 
   return descriptors;
@@ -91,7 +91,7 @@ interface ListLoaderMetaData {
  */
 export function buildListPageMeta(
   loaderData: ListLoaderMetaData | undefined | null,
-  routeListId?: string | null
+  routeListId?: string | null,
 ): MetaDescriptor[] {
   const targetId = routeListId ?? loaderData?.activeListId ?? null;
   const activeList =
@@ -101,16 +101,16 @@ export function buildListPageMeta(
 
   const isPubliclyAccessible = Boolean(
     activeList &&
-      activeList.share_mode &&
-      activeList.share_mode !== "private" &&
-      activeList.name &&
-      activeList.name.trim().length > 0
+    activeList.share_mode &&
+    activeList.share_mode !== 'private' &&
+    activeList.name &&
+    activeList.name.trim().length > 0,
   );
 
   if (!isPubliclyAccessible || !activeList) {
     return buildDefaultMeta({
-      title: "Shared List | sYnX",
-      description: "Sign in to view this list on sYnX.",
+      title: 'Shared List | sYnX',
+      description: 'Sign in to view this list on sYnX.',
       noindex: true,
     });
   }
@@ -118,12 +118,10 @@ export function buildListPageMeta(
   const safeName = activeList.name!.trim();
   const isWishlist = Boolean(activeList.is_wishlist);
 
-  const title = isWishlist
-    ? `${safeName} — Wishlist on sYnX`
-    : `${safeName} | sYnX`;
+  const title = isWishlist ? `${safeName} — Wishlist on sYnX` : `${safeName} | sYnX`;
   const description = isWishlist
-    ? "View and claim items on this wishlist with sYnX."
-    : "Collaborate in real time on this list with sYnX.";
+    ? 'View and claim items on this wishlist with sYnX.'
+    : 'Collaborate in real time on this list with sYnX.';
 
   return buildDefaultMeta({
     title,

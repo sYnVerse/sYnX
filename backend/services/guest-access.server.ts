@@ -1,6 +1,6 @@
-import { MAX_TASKS_PER_LIST } from "@synx/shared/write-limits";
-import type { ListSyncDO } from "../durable-objects/list-sync-do";
-import { getListSyncStub } from "./list-sync-broadcast.server";
+import { MAX_TASKS_PER_LIST } from '@synx/shared/write-limits';
+import type { ListSyncDO } from '../durable-objects/list-sync-do';
+import { getListSyncStub } from './list-sync-broadcast.server';
 
 /**
  * Guests (not signed in) get a `guest_<uuid>` id in the guest_session cookie.
@@ -16,10 +16,10 @@ const GUEST_ID_PATTERN = /^guest_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
  * The same shape as a SQLite GLOB pattern ('_' and '-' are literal, '?' is any
  * one character), so SQL that cleans up guest rows matches only guest ids.
  */
-export const GUEST_ID_GLOB = "guest_????????-????-????-????-????????????";
+export const GUEST_ID_GLOB = 'guest_????????-????-????-????-????????????';
 
 export function isGuestId(value: unknown): boolean {
-  return typeof value === "string" && GUEST_ID_PATTERN.test(value);
+  return typeof value === 'string' && GUEST_ID_PATTERN.test(value);
 }
 
 /**
@@ -32,22 +32,27 @@ export function isGuestId(value: unknown): boolean {
  */
 export const GUEST_SHARED_LIST_INTENTS: ReadonlySet<string> = new Set();
 
-export const GUEST_REMINDER_DENIAL = "Sign in to set reminders.";
+export const GUEST_REMINDER_DENIAL = 'Sign in to set reminders.';
 
 /** Why a guest can't run this intent on a shared list. */
 export function guestIntentDenial(intent: string): string {
-  if (intent === "updateReminder" || intent === "updateRecurrence" || intent === "markReminderSent") {
+  if (
+    intent === 'updateReminder' ||
+    intent === 'updateRecurrence' ||
+    intent === 'markReminderSent'
+  ) {
     return GUEST_REMINDER_DENIAL;
   }
-  if (intent === "createList") {
-    return "Sign in to save lists to your account. Guest lists stay in this browser.";
+  if (intent === 'createList') {
+    return 'Sign in to save lists to your account. Guest lists stay in this browser.';
   }
-  return "Sign in to edit this list.";
+  return 'Sign in to edit this list.';
 }
 
 /** Guest writes allowed per guest id, and separately per IP, per minute. */
 export const GUEST_WRITES_PER_MINUTE = 60;
-export const GUEST_RATE_LIMIT_ERROR = "You're making changes too quickly. Wait a minute and try again.";
+export const GUEST_RATE_LIMIT_ERROR =
+  "You're making changes too quickly. Wait a minute and try again.";
 
 /**
  * Checks the guest write rate limit (Workers Rate Limiting binding
@@ -59,18 +64,18 @@ export const GUEST_RATE_LIMIT_ERROR = "You're making changes too quickly. Wait a
 export async function guestWriteAllowed(
   env: { GUEST_WRITE_LIMITER?: RateLimit },
   guestId: string,
-  request: Request
+  request: Request,
 ): Promise<boolean> {
   const limiter = env.GUEST_WRITE_LIMITER;
   if (!limiter) return true;
   const keys = [`guest:${guestId}`];
-  const ip = request.headers.get("CF-Connecting-IP");
+  const ip = request.headers.get('CF-Connecting-IP');
   if (ip) keys.push(`guest-ip:${ip}`);
   try {
     const results = await Promise.all(keys.map((key) => limiter.limit({ key })));
     return results.every((r) => r.success);
   } catch (e) {
-    console.error("Guest rate limit check failed:", e);
+    console.error('Guest rate limit check failed:', e);
     return true;
   }
 }
@@ -78,7 +83,7 @@ export async function guestWriteAllowed(
 /** True when the list already holds the maximum number of tasks. */
 export async function isListFull(db: D1Database, listId: string): Promise<boolean> {
   const row = await db
-    .prepare("SELECT COUNT(*) AS n FROM todos WHERE list_id = ?")
+    .prepare('SELECT COUNT(*) AS n FROM todos WHERE list_id = ?')
     .bind(listId)
     .first<{ n: number }>();
   return Number(row?.n ?? 0) >= MAX_TASKS_PER_LIST;
@@ -101,7 +106,7 @@ export async function deleteExpiredGuestLists(
   options?: {
     env?: { LIST_SYNC_DO?: DurableObjectNamespace<ListSyncDO> };
     ctx?: { waitUntil?: (promise: Promise<unknown>) => void };
-  }
+  },
 ): Promise<number> {
   const expiredGuestLists = `SELECT id FROM lists
     WHERE owner_id GLOB ?
@@ -111,13 +116,15 @@ export async function deleteExpiredGuestLists(
     db
       .prepare(`DELETE FROM shared_list_access WHERE list_id IN (${expiredGuestLists})`)
       .bind(GUEST_ID_GLOB, now),
-    db.prepare(`DELETE FROM todos WHERE list_id IN (${expiredGuestLists})`).bind(GUEST_ID_GLOB, now),
+    db
+      .prepare(`DELETE FROM todos WHERE list_id IN (${expiredGuestLists})`)
+      .bind(GUEST_ID_GLOB, now),
     db
       .prepare(
         `DELETE FROM lists
          WHERE owner_id GLOB ?
            AND created_at + COALESCE(expiration_ttl, ${DEFAULT_GUEST_LIST_TTL_SECONDS}) * 1000 <= ?
-         RETURNING id`
+         RETURNING id`,
       )
       .bind(GUEST_ID_GLOB, now),
   ]);
@@ -135,20 +142,20 @@ export async function deleteExpiredGuestLists(
             if (listStub) {
               await listStub.closeListDeleted(listId);
             }
-          })
+          }),
         );
         settled.forEach((outcome, idx) => {
-          if (outcome.status === "rejected") {
+          if (outcome.status === 'rejected') {
             console.error(
               `[ListSync] Failed to close expired guest list DO sockets for ${chunk[idx]}:`,
-              outcome.reason
+              outcome.reason,
             );
           }
         });
       }
     })();
 
-    if (options.ctx && typeof options.ctx.waitUntil === "function") {
+    if (options.ctx && typeof options.ctx.waitUntil === 'function') {
       options.ctx.waitUntil(closeTask);
     } else {
       await closeTask;

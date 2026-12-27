@@ -1,10 +1,10 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { Lock, FileQuestion, WifiOff } from "lucide-react-native";
-import type { ListAccessDenialCode } from "../shared";
-import { useTheme } from "../context/ThemeContext";
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Lock, FileQuestion, WifiOff } from 'lucide-react-native';
+import type { ListAccessDenialCode } from '../shared';
+import { useTheme } from '../context/ThemeContext';
 
-export type ListAccessErrorKind = ListAccessDenialCode | "NETWORK" | "UNKNOWN";
+export type ListAccessErrorKind = ListAccessDenialCode | 'NETWORK' | 'UNKNOWN';
 
 interface ListAccessErrorStateProps {
   kind: ListAccessErrorKind;
@@ -16,30 +16,30 @@ interface ListAccessErrorStateProps {
 
 function copyFor(kind: ListAccessErrorKind, requiresAuth?: boolean) {
   switch (kind) {
-    case "PRIVATE_LIST":
+    case 'PRIVATE_LIST':
       return {
-        title: "This list is private",
+        title: 'This list is private',
         body: requiresAuth
           ? "Sign in with the owner's account, or ask them to share it as View-Only or Collaborative."
           : "You don't have access. Ask the owner to change the share setting, or open one of your own lists.",
         Icon: Lock,
       };
-    case "NOT_FOUND":
+    case 'NOT_FOUND':
       return {
-        title: "List not found",
-        body: "This list may have been deleted, or the link is no longer valid.",
+        title: 'List not found',
+        body: 'This list may have been deleted, or the link is no longer valid.',
         Icon: FileQuestion,
       };
-    case "NETWORK":
+    case 'NETWORK':
       return {
         title: "Couldn't load this list",
-        body: "Check your connection and try again.",
+        body: 'Check your connection and try again.',
         Icon: WifiOff,
       };
     default:
       return {
-        title: "Unable to open list",
-        body: "Something went wrong while loading this shared list.",
+        title: 'Unable to open list',
+        body: 'Something went wrong while loading this shared list.',
         Icon: FileQuestion,
       };
   }
@@ -101,8 +101,8 @@ export const ListAccessErrorState: React.FC<ListAccessErrorStateProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 28,
     paddingBottom: 80,
   },
@@ -110,26 +110,26 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 16,
   },
   title: {
     fontSize: 20,
-    fontWeight: "800",
-    textAlign: "center",
+    fontWeight: '800',
+    textAlign: 'center',
     marginBottom: 8,
     letterSpacing: -0.3,
   },
   body: {
     fontSize: 14,
     lineHeight: 20,
-    textAlign: "center",
+    textAlign: 'center',
     maxWidth: 300,
     marginBottom: 24,
   },
   actions: {
-    width: "100%",
+    width: '100%',
     maxWidth: 280,
     gap: 10,
   },
@@ -137,22 +137,22 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderRadius: 14,
-    alignItems: "center",
+    alignItems: 'center',
   },
   primaryBtnText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   secondaryBtn: {
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderRadius: 14,
-    alignItems: "center",
+    alignItems: 'center',
     borderWidth: 1,
   },
   secondaryBtnText: {
     fontSize: 15,
-    fontWeight: "600",
+    fontWeight: '600',
   },
 });

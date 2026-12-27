@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { useFetcher, type FetcherWithComponents } from "react-router";
+import { useEffect, useRef } from 'react';
+import { useFetcher, type FetcherWithComponents } from 'react-router';
 
 export interface FetcherToastPayload {
   pendingApproval?: boolean;
@@ -7,11 +7,11 @@ export interface FetcherToastPayload {
   error?: string;
 }
 
-export const EDIT_TASK_BATCH_FETCHER_KEY = "edit-task-modal-batch";
+export const EDIT_TASK_BATCH_FETCHER_KEY = 'edit-task-modal-batch';
 
 export const EDIT_TASK_FETCHER_KEYS = {
   batch: EDIT_TASK_BATCH_FETCHER_KEY,
-  delete: "edit-task-modal-delete",
+  delete: 'edit-task-modal-delete',
 } as const;
 
 /**
@@ -21,7 +21,7 @@ export const EDIT_TASK_FETCHER_KEYS = {
 export function useFetcherToast<T extends FetcherToastPayload | undefined>(
   fetcher: FetcherWithComponents<T>,
   onToast: (message: string) => void,
-  options?: { surfacePendingApproval?: boolean }
+  options?: { surfacePendingApproval?: boolean },
 ) {
   const surfacePendingApproval = options?.surfacePendingApproval ?? false;
   const onToastRef = useRef(onToast);
@@ -32,7 +32,7 @@ export function useFetcherToast<T extends FetcherToastPayload | undefined>(
   });
 
   useEffect(() => {
-    if (fetcher.state !== "idle" || !fetcher.data) return;
+    if (fetcher.state !== 'idle' || !fetcher.data) return;
     if (lastHandledDataRef.current === fetcher.data) return;
     lastHandledDataRef.current = fetcher.data;
 

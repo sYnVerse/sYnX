@@ -14,18 +14,18 @@
  *   node mobile/scripts/r2-apk-storage.js --backfill
  */
 
-const DEFAULT_R2_BUCKET = "mobile-apk";
-const DEFAULT_R2_PREFIX = "synx/";
-const DEFAULT_R2_PUBLIC_BASE_URL = "https://apk.christran.io";
+const DEFAULT_R2_BUCKET = 'mobile-apk';
+const DEFAULT_R2_PREFIX = 'synx/';
+const DEFAULT_R2_PUBLIC_BASE_URL = 'https://apk.christran.io';
 const DEFAULT_R2_KEEP_COUNT = 2;
-const DEFAULT_EXPO_PROJECT_FULL_NAME = "@chris-tran/synx";
-const EXPO_GRAPHQL = "https://api.expo.dev/graphql";
+const DEFAULT_EXPO_PROJECT_FULL_NAME = '@chris-tran/synx';
+const EXPO_GRAPHQL = 'https://api.expo.dev/graphql';
 
 function normalizePrefix(prefix = DEFAULT_R2_PREFIX) {
-  const raw = typeof prefix === "string" ? prefix.trim() : DEFAULT_R2_PREFIX;
-  if (!raw) return "";
-  const stripped = raw.replace(/^\/+/, "");
-  return stripped.endsWith("/") ? stripped : `${stripped}/`;
+  const raw = typeof prefix === 'string' ? prefix.trim() : DEFAULT_R2_PREFIX;
+  if (!raw) return '';
+  const stripped = raw.replace(/^\/+/, '');
+  return stripped.endsWith('/') ? stripped : `${stripped}/`;
 }
 
 function normalizeKeepCount(keepCount = DEFAULT_R2_KEEP_COUNT) {
@@ -38,10 +38,10 @@ function normalizeKeepCount(keepCount = DEFAULT_R2_KEEP_COUNT) {
 
 function encodeR2ObjectKey(objectKey) {
   return String(objectKey)
-    .replace(/^\/+/, "")
-    .split("/")
+    .replace(/^\/+/, '')
+    .split('/')
     .map((segment) => encodeURIComponent(segment))
-    .join("/");
+    .join('/');
 }
 
 function buildR2ObjectApiUrl(accountId, bucket, objectKey) {
@@ -55,14 +55,14 @@ function buildR2ObjectApiUrl(accountId, bucket, objectKey) {
 function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } = {}) {
   const normalizedPrefix = normalizePrefix(prefix);
   const shortBuildId =
-    String(buildId || "")
+    String(buildId || '')
       .trim()
-      .replace(/[^a-zA-Z0-9_-]/g, "")
-      .slice(0, 8) || "unknown";
-  const cleanVersion = String(appVersion || "")
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 8) || 'unknown';
+  const cleanVersion = String(appVersion || '')
     .trim()
-    .replace(/^v/i, "")
-    .replace(/[^a-zA-Z0-9._-]/g, "");
+    .replace(/^v/i, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '');
 
   const filename = cleanVersion
     ? `synx-${cleanVersion}-${shortBuildId}.apk`
@@ -73,23 +73,23 @@ function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } =
 function buildPublicApkUrl(objectKey, baseUrl = DEFAULT_R2_PUBLIC_BASE_URL) {
   const cleanBase = String(baseUrl || DEFAULT_R2_PUBLIC_BASE_URL)
     .trim()
-    .replace(/\/+$/, "");
-  const cleanKey = String(objectKey || "")
+    .replace(/\/+$/, '');
+  const cleanKey = String(objectKey || '')
     .trim()
-    .replace(/^\/+/, "");
+    .replace(/^\/+/, '');
   if (!cleanKey) {
-    throw new Error("objectKey is required to build public APK URL");
+    throw new Error('objectKey is required to build public APK URL');
   }
   return `${cleanBase}/${cleanKey}`;
 }
 
 function sanitizeApkFileName(objectKey) {
-  const rawBase = String(objectKey || "")
+  const rawBase = String(objectKey || '')
     .trim()
-    .split("/")
+    .split('/')
     .pop();
-  const sanitized = (rawBase || "").replace(/[^A-Za-z0-9._-]/g, "");
-  return sanitized && sanitized !== "." && sanitized !== ".." ? sanitized : "synx.apk";
+  const sanitized = (rawBase || '').replace(/[^A-Za-z0-9._-]/g, '');
+  return sanitized && sanitized !== '.' && sanitized !== '..' ? sanitized : 'synx.apk';
 }
 
 async function uploadApkFromUrlToR2({
@@ -100,14 +100,14 @@ async function uploadApkFromUrlToR2({
   bucket = DEFAULT_R2_BUCKET,
   fetchImpl = globalThis.fetch,
 }) {
-  if (!sourceUrl || typeof sourceUrl !== "string") {
-    throw new Error("sourceUrl is required to upload APK to R2");
+  if (!sourceUrl || typeof sourceUrl !== 'string') {
+    throw new Error('sourceUrl is required to upload APK to R2');
   }
-  if (!objectKey || typeof objectKey !== "string") {
-    throw new Error("objectKey is required to upload APK to R2");
+  if (!objectKey || typeof objectKey !== 'string') {
+    throw new Error('objectKey is required to upload APK to R2');
   }
   if (!accountId || !apiToken) {
-    throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for R2 upload");
+    throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for R2 upload');
   }
 
   const downloadRes = await fetchImpl(sourceUrl);
@@ -122,12 +122,12 @@ async function uploadApkFromUrlToR2({
   const fileName = sanitizeApkFileName(objectKey);
   const putUrl = buildR2ObjectApiUrl(accountId, bucket, objectKey);
   const putRes = await fetchImpl(putUrl, {
-    method: "PUT",
+    method: 'PUT',
     headers: {
       Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/vnd.android.package-archive",
-      "Content-Disposition": `attachment; filename="${fileName}"`,
-      "Cache-Control": "public, max-age=31536000, immutable",
+      'Content-Type': 'application/vnd.android.package-archive',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'public, max-age=31536000, immutable',
     },
     body: Buffer.from(arrayBuffer),
   });
@@ -144,7 +144,7 @@ async function uploadApkFromUrlToR2({
 }
 
 function getObjectTimestampMs(obj) {
-  const raw = obj?.last_modified || obj?.uploaded || obj?.lastModified || "";
+  const raw = obj?.last_modified || obj?.uploaded || obj?.lastModified || '';
   const ts = Date.parse(raw);
   return Number.isFinite(ts) ? ts : 0;
 }
@@ -158,20 +158,20 @@ async function listR2Objects({
 }) {
   const normalizedPrefix = normalizePrefix(prefix);
   const objects = [];
-  let cursor = "";
+  let cursor = '';
 
   do {
     const params = new URLSearchParams();
-    if (normalizedPrefix) params.set("prefix", normalizedPrefix);
-    params.set("per_page", "100");
-    if (cursor) params.set("cursor", cursor);
+    if (normalizedPrefix) params.set('prefix', normalizedPrefix);
+    params.set('per_page', '100');
+    if (cursor) params.set('cursor', cursor);
 
     const listUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
-      accountId
+      accountId,
     )}/r2/buckets/${encodeURIComponent(bucket)}/objects?${params.toString()}`;
 
     const listRes = await fetchImpl(listUrl, {
-      method: "GET",
+      method: 'GET',
       headers: {
         Authorization: `Bearer ${apiToken}`,
       },
@@ -191,10 +191,10 @@ async function listR2Objects({
     const nextCursor = payload?.result_info?.cursor;
     cursor =
       payload?.result_info?.is_truncated !== false &&
-      typeof nextCursor === "string" &&
+      typeof nextCursor === 'string' &&
       nextCursor.length > 0
         ? nextCursor
-        : "";
+        : '';
   } while (cursor);
 
   return objects;
@@ -209,14 +209,14 @@ async function pruneOldApksInR2({
   fetchImpl = globalThis.fetch,
 }) {
   if (!accountId || !apiToken) {
-    throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for R2 prune");
+    throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for R2 prune');
   }
 
   const normalizedKeep = normalizeKeepCount(keepCount);
   const objects = await listR2Objects({ prefix, accountId, apiToken, bucket, fetchImpl });
 
   const apkObjects = objects
-    .filter((obj) => obj && typeof obj.key === "string" && obj.key.endsWith(".apk"))
+    .filter((obj) => obj && typeof obj.key === 'string' && obj.key.endsWith('.apk'))
     .sort((a, b) => {
       const diff = getObjectTimestampMs(b) - getObjectTimestampMs(a);
       if (diff !== 0) return diff;
@@ -229,14 +229,14 @@ async function pruneOldApksInR2({
   for (const item of toDelete) {
     const delUrl = buildR2ObjectApiUrl(accountId, bucket, item.key);
     const delRes = await fetchImpl(delUrl, {
-      method: "DELETE",
+      method: 'DELETE',
       headers: {
         Authorization: `Bearer ${apiToken}`,
       },
     });
     if (!delRes.ok) {
       throw new Error(
-        `Cloudflare R2 delete ${item.key} HTTP ${delRes.status}: ${await delRes.text()}`
+        `Cloudflare R2 delete ${item.key} HTTP ${delRes.status}: ${await delRes.text()}`,
       );
     }
   }
@@ -250,11 +250,11 @@ async function pruneOldApksInR2({
 async function fetchRecentFinishedPreviewBuilds(
   env = process.env,
   fetchImpl = globalThis.fetch,
-  limit = 20
+  limit = 20,
 ) {
-  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
+  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || '').trim();
   if (!token) {
-    throw new Error("EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required for --backfill");
+    throw new Error('EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required for --backfill');
   }
   const fullName = (env.EXPO_PROJECT_FULL_NAME || DEFAULT_EXPO_PROJECT_FULL_NAME).trim();
 
@@ -278,9 +278,9 @@ async function fetchRecentFinishedPreviewBuilds(
   `;
 
   const res = await fetchImpl(EXPO_GRAPHQL, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ query, variables: { fullName, limit } }),
@@ -299,10 +299,10 @@ async function fetchRecentFinishedPreviewBuilds(
 }
 
 async function runBackfill(env = process.env, fetchImpl = globalThis.fetch) {
-  const accountId = (env.CLOUDFLARE_ACCOUNT_ID || "").trim();
-  const apiToken = (env.CLOUDFLARE_API_TOKEN || "").trim();
+  const accountId = (env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = (env.CLOUDFLARE_API_TOKEN || '').trim();
   if (!accountId || !apiToken) {
-    throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for --backfill");
+    throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required for --backfill');
   }
 
   const bucket = (env.R2_APK_BUCKET || DEFAULT_R2_BUCKET).trim();
@@ -314,7 +314,7 @@ async function runBackfill(env = process.env, fetchImpl = globalThis.fetch) {
   const now = Date.now();
   const eligible = builds.filter((b) => {
     const url = b?.artifacts?.buildUrl || b?.artifacts?.applicationArchiveUrl;
-    if (typeof url !== "string" || !url.trim()) return false;
+    if (typeof url !== 'string' || !url.trim()) return false;
     if (b.expirationDate) {
       const expiresAt = Date.parse(b.expirationDate);
       if (Number.isFinite(expiresAt) && expiresAt <= now) return false;
@@ -358,11 +358,11 @@ async function runBackfill(env = process.env, fetchImpl = globalThis.fetch) {
   return { uploaded, pruned };
 }
 
-if (require.main === module && process.argv.includes("--backfill")) {
+if (require.main === module && process.argv.includes('--backfill')) {
   runBackfill()
     .then((result) => {
       console.log(
-        `Backfilled ${result.uploaded.length} APK(s) to R2; pruned ${result.pruned.deleted.length} old APK(s).`
+        `Backfilled ${result.uploaded.length} APK(s) to R2; pruned ${result.pruned.deleted.length} old APK(s).`,
       );
       for (const item of result.uploaded) {
         console.log(`  - ${item.buildId}: ${item.publicUrl}`);

@@ -1,31 +1,31 @@
-import React, { useCallback, useEffect } from "react";
-import * as Sentry from "@sentry/react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { queryClient, asyncStoragePersister } from "./src/services/storage";
-import { AuthProvider } from "./src/context/AuthContext";
-import { ThemeProvider } from "./src/context/ThemeContext";
-import { ToastProvider } from "./src/context/ToastContext";
-import { BottomTabNavigator, navigationRef } from "./src/navigation/BottomTabNavigator";
-import { AppAlertModal } from "./src/components/AppAlertModal";
-import { NativeUpdateGate } from "./src/components/NativeUpdateGate";
-import { AppLockGate } from "./src/components/AppLockGate";
-import { startWidgetSyncService } from "./src/services/widgetSync";
-import { startWearSyncService } from "./src/services/wearSync";
-import { startCalendarReconcileService } from "./src/services/calendarReconcile";
-import { startNotificationResponseService } from "./src/services/notifications";
-import { registerWidgetBackgroundSync } from "./src/services/widgetBackgroundTask";
-import { subscribeAppOrientation } from "./src/services/screenOrientation";
+import React, { useCallback, useEffect } from 'react';
+import * as Sentry from '@sentry/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { queryClient, asyncStoragePersister } from './src/services/storage';
+import { AuthProvider } from './src/context/AuthContext';
+import { ThemeProvider } from './src/context/ThemeContext';
+import { ToastProvider } from './src/context/ToastContext';
+import { BottomTabNavigator, navigationRef } from './src/navigation/BottomTabNavigator';
+import { AppAlertModal } from './src/components/AppAlertModal';
+import { NativeUpdateGate } from './src/components/NativeUpdateGate';
+import { AppLockGate } from './src/components/AppLockGate';
+import { startWidgetSyncService } from './src/services/widgetSync';
+import { startWearSyncService } from './src/services/wearSync';
+import { startCalendarReconcileService } from './src/services/calendarReconcile';
+import { startNotificationResponseService } from './src/services/notifications';
+import { registerWidgetBackgroundSync } from './src/services/widgetBackgroundTask';
+import { subscribeAppOrientation } from './src/services/screenOrientation';
 import {
   loadTimeFormatPreference,
   startSystemTimeFormatListener,
-} from "./src/services/timeFormatPreferences";
-import { scrubBreadcrumb, scrubEvent } from "./src/shared/sentry-scrub";
+} from './src/services/timeFormatPreferences';
+import { scrubBreadcrumb, scrubEvent } from './src/shared/sentry-scrub';
 import {
   startPeriodicUpdateService,
   useUpdatesBridge,
   checkNativeAppUpdate,
-} from "./src/services/updates";
+} from './src/services/updates';
 
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 

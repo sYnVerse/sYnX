@@ -1,7 +1,4 @@
-import {
-  buildAuthClearCookieHeaders,
-  buildCentralLogoutClearHeaders,
-} from "./auth-cookies.server";
+import { buildAuthClearCookieHeaders, buildCentralLogoutClearHeaders } from './auth-cookies.server';
 
 export type LogoutPlan = {
   location: string;
@@ -17,16 +14,16 @@ export function planLogoutAction(
   opts: { clientID: string; issuer: string; forceLocal?: boolean },
 ): LogoutPlan {
   const url = new URL(requestUrl);
-  const local = url.searchParams.get("local") === "true" || Boolean(opts.forceLocal);
+  const local = url.searchParams.get('local') === 'true' || Boolean(opts.forceLocal);
 
   if (local) {
     return {
-      location: "/",
+      location: '/',
       headers: buildAuthClearCookieHeaders(requestUrl),
     };
   }
 
-  const redirectUri = url.origin + "/";
+  const redirectUri = url.origin + '/';
   const centralLogoutUrl = `${opts.issuer}/logout?client_id=${opts.clientID}&redirect_uri=${encodeURIComponent(redirectUri)}`;
   return {
     location: centralLogoutUrl,
@@ -34,19 +31,16 @@ export function planLogoutAction(
   };
 }
 
-export function planLogoutLoader(
-  requestUrl: string,
-  opts?: { forceLocal?: boolean },
-): LogoutPlan {
+export function planLogoutLoader(requestUrl: string, opts?: { forceLocal?: boolean }): LogoutPlan {
   const url = new URL(requestUrl);
-  const local = url.searchParams.get("local") === "true" || Boolean(opts?.forceLocal);
+  const local = url.searchParams.get('local') === 'true' || Boolean(opts?.forceLocal);
 
   if (local) {
     return {
-      location: "/",
+      location: '/',
       headers: buildAuthClearCookieHeaders(requestUrl),
     };
   }
 
-  return { location: "/", headers: null };
+  return { location: '/', headers: null };
 }

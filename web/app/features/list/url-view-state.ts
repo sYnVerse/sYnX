@@ -4,9 +4,9 @@ import {
   buildViewDeepLink,
   type DeepLinkViewKind,
   type SmartViewKind,
-} from "@synx/shared";
+} from '@synx/shared';
 
-export type UrlViewParam = SmartViewKind | "insights";
+export type UrlViewParam = SmartViewKind | 'insights';
 
 export interface ParsedUrlViewState {
   activeSmartView: SmartViewKind | null;
@@ -20,8 +20,8 @@ export function buildOpenInAppHref(options: {
   detailsTodoId?: string | null;
 }): string {
   const activeView: DeepLinkViewKind | null = options.activeTimeInsights
-    ? "insights"
-    : options.activeSmartView ?? null;
+    ? 'insights'
+    : (options.activeSmartView ?? null);
   if (activeView && !options.detailsTodoId) {
     return buildViewDeepLink(activeView);
   }
@@ -34,19 +34,14 @@ export function buildOpenInAppHref(options: {
   if (activeView) {
     return buildViewDeepLink(activeView);
   }
-  return buildTabDeepLink("tasks");
+  return buildTabDeepLink('tasks');
 }
 
-const VALID_SMART_VIEWS = new Set<SmartViewKind>([
-  "today",
-  "upcoming",
-  "overdue",
-  "unscheduled",
-]);
+const VALID_SMART_VIEWS = new Set<SmartViewKind>(['today', 'upcoming', 'overdue', 'unscheduled']);
 
 export function parseUrlView(search: string): ParsedUrlViewState {
-  const view = new URLSearchParams(search).get("view");
-  if (view === "insights") {
+  const view = new URLSearchParams(search).get('view');
+  if (view === 'insights') {
     return { activeSmartView: null, activeTimeInsights: true };
   }
   if (view && VALID_SMART_VIEWS.has(view as SmartViewKind)) {
@@ -62,15 +57,15 @@ export function buildUrlWithView(
   pathname: string,
   search: string,
   nextView: UrlViewParam | null,
-  hash = ""
+  hash = '',
 ): string {
   const params = new URLSearchParams(search);
   if (nextView === null) {
-    params.delete("view");
+    params.delete('view');
   } else {
-    params.set("view", nextView);
+    params.set('view', nextView);
   }
   const nextSearch = params.toString();
-  const normalizedHash = hash && hash !== "#" ? (hash.startsWith("#") ? hash : `#${hash}`) : "";
-  return `${pathname}${nextSearch ? `?${nextSearch}` : ""}${normalizedHash}`;
+  const normalizedHash = hash && hash !== '#' ? (hash.startsWith('#') ? hash : `#${hash}`) : '';
+  return `${pathname}${nextSearch ? `?${nextSearch}` : ''}${normalizedHash}`;
 }

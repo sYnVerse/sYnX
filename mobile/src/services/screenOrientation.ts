@@ -1,4 +1,4 @@
-import { Dimensions, Platform } from "react-native";
+import { Dimensions, Platform } from 'react-native';
 
 export interface ScreenOrientationDeps {
   platformOS?: string;
@@ -16,20 +16,20 @@ export interface ScreenOrientationDeps {
     PORTRAIT_UP: number;
   };
   addDimensionsListener?: (
-    type: "change",
-    handler: () => void
+    type: 'change',
+    handler: () => void,
   ) => { remove: () => void } | (() => void);
 }
 
-type OrientationState = "locked" | "unlocked";
+type OrientationState = 'locked' | 'unlocked';
 
 async function applyOrientation(
   deps: ScreenOrientationDeps | undefined,
   lastState: OrientationState | null,
-  isDisposed?: () => boolean
+  isDisposed?: () => boolean,
 ): Promise<OrientationState | null> {
   const os = deps?.platformOS ?? Platform.OS;
-  if (os === "web") {
+  if (os === 'web') {
     return lastState;
   }
 
@@ -37,7 +37,7 @@ async function applyOrientation(
     let getDeviceTypeAsync = deps?.getDeviceTypeAsync;
     let DeviceType = deps?.DeviceType;
     if (!getDeviceTypeAsync || !DeviceType) {
-      const Device = await import("expo-device");
+      const Device = await import('expo-device');
       getDeviceTypeAsync = getDeviceTypeAsync ?? Device.getDeviceTypeAsync;
       DeviceType = DeviceType ?? Device.DeviceType;
     }
@@ -46,7 +46,7 @@ async function applyOrientation(
     let unlockAsync = deps?.unlockAsync;
     let OrientationLock = deps?.OrientationLock;
     if (!lockAsync || !unlockAsync || !OrientationLock) {
-      const ScreenOrientation = await import("expo-screen-orientation");
+      const ScreenOrientation = await import('expo-screen-orientation');
       lockAsync = lockAsync ?? ScreenOrientation.lockAsync;
       unlockAsync = unlockAsync ?? ScreenOrientation.unlockAsync;
       OrientationLock = OrientationLock ?? ScreenOrientation.OrientationLock;
@@ -58,10 +58,10 @@ async function applyOrientation(
     }
 
     if (deviceType === DeviceType.PHONE) {
-      if (lastState !== "locked") {
+      if (lastState !== 'locked') {
         await lockAsync(OrientationLock.PORTRAIT_UP);
       }
-      return "locked";
+      return 'locked';
     }
 
     if (
@@ -69,10 +69,10 @@ async function applyOrientation(
       deviceType === DeviceType.DESKTOP ||
       deviceType === DeviceType.TV
     ) {
-      if (lastState !== "unlocked") {
+      if (lastState !== 'unlocked') {
         await unlockAsync();
       }
-      return "unlocked";
+      return 'unlocked';
     }
   } catch {
     // Gracefully no-op if native modules are missing or reject on an older binary.
@@ -97,7 +97,7 @@ export async function configureAppOrientation(deps?: ScreenOrientationDeps): Pro
  */
 export function subscribeAppOrientation(deps?: ScreenOrientationDeps): () => void {
   const os = deps?.platformOS ?? Platform.OS;
-  if (os === "web") {
+  if (os === 'web') {
     return () => {};
   }
 
@@ -118,15 +118,15 @@ export function subscribeAppOrientation(deps?: ScreenOrientationDeps): () => voi
   try {
     const addListener =
       deps?.addDimensionsListener ??
-      ((type: "change", handler: () => void) => Dimensions.addEventListener(type, handler));
-    subscription = addListener("change", evaluate);
+      ((type: 'change', handler: () => void) => Dimensions.addEventListener(type, handler));
+    subscription = addListener('change', evaluate);
   } catch {
     // Gracefully no-op if Dimensions listener is unavailable.
   }
 
   return () => {
     disposed = true;
-    if (typeof subscription === "function") {
+    if (typeof subscription === 'function') {
       subscription();
     } else {
       subscription?.remove?.();

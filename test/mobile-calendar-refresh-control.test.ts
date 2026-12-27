@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { findFirst } from "./helpers/jsxTree";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -25,17 +25,17 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(init: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof init === "function" ? (init as () => T)() : init;
+        hookStates[idx] = typeof init === 'function' ? (init as () => T)() : init;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -79,16 +79,16 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => ({
   ActivityIndicator: mocks.Stub,
   View: mocks.Stub,
   Text: mocks.Stub,
@@ -98,18 +98,18 @@ vi.mock("react-native", () => ({
   TouchableOpacity: mocks.Stub,
   RefreshControl: mocks.RefreshControl,
 }));
-vi.mock("react-native-calendars", () => ({
+vi.mock('react-native-calendars', () => ({
   Calendar: mocks.Stub,
 }));
-vi.mock("@tanstack/react-query", () => ({
+vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
     const key = queryKey[0];
-    if (key === "list_meta") {
+    if (key === 'list_meta') {
       return {
-        data: { id: "list-1", name: "Work", canEdit: true, isOwner: true, shareMode: "private" },
+        data: { id: 'list-1', name: 'Work', canEdit: true, isOwner: true, shareMode: 'private' },
       };
     }
-    if (key === "todos") {
+    if (key === 'todos') {
       return {
         data: [],
         isRefetching: mocks.queryState.isRefetching,
@@ -121,10 +121,10 @@ vi.mock("@tanstack/react-query", () => ({
     return { data: undefined, refetch: vi.fn(async () => ({})) };
   },
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   Clock: mocks.Stub,
   Check: mocks.Stub,
   Calendar: mocks.Stub,
@@ -132,52 +132,52 @@ vi.mock("lucide-react-native", () => ({
   Bell: mocks.Stub,
   Flag: mocks.Stub,
 }));
-vi.mock("../mobile/src/api/callMobileApi", () => ({ callMobileApi: vi.fn() }));
-vi.mock("../mobile/src/context/AuthContext", () => ({
-  useAuth: () => ({ user: { userId: "user-1" } }),
+vi.mock('../mobile/src/api/callMobileApi', () => ({ callMobileApi: vi.fn() }));
+vi.mock('../mobile/src/context/AuthContext', () => ({
+  useAuth: () => ({ user: { userId: 'user-1' } }),
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
-    resolvedMode: "dark",
+    resolvedMode: 'dark',
     hapticsEnabled: false,
     isChristmasTheme: false,
     theme: {
-      accent: "#6366f1",
-      bg: "#0f172a",
-      cardBg: "#1e293b",
-      cardBorder: "#334155",
-      surface: "#1e293b",
-      textMuted: "#94a3b8",
-      textPrimary: "#f8fafc",
-      danger: "#ef4444",
+      accent: '#6366f1',
+      bg: '#0f172a',
+      cardBg: '#1e293b',
+      cardBorder: '#334155',
+      surface: '#1e293b',
+      textMuted: '#94a3b8',
+      textPrimary: '#f8fafc',
+      danger: '#ef4444',
     },
   }),
 }));
-vi.mock("../mobile/src/hooks/useTimeStats", () => ({
+vi.mock('../mobile/src/hooks/useTimeStats', () => ({
   useTimeStats: () => ({ data: undefined }),
 }));
-vi.mock("../mobile/src/hooks/useTimeFormatPreference", () => ({
+vi.mock('../mobile/src/hooks/useTimeFormatPreference', () => ({
   useTimeFormatPreference: () => ({ use24Hour: false }),
 }));
-vi.mock("../mobile/src/components/TaskModal", () => ({ TaskModal: mocks.Stub }));
-vi.mock("../mobile/src/components/ListPermissionBanner", () => ({
+vi.mock('../mobile/src/components/TaskModal', () => ({ TaskModal: mocks.Stub }));
+vi.mock('../mobile/src/components/ListPermissionBanner', () => ({
   ListPermissionBanner: mocks.Stub,
 }));
-vi.mock("../mobile/src/utils/feedback", () => ({
-  getErrorMessage: () => "error",
+vi.mock('../mobile/src/utils/feedback', () => ({
+  getErrorMessage: () => 'error',
   triggerImpactHaptic: vi.fn(),
 }));
-vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
+vi.mock('../mobile/src/hooks/useSetTodoCompleted', () => ({
   useSetTodoCompleted: () => ({
     setCompleted: vi.fn(),
     isPendingId: () => false,
     isSlowPendingId: () => false,
   }),
 }));
-vi.mock("../mobile/src/hooks/useTaskMutations", () => ({
+vi.mock('../mobile/src/hooks/useTaskMutations', () => ({
   useTaskMutations: () => ({ createMutation: { mutate: vi.fn(), isPending: false } }),
 }));
-vi.mock("../mobile/src/hooks/useResponsiveLayout", () => ({
+vi.mock('../mobile/src/hooks/useResponsiveLayout', () => ({
   useResponsiveLayout: () => ({
     width: 390,
     isTwoPane: false,
@@ -186,18 +186,22 @@ vi.mock("../mobile/src/hooks/useResponsiveLayout", () => ({
   }),
 }));
 
-import { CalendarScreen } from "../mobile/src/screens/CalendarScreen";
+import { CalendarScreen } from '../mobile/src/screens/CalendarScreen';
 
 function renderCalendarScreen() {
   mocks.resetCursor();
-  return CalendarScreen({ listId: "list-1" }) as {
+  return CalendarScreen({ listId: 'list-1' }) as {
     type: unknown;
     props: Record<string, unknown>;
     key: unknown;
   };
 }
 
-function getRefreshControlProps(tree: { type: unknown; props: Record<string, unknown>; key: unknown }) {
+function getRefreshControlProps(tree: {
+  type: unknown;
+  props: Record<string, unknown>;
+  key: unknown;
+}) {
   const flatList = findFirst(tree, (n) => n.type === mocks.FlatList)!;
   const control = flatList.props.refreshControl as {
     props: { refreshing: boolean; onRefresh: () => void };
@@ -205,14 +209,14 @@ function getRefreshControlProps(tree: { type: unknown; props: Record<string, unk
   return control.props;
 }
 
-describe("CalendarScreen RefreshControl (#562)", () => {
+describe('CalendarScreen RefreshControl (#562)', () => {
   beforeEach(() => {
     mocks.resetHooks();
     mocks.queryState.isRefetching = false;
     mocks.queryState.refetch.mockReset().mockResolvedValue({});
   });
 
-  it("stays false during background isRefetching and toggles only during explicit onRefresh", async () => {
+  it('stays false during background isRefetching and toggles only during explicit onRefresh', async () => {
     mocks.queryState.isRefetching = true;
     const bgControl = getRefreshControlProps(renderCalendarScreen());
     expect(bgControl.refreshing).toBe(false);
@@ -220,7 +224,10 @@ describe("CalendarScreen RefreshControl (#562)", () => {
     mocks.queryState.isRefetching = false;
     let resolveRefetch!: () => void;
     mocks.queryState.refetch.mockImplementationOnce(
-      () => new Promise<Record<string, never>>((resolve) => { resolveRefetch = () => resolve({}); })
+      () =>
+        new Promise<Record<string, never>>((resolve) => {
+          resolveRefetch = () => resolve({});
+        }),
     );
 
     bgControl.onRefresh();
@@ -233,24 +240,24 @@ describe("CalendarScreen RefreshControl (#562)", () => {
     expect(getRefreshControlProps(renderCalendarScreen()).refreshing).toBe(false);
   });
 
-  it("resets refreshing to false in finally even if refetch rejects", async () => {
+  it('resets refreshing to false in finally even if refetch rejects', async () => {
     const control = getRefreshControlProps(renderCalendarScreen());
     let triggerReject!: () => void;
     mocks.queryState.refetch.mockImplementationOnce(
       () =>
         new Promise<Record<string, never>>((_resolve, reject) => {
-          triggerReject = () => reject(new Error("network failed"));
-        })
+          triggerReject = () => reject(new Error('network failed'));
+        }),
     );
 
     control.onRefresh();
     expect(getRefreshControlProps(renderCalendarScreen()).refreshing).toBe(true);
 
     const onUnhandled = () => {};
-    process.once("unhandledRejection", onUnhandled);
+    process.once('unhandledRejection', onUnhandled);
     triggerReject();
     await new Promise((r) => setTimeout(r, 0));
-    process.removeListener("unhandledRejection", onUnhandled);
+    process.removeListener('unhandledRejection', onUnhandled);
 
     expect(getRefreshControlProps(renderCalendarScreen()).refreshing).toBe(false);
   });

@@ -1,7 +1,7 @@
-import type { AxiosRequestConfig, AxiosResponse } from "axios";
-import type { ApiEndpoint } from "../shared";
-import { apiClient } from "./client";
-import { dispatchMobileApi } from "./dispatchMobileApi";
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import type { ApiEndpoint } from '../shared';
+import { apiClient } from './client';
+import { dispatchMobileApi } from './dispatchMobileApi';
 
 /**
  * Centralized typed wrapper around `apiClient` for Mobile `/api/v1/*` requests.
@@ -11,7 +11,7 @@ import { dispatchMobileApi } from "./dispatchMobileApi";
 export function callMobileApi<T = unknown>(
   endpoint: ApiEndpoint,
   body?: unknown,
-  config?: AxiosRequestConfig
+  config?: AxiosRequestConfig,
 ): Promise<AxiosResponse<T>> {
   return dispatchMobileApi<T>(apiClient, endpoint, body, config);
 }

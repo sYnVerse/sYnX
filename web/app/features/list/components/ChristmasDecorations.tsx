@@ -1,14 +1,7 @@
-import type { CSSProperties } from "react";
-import {
-  CHECKOFF_SPARKLES,
-  CHRISTMAS_SNOWFLAKES,
-} from "../christmas-theme";
+import type { CSSProperties } from 'react';
+import { CHECKOFF_SPARKLES, CHRISTMAS_SNOWFLAKES } from '../christmas-theme';
 
-export function ChristmasSnowflakeIcon({
-  className = "w-4 h-4",
-}: {
-  className?: string;
-}) {
+export function ChristmasSnowflakeIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg
       className={className}
@@ -28,32 +21,26 @@ export function ChristmasSnowflakeIcon({
   );
 }
 
-export function ChristmasSnowOverlay({
-  active,
-  paused,
-}: {
-  active: boolean;
-  paused: boolean;
-}) {
+export function ChristmasSnowOverlay({ active, paused }: { active: boolean; paused: boolean }) {
   if (!active) return null;
 
   return (
     <div
       data-testid="christmas-snow-overlay"
-      data-paused={paused ? "true" : "false"}
+      data-paused={paused ? 'true' : 'false'}
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
     >
       {CHRISTMAS_SNOWFLAKES.map((flake) => {
-        const style: CSSProperties & { "--snow-sway"?: string } = {
+        const style: CSSProperties & { '--snow-sway'?: string } = {
           left: `${flake.leftPercent}%`,
           width: `${flake.sizePx}px`,
           height: `${flake.sizePx}px`,
           opacity: flake.opacity,
           animationDuration: `${flake.durationSec}s`,
           animationDelay: `${flake.delaySec}s`,
-          animationPlayState: paused ? "paused" : "running",
-          "--snow-sway": `${flake.swayPx}px`,
+          animationPlayState: paused ? 'paused' : 'running',
+          '--snow-sway': `${flake.swayPx}px`,
         };
         return (
           <span
@@ -67,23 +54,14 @@ export function ChristmasSnowOverlay({
   );
 }
 
-export function FrostSnowdriftTrim({
-  className = "",
-}: {
-  className?: string;
-}) {
+export function FrostSnowdriftTrim({ className = '' }: { className?: string }) {
   return (
     <div
       data-testid="christmas-frost-trim"
       aria-hidden="true"
       className={`pointer-events-none select-none overflow-hidden ${className}`}
     >
-      <svg
-        viewBox="0 0 320 22"
-        preserveAspectRatio="none"
-        className="w-full h-4 block"
-        fill="none"
-      >
+      <svg viewBox="0 0 320 22" preserveAspectRatio="none" className="w-full h-4 block" fill="none">
         {/* Soft snowdrift cap along top border */}
         <path
           d="M0 0 H320 V7 C292 12 266 5 236 8 C206 11 182 4 152 7 C124 10 96 4 64 8 C38 11 18 5 0 7 Z"
@@ -115,13 +93,13 @@ export function ChristmasSleighGlide({
   return (
     <div
       data-testid="christmas-sleigh-glide"
-      data-paused={paused ? "true" : "false"}
+      data-paused={paused ? 'true' : 'false'}
       aria-hidden="true"
       className="pointer-events-none select-none relative h-5 w-full overflow-hidden mb-1"
     >
       <div
         className="absolute top-0.5 left-0 animate-christmas-sleigh-glide"
-        style={{ animationPlayState: paused ? "paused" : "running" }}
+        style={{ animationPlayState: paused ? 'paused' : 'running' }}
       >
         <svg
           width="66"
@@ -182,25 +160,19 @@ export function ChristmasSleighGlide({
   );
 }
 
-export function ChristmasSnowman({
-  bounceSeq,
-  animate,
-}: {
-  bounceSeq: number;
-  animate: boolean;
-}) {
+export function ChristmasSnowman({ bounceSeq, animate }: { bounceSeq: number; animate: boolean }) {
   const shouldBounce = animate && bounceSeq > 0;
   return (
     <div
       data-testid="christmas-snowman"
-      data-bouncing={shouldBounce ? "true" : "false"}
+      data-bouncing={shouldBounce ? 'true' : 'false'}
       aria-hidden="true"
       className="pointer-events-none select-none inline-flex items-center justify-center shrink-0"
       title="Festive snowman"
     >
       <div
         key={shouldBounce ? bounceSeq : 0}
-        className={shouldBounce ? "animate-christmas-snowman-bounce" : undefined}
+        className={shouldBounce ? 'animate-christmas-snowman-bounce' : undefined}
       >
         <svg
           width="22"
@@ -242,15 +214,15 @@ export function ChristmasSparkleBurst() {
     >
       {CHECKOFF_SPARKLES.map((sparkle) => {
         const style: CSSProperties & {
-          "--sparkle-x"?: string;
-          "--sparkle-y"?: string;
+          '--sparkle-x'?: string;
+          '--sparkle-y'?: string;
         } = {
           width: `${sparkle.sizePx}px`,
           height: `${sparkle.sizePx}px`,
           color: sparkle.color,
           animationDelay: `${sparkle.delayMs}ms`,
-          "--sparkle-x": `${sparkle.xPx}px`,
-          "--sparkle-y": `${sparkle.yPx}px`,
+          '--sparkle-x': `${sparkle.xPx}px`,
+          '--sparkle-y': `${sparkle.yPx}px`,
         };
         return (
           <svg

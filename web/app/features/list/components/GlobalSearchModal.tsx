@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { WebModal } from "~/components/WebModal";
-import { callWebApi } from "~/lib/api-client";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { WebModal } from '~/components/WebModal';
+import { callWebApi } from '~/lib/api-client';
 import {
   API_ENDPOINTS,
   searchCrossList,
@@ -9,12 +9,18 @@ import {
   type GlobalSearchResults,
   type GlobalSearchTodo,
   type TextMatchRange,
-} from "@synx/shared";
+} from '@synx/shared';
 
 export type GlobalSearchNavItem =
-  | { kind: "list"; id: string; list: GlobalSearchList; matchRanges: TextMatchRange[] }
-  | { kind: "task"; id: string; todo: GlobalSearchTodo; isSubtask: boolean; matchRanges: TextMatchRange[] }
-  | { kind: "quick_add"; id: string; text: string };
+  | { kind: 'list'; id: string; list: GlobalSearchList; matchRanges: TextMatchRange[] }
+  | {
+      kind: 'task';
+      id: string;
+      todo: GlobalSearchTodo;
+      isSubtask: boolean;
+      matchRanges: TextMatchRange[];
+    }
+  | { kind: 'quick_add'; id: string; text: string };
 
 /**
  * Flattens grouped cross-list search results into a keyboard-navigable item list.
@@ -22,12 +28,12 @@ export type GlobalSearchNavItem =
 export function buildGlobalSearchItems(
   results: GlobalSearchResults,
   query: string,
-  options: { canQuickAdd?: boolean } = {}
+  options: { canQuickAdd?: boolean } = {},
 ): GlobalSearchNavItem[] {
   const items: GlobalSearchNavItem[] = [];
   for (const entry of results.lists) {
     items.push({
-      kind: "list",
+      kind: 'list',
       id: `list:${entry.list.id}`,
       list: entry.list,
       matchRanges: entry.matchRanges,
@@ -36,7 +42,7 @@ export function buildGlobalSearchItems(
   for (const group of results.taskGroups) {
     for (const taskMatch of group.tasks) {
       items.push({
-        kind: "task",
+        kind: 'task',
         id: `task:${taskMatch.item.id}`,
         todo: taskMatch.item,
         isSubtask: taskMatch.isSubtask,
@@ -47,8 +53,8 @@ export function buildGlobalSearchItems(
   const trimmed = query.trim();
   if (trimmed && options.canQuickAdd) {
     items.push({
-      kind: "quick_add",
-      id: "quick_add",
+      kind: 'quick_add',
+      id: 'quick_add',
       text: trimmed,
     });
   }
@@ -60,11 +66,11 @@ export function buildGlobalSearchItems(
  */
 export function stepGlobalSearchIndex(
   currentIndex: number,
-  direction: "up" | "down",
-  totalCount: number
+  direction: 'up' | 'down',
+  totalCount: number,
 ): number {
   if (totalCount <= 0) return -1;
-  if (direction === "down") {
+  if (direction === 'down') {
     return currentIndex < 0 || currentIndex >= totalCount - 1 ? 0 : currentIndex + 1;
   }
   return currentIndex <= 0 ? totalCount - 1 : currentIndex - 1;
@@ -90,7 +96,7 @@ function HighlightedText({
           </mark>
         ) : (
           <span key={idx}>{seg.text}</span>
-        )
+        ),
       )}
     </>
   );
@@ -118,13 +124,13 @@ export function GlobalSearchModal({
   isLoggedIn,
   lists,
   guestTodos = [],
-  activeListName = "current list",
+  activeListName = 'current list',
   canQuickAdd = false,
   onSelectList,
   onSelectTask,
   onQuickAdd,
 }: GlobalSearchModalProps) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [serverTodos, setServerTodos] = useState<GlobalSearchTodo[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -138,7 +144,7 @@ export function GlobalSearchModal({
       setIsLoading(isLoggedIn);
       setLoadError(null);
     } else {
-      setQuery("");
+      setQuery('');
       setSelectedIndex(0);
       setLoadError(null);
       setIsLoading(false);
@@ -160,7 +166,7 @@ export function GlobalSearchModal({
     callWebApi(API_ENDPOINTS.todos.listAll())
       .then(async (res) => {
         if (!res.ok) {
-          throw new Error("Failed to load tasks");
+          throw new Error('Failed to load tasks');
         }
         return (await res.json()) as { todos?: GlobalSearchTodo[] };
       })
@@ -190,12 +196,12 @@ export function GlobalSearchModal({
 
   const results = useMemo(
     () => searchCrossList({ lists, todos: allTodos, query }),
-    [lists, allTodos, query]
+    [lists, allTodos, query],
   );
 
   const navItems = useMemo(
     () => buildGlobalSearchItems(results, query, { canQuickAdd }),
-    [results, query, canQuickAdd]
+    [results, query, canQuickAdd],
   );
 
   const navIndexById = useMemo(() => {
@@ -207,46 +213,43 @@ export function GlobalSearchModal({
   }, [navItems]);
 
   const clampedIndex =
-    navItems.length === 0
-      ? -1
-      : Math.min(Math.max(selectedIndex, 0), navItems.length - 1);
+    navItems.length === 0 ? -1 : Math.min(Math.max(selectedIndex, 0), navItems.length - 1);
 
   const activateItem = (item: GlobalSearchNavItem | undefined) => {
     if (!item) return;
-    if (item.kind === "list") {
+    if (item.kind === 'list') {
       onSelectList(item.list.id);
       onClose();
-    } else if (item.kind === "task") {
+    } else if (item.kind === 'task') {
       onSelectTask(item.todo);
       onClose();
-    } else if (item.kind === "quick_add") {
+    } else if (item.kind === 'quick_add') {
       onQuickAdd?.(item.text);
       onClose();
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown") {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex(stepGlobalSearchIndex(clampedIndex, "down", navItems.length));
-    } else if (e.key === "ArrowUp") {
+      setSelectedIndex(stepGlobalSearchIndex(clampedIndex, 'down', navItems.length));
+    } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex(stepGlobalSearchIndex(clampedIndex, "up", navItems.length));
-    } else if (e.key === "Enter") {
+      setSelectedIndex(stepGlobalSearchIndex(clampedIndex, 'up', navItems.length));
+    } else if (e.key === 'Enter') {
       if (clampedIndex >= 0 && navItems[clampedIndex]) {
         e.preventDefault();
         activateItem(navItems[clampedIndex]);
       }
-    } else if (e.key === "Escape") {
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
     }
   };
 
   const trimmedQuery = query.trim();
-  const hasListOrTaskMatches =
-    results.lists.length > 0 || results.taskGroups.length > 0;
-  const quickAddIdx = navIndexById.get("quick_add") ?? -1;
+  const hasListOrTaskMatches = results.lists.length > 0 || results.taskGroups.length > 0;
+  const quickAddIdx = navIndexById.get('quick_add') ?? -1;
 
   return (
     <WebModal
@@ -296,9 +299,7 @@ export function GlobalSearchModal({
           <p className="text-xs text-slate-400 px-2 py-2">Searching tasks...</p>
         )}
 
-        {loadError && (
-          <p className="text-xs text-rose-400 px-2 py-1">{loadError}</p>
-        )}
+        {loadError && <p className="text-xs text-rose-400 px-2 py-1">{loadError}</p>}
 
         {results.lists.length > 0 && (
           <div>
@@ -317,19 +318,14 @@ export function GlobalSearchModal({
                       onClick={() => activateItem(navItems[idx])}
                       className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         isSelected
-                          ? "bg-themeAccentBg text-themeAccentText"
-                          : "text-slate-200 hover:bg-white/[0.04]"
+                          ? 'bg-themeAccentBg text-themeAccentText'
+                          : 'text-slate-200 hover:bg-white/[0.04]'
                       }`}
                     >
                       <span className="truncate font-medium">
-                        <HighlightedText
-                          text={entry.list.name}
-                          ranges={entry.matchRanges}
-                        />
+                        <HighlightedText text={entry.list.name} ranges={entry.matchRanges} />
                       </span>
-                      <span className="text-[10px] text-slate-500 shrink-0">
-                        Jump to list
-                      </span>
+                      <span className="text-[10px] text-slate-500 shrink-0">Jump to list</span>
                     </button>
                   </li>
                 );
@@ -344,9 +340,7 @@ export function GlobalSearchModal({
               <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                 {group.listName}
               </h3>
-              <span className="text-[10px] text-slate-500">
-                {group.tasks.length}
-              </span>
+              <span className="text-[10px] text-slate-500">{group.tasks.length}</span>
             </div>
             <ul className="space-y-1">
               {group.tasks.map((taskMatch) => {
@@ -360,21 +354,17 @@ export function GlobalSearchModal({
                       onClick={() => activateItem(navItems[idx])}
                       className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         isSelected
-                          ? "bg-themeAccentBg text-themeAccentText"
-                          : "text-slate-200 hover:bg-white/[0.04]"
+                          ? 'bg-themeAccentBg text-themeAccentText'
+                          : 'text-slate-200 hover:bg-white/[0.04]'
                       }`}
                     >
                       <span
                         className={`truncate ${
-                          taskMatch.item.completed
-                            ? "line-through text-slate-500"
-                            : ""
+                          taskMatch.item.completed ? 'line-through text-slate-500' : ''
                         }`}
                       >
                         {taskMatch.isSubtask && (
-                          <span className="text-[10px] text-slate-500 mr-1.5">
-                            ↳
-                          </span>
+                          <span className="text-[10px] text-slate-500 mr-1.5">↳</span>
                         )}
                         <HighlightedText
                           text={taskMatch.item.text}
@@ -409,16 +399,14 @@ export function GlobalSearchModal({
               onClick={() => activateItem(navItems[quickAddIdx])}
               className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                 quickAddIdx === clampedIndex
-                  ? "bg-themeAccentBg text-themeAccentText"
-                  : "text-slate-200 hover:bg-white/[0.04]"
+                  ? 'bg-themeAccentBg text-themeAccentText'
+                  : 'text-slate-200 hover:bg-white/[0.04]'
               }`}
             >
               <span className="truncate font-medium">
                 + Quick-add &ldquo;{trimmedQuery}&rdquo; to {activeListName}
               </span>
-              <span className="text-[10px] text-slate-500 shrink-0">
-                Enter
-              </span>
+              <span className="text-[10px] text-slate-500 shrink-0">Enter</span>
             </button>
           </div>
         )}

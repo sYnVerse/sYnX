@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -7,10 +7,10 @@ import {
   View,
   useWindowDimensions,
   type ScrollViewInstance,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTheme } from "../context/ThemeContext";
-import { MIN_TOUCH_TARGET, spacing, typography } from "../theme/theme";
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../context/ThemeContext';
+import { MIN_TOUCH_TARGET, spacing, typography } from '../theme/theme';
 import {
   dismissCurrentAppAlert,
   getCurrentAppAlert,
@@ -18,13 +18,13 @@ import {
   subscribeAppAlert,
   type AppAlertButton,
   type AppAlertRequest,
-} from "../utils/appAlert";
-import { getCenteredModalLayout } from "../utils/centeredModalLayout";
+} from '../utils/appAlert';
+import { getCenteredModalLayout } from '../utils/centeredModalLayout';
 import {
   MobileModal,
   registerMobileModalAlertOverlay,
   useHasActiveMobileModal,
-} from "./MobileModal";
+} from './MobileModal';
 
 const LONG_BUTTON_LABEL_THRESHOLD = 14;
 const MIN_ALERT_HEIGHT = 156;
@@ -51,12 +51,10 @@ export const AppAlertContent: React.FC<AppAlertContentProps> = ({ alert }) => {
 
   const useVerticalStack =
     alert.buttons.length >= 3 ||
-    alert.buttons.some(
-      (btn) => btn.text.length > LONG_BUTTON_LABEL_THRESHOLD
-    );
+    alert.buttons.some((btn) => btn.text.length > LONG_BUTTON_LABEL_THRESHOLD);
 
-  const getButtonStyles = (style: AppAlertButton["style"]) => {
-    if (style === "destructive") {
+  const getButtonStyles = (style: AppAlertButton['style']) => {
+    if (style === 'destructive') {
       return {
         container: {
           backgroundColor: `${theme.danger}1A`,
@@ -65,7 +63,7 @@ export const AppAlertContent: React.FC<AppAlertContentProps> = ({ alert }) => {
         text: { color: theme.danger },
       };
     }
-    if (style === "cancel") {
+    if (style === 'cancel') {
       return {
         container: {
           backgroundColor: theme.inputBg,
@@ -102,27 +100,18 @@ export const AppAlertContent: React.FC<AppAlertContentProps> = ({ alert }) => {
         contentContainerStyle={styles.bodyScrollContent}
         showsVerticalScrollIndicator
       >
-        <Text
-          style={[styles.title, { color: theme.textPrimary }]}
-          testID="app-alert-title"
-        >
+        <Text style={[styles.title, { color: theme.textPrimary }]} testID="app-alert-title">
           {alert.title}
         </Text>
         {alert.message ? (
-          <Text
-            style={[styles.message, { color: theme.textSecondary }]}
-            testID="app-alert-message"
-          >
+          <Text style={[styles.message, { color: theme.textSecondary }]} testID="app-alert-message">
             {alert.message}
           </Text>
         ) : null}
       </ScrollView>
 
       <View
-        style={[
-          styles.actionsBase,
-          useVerticalStack ? styles.actionsVertical : styles.actionsRow,
-        ]}
+        style={[styles.actionsBase, useVerticalStack ? styles.actionsVertical : styles.actionsRow]}
       >
         {alert.buttons.map((button, index) => {
           const btnStyles = getButtonStyles(button.style);
@@ -138,9 +127,7 @@ export const AppAlertContent: React.FC<AppAlertContentProps> = ({ alert }) => {
               accessibilityRole="button"
               accessibilityLabel={button.text}
             >
-              <Text style={[styles.buttonText, btnStyles.text]}>
-                {button.text}
-              </Text>
+              <Text style={[styles.buttonText, btnStyles.text]}>{button.text}</Text>
             </TouchableOpacity>
           );
         })}
@@ -152,11 +139,7 @@ export const AppAlertContent: React.FC<AppAlertContentProps> = ({ alert }) => {
 export const AppAlertOverlay: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const alert = useSyncExternalStore(
-    subscribeAppAlert,
-    getCurrentAppAlert,
-    getCurrentAppAlert
-  );
+  const alert = useSyncExternalStore(subscribeAppAlert, getCurrentAppAlert, getCurrentAppAlert);
 
   if (!alert) return null;
 
@@ -213,11 +196,7 @@ registerMobileModalAlertOverlay(AppAlertOverlay, handleAlertOverlayRequestClose)
 export const AppAlertModal: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const alert = useSyncExternalStore(
-    subscribeAppAlert,
-    getCurrentAppAlert,
-    getCurrentAppAlert
-  );
+  const alert = useSyncExternalStore(subscribeAppAlert, getCurrentAppAlert, getCurrentAppAlert);
   const hasActiveModal = useHasActiveMobileModal();
 
   const layout = getCenteredModalLayout({
@@ -257,29 +236,29 @@ export const AppAlertModal: React.FC = () => {
 
 const styles = StyleSheet.create({
   overlayBackdrop: {
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    alignItems: "center",
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
     padding: 16,
     zIndex: 9999,
     elevation: 24,
   },
   overlayCenterContent: {
-    width: "100%",
+    width: '100%',
     zIndex: 1,
   },
   centerContent: {
     maxWidth: 440,
   },
   card: {
-    width: "100%",
+    width: '100%',
     flexShrink: 1,
-    justifyContent: "space-between",
+    justifyContent: 'space-between',
     borderRadius: 18,
     borderWidth: 1,
     padding: spacing.lg,
     gap: spacing.sm,
-    shadowColor: "#000",
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.25,
     shadowRadius: 20,
@@ -294,7 +273,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: typography.lg,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   message: {
     fontSize: typography.sm,
@@ -306,10 +285,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   actionsRow: {
-    flexDirection: "row",
+    flexDirection: 'row',
   },
   actionsVertical: {
-    flexDirection: "column",
+    flexDirection: 'column',
   },
   button: {
     minHeight: MIN_TOUCH_TARGET,
@@ -317,15 +296,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   buttonRowItem: {
     flex: 1,
   },
   buttonText: {
     fontSize: typography.sm,
-    fontWeight: "700",
-    textAlign: "center",
+    fontWeight: '700',
+    textAlign: 'center',
   },
 });

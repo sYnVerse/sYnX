@@ -7,60 +7,60 @@ appId: io.christran.synx
 - runFlow: common/sign-in.yaml
 
 - extendedWaitUntil:
-    visible: "Lists"
+    visible: 'Lists'
     timeout: 20000
-- tapOn: "Lists"
+- tapOn: 'Lists'
 
 - extendedWaitUntil:
-    visible: "Create list"
+    visible: 'Create list'
     timeout: 15000
-- tapOn: "Create list"
+- tapOn: 'Create list'
 
-- tapOn: "e.g. Supermarket, French HW, Big Movies..."
-- inputText: "Widget Checkoff List"
+- tapOn: 'e.g. Supermarket, French HW, Big Movies...'
+- inputText: 'Widget Checkoff List'
 - hideKeyboard
-- tapOn: "Create List"
+- tapOn: 'Create List'
 
 - extendedWaitUntil:
-    visible: "Widget Checkoff List"
+    visible: 'Widget Checkoff List'
     timeout: 15000
-- tapOn: "Widget Checkoff List"
+- tapOn: 'Widget Checkoff List'
 
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Widget Task One"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Widget Task One'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Widget Task One"
+    visible: 'Widget Task One'
     timeout: 15000
 
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Widget Task Two"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Widget Task Two'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Widget Task Two"
+    visible: 'Widget Task Two'
     timeout: 15000
 
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Widget Task Three"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Widget Task Three'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Widget Task Three"
+    visible: 'Widget Task Three'
     timeout: 15000
 
-- tapOn: "List options for Widget Checkoff List"
+- tapOn: 'List options for Widget Checkoff List'
 - extendedWaitUntil:
-    visible: "Pin to widget"
+    visible: 'Pin to widget'
     timeout: 10000
-- tapOn: "Pin to widget"
+- tapOn: 'Pin to widget'
 - waitForAnimationToEnd:
     timeout: 3000
 

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { collectText, findAll, findFirst } from "./helpers/jsxTree";
-import type { TimeStatsResponse } from "../shared/time-stats";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { collectText, findAll, findFirst } from './helpers/jsxTree';
+import type { TimeStatsResponse } from '../shared/time-stats';
 
 const mocks = vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = false;
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
   let stateIndex = 0;
   const stateValues: unknown[] = [];
@@ -20,13 +20,11 @@ const mocks = vi.hoisted(() => {
   const useState = (init: unknown) => {
     const idx = stateIndex++;
     if (!(idx in stateValues)) {
-      stateValues[idx] = typeof init === "function" ? (init as () => unknown)() : init;
+      stateValues[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
     }
     const setState = (next: unknown) => {
       stateValues[idx] =
-        typeof next === "function"
-          ? (next as (prev: unknown) => unknown)(stateValues[idx])
-          : next;
+        typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateValues[idx]) : next;
     };
     return [stateValues[idx], setState];
   };
@@ -85,10 +83,10 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("react-native", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('react-native', () => ({
   Alert: { alert: vi.fn() },
   View: mocks.View,
   Text: mocks.Text,
@@ -96,54 +94,54 @@ vi.mock("react-native", () => ({
   TouchableOpacity: mocks.TouchableOpacity,
   ActivityIndicator: mocks.ActivityIndicator,
   StyleSheet: {
-    create: <T,>(styles: T) => styles,
+    create: <T>(styles: T) => styles,
     hairlineWidth: 1,
   },
 }));
-vi.mock("react-native-svg", () => ({
+vi.mock('react-native-svg', () => ({
   default: mocks.SvgMock,
   G: mocks.SvgMock,
   Rect: mocks.SvgMock,
   Text: mocks.SvgMock,
 }));
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   ArrowLeft: mocks.IconMock,
   Download: mocks.IconMock,
   Check: mocks.IconMock,
   Square: mocks.IconMock,
 }));
-vi.mock("expo-haptics", () => ({
+vi.mock('expo-haptics', () => ({
   notificationAsync: vi.fn(),
-  NotificationFeedbackType: { Success: "success" },
+  NotificationFeedbackType: { Success: 'success' },
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
-vi.mock("expo-notifications", () => ({
+vi.mock('expo-notifications', () => ({
   getPermissionsAsync: mocks.getPermissionsAsync,
   scheduleNotificationAsync: mocks.scheduleNotificationAsync,
   cancelScheduledNotificationAsync: mocks.cancelScheduledNotificationAsync,
   dismissNotificationAsync: mocks.dismissNotificationAsync,
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     hapticsEnabled: true,
     theme: {
-      accent: "#6366f1",
-      background: "#0f172a",
-      border: "#334155",
-      cardBg: "#1e293b",
-      cardBorder: "#334155",
-      danger: "#ef4444",
-      success: "#10b981",
-      surface: "#1e293b",
-      text: "#f8fafc",
-      textSecondary: "#cbd5e1",
-      warning: "#f59e0b",
+      accent: '#6366f1',
+      background: '#0f172a',
+      border: '#334155',
+      cardBg: '#1e293b',
+      cardBorder: '#334155',
+      danger: '#ef4444',
+      success: '#10b981',
+      surface: '#1e293b',
+      text: '#f8fafc',
+      textSecondary: '#cbd5e1',
+      warning: '#f59e0b',
     },
   }),
 }));
-vi.mock("../mobile/src/hooks/useResponsiveLayout", () => ({
+vi.mock('../mobile/src/hooks/useResponsiveLayout', () => ({
   useResponsiveLayout: () => ({
     width: 390,
     height: 844,
@@ -154,24 +152,24 @@ vi.mock("../mobile/src/hooks/useResponsiveLayout", () => ({
     hinge: null,
   }),
 }));
-vi.mock("../mobile/src/hooks/useTimeStats", () => ({
+vi.mock('../mobile/src/hooks/useTimeStats', () => ({
   useTimeStats: mocks.useTimeStats,
 }));
-vi.mock("../mobile/src/utils/exportCompletions", () => ({
-  exportCompletionsCsv: vi.fn(async () => ({ status: "empty", message: "No data" })),
+vi.mock('../mobile/src/utils/exportCompletions', () => ({
+  exportCompletionsCsv: vi.fn(async () => ({ status: 'empty', message: 'No data' })),
 }));
 
-import { TimeInsightsPane } from "../mobile/src/components/TimeInsightsPane";
-import { StickyActiveTimerBar } from "../mobile/src/components/StickyActiveTimerBar";
+import { TimeInsightsPane } from '../mobile/src/components/TimeInsightsPane';
+import { StickyActiveTimerBar } from '../mobile/src/components/StickyActiveTimerBar';
 import {
   clearAllActiveTimerNotifications,
   syncActiveTimerNotifications,
-} from "../mobile/src/services/activeTimerNotification";
+} from '../mobile/src/services/activeTimerNotification';
 
 function makeStats(overrides: Partial<TimeStatsResponse> = {}): TimeStatsResponse {
   return {
-    range: "7d",
-    timeZone: "UTC",
+    range: '7d',
+    timeZone: 'UTC',
     listId: null,
     summary: {
       totalSeconds: 5400,
@@ -184,11 +182,11 @@ function makeStats(overrides: Partial<TimeStatsResponse> = {}): TimeStatsRespons
       previousPeriodTotalSeconds: 3600,
     },
     dailySeries: [
-      { date: "2026-06-14", totalSeconds: 1800, timedCount: 1, untimedCount: 0 },
-      { date: "2026-06-15", totalSeconds: 3600, timedCount: 2, untimedCount: 1 },
+      { date: '2026-06-14', totalSeconds: 1800, timedCount: 1, untimedCount: 0 },
+      { date: '2026-06-15', totalSeconds: 3600, timedCount: 2, untimedCount: 1 },
     ],
     byList: [
-      { listId: "l1", listName: "Work", totalSeconds: 5400, timedCount: 3, sharePercent: 100 },
+      { listId: 'l1', listName: 'Work', totalSeconds: 5400, timedCount: 3, sharePercent: 100 },
     ],
     estimateAccuracy: {
       comparedCount: 2,
@@ -199,10 +197,10 @@ function makeStats(overrides: Partial<TimeStatsResponse> = {}): TimeStatsRespons
     },
     topTasks: [
       {
-        todoId: "t1",
-        taskText: "Ship feature",
-        listId: "l1",
-        listName: "Work",
+        todoId: 't1',
+        taskText: 'Ship feature',
+        listId: 'l1',
+        listName: 'Work',
         totalSeconds: 3600,
         timedCount: 2,
       },
@@ -211,14 +209,14 @@ function makeStats(overrides: Partial<TimeStatsResponse> = {}): TimeStatsRespons
   };
 }
 
-describe("mobile Time Insights & Sticky Timer (#393)", () => {
+describe('mobile Time Insights & Sticky Timer (#393)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.resetStates();
     await clearAllActiveTimerNotifications();
   });
 
-  it("renders TimeInsightsPane KPIs, period delta, and switches range on press", () => {
+  it('renders TimeInsightsPane KPIs, period delta, and switches range on press', () => {
     mocks.useTimeStats.mockReturnValue({
       data: makeStats(),
       isLoading: false,
@@ -227,21 +225,18 @@ describe("mobile Time Insights & Sticky Timer (#393)", () => {
 
     const tree = TimeInsightsPane({ onBack: vi.fn(), onSelectList: vi.fn() });
     const text = collectText(tree);
-    expect(text).toContain("Time Insights");
-    expect(text).toContain("1h 30m");
-    expect(text).toContain("+50% vs prior");
-    expect(text).toContain("2 d");
-    expect(text).toContain("Ship feature");
+    expect(text).toContain('Time Insights');
+    expect(text).toContain('1h 30m');
+    expect(text).toContain('+50% vs prior');
+    expect(text).toContain('2 d');
+    expect(text).toContain('Ship feature');
 
-    const range30Btn = findFirst(
-      tree,
-      (n) => n.props.accessibilityLabel === "Range 30D"
-    );
+    const range30Btn = findFirst(tree, (n) => n.props.accessibilityLabel === 'Range 30D');
     expect(range30Btn).toBeTruthy();
     (range30Btn!.props.onPress as () => void)();
   });
 
-  it("renders empty and untimed states cleanly in TimeInsightsPane", () => {
+  it('renders empty and untimed states cleanly in TimeInsightsPane', () => {
     mocks.useTimeStats.mockReturnValue({
       data: makeStats({
         summary: {
@@ -263,7 +258,7 @@ describe("mobile Time Insights & Sticky Timer (#393)", () => {
     });
 
     const emptyTree = TimeInsightsPane({});
-    expect(collectText(emptyTree)).toContain("No completed tasks in this range");
+    expect(collectText(emptyTree)).toContain('No completed tasks in this range');
 
     mocks.resetStates();
     mocks.useTimeStats.mockReturnValue({
@@ -286,17 +281,17 @@ describe("mobile Time Insights & Sticky Timer (#393)", () => {
     });
 
     const untimedTree = TimeInsightsPane({});
-    expect(collectText(untimedTree).replace(/\s+/g, " ")).toContain("4 untimed completions");
+    expect(collectText(untimedTree).replace(/\s+/g, ' ')).toContain('4 untimed completions');
   });
 
-  it("renders StickyActiveTimerBar with Complete, Stop, and +N more pill", () => {
+  it('renders StickyActiveTimerBar with Complete, Stop, and +N more pill', () => {
     const onComplete = vi.fn();
     const onStop = vi.fn();
     const onOpenTask = vi.fn();
     const now = Date.now();
     const timers = [
-      { id: "t1", listId: "l1", text: "Primary task", startedAt: now - 125_000, completed: false },
-      { id: "t2", listId: "l1", text: "Second task", startedAt: now - 60_000, completed: false },
+      { id: 't1', listId: 'l1', text: 'Primary task', startedAt: now - 125_000, completed: false },
+      { id: 't2', listId: 'l1', text: 'Second task', startedAt: now - 60_000, completed: false },
     ];
 
     const tree = StickyActiveTimerBar({
@@ -306,14 +301,14 @@ describe("mobile Time Insights & Sticky Timer (#393)", () => {
       onOpenTask,
     });
     const text = collectText(tree);
-    expect(text).toContain("Primary task");
-    expect(text.replace(/\s+/g, " ")).toContain("+ 1 more");
+    expect(text).toContain('Primary task');
+    expect(text.replace(/\s+/g, ' ')).toContain('+ 1 more');
 
-    const stopBtn = findFirst(tree, (n) => n.props.accessibilityLabel === "Stop timer");
-    const completeBtn = findFirst(tree, (n) => n.props.accessibilityLabel === "Complete task");
+    const stopBtn = findFirst(tree, (n) => n.props.accessibilityLabel === 'Stop timer');
+    const completeBtn = findFirst(tree, (n) => n.props.accessibilityLabel === 'Complete task');
     const openBtns = findAll(
       tree,
-      (n) => n.props.accessibilityLabel === "Open active timer task Primary task"
+      (n) => n.props.accessibilityLabel === 'Open active timer task Primary task',
     );
     expect(stopBtn).toBeTruthy();
     expect(completeBtn).toBeTruthy();
@@ -327,21 +322,21 @@ describe("mobile Time Insights & Sticky Timer (#393)", () => {
     expect(onOpenTask).toHaveBeenCalledWith(timers[0]);
   });
 
-  it("schedules and cancels activeTimerNotification and fails gracefully without permissions", async () => {
-    mocks.getPermissionsAsync.mockResolvedValue({ status: "denied" });
+  it('schedules and cancels activeTimerNotification and fails gracefully without permissions', async () => {
+    mocks.getPermissionsAsync.mockResolvedValue({ status: 'denied' });
     await syncActiveTimerNotifications([
-      { id: "t1", listId: "l1", text: "Blocked", startedAt: Date.now() },
+      { id: 't1', listId: 'l1', text: 'Blocked', startedAt: Date.now() },
     ]);
     expect(mocks.scheduleNotificationAsync).not.toHaveBeenCalled();
 
-    mocks.getPermissionsAsync.mockResolvedValue({ status: "granted" });
+    mocks.getPermissionsAsync.mockResolvedValue({ status: 'granted' });
     await syncActiveTimerNotifications([
-      { id: "t1", listId: "l1", text: "Focus", startedAt: Date.now() },
+      { id: 't1', listId: 'l1', text: 'Focus', startedAt: Date.now() },
     ]);
     expect(mocks.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
 
     await syncActiveTimerNotifications([]);
-    expect(mocks.cancelScheduledNotificationAsync).toHaveBeenCalledWith("active-timer:t1");
-    expect(mocks.dismissNotificationAsync).toHaveBeenCalledWith("active-timer:t1");
+    expect(mocks.cancelScheduledNotificationAsync).toHaveBeenCalledWith('active-timer:t1');
+    expect(mocks.dismissNotificationAsync).toHaveBeenCalledWith('active-timer:t1');
   });
 });

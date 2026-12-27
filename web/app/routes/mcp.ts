@@ -1,6 +1,6 @@
-import type { Route } from "./+types/mcp";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { handleMcpRequest } from "@synx/backend/services/mcp-server.server";
+import type { Route } from './+types/mcp';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
+import { handleMcpRequest } from '@synx/backend/services/mcp-server.server';
 
 function getMcpEnvAndCtx(context: unknown) {
   const cf = getCloudflareContext(context);

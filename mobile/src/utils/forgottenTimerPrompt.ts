@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from '@tanstack/react-query';
 
 export interface ForgottenTimerPromptInput {
   completionId: string;
@@ -41,9 +41,7 @@ export function closeForgottenTimerPrompt(): void {
  * Opens the ForgottenTimerModal so users on both iOS and Android see all
  * duration adjustment options without Android's 3-button Alert.alert truncation.
  */
-export function promptForgottenTimerAdjustment(
-  input: ForgottenTimerPromptInput
-): void {
+export function promptForgottenTimerAdjustment(input: ForgottenTimerPromptInput): void {
   currentPrompt = input;
   notify();
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { formatElapsedTimerLabel, formatStickyElapsed } from "@synx/shared";
+import { useEffect, useRef, useState } from 'react';
+import { formatElapsedTimerLabel, formatStickyElapsed } from '@synx/shared';
 
 export interface StickyActiveTimerItem {
   id: string;
@@ -36,7 +36,7 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
   const effectiveNowMs = nowMs > 0 ? nowMs : (primary?.startedAt ?? 0);
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
+    if (typeof document === 'undefined') return;
     if (!primary) {
       if (originalTitleRef.current !== null) {
         document.title = originalTitleRef.current;
@@ -49,14 +49,13 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
       originalTitleRef.current = document.title;
     }
     const elapsedBadge = formatElapsedTimerLabel(primary.startedAt, effectiveNowMs);
-    const shortText =
-      primary.text.length > 36 ? `${primary.text.slice(0, 35)}…` : primary.text;
+    const shortText = primary.text.length > 36 ? `${primary.text.slice(0, 35)}…` : primary.text;
     document.title = `${elapsedBadge} — ${shortText} · sYnX`;
   }, [primary, effectiveNowMs]);
 
   useEffect(() => {
     return () => {
-      if (typeof document !== "undefined" && originalTitleRef.current !== null) {
+      if (typeof document !== 'undefined' && originalTitleRef.current !== null) {
         document.title = originalTitleRef.current;
         originalTitleRef.current = null;
       }
@@ -87,13 +86,9 @@ export function StickyActiveTimerBar<T extends StickyActiveTimerItem>({
                 }}
                 className="flex-1 min-w-0 text-left cursor-pointer"
               >
-                <div className="text-xs font-semibold text-slate-200 truncate">
-                  {task.text}
-                </div>
+                <div className="text-xs font-semibold text-slate-200 truncate">{task.text}</div>
                 {task.listName && (
-                  <div className="text-[10px] text-slate-400 truncate">
-                    {task.listName}
-                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">{task.listName}</div>
                 )}
               </button>
               <span className="text-xs font-bold text-themeAccentText tabular-nums shrink-0">

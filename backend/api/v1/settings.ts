@@ -1,19 +1,16 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getAuthSettings } from "../../services/auth.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { providerProfileFields, syncProviderProfile } from "../../services/provider-profile.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getAuthSettings } from '../../services/auth.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { providerProfileFields, syncProviderProfile } from '../../services/provider-profile.server';
 import {
   resolveDisplayName,
   sanitizeDisplayNameInput,
   syncUserProfileOnSignIn,
-} from "../../services/user-profile.server";
-import {
-  UpdateSettingsSchema,
-  resolveReminderSnoozeMinutes,
-} from "@synx/shared";
-import { phoneSettingsError } from "@synx/shared/write-limits";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+} from '../../services/user-profile.server';
+import { UpdateSettingsSchema, resolveReminderSnoozeMinutes } from '@synx/shared';
+import { phoneSettingsError } from '@synx/shared/write-limits';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 
 interface UserSettingsRow {
   user_id: string;
@@ -44,9 +41,9 @@ function serializeSettingsResponse(
     displayNameSet: Boolean(row?.display_name && String(row.display_name).trim()),
     emailEnabled: row ? Boolean(row.email_enabled) : false,
     smsEnabled: row ? Boolean(row.sms_enabled) : false,
-    phoneNumber: row ? row.phone_number || "" : "",
-    phoneCarrier: row ? row.phone_carrier || "" : "",
-    discordWebhookUrl: row ? row.discord_webhook_url || "" : "",
+    phoneNumber: row ? row.phone_number || '' : '',
+    phoneCarrier: row ? row.phone_carrier || '' : '',
+    discordWebhookUrl: row ? row.discord_webhook_url || '' : '',
     /** Home time zone (IANA) for repeating reminders, or null until a device sets it. */
     timeZone: row?.time_zone || null,
     /** Whether completed-list archive suggestions are enabled for this account. */
@@ -61,13 +58,13 @@ function serializeSettingsResponse(
   };
 }
 
-export async function loader({  request, context  }: ApiRouteArgs) {
+export async function loader({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
   const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   await syncUserProfileOnSignIn(db, user.userId, user.email);
@@ -79,7 +76,10 @@ export async function loader({  request, context  }: ApiRouteArgs) {
     issuer: getAuthSettings(request, env).issuer,
   });
 
-  const row = await db.prepare("SELECT * FROM user_settings WHERE user_id = ?").bind(user.userId).first<UserSettingsRow>();
+  const row = await db
+    .prepare('SELECT * FROM user_settings WHERE user_id = ?')
+    .bind(user.userId)
+    .first<UserSettingsRow>();
 
   return Response.json({ success: true, settings: serializeSettingsResponse(user, row) });
 }
@@ -88,11 +88,11 @@ const DISCORD_WEBHOOK_REGEX =
   /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i;
 
 const NOTIFICATION_FIELD_KEYS = [
-  "emailEnabled",
-  "smsEnabled",
-  "phoneNumber",
-  "phoneCarrier",
-  "discordWebhookUrl",
+  'emailEnabled',
+  'smsEnabled',
+  'phoneNumber',
+  'phoneCarrier',
+  'discordWebhookUrl',
 ] as const;
 
 interface ParsedNotificationFields {
@@ -105,17 +105,17 @@ interface ParsedNotificationFields {
 }
 
 function parseBoolFlag(value: unknown): boolean {
-  return value === true || value === "true" || value === 1;
+  return value === true || value === 'true' || value === 1;
 }
 
 function validateNotificationSettings(
   body: Record<string, unknown>,
-  hasDisplayNameField: boolean
+  hasDisplayNameField: boolean,
 ): { ok: true; data: ParsedNotificationFields } | { ok: false; response: Response } {
-  const phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
-  const phoneCarrier = typeof body.phoneCarrier === "string" ? body.phoneCarrier.trim() : "";
+  const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+  const phoneCarrier = typeof body.phoneCarrier === 'string' ? body.phoneCarrier.trim() : '';
   const discordWebhookUrl =
-    typeof body.discordWebhookUrl === "string" ? body.discordWebhookUrl.trim() : "";
+    typeof body.discordWebhookUrl === 'string' ? body.discordWebhookUrl.trim() : '';
 
   const phoneError = phoneSettingsError(phoneNumber, phoneCarrier);
   if (phoneError) {
@@ -124,7 +124,7 @@ function validateNotificationSettings(
   if (discordWebhookUrl && !DISCORD_WEBHOOK_REGEX.test(discordWebhookUrl)) {
     return {
       ok: false,
-      response: Response.json({ error: "Invalid Discord Webhook URL format" }, { status: 400 }),
+      response: Response.json({ error: 'Invalid Discord Webhook URL format' }, { status: 400 }),
     };
   }
 
@@ -145,11 +145,11 @@ function prepareUpsertNotificationSettings(
   db: D1Database,
   user: { userId: string; email: string },
   fields: ParsedNotificationFields,
-  includeDisplayName: boolean
+  includeDisplayName: boolean,
 ): D1PreparedStatement {
   const baseBindings = [
     user.userId,
-    user.email || "",
+    user.email || '',
     fields.emailEnabled ? 1 : 0,
     fields.smsEnabled ? 1 : 0,
     fields.phoneNumber,
@@ -193,21 +193,21 @@ function prepareOptionalPreferenceUpdates(
     archiveSuggestionsEnabled: unknown;
     hasSnoozeMinutesField: boolean;
     snoozeMinutes: number | null | undefined;
-  }
+  },
 ): D1PreparedStatement[] {
   const stmts: D1PreparedStatement[] = [];
   if (options.hasArchiveSuggestionsField) {
     stmts.push(
       db
-        .prepare("UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?")
-        .bind(parseBoolFlag(options.archiveSuggestionsEnabled) ? 1 : 0, userId)
+        .prepare('UPDATE user_settings SET archive_suggestions_enabled = ? WHERE user_id = ?')
+        .bind(parseBoolFlag(options.archiveSuggestionsEnabled) ? 1 : 0, userId),
     );
   }
   if (options.hasSnoozeMinutesField && options.snoozeMinutes !== undefined) {
     stmts.push(
       db
-        .prepare("UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?")
-        .bind(options.snoozeMinutes, userId)
+        .prepare('UPDATE user_settings SET snooze_minutes = ? WHERE user_id = ?')
+        .bind(options.snoozeMinutes, userId),
     );
   }
   return stmts;
@@ -223,25 +223,25 @@ async function persistSettingsBatch(
     archiveSuggestionsEnabled: unknown;
     hasSnoozeMinutesField: boolean;
     snoozeMinutes: number | null | undefined;
-  }
+  },
 ): Promise<UserSettingsRow | null> {
   const { user, validatedFields } = params;
   const stmts: D1PreparedStatement[] = [
     validatedFields
       ? prepareUpsertNotificationSettings(db, user, validatedFields, params.hasDisplayNameField)
       : db
-          .prepare("INSERT OR IGNORE INTO user_settings (user_id, email) VALUES (?, ?)")
-          .bind(user.userId, user.email || ""),
+          .prepare('INSERT OR IGNORE INTO user_settings (user_id, email) VALUES (?, ?)')
+          .bind(user.userId, user.email || ''),
     ...prepareOptionalPreferenceUpdates(db, user.userId, params),
-    db.prepare("SELECT * FROM user_settings WHERE user_id = ?").bind(user.userId),
+    db.prepare('SELECT * FROM user_settings WHERE user_id = ?').bind(user.userId),
   ];
   const batchResults = (await db.batch(stmts)) as Array<{ results?: UserSettingsRow[] }>;
   return batchResults[batchResults.length - 1]?.results?.[0] ?? null;
 }
 
-export async function action({  request, context  }: ApiRouteArgs) {
-  if (request.method !== "PUT") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+export async function action({ request, context }: ApiRouteArgs) {
+  if (request.method !== 'PUT') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -249,7 +249,7 @@ export async function action({  request, context  }: ApiRouteArgs) {
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const bodyResult = await parseJsonBody(request, UpdateSettingsSchema);
@@ -260,9 +260,9 @@ export async function action({  request, context  }: ApiRouteArgs) {
   const hasOwn = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
   const hasNotificationFields = NOTIFICATION_FIELD_KEYS.some(hasOwn);
-  const hasDisplayNameField = hasOwn("displayName");
-  const hasArchiveSuggestionsField = hasOwn("archiveSuggestionsEnabled");
-  const hasSnoozeMinutesField = hasOwn("snoozeMinutes");
+  const hasDisplayNameField = hasOwn('displayName');
+  const hasArchiveSuggestionsField = hasOwn('archiveSuggestionsEnabled');
+  const hasSnoozeMinutesField = hasOwn('snoozeMinutes');
   const isPartialPreferencesOnly =
     !hasNotificationFields &&
     !hasDisplayNameField &&
@@ -291,6 +291,6 @@ export async function action({  request, context  }: ApiRouteArgs) {
       settings: serializeSettingsResponse(user, row),
     });
   } catch (err: unknown) {
-    return internalServerError("settings", "Failed to update settings", err);
+    return internalServerError('settings', 'Failed to update settings', err);
   }
 }

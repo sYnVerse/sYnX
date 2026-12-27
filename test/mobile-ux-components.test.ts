@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { findFirst, collectText, flattenStyle } from "./helpers/jsxTree";
-import { priorityColor, formatReminderPillLabel } from "../mobile/src/utils/format";
-import type { TodoItem, TodoList } from "../shared";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { findFirst, collectText, flattenStyle } from './helpers/jsxTree';
+import { priorityColor, formatReminderPillLabel } from '../mobile/src/utils/format';
+import type { TodoItem, TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -22,10 +22,14 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => ({
+    createElement: (
+      type: unknown,
+      props: Record<string, unknown> | null,
+      ...children: unknown[]
+    ) => ({
       type,
       props: {
         ...(props ?? {}),
@@ -37,11 +41,11 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -55,8 +59,10 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
-    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
-      getSnapshot(),
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
     useLayoutEffect: (effect: () => void | (() => void)) => {
       effect();
     },
@@ -67,23 +73,23 @@ const mocks = vi.hoisted(() => {
     const fn = function Primitive() {
       return null;
     };
-    Object.defineProperty(fn, "name", { value: name });
+    Object.defineProperty(fn, 'name', { value: name });
     return fn;
   };
 
-  const View = makePrimitive("View");
-  const Text = makePrimitive("Text");
-  const TouchableOpacity = makePrimitive("TouchableOpacity");
-  const TextInput = makePrimitive("TextInput");
-  const ScrollView = makePrimitive("ScrollView");
-  const Modal = makePrimitive("Modal");
-  const KeyboardAvoidingView = makePrimitive("KeyboardAvoidingView");
-  const ActivityIndicator = makePrimitive("ActivityIndicator");
-  const AnimatedView = makePrimitive("AnimatedView");
-  const Plus = makePrimitive("Plus");
-  const Pencil = makePrimitive("Pencil");
-  const Trash2 = makePrimitive("Trash2");
-  const IconStub = makePrimitive("IconStub");
+  const View = makePrimitive('View');
+  const Text = makePrimitive('Text');
+  const TouchableOpacity = makePrimitive('TouchableOpacity');
+  const TextInput = makePrimitive('TextInput');
+  const ScrollView = makePrimitive('ScrollView');
+  const Modal = makePrimitive('Modal');
+  const KeyboardAvoidingView = makePrimitive('KeyboardAvoidingView');
+  const ActivityIndicator = makePrimitive('ActivityIndicator');
+  const AnimatedView = makePrimitive('AnimatedView');
+  const Plus = makePrimitive('Plus');
+  const Pencil = makePrimitive('Pencil');
+  const Trash2 = makePrimitive('Trash2');
+  const IconStub = makePrimitive('IconStub');
 
   class AnimatedValue {
     value: number;
@@ -104,7 +110,7 @@ const mocks = vi.hoisted(() => {
     Modal,
     KeyboardAvoidingView,
     ActivityIndicator,
-    Platform: { OS: "ios" as const },
+    Platform: { OS: 'ios' as const },
     Keyboard: { dismiss: vi.fn() },
     Animated: {
       Value: AnimatedValue,
@@ -121,31 +127,31 @@ const mocks = vi.hoisted(() => {
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardActiveBg: "#1E2540",
-    cardBorder: "#334155",
-    inputBg: "#0F172A",
-    inputBorder: "#334155",
-    inputPlaceholder: "#64748B",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    danger: "#EF4444",
-    success: "#22C55E",
-    shadowColor: "#000000",
-    badgeSuccessBg: "#064E3B",
-    badgeSuccessFg: "#6EE7B7",
-    badgeSuccessBorder: "#047857",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardActiveBg: '#1E2540',
+    cardBorder: '#334155',
+    inputBg: '#0F172A',
+    inputBorder: '#334155',
+    inputPlaceholder: '#64748B',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    danger: '#EF4444',
+    success: '#22C55E',
+    shadowColor: '#000000',
+    badgeSuccessBg: '#064E3B',
+    badgeSuccessFg: '#6EE7B7',
+    badgeSuccessBorder: '#047857',
   };
 
   const themeState = {
-    resolvedMode: "dark" as "light" | "dark",
-    themeMode: "system" as "light" | "dark" | "system",
+    resolvedMode: 'dark' as 'light' | 'dark',
+    themeMode: 'system' as 'light' | 'dark' | 'system',
   };
 
   const addSubtaskMutate = vi.fn();
@@ -170,20 +176,20 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
 
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   Check: mocks.IconStub,
   ChevronDown: mocks.IconStub,
   ChevronRight: mocks.IconStub,
@@ -212,15 +218,15 @@ vi.mock("lucide-react-native", () => ({
   Circle: mocks.IconStub,
 }));
 
-vi.mock("@tanstack/react-query", () => ({
-  skipToken: Symbol("skipToken"),
+vi.mock('@tanstack/react-query', () => ({
+  skipToken: Symbol('skipToken'),
   useQuery: vi.fn(() => ({ data: null })),
 }));
 
-vi.mock("expo-localization", () => ({
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("expo-speech-recognition", () => ({
+vi.mock('expo-speech-recognition', () => ({
   ExpoSpeechRecognitionModule: {
     isRecognitionAvailable: vi.fn(() => false),
     requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
@@ -230,30 +236,28 @@ vi.mock("expo-speech-recognition", () => ({
   },
   useSpeechRecognitionEvent: vi.fn(),
 }));
-vi.mock("expo-clipboard", async () =>
-  (await import("./helpers/mobileMocks")).createExpoClipboardMock()
+vi.mock('expo-clipboard', async () =>
+  (await import('./helpers/mobileMocks')).createExpoClipboardMock(),
 );
 
-vi.mock("expo-device", async () =>
-  (await import("./helpers/mobileMocks")).createExpoDeviceMock()
-);
+vi.mock('expo-device', async () => (await import('./helpers/mobileMocks')).createExpoDeviceMock());
 
-vi.mock("expo-haptics", () => ({
+vi.mock('expo-haptics', () => ({
   impactAsync: vi.fn(async () => {}),
   notificationAsync: vi.fn(async () => {}),
-  ImpactFeedbackStyle: { Light: "Light" },
-  NotificationFeedbackType: { Error: "Error", Success: "Success" },
+  ImpactFeedbackStyle: { Light: 'Light' },
+  NotificationFeedbackType: { Error: 'Error', Success: 'Success' },
 }));
 
-vi.mock("@expo/ui/community/datetime-picker", () => ({
-  DateTimePicker: "DateTimePicker",
+vi.mock('@expo/ui/community/datetime-picker', () => ({
+  DateTimePicker: 'DateTimePicker',
 }));
 
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   apiClient: {
     get: vi.fn(async () => ({ data: {} })),
     post: vi.fn(async () => ({ data: {} })),
@@ -262,7 +266,7 @@ vi.mock("../mobile/src/api/client", () => ({
   },
 }));
 
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: mocks.theme,
     resolvedMode: mocks.themeState.resolvedMode,
@@ -271,7 +275,7 @@ vi.mock("../mobile/src/context/ThemeContext", () => ({
   }),
 }));
 
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showToast: vi.fn(),
     showError: vi.fn(),
@@ -280,15 +284,15 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
   }),
 }));
 
-vi.mock("../mobile/src/context/PushPromptContext", () => ({
+vi.mock('../mobile/src/context/PushPromptContext', () => ({
   usePushPrompt: () => ({ maybeAskOnReminder: vi.fn(async () => {}) }),
 }));
 
-vi.mock("../mobile/src/hooks/useQuickAddPreferences", () => ({
+vi.mock('../mobile/src/hooks/useQuickAddPreferences', () => ({
   useQuickAddPreferences: () => false,
 }));
 
-vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
+vi.mock('../mobile/src/hooks/useSetTodoCompleted', () => ({
   useSetTodoCompleted: () => ({
     setCompleted: vi.fn(),
     isPendingId: () => false,
@@ -296,7 +300,7 @@ vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
   }),
 }));
 
-vi.mock("../mobile/src/hooks/useSubtaskMutations", () => ({
+vi.mock('../mobile/src/hooks/useSubtaskMutations', () => ({
   useSubtaskMutations: () => ({
     addSubtaskMutation: { mutate: mocks.addSubtaskMutate, isPending: false },
     removeSubtaskMutation: { mutate: vi.fn(), isPending: false },
@@ -305,27 +309,27 @@ vi.mock("../mobile/src/hooks/useSubtaskMutations", () => ({
   }),
 }));
 
-vi.mock("../mobile/src/utils/confirmDiscard", () => ({
+vi.mock('../mobile/src/utils/confirmDiscard', () => ({
   confirmDiscardIfNeeded: vi.fn((_dirty: boolean, onDiscard: () => void) => onDiscard()),
 }));
 
-vi.mock("../mobile/src/components/MobileModal", () => ({
+vi.mock('../mobile/src/components/MobileModal', () => ({
   MobileModal: ({ visible, children }: { visible: boolean; children?: unknown }) =>
     visible ? children : null,
 }));
 
-import { TaskRow } from "../mobile/src/components/TaskRow";
-import { TaskModal } from "../mobile/src/components/TaskModal";
-import { ListOptionsModal } from "../mobile/src/components/ListOptionsModal";
-import { CalendarAccessSoftAsk } from "../mobile/src/components/CalendarAccessSoftAsk";
-import { ListRow } from "../mobile/src/components/ListRow";
-import { TaskCardSkeleton, ListCardSkeleton } from "../mobile/src/components/SkeletonLoader";
+import { TaskRow } from '../mobile/src/components/TaskRow';
+import { TaskModal } from '../mobile/src/components/TaskModal';
+import { ListOptionsModal } from '../mobile/src/components/ListOptionsModal';
+import { CalendarAccessSoftAsk } from '../mobile/src/components/CalendarAccessSoftAsk';
+import { ListRow } from '../mobile/src/components/ListRow';
+import { TaskCardSkeleton, ListCardSkeleton } from '../mobile/src/components/SkeletonLoader';
 
-describe("mobile UX rendered component checks", () => {
+describe('mobile UX rendered component checks', () => {
   beforeEach(() => {
     mocks.resetHooks();
-    mocks.themeState.resolvedMode = "dark";
-    mocks.themeState.themeMode = "system";
+    mocks.themeState.resolvedMode = 'dark';
+    mocks.themeState.themeMode = 'system';
     mocks.addSubtaskMutate.mockClear();
   });
 
@@ -333,20 +337,20 @@ describe("mobile UX rendered component checks", () => {
     vi.useRealTimers();
   });
 
-  describe("TaskRow", () => {
+  describe('TaskRow', () => {
     const baseItem: TodoItem = {
-      id: "task-1",
-      listId: "list-1",
-      text: "Buy groceries",
+      id: 'task-1',
+      listId: 'list-1',
+      text: 'Buy groceries',
       completed: false,
-      priority: "high",
+      priority: 'high',
       reminderSent: false,
-      recurrence: "none",
+      recurrence: 'none',
       createdAt: 1_700_000_000_000,
     };
 
-    it("renders 4px colored priority edge stripe for high/medium/low and omits stripe for none", () => {
-      for (const prio of ["high", "medium", "low"] as const) {
+    it('renders 4px colored priority edge stripe for high/medium/low and omits stripe for none', () => {
+      for (const prio of ['high', 'medium', 'low'] as const) {
         mocks.beginRender();
         const tree = TaskRow({
           item: { ...baseItem, priority: prio },
@@ -361,7 +365,7 @@ describe("mobile UX rendered component checks", () => {
           tree,
           (el) =>
             el.type === mocks.TouchableOpacity &&
-            el.props.accessibilityLabel === "Edit task Buy groceries"
+            el.props.accessibilityLabel === 'Edit task Buy groceries',
         );
         expect(card).not.toBeNull();
         const style = flattenStyle(card!.props.style);
@@ -372,7 +376,7 @@ describe("mobile UX rendered component checks", () => {
 
       mocks.beginRender();
       const noneTree = TaskRow({
-        item: { ...baseItem, priority: "none" },
+        item: { ...baseItem, priority: 'none' },
         canEdit: true,
         isOwner: true,
         isPending: false,
@@ -384,11 +388,11 @@ describe("mobile UX rendered component checks", () => {
         noneTree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Edit task Buy groceries"
+          el.props.accessibilityLabel === 'Edit task Buy groceries',
       );
       expect(flattenStyle(noneCard!.props.style).borderLeftWidth).toBe(1);
       expect(flattenStyle(noneCard!.props.style).borderLeftColor).toBe(mocks.theme.cardBorder);
-      expect(collectText(noneTree)).not.toContain("subtasks");
+      expect(collectText(noneTree)).not.toContain('subtasks');
     });
 
     it("triggers onEdit when card body is tapped, renders '+' subtask action without inline pencil/trash, and wires subtask count chip", () => {
@@ -398,25 +402,25 @@ describe("mobile UX rendered component checks", () => {
         ...baseItem,
         subtasks: [
           {
-            id: "st-1",
-            listId: "list-1",
-            parentId: "task-1",
-            text: "Milk",
+            id: 'st-1',
+            listId: 'list-1',
+            parentId: 'task-1',
+            text: 'Milk',
             completed: true,
-            priority: "none",
+            priority: 'none',
             reminderSent: false,
-            recurrence: "none",
+            recurrence: 'none',
             createdAt: 1_700_000_000_000,
           },
           {
-            id: "st-2",
-            listId: "list-1",
-            parentId: "task-1",
-            text: "Bread",
+            id: 'st-2',
+            listId: 'list-1',
+            parentId: 'task-1',
+            text: 'Bread',
             completed: false,
-            priority: "none",
+            priority: 'none',
             reminderSent: false,
-            recurrence: "none",
+            recurrence: 'none',
             createdAt: 1_700_000_000_000,
           },
         ],
@@ -437,7 +441,7 @@ describe("mobile UX rendered component checks", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Edit task Buy groceries"
+          el.props.accessibilityLabel === 'Edit task Buy groceries',
       );
       (card!.props.onPress as () => void)();
       expect(onEdit).toHaveBeenCalledWith(itemWithSubtasks);
@@ -449,7 +453,7 @@ describe("mobile UX rendered component checks", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Add subtask for Buy groceries"
+          el.props.accessibilityLabel === 'Add subtask for Buy groceries',
       );
       expect(addSubtaskBtn).not.toBeNull();
       expect(findFirst(addSubtaskBtn, (el) => el.type === mocks.Plus)).not.toBeNull();
@@ -460,14 +464,14 @@ describe("mobile UX rendered component checks", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Expand 1 of 2 subtasks for Buy groceries"
+          el.props.accessibilityLabel === 'Expand 1 of 2 subtasks for Buy groceries',
       );
       expect(chip).not.toBeNull();
       (chip!.props.onPress as () => void)();
       expect(onOpenSubtasks).toHaveBeenCalledTimes(2);
     });
 
-    it("displays formatted reminder date+time pill when reminderAt is set and omits it when null/undefined", () => {
+    it('displays formatted reminder date+time pill when reminderAt is set and omits it when null/undefined', () => {
       const reminderAt = 1_795_100_000_000;
       mocks.beginRender();
       const withReminder = TaskRow({
@@ -495,27 +499,25 @@ describe("mobile UX rendered component checks", () => {
     });
   });
 
-  describe("TaskModal Delete Action", () => {
-    it("renders destructive Delete Task button with Trash2 icon only when editing with onDelete", () => {
+  describe('TaskModal Delete Action', () => {
+    it('renders destructive Delete Task button with Trash2 icon only when editing with onDelete', () => {
       const onDelete = vi.fn();
       mocks.beginRender();
       const editTree = TaskModal({
         visible: true,
         isEditing: true,
-        taskId: "task-1",
-        initialText: "Buy groceries",
+        taskId: 'task-1',
+        initialText: 'Buy groceries',
         onClose: vi.fn(),
         onSave: vi.fn(),
         onDelete,
       });
       const deleteBtn = findFirst(
         editTree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Delete task"
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete task',
       );
       expect(deleteBtn).not.toBeNull();
-      expect(collectText(deleteBtn)).toContain("Delete Task");
+      expect(collectText(deleteBtn)).toContain('Delete Task');
       expect(findFirst(deleteBtn, (el) => el.type === mocks.Trash2)).not.toBeNull();
       (deleteBtn!.props.onPress as () => void)();
       expect(onDelete).toHaveBeenCalledTimes(1);
@@ -525,8 +527,8 @@ describe("mobile UX rendered component checks", () => {
       const editNoDeleteTree = TaskModal({
         visible: true,
         isEditing: true,
-        taskId: "task-1",
-        initialText: "Buy groceries",
+        taskId: 'task-1',
+        initialText: 'Buy groceries',
         onClose: vi.fn(),
         onSave: vi.fn(),
         onDelete: undefined,
@@ -535,9 +537,8 @@ describe("mobile UX rendered component checks", () => {
         findFirst(
           editNoDeleteTree,
           (el) =>
-            el.type === mocks.TouchableOpacity &&
-            el.props.accessibilityLabel === "Delete task"
-        )
+            el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete task',
+        ),
       ).toBeNull();
 
       mocks.resetHooks();
@@ -553,25 +554,24 @@ describe("mobile UX rendered component checks", () => {
         findFirst(
           newTree,
           (el) =>
-            el.type === mocks.TouchableOpacity &&
-            el.props.accessibilityLabel === "Delete task"
-        )
+            el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete task',
+        ),
       ).toBeNull();
     });
   });
 
-  describe("Inline subtask TaskRow & unified TaskModal", () => {
-    it("renders subtask TaskRow with parent accessibility context, duration badge only when set, and no reminder/repeat/add-subtask", () => {
+  describe('Inline subtask TaskRow & unified TaskModal', () => {
+    it('renders subtask TaskRow with parent accessibility context, duration badge only when set, and no reminder/repeat/add-subtask', () => {
       const timedSubtask: TodoItem = {
-        id: "st-timed",
-        listId: "list-1",
-        parentId: "task-1",
-        text: "Book flights and compare arrival times across airlines",
+        id: 'st-timed',
+        listId: 'list-1',
+        parentId: 'task-1',
+        text: 'Book flights and compare arrival times across airlines',
         completed: false,
-        priority: "high",
+        priority: 'high',
         reminderAt: Date.now() + 3_600_000,
         reminderSent: false,
-        recurrence: "daily",
+        recurrence: 'daily',
         durationMinutes: 25,
         createdAt: 1_700_000_000_000,
       };
@@ -580,7 +580,7 @@ describe("mobile UX rendered component checks", () => {
       const timedTree = TaskRow({
         item: timedSubtask,
         isSubtask: true,
-        parentTitle: "Plan trip",
+        parentTitle: 'Plan trip',
         canEdit: true,
         isOwner: true,
         isPending: false,
@@ -590,34 +590,34 @@ describe("mobile UX rendered component checks", () => {
 
       const timedRowBtn = findFirst(
         timedTree,
-        (el) => el.type === mocks.TouchableOpacity && el.props.testID === "task-row-st-timed"
+        (el) => el.type === mocks.TouchableOpacity && el.props.testID === 'task-row-st-timed',
       );
       expect(timedRowBtn?.props.accessibilityLabel).toBe(
-        "Subtask of Plan trip: Book flights and compare arrival times across airlines"
+        'Subtask of Plan trip: Book flights and compare arrival times across airlines',
       );
       const timedText = collectText(timedTree);
-      expect(timedText).toContain("25 m");
-      expect(timedText).not.toContain("Daily");
+      expect(timedText).toContain('25 m');
+      expect(timedText).not.toContain('Daily');
       expect(
-        findFirst(timedTree, (el) => el.props?.testID === "task-add-subtask-st-timed")
+        findFirst(timedTree, (el) => el.props?.testID === 'task-add-subtask-st-timed'),
       ).toBeNull();
       expect(
-        findFirst(timedTree, (el) => el.props?.testID === "task-subtask-toggle-st-timed")
+        findFirst(timedTree, (el) => el.props?.testID === 'task-subtask-toggle-st-timed'),
       ).toBeNull();
 
       const untimedSubtask: TodoItem = {
         ...timedSubtask,
-        id: "st-untimed",
-        text: "Pack passport",
+        id: 'st-untimed',
+        text: 'Pack passport',
         durationMinutes: null,
         reminderAt: undefined,
-        recurrence: "none",
+        recurrence: 'none',
       };
       mocks.beginRender();
       const untimedTree = TaskRow({
         item: untimedSubtask,
         isSubtask: true,
-        parentTitle: "Plan trip",
+        parentTitle: 'Plan trip',
         canEdit: true,
         isOwner: true,
         isPending: false,
@@ -627,7 +627,7 @@ describe("mobile UX rendered component checks", () => {
       expect(collectText(untimedTree)).not.toMatch(/\b\d+\s*m\b/);
     });
 
-    it("unified TaskModal in subtask mode hides reminder & repeat while exposing title, duration, and priority", () => {
+    it('unified TaskModal in subtask mode hides reminder & repeat while exposing title, duration, and priority', () => {
       const onClose = vi.fn();
       const onSave = vi.fn();
       mocks.beginRender();
@@ -635,48 +635,48 @@ describe("mobile UX rendered component checks", () => {
         visible: true,
         isEditing: true,
         isSubtask: true,
-        parentTaskTitle: "Plan trip",
-        taskId: "st-1",
-        initialText: "Pack passport",
+        parentTaskTitle: 'Plan trip',
+        taskId: 'st-1',
+        initialText: 'Pack passport',
         initialDurationMinutes: 10,
-        initialPriority: "medium",
+        initialPriority: 'medium',
         onClose,
         onSave,
       });
 
       const text = collectText(tree);
-      expect(text).toContain("Edit Subtask");
-      expect(text).toContain("Subtask of Plan trip");
-      expect(text).toContain("Priority Level");
-      expect(text).not.toContain("Recurrence Pattern");
-      expect(text).not.toContain("Set Quick Reminder");
+      expect(text).toContain('Edit Subtask');
+      expect(text).toContain('Subtask of Plan trip');
+      expect(text).toContain('Priority Level');
+      expect(text).not.toContain('Recurrence Pattern');
+      expect(text).not.toContain('Set Quick Reminder');
 
       const saveBtn = findFirst(
         tree,
-        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes("Save Subtask")
+        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes('Save Subtask'),
       );
       expect(saveBtn).not.toBeNull();
       (saveBtn!.props.onPress as () => void)();
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
-          text: "Pack passport",
-          priority: "medium",
+          text: 'Pack passport',
+          priority: 'medium',
           durationMinutes: 10,
-          recurrence: "none",
+          recurrence: 'none',
           reminderAt: undefined,
         }),
-        expect.any(Object)
+        expect.any(Object),
       );
     });
   });
 
-  describe("ListOptionsModal", () => {
+  describe('ListOptionsModal', () => {
     const ownedList: TodoList = {
-      id: "list-1",
-      name: "Work",
-      category: "Work",
-      shareMode: "private",
-      ownerId: "user-1",
+      id: 'list-1',
+      name: 'Work',
+      category: 'Work',
+      shareMode: 'private',
+      ownerId: 'user-1',
       isOwner: true,
       canEdit: true,
       isArchived: false,
@@ -684,7 +684,7 @@ describe("mobile UX rendered component checks", () => {
       createdAt: 1_700_000_000_000,
     };
 
-    it("renders Pin to widget, Share, Edit details, and Delete list for owners and invokes callbacks", () => {
+    it('renders Pin to widget, Share, Edit details, and Delete list for owners and invokes callbacks', () => {
       vi.useFakeTimers();
       const onClose = vi.fn();
       const onTogglePin = vi.fn();
@@ -704,34 +704,28 @@ describe("mobile UX rendered component checks", () => {
       });
 
       const text = collectText(tree);
-      expect(text).toContain("Pin to widget");
-      expect(text).toContain("Share list access");
-      expect(text).toContain("Edit list details");
-      expect(text).toContain("Delete list");
+      expect(text).toContain('Pin to widget');
+      expect(text).toContain('Share list access');
+      expect(text).toContain('Edit list details');
+      expect(text).toContain('Delete list');
 
       const pinBtn = findFirst(
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Pin Work to widget"
+          el.props.accessibilityLabel === 'Pin Work to widget',
       );
       const shareBtn = findFirst(
         tree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Share Work"
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Share Work',
       );
       const editBtn = findFirst(
         tree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Edit Work"
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Edit Work',
       );
       const deleteBtn = findFirst(
         tree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Delete Work"
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete Work',
       );
       expect(pinBtn).not.toBeNull();
       expect(shareBtn).not.toBeNull();
@@ -756,7 +750,7 @@ describe("mobile UX rendered component checks", () => {
       expect(onDeleteList).toHaveBeenCalledTimes(1);
     });
 
-    it("hides owner-only Share, Edit details, and Delete list options for non-owners", () => {
+    it('hides owner-only Share, Edit details, and Delete list options for non-owners', () => {
       const sharedTree = ListOptionsModal({
         visible: true,
         list: { ...ownedList, isOwner: false },
@@ -768,15 +762,15 @@ describe("mobile UX rendered component checks", () => {
         onDeleteList: vi.fn(),
       });
       const text = collectText(sharedTree);
-      expect(text).toContain("Unpin from widget");
-      expect(text).not.toContain("Share list access");
-      expect(text).not.toContain("Edit list details");
-      expect(text).not.toContain("Delete list");
+      expect(text).toContain('Unpin from widget');
+      expect(text).not.toContain('Share list access');
+      expect(text).not.toContain('Edit list details');
+      expect(text).not.toContain('Delete list');
     });
   });
 
-  describe("CalendarAccessSoftAsk", () => {
-    it("renders Turn on, Turn off calendar sync, and Not now buttons wired to callbacks", () => {
+  describe('CalendarAccessSoftAsk', () => {
+    it('renders Turn on, Turn off calendar sync, and Not now buttons wired to callbacks', () => {
       const onTurnOn = vi.fn();
       const onTurnOffSync = vi.fn();
       const onNotNow = vi.fn();
@@ -788,25 +782,23 @@ describe("mobile UX rendered component checks", () => {
         onNotNow,
       });
 
-      expect(collectText(tree)).toContain("Calendar sync is turned on in sYnX");
+      expect(collectText(tree)).toContain('Calendar sync is turned on in sYnX');
 
       const turnOnBtn = findFirst(
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Turn on calendar access"
+          el.props.accessibilityLabel === 'Turn on calendar access',
       );
       const turnOffBtn = findFirst(
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Turn off calendar sync"
+          el.props.accessibilityLabel === 'Turn off calendar sync',
       );
       const notNowBtn = findFirst(
         tree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === "Not now"
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Not now',
       );
       expect(turnOnBtn).not.toBeNull();
       expect(turnOffBtn).not.toBeNull();
@@ -821,14 +813,14 @@ describe("mobile UX rendered component checks", () => {
     });
   });
 
-  describe("ListRow & SkeletonLoader", () => {
-    it("ListRow renders clean single border, solid card surface, and no elevation", () => {
+  describe('ListRow & SkeletonLoader', () => {
+    it('ListRow renders clean single border, solid card surface, and no elevation', () => {
       const sampleList: TodoList = {
-        id: "list-1",
-        name: "Personal",
+        id: 'list-1',
+        name: 'Personal',
         category: null,
-        shareMode: "private",
-        ownerId: "user-1",
+        shareMode: 'private',
+        ownerId: 'user-1',
         isOwner: true,
         canEdit: true,
         isArchived: false,
@@ -841,7 +833,7 @@ describe("mobile UX rendered component checks", () => {
         isActive: false,
         isPinned: false,
         isShared: false,
-        viewMode: "simple",
+        viewMode: 'simple',
         pickingPinnedList: false,
         onPress: vi.fn(),
         onOpenActions: vi.fn(),
@@ -851,8 +843,8 @@ describe("mobile UX rendered component checks", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          typeof el.props.accessibilityLabel === "string" &&
-          el.props.accessibilityLabel.includes("Personal")
+          typeof el.props.accessibilityLabel === 'string' &&
+          el.props.accessibilityLabel.includes('Personal'),
       );
       expect(card).not.toBeNull();
       const style = flattenStyle(card!.props.style);
@@ -867,7 +859,7 @@ describe("mobile UX rendered component checks", () => {
         isActive: true,
         isPinned: false,
         isShared: false,
-        viewMode: "simple",
+        viewMode: 'simple',
         pickingPinnedList: false,
         onPress: vi.fn(),
         onOpenActions: vi.fn(),
@@ -876,49 +868,48 @@ describe("mobile UX rendered component checks", () => {
         activeTree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          typeof el.props.accessibilityLabel === "string" &&
-          el.props.accessibilityLabel.includes("Personal")
+          typeof el.props.accessibilityLabel === 'string' &&
+          el.props.accessibilityLabel.includes('Personal'),
       );
       expect(activeCard).not.toBeNull();
       expect(flattenStyle(activeCard!.props.style).backgroundColor).toBe(mocks.theme.cardActiveBg);
     });
 
-    it("SkeletonLoader uses resolvedMode (light vs dark palette) rather than raw themeMode", () => {
-      mocks.themeState.themeMode = "system";
-      mocks.themeState.resolvedMode = "light";
+    it('SkeletonLoader uses resolvedMode (light vs dark palette) rather than raw themeMode', () => {
+      mocks.themeState.themeMode = 'system';
+      mocks.themeState.resolvedMode = 'light';
       const lightTask = TaskCardSkeleton({});
       const lightList = ListCardSkeleton({});
 
       const lightCheckbox = findFirst(
         lightTask,
         (el) =>
-          el.type === mocks.View &&
-          flattenStyle(el.props.style).backgroundColor === "#E2E8F0"
+          el.type === mocks.View && flattenStyle(el.props.style).backgroundColor === '#E2E8F0',
       );
       expect(lightCheckbox).not.toBeNull();
       const lightEmoji = findFirst(
         lightList,
         (el) =>
           el.type === mocks.View &&
-          flattenStyle(el.props.style).backgroundColor === "rgba(0, 0, 0, 0.06)"
+          flattenStyle(el.props.style).backgroundColor === 'rgba(0, 0, 0, 0.06)',
       );
       expect(lightEmoji).not.toBeNull();
 
-      mocks.themeState.resolvedMode = "dark";
+      mocks.themeState.resolvedMode = 'dark';
       const darkTask = TaskCardSkeleton({});
       const darkList = ListCardSkeleton({});
       const darkCheckbox = findFirst(
         darkTask,
         (el) =>
           el.type === mocks.View &&
-          flattenStyle(el.props.style).backgroundColor === "rgba(255, 255, 255, 0.05)"
+          flattenStyle(el.props.style).backgroundColor === 'rgba(255, 255, 255, 0.05)',
       );
       expect(darkCheckbox).not.toBeNull();
       const darkEmoji = findFirst(
         darkList,
         (el) =>
           el.type === mocks.View &&
-          flattenStyle(el.props.style).backgroundColor === "rgba(255, 255, 255, 0.06)"
+          flattenStyle(el.props.style).backgroundColor === 'rgba(255, 255, 255, 0.06)',
       );
       expect(darkEmoji).not.toBeNull();
     });

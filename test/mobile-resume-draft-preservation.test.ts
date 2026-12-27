@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Exercises real AuthProvider -> BottomTabNavigator -> TasksScreen -> TaskModal
 // with real TanStack Query cache against mocked React Native & Expo APIs.
@@ -11,7 +11,7 @@ const harness = vi.hoisted(() => {
   };
   const instances = new Map<string, HookState>();
   const mountedPaths = new Set<string>();
-  let currentPath = "";
+  let currentPath = '';
   let hookIdx = 0;
   let pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
@@ -41,9 +41,9 @@ const harness = vi.hoisted(() => {
   const ContextStack = new Map<symbol, any[]>();
 
   function createContext<T>(defaultValue: T) {
-    const id = Symbol("Context");
+    const id = Symbol('Context');
     const Provider = ({ value, children }: { value: T; children?: any }) => ({
-      $$typeof: Symbol.for("react.context.provider"),
+      $$typeof: Symbol.for('react.context.provider'),
       id,
       value,
       children,
@@ -62,11 +62,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -75,7 +75,11 @@ const harness = vi.hoisted(() => {
     return [inst.hooks[idx], setState];
   }
 
-  function useReducer<S, A>(reducer: (s: S, a: A) => S, initialArg: S, init?: (a: S) => S): [S, (a: A) => void] {
+  function useReducer<S, A>(
+    reducer: (s: S, a: A) => S,
+    initialArg: S,
+    init?: (a: S) => S,
+  ): [S, (a: A) => void] {
     const [state, setState] = useState<S>(() => (init ? init(initialArg) : initialArg));
     const dispatch = (action: A) => setState((prev) => reducer(prev, action));
     return [state, dispatch];
@@ -135,7 +139,7 @@ const harness = vi.hoisted(() => {
 
   function useSyncExternalStore<T>(
     subscribe: (onStoreChange: () => void) => () => void,
-    getSnapshot: () => T
+    getSnapshot: () => T,
   ): T {
     const [, forceUpdate] = useState(0);
     const snap = getSnapshot();
@@ -145,12 +149,13 @@ const harness = vi.hoisted(() => {
     return snap;
   }
 
-  const Fragment = Symbol.for("react.fragment");
+  const Fragment = Symbol.for('react.fragment');
 
   function createElement(type: any, props: any, ...children: any[]) {
-    const flatChildren = children.length === 0 ? props?.children : children.length === 1 ? children[0] : children;
+    const flatChildren =
+      children.length === 0 ? props?.children : children.length === 1 ? children[0] : children;
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: props?.key ?? null,
       props: { ...(props || {}), children: flatChildren },
@@ -159,7 +164,7 @@ const harness = vi.hoisted(() => {
 
   function jsx(type: any, props: any, key?: any) {
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: key ?? null,
       props: props || {},
@@ -185,7 +190,7 @@ const harness = vi.hoisted(() => {
     createElement,
     cloneElement: (el: any, props: any, ...children: any[]) =>
       createElement(el.type, { ...el.props, ...props }, ...children),
-    isValidElement: (v: any) => Boolean(v && typeof v === "object" && v.$$typeof),
+    isValidElement: (v: any) => Boolean(v && typeof v === 'object' && v.$$typeof),
     Children: {
       toArray: (c: any) => (Array.isArray(c) ? c.flat() : c == null ? [] : [c]),
     },
@@ -195,17 +200,18 @@ const harness = vi.hoisted(() => {
   const jsxRuntimeMock = { Fragment, jsx, jsxs: jsx, jsxDEV: jsx };
 
   function renderNode(node: any, path: string, nextMounted: Set<string>): any {
-    if (node == null || typeof node === "boolean") return null;
-    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (node == null || typeof node === 'boolean') return null;
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) {
       return node.map((child, i) => {
-        const keyPart = child && typeof child === "object" && child.key != null ? `k:${child.key}` : `i:${i}`;
+        const keyPart =
+          child && typeof child === 'object' && child.key != null ? `k:${child.key}` : `i:${i}`;
         return renderNode(child, `${path}/${keyPart}`, nextMounted);
       });
     }
-    if (typeof node !== "object") return null;
+    if (typeof node !== 'object') return null;
 
-    if (node.$$typeof === Symbol.for("react.context.provider")) {
+    if (node.$$typeof === Symbol.for('react.context.provider')) {
       let stack = ContextStack.get(node.id);
       if (!stack) {
         stack = [];
@@ -223,9 +229,9 @@ const harness = vi.hoisted(() => {
       return renderNode(node.props?.children, `${path}/frag`, nextMounted);
     }
 
-    if (typeof node.type === "function") {
-      const compName = node.type.name || "Fn";
-      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ""}`;
+    if (typeof node.type === 'function') {
+      const compName = node.type.name || 'Fn';
+      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ''}`;
       nextMounted.add(compPath);
       const prevPath = currentPath;
       const prevIdx = hookIdx;
@@ -239,16 +245,16 @@ const harness = vi.hoisted(() => {
         hookIdx = prevIdx;
       }
       return {
-        kind: "component",
+        kind: 'component',
         name: compName,
         props: node.props,
         child: renderNode(out, compPath, nextMounted),
       };
     }
 
-    const hostName = typeof node.type === "string" ? node.type : node.type?.displayName || "Host";
+    const hostName = typeof node.type === 'string' ? node.type : node.type?.displayName || 'Host';
     return {
-      kind: "host",
+      kind: 'host',
       type: hostName,
       props: node.props || {},
       children: renderNode(node.props?.children, `${path}/${hostName}`, nextMounted),
@@ -262,11 +268,11 @@ const harness = vi.hoisted(() => {
         const inst = instances.get(path);
         const eff = inst?.effects[idx];
         if (!eff) continue;
-        if (typeof eff.cleanup === "function") {
+        if (typeof eff.cleanup === 'function') {
           eff.cleanup();
         }
         const cleanup = eff.fn();
-        eff.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        eff.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
         if (inst.hooks[idx]) {
           inst.hooks[idx].cleanup = eff.cleanup;
         }
@@ -303,7 +309,7 @@ const harness = vi.hoisted(() => {
         do {
           rerenderQueued = false;
           const nextMounted = new Set<string>();
-          currentTree = renderNode(elementFactory(), "root", nextMounted);
+          currentTree = renderNode(elementFactory(), 'root', nextMounted);
           unmountMissing(nextMounted);
           flushEffects();
         } while (rerenderQueued);
@@ -328,8 +334,12 @@ const harness = vi.hoisted(() => {
     currentTree = null;
   }
 
-  function findAll(predicate: (node: any) => boolean, node: any = currentTree, acc: any[] = []): any[] {
-    if (!node || typeof node !== "object") return acc;
+  function findAll(
+    predicate: (node: any) => boolean,
+    node: any = currentTree,
+    acc: any[] = [],
+  ): any[] {
+    if (!node || typeof node !== 'object') return acc;
     if (Array.isArray(node)) {
       for (const item of node) findAll(predicate, item, acc);
       return acc;
@@ -341,12 +351,12 @@ const harness = vi.hoisted(() => {
   }
 
   function collectText(node: any = currentTree): string {
-    if (node == null || typeof node === "boolean") return "";
-    if (typeof node === "string" || typeof node === "number") return String(node);
-    if (Array.isArray(node)) return node.map(collectText).join(" ");
+    if (node == null || typeof node === 'boolean') return '';
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(collectText).join(' ');
     if (node.child) return collectText(node.child);
     if (node.children) return collectText(node.children);
-    return "";
+    return '';
   }
 
   return {
@@ -367,17 +377,18 @@ const mocks = vi.hoisted(() => {
   const linkingListeners: ((e: { url: string }) => void)[] = [];
 
   const makeComp = (name: string) => {
-    const C = ({ children, ...props }: any) => harness.reactMock.createElement(name, props, children);
+    const C = ({ children, ...props }: any) =>
+      harness.reactMock.createElement(name, props, children);
     (C as any).displayName = name;
     return C;
   };
 
   const reactNative = {
-    Platform: { OS: "android" },
+    Platform: { OS: 'android' },
     AppState: {
-      currentState: "active",
+      currentState: 'active',
       addEventListener: vi.fn((event: string, cb: (next: string) => void) => {
-        if (event === "change") appStateListeners.push(cb);
+        if (event === 'change') appStateListeners.push(cb);
         return {
           remove: vi.fn(() => {
             const idx = appStateListeners.indexOf(cb);
@@ -390,33 +401,33 @@ const mocks = vi.hoisted(() => {
       addEventListener: vi.fn(() => ({ remove: vi.fn() })),
     },
     Appearance: {
-      getColorScheme: vi.fn(() => "dark"),
+      getColorScheme: vi.fn(() => 'dark'),
       addChangeListener: vi.fn(() => ({ remove: vi.fn() })),
     },
     AccessibilityInfo: {
       isReduceMotionEnabled: vi.fn(async () => false),
       addEventListener: vi.fn(() => ({ remove: vi.fn() })),
     },
-    useColorScheme: vi.fn(() => "dark"),
-    View: makeComp("View"),
-    Text: makeComp("Text"),
-    TouchableOpacity: makeComp("TouchableOpacity"),
-    TextInput: makeComp("TextInput"),
+    useColorScheme: vi.fn(() => 'dark'),
+    View: makeComp('View'),
+    Text: makeComp('Text'),
+    TouchableOpacity: makeComp('TouchableOpacity'),
+    TextInput: makeComp('TextInput'),
     Modal: ({ visible, children, ...props }: any) =>
-      visible ? harness.reactMock.createElement("Modal", { visible, ...props }, children) : null,
-    ScrollView: makeComp("ScrollView"),
-    KeyboardAvoidingView: makeComp("KeyboardAvoidingView"),
+      visible ? harness.reactMock.createElement('Modal', { visible, ...props }, children) : null,
+    ScrollView: makeComp('ScrollView'),
+    KeyboardAvoidingView: makeComp('KeyboardAvoidingView'),
     FlatList: ({ data = [], renderItem, ListEmptyComponent }: any) => {
       if (data.length === 0) return ListEmptyComponent ?? null;
       return harness.reactMock.createElement(
-        "FlatList",
+        'FlatList',
         {},
-        data.map((item: any, index: number) => renderItem({ item, index }))
+        data.map((item: any, index: number) => renderItem({ item, index })),
       );
     },
-    RefreshControl: makeComp("RefreshControl"),
-    ActivityIndicator: makeComp("ActivityIndicator"),
-    Pressable: makeComp("Pressable"),
+    RefreshControl: makeComp('RefreshControl'),
+    ActivityIndicator: makeComp('ActivityIndicator'),
+    Pressable: makeComp('Pressable'),
     Easing: {
       linear: (t: number) => t,
       quad: (t: number) => t * t,
@@ -430,13 +441,28 @@ const mocks = vi.hoisted(() => {
           return 0;
         }
       },
-      View: makeComp("AnimatedView"),
-      timing: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
-      spring: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
+      View: makeComp('AnimatedView'),
+      timing: () => ({
+        start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }),
+        stop: () => {},
+      }),
+      spring: () => ({
+        start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }),
+        stop: () => {},
+      }),
       loop: () => ({ start: () => {}, stop: () => {} }),
-      sequence: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
-      parallel: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
-      delay: () => ({ start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }), stop: () => {} }),
+      sequence: () => ({
+        start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }),
+        stop: () => {},
+      }),
+      parallel: () => ({
+        start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }),
+        stop: () => {},
+      }),
+      delay: () => ({
+        start: (cb?: (res: { finished: boolean }) => void) => cb?.({ finished: false }),
+        stop: () => {},
+      }),
     },
     PanResponder: {
       create: (cfg: any) => ({ panHandlers: cfg ?? {} }),
@@ -487,7 +513,7 @@ const mocks = vi.hoisted(() => {
   let authFailureHandler: (() => Promise<void>) | null = null;
 
   const readMobileAccountStore = async () => {
-    const raw = secureStore.get("synx_accounts_store") ?? null;
+    const raw = secureStore.get('synx_accounts_store') ?? null;
     if (!raw) return { activeUserId: null, accounts: [] };
     try {
       return JSON.parse(raw);
@@ -498,35 +524,39 @@ const mocks = vi.hoisted(() => {
 
   const clientModule = {
     apiClient,
-    TOKEN_KEY: "synx_access_token",
-    REFRESH_TOKEN_KEY: "synx_refresh_token",
-    OPENAUTH_ISSUER: "https://auth.christran.io",
-    OPENAUTH_CLIENT_ID: "synx",
-    OPENAUTH_TOKEN_ENDPOINT: "https://auth.christran.io/token",
+    TOKEN_KEY: 'synx_access_token',
+    REFRESH_TOKEN_KEY: 'synx_refresh_token',
+    OPENAUTH_ISSUER: 'https://auth.christran.io',
+    OPENAUTH_CLIENT_ID: 'synx',
+    OPENAUTH_TOKEN_ENDPOINT: 'https://auth.christran.io/token',
     sessionRefresh,
     getActiveAccountId: vi.fn(async () => (await readMobileAccountStore()).activeUserId ?? null),
     refreshTargetAccountTokens: vi.fn(async (targetUserId: string) => ({
       ok: true,
-      tokens: { accessToken: "refreshed", refreshToken: "refreshed-rt" },
+      tokens: { accessToken: 'refreshed', refreshToken: 'refreshed-rt' },
       rotatedRefreshToken: false,
       accountId: targetUserId,
     })),
     readMobileAccountStore: vi.fn(readMobileAccountStore),
-    mutateMobileAccountStore: vi.fn(async (mutator: (s: any) => Promise<{ store: any; result: any }> | { store: any; result: any }) => {
-      const current = await readMobileAccountStore();
-      const { store: nextStore, result } = await mutator(current);
-      if (nextStore !== current) {
-        if (!nextStore?.accounts?.length) {
-          secureStore.delete("synx_accounts_store");
-        } else {
-          secureStore.set("synx_accounts_store", JSON.stringify(nextStore));
+    mutateMobileAccountStore: vi.fn(
+      async (
+        mutator: (s: any) => Promise<{ store: any; result: any }> | { store: any; result: any },
+      ) => {
+        const current = await readMobileAccountStore();
+        const { store: nextStore, result } = await mutator(current);
+        if (nextStore !== current) {
+          if (!nextStore?.accounts?.length) {
+            secureStore.delete('synx_accounts_store');
+          } else {
+            secureStore.set('synx_accounts_store', JSON.stringify(nextStore));
+          }
         }
-      }
-      return result;
-    }),
-    buildSyncWsBaseUrl: vi.fn(() => "wss://api.test.local"),
-    getActiveBearerToken: vi.fn(async () => "tok-1"),
-    getMobileSyncClientId: vi.fn(() => "test-client-id"),
+        return result;
+      },
+    ),
+    buildSyncWsBaseUrl: vi.fn(() => 'wss://api.test.local'),
+    getActiveBearerToken: vi.fn(async () => 'tok-1'),
+    getMobileSyncClientId: vi.fn(() => 'test-client-id'),
     subscribeMobileNetworkStatus: vi.fn(() => () => {}),
     registerMobileSession: vi.fn(async () => null),
     revokeMobileSession: vi.fn(async () => {}),
@@ -535,8 +565,8 @@ const mocks = vi.hoisted(() => {
     }),
     secureSessionStore: {
       clearSessionTokens: vi.fn(async () => {
-        secureStore.delete("synx_access_token");
-        secureStore.delete("synx_refresh_token");
+        secureStore.delete('synx_access_token');
+        secureStore.delete('synx_refresh_token');
       }),
     },
   };
@@ -555,39 +585,40 @@ const mocks = vi.hoisted(() => {
   const hapticsMod = {
     impactAsync: vi.fn(async () => {}),
     notificationAsync: vi.fn(async () => {}),
-    ImpactFeedbackStyle: { Light: "light" },
-    NotificationFeedbackType: { Success: "success", Error: "error" },
+    ImpactFeedbackStyle: { Light: 'light' },
+    NotificationFeedbackType: { Success: 'success', Error: 'error' },
   };
 
   const safeAreaMod = {
-    SafeAreaView: ({ children, ...p }: any) => harness.reactMock.createElement("SafeAreaView", p, children),
+    SafeAreaView: ({ children, ...p }: any) =>
+      harness.reactMock.createElement('SafeAreaView', p, children),
     useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   };
 
   const iconsMod = {
-    Search: icon("Search"),
-    Plus: icon("Plus"),
-    FolderKanban: icon("FolderKanban"),
-    Pencil: icon("Pencil"),
-    Copy: icon("Copy"),
-    Mic: icon("Mic"),
-    MicOff: icon("MicOff"),
-    X: icon("X"),
-    CalendarClock: icon("CalendarClock"),
-    Trash2: icon("Trash2"),
-    Check: icon("Check"),
-    Clock: icon("Clock"),
-    ListTree: icon("ListTree"),
-    Repeat: icon("Repeat"),
-    Bell: icon("Bell"),
-    Play: icon("Play"),
-    GripVertical: icon("GripVertical"),
+    Search: icon('Search'),
+    Plus: icon('Plus'),
+    FolderKanban: icon('FolderKanban'),
+    Pencil: icon('Pencil'),
+    Copy: icon('Copy'),
+    Mic: icon('Mic'),
+    MicOff: icon('MicOff'),
+    X: icon('X'),
+    CalendarClock: icon('CalendarClock'),
+    Trash2: icon('Trash2'),
+    Check: icon('Check'),
+    Clock: icon('Clock'),
+    ListTree: icon('ListTree'),
+    Repeat: icon('Repeat'),
+    Bell: icon('Bell'),
+    Play: icon('Play'),
+    GripVertical: icon('GripVertical'),
     // WelcomeTutorialModal slides (imported via BottomTabNavigator)
-    Sparkles: icon("Sparkles"),
-    Wand2: icon("Wand2"),
-    Timer: icon("Timer"),
-    Archive: icon("Archive"),
-    CheckSquare: icon("CheckSquare"),
+    Sparkles: icon('Sparkles'),
+    Wand2: icon('Wand2'),
+    Timer: icon('Timer'),
+    Archive: icon('Archive'),
+    CheckSquare: icon('CheckSquare'),
   };
 
   return {
@@ -613,14 +644,14 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => harness.reactMock);
-vi.mock("../node_modules/react", () => harness.reactMock);
-vi.mock("../node_modules/react/index.js", () => harness.reactMock);
-vi.mock("@react-navigation/native", () => {
+vi.mock('react', () => harness.reactMock);
+vi.mock('../node_modules/react', () => harness.reactMock);
+vi.mock('../node_modules/react/index.js', () => harness.reactMock);
+vi.mock('@react-navigation/native', () => {
   const navRef = {
     current: null as any,
     isReady: () => true,
-    getCurrentRoute: () => ({ name: "tasks" }),
+    getCurrentRoute: () => ({ name: 'tasks' }),
     navigate: () => {},
     resetRoot: () => {},
     goBack: () => {},
@@ -636,11 +667,11 @@ vi.mock("@react-navigation/native", () => {
     },
   };
 });
-vi.mock("@react-navigation/bottom-tabs", () => ({
+vi.mock('@react-navigation/bottom-tabs', () => ({
   createBottomTabNavigator: () => ({
     Navigator: ({
       children,
-      initialRouteName = "tasks",
+      initialRouteName = 'tasks',
       tabBar,
     }: {
       children?: any;
@@ -648,7 +679,10 @@ vi.mock("@react-navigation/bottom-tabs", () => ({
       tabBar?: (props: any) => any;
     }) => {
       const screens = (Array.isArray(children) ? children : [children]).filter(Boolean);
-      const index = Math.max(0, screens.findIndex((s: any) => s?.props?.name === initialRouteName));
+      const index = Math.max(
+        0,
+        screens.findIndex((s: any) => s?.props?.name === initialRouteName),
+      );
       const activeScreen = screens[index] ?? screens[0];
       const Comp = activeScreen?.props?.component;
       const state = {
@@ -659,89 +693,114 @@ vi.mock("@react-navigation/bottom-tabs", () => ({
         harness.reactMock.Fragment,
         null,
         Comp ? harness.reactMock.createElement(Comp, null) : null,
-        tabBar ? tabBar({ state, navigation: { navigate: () => {} }, descriptors: {} }) : null
+        tabBar ? tabBar({ state, navigation: { navigate: () => {} }, descriptors: {} }) : null,
       );
     },
     Screen: () => null,
   }),
 }));
-vi.mock("react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
-vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
-vi.mock("../node_modules/@react-native-async-storage/async-storage/lib/commonjs/index.js", () => mocks.asyncStorage);
-vi.mock("expo-secure-store", () => mocks.secureStoreMod);
-vi.mock("../node_modules/expo-secure-store", () => mocks.secureStoreMod);
-vi.mock("../node_modules/expo-secure-store/build/SecureStore.js", () => mocks.secureStoreMod);
-vi.mock("expo-web-browser", () => ({ maybeCompleteAuthSession: vi.fn(), openAuthSessionAsync: vi.fn() }));
-vi.mock("../node_modules/expo-web-browser", () => ({ maybeCompleteAuthSession: vi.fn(), openAuthSessionAsync: vi.fn() }));
-vi.mock("../node_modules/expo-web-browser/build/WebBrowser.js", () => ({ maybeCompleteAuthSession: vi.fn(), openAuthSessionAsync: vi.fn() }));
-vi.mock("expo-auth-session", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
-vi.mock("../node_modules/expo-auth-session", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
-vi.mock("../node_modules/expo-auth-session/build/index.js", () => ({ useAuthRequest: () => [null, null, vi.fn(async () => ({ type: "cancel" }))] }));
-vi.mock("expo-local-authentication", () => ({
+vi.mock('react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('@react-native-async-storage/async-storage', () => mocks.asyncStorage);
+vi.mock('../node_modules/@react-native-async-storage/async-storage', () => mocks.asyncStorage);
+vi.mock(
+  '../node_modules/@react-native-async-storage/async-storage/lib/commonjs/index.js',
+  () => mocks.asyncStorage,
+);
+vi.mock('expo-secure-store', () => mocks.secureStoreMod);
+vi.mock('../node_modules/expo-secure-store', () => mocks.secureStoreMod);
+vi.mock('../node_modules/expo-secure-store/build/SecureStore.js', () => mocks.secureStoreMod);
+vi.mock('expo-web-browser', () => ({
+  maybeCompleteAuthSession: vi.fn(),
+  openAuthSessionAsync: vi.fn(),
+}));
+vi.mock('../node_modules/expo-web-browser', () => ({
+  maybeCompleteAuthSession: vi.fn(),
+  openAuthSessionAsync: vi.fn(),
+}));
+vi.mock('../node_modules/expo-web-browser/build/WebBrowser.js', () => ({
+  maybeCompleteAuthSession: vi.fn(),
+  openAuthSessionAsync: vi.fn(),
+}));
+vi.mock('expo-auth-session', () => ({
+  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: 'cancel' }))],
+}));
+vi.mock('../node_modules/expo-auth-session', () => ({
+  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: 'cancel' }))],
+}));
+vi.mock('../node_modules/expo-auth-session/build/index.js', () => ({
+  useAuthRequest: () => [null, null, vi.fn(async () => ({ type: 'cancel' }))],
+}));
+vi.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: vi.fn(async () => false),
   isEnrolledAsync: vi.fn(async () => false),
   getEnrolledLevelAsync: vi.fn(async () => 0),
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
-vi.mock("../node_modules/expo-local-authentication", () => ({
+vi.mock('../node_modules/expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: vi.fn(async () => false),
   isEnrolledAsync: vi.fn(async () => false),
   getEnrolledLevelAsync: vi.fn(async () => 0),
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
-vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js", () => ({
+vi.mock('../node_modules/expo-local-authentication/build/LocalAuthentication.js', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: vi.fn(async () => false),
   isEnrolledAsync: vi.fn(async () => false),
   getEnrolledLevelAsync: vi.fn(async () => 0),
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
-vi.mock("expo-linking", () => mocks.linkingMod);
-vi.mock("../node_modules/expo-linking", () => mocks.linkingMod);
-vi.mock("../node_modules/expo-linking/build/Linking.js", () => mocks.linkingMod);
-vi.mock("expo-localization", () => ({
+vi.mock('expo-linking', () => mocks.linkingMod);
+vi.mock('../node_modules/expo-linking', () => mocks.linkingMod);
+vi.mock('../node_modules/expo-linking/build/Linking.js', () => mocks.linkingMod);
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("../node_modules/expo-localization", () => ({
+vi.mock('../node_modules/expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("../node_modules/expo-localization/build/Localization.js", () => ({
+vi.mock('../node_modules/expo-localization/build/Localization.js', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("expo-clipboard", () => ({
+vi.mock('expo-clipboard', () => ({
   setStringAsync: vi.fn().mockResolvedValue(true),
 }));
-vi.mock("expo-device", () => ({
+vi.mock('expo-device', () => ({
   manufacturer: null,
   modelName: null,
   osName: null,
   osVersion: null,
 }));
-vi.mock("expo-haptics", () => mocks.hapticsMod);
-vi.mock("../node_modules/expo-haptics", () => mocks.hapticsMod);
-vi.mock("../node_modules/expo-haptics/build/Haptics.js", () => mocks.hapticsMod);
-vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
-vi.mock("../node_modules/expo-status-bar", () => ({ StatusBar: () => null }));
-vi.mock("../node_modules/expo-status-bar/build/StatusBar.js", () => ({ StatusBar: () => null }));
-vi.mock("@expo/ui/community/datetime-picker", () => ({ DateTimePicker: () => null }));
-vi.mock("../node_modules/@expo/ui/community/datetime-picker", () => ({ DateTimePicker: () => null }));
-vi.mock("../node_modules/@expo/ui/build/community/datetime-picker/index.js", () => ({ DateTimePicker: () => null }));
-vi.mock("react-native-safe-area-context", () => mocks.safeAreaMod);
-vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaMod);
-vi.mock("../node_modules/react-native-safe-area-context/lib/commonjs/index.js", () => mocks.safeAreaMod);
-vi.mock("lucide-react-native", () => mocks.iconsMod);
-vi.mock("expo-speech-recognition", () => ({
+vi.mock('expo-haptics', () => mocks.hapticsMod);
+vi.mock('../node_modules/expo-haptics', () => mocks.hapticsMod);
+vi.mock('../node_modules/expo-haptics/build/Haptics.js', () => mocks.hapticsMod);
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+vi.mock('../node_modules/expo-status-bar', () => ({ StatusBar: () => null }));
+vi.mock('../node_modules/expo-status-bar/build/StatusBar.js', () => ({ StatusBar: () => null }));
+vi.mock('@expo/ui/community/datetime-picker', () => ({ DateTimePicker: () => null }));
+vi.mock('../node_modules/@expo/ui/community/datetime-picker', () => ({
+  DateTimePicker: () => null,
+}));
+vi.mock('../node_modules/@expo/ui/build/community/datetime-picker/index.js', () => ({
+  DateTimePicker: () => null,
+}));
+vi.mock('react-native-safe-area-context', () => mocks.safeAreaMod);
+vi.mock('../node_modules/react-native-safe-area-context', () => mocks.safeAreaMod);
+vi.mock(
+  '../node_modules/react-native-safe-area-context/lib/commonjs/index.js',
+  () => mocks.safeAreaMod,
+);
+vi.mock('lucide-react-native', () => mocks.iconsMod);
+vi.mock('expo-speech-recognition', () => ({
   ExpoSpeechRecognitionModule: {
     isRecognitionAvailable: vi.fn(() => false),
     requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
@@ -751,39 +810,42 @@ vi.mock("expo-speech-recognition", () => ({
   },
   useSpeechRecognitionEvent: vi.fn(),
 }));
-vi.mock("../node_modules/lucide-react-native", () => mocks.iconsMod);
-vi.mock("../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js", () => mocks.iconsMod);
-vi.mock("../mobile/src/api/client", () => mocks.clientModule);
-vi.mock("../mobile/src/services/timeZoneSync", () => ({
+vi.mock('../node_modules/lucide-react-native', () => mocks.iconsMod);
+vi.mock(
+  '../node_modules/lucide-react-native/dist/cjs/lucide-react-native.js',
+  () => mocks.iconsMod,
+);
+vi.mock('../mobile/src/api/client', () => mocks.clientModule);
+vi.mock('../mobile/src/services/timeZoneSync', () => ({
   checkHomeTimeZone: vi.fn(async () => {}),
   resetTimeZoneSync: vi.fn(),
 }));
-vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
+vi.mock('../mobile/src/services/displayNameSuggestion', () => ({
   maybePromptDisplayNameSuggestion: vi.fn(),
   resetDisplayNameSuggestion: vi.fn(),
 }));
-vi.mock("../mobile/src/services/signOutCleanup", () => ({
+vi.mock('../mobile/src/services/signOutCleanup', () => ({
   clearSignedOutDeviceData: vi.fn(async () => {
     await mocks.clientModule.secureSessionStore.clearSessionTokens();
     mocks.storage.clear();
   }),
 }));
-vi.mock("../mobile/src/services/widgetSync", () => ({
+vi.mock('../mobile/src/services/widgetSync', () => ({
   syncActiveList: vi.fn(async () => {}),
   syncPinnedList: vi.fn(async () => {}),
   syncAllWidgets: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/services/realtimeSync", () => ({
+vi.mock('../mobile/src/services/realtimeSync', () => ({
   useMobileRealtimeSync: () => ({ syncStatusText: null }),
 }));
-vi.mock("../mobile/src/services/calendar", () => ({
+vi.mock('../mobile/src/services/calendar', () => ({
   syncTaskToNativeCalendar: vi.fn(async () => null),
   removeTaskFromNativeCalendar: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/components/NativeUpdateBanner", () => ({
+vi.mock('../mobile/src/components/NativeUpdateBanner', () => ({
   NativeUpdateBanner: () => null,
 }));
-vi.mock("../mobile/src/services/updates", () => ({
+vi.mock('../mobile/src/services/updates', () => ({
   getUpdateState: () => ({
     isEnabled: false,
     isChecking: false,
@@ -801,14 +863,14 @@ vi.mock("../mobile/src/services/updates", () => ({
     skippedOtaUpdateId: null,
     skippedOtaUpdateLoaded: true,
     channel: null,
-    nativeAppVersion: "4.2.0",
-    nativeBuildVersion: "31",
+    nativeAppVersion: '4.2.0',
+    nativeBuildVersion: '31',
     nativeUpdate: {
       isUpdateRequired: false,
       isBlocking: false,
       reason: null,
       message: null,
-      downloadUrl: "https://synx.christran.io/download/android",
+      downloadUrl: 'https://synx.christran.io/download/android',
       latestVersion: null,
       latestBuildVersion: null,
       latestRuntimeVersion: null,
@@ -838,14 +900,14 @@ vi.mock("../mobile/src/services/updates", () => ({
       skippedOtaUpdateId: null,
       skippedOtaUpdateLoaded: true,
       channel: null,
-      nativeAppVersion: "4.2.0",
-      nativeBuildVersion: "31",
+      nativeAppVersion: '4.2.0',
+      nativeBuildVersion: '31',
       nativeUpdate: {
         isUpdateRequired: false,
         isBlocking: false,
         reason: null,
         message: null,
-        downloadUrl: "https://synx.christran.io/download/android",
+        downloadUrl: 'https://synx.christran.io/download/android',
         latestVersion: null,
         latestBuildVersion: null,
         latestRuntimeVersion: null,
@@ -865,67 +927,70 @@ vi.mock("../mobile/src/services/updates", () => ({
   checkForUpdate: vi.fn(async () => ({ hasUpdate: false })),
   checkNativeAppUpdate: vi.fn(async () => ({ isUpdateRequired: false })),
   reloadToApplyUpdate: vi.fn(async () => true),
-  getNativeUpdateOpenAction: vi.fn(() => ({ type: "open_urls", urls: [] })),
+  getNativeUpdateOpenAction: vi.fn(() => ({ type: 'open_urls', urls: [] })),
 }));
-vi.mock("../mobile/src/context/PushPromptContext", () => ({
+vi.mock('../mobile/src/context/PushPromptContext', () => ({
   PushPromptProvider: ({ children }: any) => children,
   usePushPrompt: () => ({
     maybeAskOnReminder: vi.fn(async () => {}),
     refreshPushRegistration: vi.fn(async () => {}),
   }),
 }));
-vi.mock("../mobile/src/components/FloatingTabBar", () => ({
+vi.mock('../mobile/src/components/FloatingTabBar', () => ({
   FloatingTabBar: () => null,
 }));
-vi.mock("../mobile/src/components/ScreenContainer", () => ({
+vi.mock('../mobile/src/components/ScreenContainer', () => ({
   ScreenContainer: ({ children }: any) => children,
 }));
-vi.mock("../mobile/src/components/ChangelogModal", () => ({
+vi.mock('../mobile/src/components/ChangelogModal', () => ({
   ChangelogModal: () => null,
 }));
-vi.mock("../mobile/src/components/ListOptionsModal", () => ({
+vi.mock('../mobile/src/components/ListOptionsModal', () => ({
   ListOptionsModal: () => null,
 }));
-vi.mock("../mobile/src/components/EditListModal", () => ({
+vi.mock('../mobile/src/components/EditListModal', () => ({
   EditListModal: () => null,
 }));
-vi.mock("../mobile/src/components/ShareListModal", () => ({
+vi.mock('../mobile/src/components/ShareListModal', () => ({
   ShareListModal: () => null,
 }));
-vi.mock("../mobile/src/screens/CalendarScreen", () => ({
+vi.mock('../mobile/src/screens/CalendarScreen', () => ({
   CalendarScreen: () => null,
 }));
-vi.mock("../mobile/src/screens/ListsScreen", () => ({
+vi.mock('../mobile/src/screens/ListsScreen', () => ({
   ListsScreen: () => null,
 }));
-vi.mock("../mobile/src/screens/SettingsScreen", () => ({
+vi.mock('../mobile/src/screens/SettingsScreen', () => ({
   SettingsScreen: () => null,
 }));
-vi.mock("../mobile/src/components/TimeInsightsPane", () => ({
+vi.mock('../mobile/src/components/TimeInsightsPane', () => ({
   TimeInsightsPane: () => null,
 }));
-vi.mock("../mobile/src/components/StickyActiveTimerBar", () => ({
+vi.mock('../mobile/src/components/StickyActiveTimerBar', () => ({
   StickyActiveTimerBar: () => null,
 }));
-vi.mock("../mobile/src/components/ForgottenTimerModal", () => ({
+vi.mock('../mobile/src/components/ForgottenTimerModal', () => ({
   ForgottenTimerModal: () => null,
 }));
-vi.mock("../mobile/src/services/activeTimerNotification", () => ({
+vi.mock('../mobile/src/services/activeTimerNotification', () => ({
   syncActiveTimerNotifications: vi.fn(async () => {}),
   clearActiveTimerNotification: vi.fn(async () => {}),
   clearAllActiveTimerNotifications: vi.fn(async () => {}),
 }));
 
-import { QueryClient, QueryClientProvider } from "../node_modules/@tanstack/react-query/build/modern/index.js";
-import { ThemeProvider } from "../mobile/src/context/ThemeContext";
-import { ToastProvider } from "../mobile/src/context/ToastContext";
-import { AuthProvider } from "../mobile/src/context/AuthContext";
-import { BottomTabNavigator } from "../mobile/src/navigation/BottomTabNavigator";
-import { STORAGE_KEY_LAST_ACTIVE_LIST_ID } from "../mobile/src/services/widgetPreferences";
-import { MOBILE_VERSION, type TodoItem, type TodoList } from "../shared";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from '../node_modules/@tanstack/react-query/build/modern/index.js';
+import { ThemeProvider } from '../mobile/src/context/ThemeContext';
+import { ToastProvider } from '../mobile/src/context/ToastContext';
+import { AuthProvider } from '../mobile/src/context/AuthContext';
+import { BottomTabNavigator } from '../mobile/src/navigation/BottomTabNavigator';
+import { STORAGE_KEY_LAST_ACTIVE_LIST_ID } from '../mobile/src/services/widgetPreferences';
+import { MOBILE_VERSION, type TodoItem, type TodoList } from '../shared';
 
 function makeJwt(sub: string, email: string) {
-  const header = btoa(JSON.stringify({ alg: "none", typ: "JWT" }));
+  const header = btoa(JSON.stringify({ alg: 'none', typ: 'JWT' }));
   const payload = btoa(JSON.stringify({ sub, email }));
   return `${header}.${payload}.sig`;
 }
@@ -937,27 +1002,27 @@ async function flushAsync(turns = 8) {
   }
 }
 
-describe("mobile resume and cached startup (#198)", () => {
+describe('mobile resume and cached startup (#198)', () => {
   let queryClient: QueryClient;
 
   const sampleList: TodoList = {
-    id: "list-1",
-    name: "Work",
+    id: 'list-1',
+    name: 'Work',
     category: null,
-    ownerId: "user-1",
+    ownerId: 'user-1',
     createdAt: 1000,
-    shareMode: "private",
+    shareMode: 'private',
     isOwner: true,
     canEdit: true,
   };
 
   const sampleTodo: TodoItem = {
-    id: "todo-1",
-    listId: "list-1",
-    text: "Existing task",
+    id: 'todo-1',
+    listId: 'list-1',
+    text: 'Existing task',
     completed: false,
-    priority: "medium",
-    recurrence: "none",
+    priority: 'medium',
+    recurrence: 'none',
     reminderSent: false,
     createdAt: 2000,
   };
@@ -970,7 +1035,7 @@ describe("mobile resume and cached startup (#198)", () => {
     mocks.linkingListeners.length = 0;
     vi.clearAllMocks();
 
-    mocks.storage.set("last_seen_changelog_version", MOBILE_VERSION);
+    mocks.storage.set('last_seen_changelog_version', MOBILE_VERSION);
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false, staleTime: 1000 * 60 * 5 },
@@ -992,49 +1057,49 @@ describe("mobile resume and cached startup (#198)", () => {
             harness.reactMock.createElement(
               AuthProvider,
               null,
-              harness.reactMock.createElement(BottomTabNavigator, null)
-            )
-          )
-        )
-      )
+              harness.reactMock.createElement(BottomTabNavigator, null),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
-  it("keeps the add-task sheet and typed draft intact on screen-lock / app-switch resume with a rotated access token", async () => {
-    const tok1 = makeJwt("user-1", "chris@example.com");
-    const tok2 = makeJwt("user-1", "chris@example.com") + "-rotated";
-    mocks.secureStore.set("synx_access_token", tok1);
-    mocks.secureStore.set("synx_refresh_token", "refresh-1");
-    mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, "list-1");
+  it('keeps the add-task sheet and typed draft intact on screen-lock / app-switch resume with a rotated access token', async () => {
+    const tok1 = makeJwt('user-1', 'chris@example.com');
+    const tok2 = makeJwt('user-1', 'chris@example.com') + '-rotated';
+    mocks.secureStore.set('synx_access_token', tok1);
+    mocks.secureStore.set('synx_refresh_token', 'refresh-1');
+    mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-1');
 
     mocks.sessionRefresh.refresh
       .mockResolvedValueOnce({
         ok: true,
-        tokens: { accessToken: tok1, refreshToken: "refresh-1" },
+        tokens: { accessToken: tok1, refreshToken: 'refresh-1' },
         rotatedRefreshToken: false,
       })
       .mockResolvedValueOnce({
         ok: true,
-        tokens: { accessToken: tok2, refreshToken: "refresh-2" },
+        tokens: { accessToken: tok2, refreshToken: 'refresh-2' },
         rotatedRefreshToken: true,
       })
       .mockResolvedValueOnce({
         ok: true,
-        tokens: { accessToken: tok2 + "-2", refreshToken: "refresh-3" },
+        tokens: { accessToken: tok2 + '-2', refreshToken: 'refresh-3' },
         rotatedRefreshToken: true,
       });
 
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === "/api/v1/settings") {
-        return { data: { settings: { userId: "user-1", email: "chris@example.com" } } };
+      if (url === '/api/v1/settings') {
+        return { data: { settings: { userId: 'user-1', email: 'chris@example.com' } } };
       }
-      if (url === "/api/v1/lists/list-1") {
+      if (url === '/api/v1/lists/list-1') {
         return { data: { list: sampleList } };
       }
-      if (url === "/api/v1/todos?listId=list-1") {
+      if (url === '/api/v1/todos?listId=list-1') {
         return { data: { todos: [sampleTodo], pendingDeleteRequests: [] } };
       }
-      if (url === "/api/v1/delete-requests?listId=list-1") {
+      if (url === '/api/v1/delete-requests?listId=list-1') {
         return { data: { requests: [] } };
       }
       return { data: {} };
@@ -1045,80 +1110,95 @@ describe("mobile resume and cached startup (#198)", () => {
 
     // Open the New Task sheet via FAB and type a draft.
     const addBtn = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TouchableOpacity" && n.props.accessibilityLabel === "Add task"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TouchableOpacity' &&
+        n.props.accessibilityLabel === 'Add task',
     )[0];
     expect(addBtn).toBeDefined();
     addBtn.props.onPress();
     await flushAsync(2);
 
     const descInput = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TextInput" && n.props.accessibilityLabel === "Task description"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TextInput' &&
+        n.props.accessibilityLabel === 'Task description',
     )[0];
     expect(descInput).toBeDefined();
-    descInput.props.onChangeText("Unsaved draft task");
+    descInput.props.onChangeText('Unsaved draft task');
     await flushAsync(2);
 
     const inputBeforeResume = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TextInput" && n.props.accessibilityLabel === "Task description"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TextInput' &&
+        n.props.accessibilityLabel === 'Task description',
     )[0];
-    expect(inputBeforeResume.props.value).toBe("Unsaved draft task");
+    expect(inputBeforeResume.props.value).toBe('Unsaved draft task');
 
     // 1) Simulate screen timeout / lock -> unlock (inactive -> active)
-    mocks.triggerAppState("inactive");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('inactive');
+    mocks.triggerAppState('active');
     await flushAsync();
 
-    expect(harness.collectText()).not.toContain("Loading your lists...");
+    expect(harness.collectText()).not.toContain('Loading your lists...');
     const inputAfterUnlock = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TextInput" && n.props.accessibilityLabel === "Task description"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TextInput' &&
+        n.props.accessibilityLabel === 'Task description',
     )[0];
     expect(inputAfterUnlock).toBeDefined();
-    expect(inputAfterUnlock.props.value).toBe("Unsaved draft task");
+    expect(inputAfterUnlock.props.value).toBe('Unsaved draft task');
 
     // 2) Simulate switching to another app and back (inactive -> background -> active)
-    mocks.triggerAppState("inactive");
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('inactive');
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await flushAsync();
 
-    expect(harness.collectText()).not.toContain("Loading your lists...");
+    expect(harness.collectText()).not.toContain('Loading your lists...');
     const inputAfterAppSwitch = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TextInput" && n.props.accessibilityLabel === "Task description"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TextInput' &&
+        n.props.accessibilityLabel === 'Task description',
     )[0];
     expect(inputAfterAppSwitch).toBeDefined();
-    expect(inputAfterAppSwitch.props.value).toBe("Unsaved draft task");
+    expect(inputAfterAppSwitch.props.value).toBe('Unsaved draft task');
   });
 
-  it("keeps an in-progress edit-task sheet and its modified draft intact on resume", async () => {
-    const tok1 = makeJwt("user-1", "chris@example.com");
-    const tok2 = makeJwt("user-1", "chris@example.com") + "-rotated";
-    mocks.secureStore.set("synx_access_token", tok1);
-    mocks.secureStore.set("synx_refresh_token", "refresh-1");
-    mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, "list-1");
+  it('keeps an in-progress edit-task sheet and its modified draft intact on resume', async () => {
+    const tok1 = makeJwt('user-1', 'chris@example.com');
+    const tok2 = makeJwt('user-1', 'chris@example.com') + '-rotated';
+    mocks.secureStore.set('synx_access_token', tok1);
+    mocks.secureStore.set('synx_refresh_token', 'refresh-1');
+    mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-1');
 
     mocks.sessionRefresh.refresh
       .mockResolvedValueOnce({
         ok: true,
-        tokens: { accessToken: tok1, refreshToken: "refresh-1" },
+        tokens: { accessToken: tok1, refreshToken: 'refresh-1' },
         rotatedRefreshToken: false,
       })
       .mockResolvedValueOnce({
         ok: true,
-        tokens: { accessToken: tok2, refreshToken: "refresh-2" },
+        tokens: { accessToken: tok2, refreshToken: 'refresh-2' },
         rotatedRefreshToken: true,
       });
 
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === "/api/v1/settings") {
-        return { data: { settings: { userId: "user-1", email: "chris@example.com" } } };
+      if (url === '/api/v1/settings') {
+        return { data: { settings: { userId: 'user-1', email: 'chris@example.com' } } };
       }
-      if (url === "/api/v1/lists/list-1") {
+      if (url === '/api/v1/lists/list-1') {
         return { data: { list: sampleList } };
       }
-      if (url === "/api/v1/todos?listId=list-1") {
+      if (url === '/api/v1/todos?listId=list-1') {
         return { data: { todos: [sampleTodo], pendingDeleteRequests: [] } };
       }
-      if (url === "/api/v1/delete-requests?listId=list-1") {
+      if (url === '/api/v1/delete-requests?listId=list-1') {
         return { data: { requests: [] } };
       }
       return { data: {} };
@@ -1129,54 +1209,65 @@ describe("mobile resume and cached startup (#198)", () => {
 
     // Tap the task card to open Edit Task modal
     const editBtn = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TouchableOpacity" && n.props.accessibilityLabel === "Edit task Existing task"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TouchableOpacity' &&
+        n.props.accessibilityLabel === 'Edit task Existing task',
     )[0];
     expect(editBtn).toBeDefined();
     editBtn.props.onPress();
     await flushAsync(2);
 
     const descInput = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TextInput" && n.props.accessibilityLabel === "Task description"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TextInput' &&
+        n.props.accessibilityLabel === 'Task description',
     )[0];
-    expect(descInput.props.value).toBe("Existing task");
-    descInput.props.onChangeText("Edited draft title");
+    expect(descInput.props.value).toBe('Existing task');
+    descInput.props.onChangeText('Edited draft title');
     await flushAsync(2);
 
     // Resume with rotated token
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await flushAsync();
 
-    expect(harness.collectText()).not.toContain("Loading your lists...");
+    expect(harness.collectText()).not.toContain('Loading your lists...');
     const editInputAfter = harness.findAll(
-      (n) => n.kind === "host" && n.type === "TextInput" && n.props.accessibilityLabel === "Task description"
+      (n) =>
+        n.kind === 'host' &&
+        n.type === 'TextInput' &&
+        n.props.accessibilityLabel === 'Task description',
     )[0];
     expect(editInputAfter).toBeDefined();
-    expect(editInputAfter.props.value).toBe("Edited draft title");
+    expect(editInputAfter.props.value).toBe('Edited draft title');
   });
 
-  it("shows cached React Query tasks immediately on cold start and refreshes in the background", async () => {
-    const tok1 = makeJwt("user-1", "chris@example.com");
-    mocks.secureStore.set("synx_access_token", tok1);
-    mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, "list-1");
+  it('shows cached React Query tasks immediately on cold start and refreshes in the background', async () => {
+    const tok1 = makeJwt('user-1', 'chris@example.com');
+    mocks.secureStore.set('synx_access_token', tok1);
+    mocks.storage.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-1');
 
     // Pre-populate React Query cache (as PersistQueryClientProvider does on cold start)
-    queryClient.setQueryData(["list_meta", "list-1"], sampleList);
-    queryClient.setQueryData(["todos", "list-1"], [sampleTodo]);
+    queryClient.setQueryData(['list_meta', 'list-1'], sampleList);
+    queryClient.setQueryData(['todos', 'list-1'], [sampleTodo]);
 
     let resolveTodosFetch!: (val: any) => void;
     let resolveListFetch!: (val: any) => void;
 
     mocks.apiClient.get.mockImplementation((url: string) => {
-      if (url === "/api/v1/settings") {
-        return Promise.resolve({ data: { settings: { userId: "user-1", email: "chris@example.com" } } });
+      if (url === '/api/v1/settings') {
+        return Promise.resolve({
+          data: { settings: { userId: 'user-1', email: 'chris@example.com' } },
+        });
       }
-      if (url === "/api/v1/lists/list-1") {
+      if (url === '/api/v1/lists/list-1') {
         return new Promise((resolve) => {
           resolveListFetch = resolve;
         });
       }
-      if (url === "/api/v1/todos?listId=list-1") {
+      if (url === '/api/v1/todos?listId=list-1') {
         return new Promise((resolve) => {
           resolveTodosFetch = resolve;
         });
@@ -1188,40 +1279,42 @@ describe("mobile resume and cached startup (#198)", () => {
     await flushAsync(4);
 
     // Cached task is visible right away while network requests are still pending
-    expect(harness.collectText()).not.toContain("Loading your lists...");
-    expect(harness.collectText()).toContain("Existing task");
+    expect(harness.collectText()).not.toContain('Loading your lists...');
+    expect(harness.collectText()).toContain('Existing task');
 
     // Background refresh completes with an updated task list
     resolveListFetch({ data: { list: sampleList } });
     resolveTodosFetch({
       data: {
-        todos: [sampleTodo, { ...sampleTodo, id: "todo-2", text: "Freshly synced task" }],
+        todos: [sampleTodo, { ...sampleTodo, id: 'todo-2', text: 'Freshly synced task' }],
         pendingDeleteRequests: [],
       },
     });
     await flushAsync();
 
-    expect(harness.collectText()).toContain("Freshly synced task");
+    expect(harness.collectText()).toContain('Freshly synced task');
   });
 
-  it("still shows Loading your lists on a fresh sign-in with no cached data, and returns to sign-in on sign-out", async () => {
-    const tok1 = makeJwt("user-1", "chris@example.com");
-    mocks.secureStore.set("synx_access_token", tok1);
+  it('still shows Loading your lists on a fresh sign-in with no cached data, and returns to sign-in on sign-out', async () => {
+    const tok1 = makeJwt('user-1', 'chris@example.com');
+    mocks.secureStore.set('synx_access_token', tok1);
 
     let resolveLists!: (val: any) => void;
     mocks.apiClient.get.mockImplementation((url: string) => {
-      if (url === "/api/v1/settings") {
-        return Promise.resolve({ data: { settings: { userId: "user-1", email: "chris@example.com" } } });
+      if (url === '/api/v1/settings') {
+        return Promise.resolve({
+          data: { settings: { userId: 'user-1', email: 'chris@example.com' } },
+        });
       }
-      if (url === "/api/v1/lists") {
+      if (url === '/api/v1/lists') {
         return new Promise((resolve) => {
           resolveLists = resolve;
         });
       }
-      if (url === "/api/v1/lists/list-1") {
+      if (url === '/api/v1/lists/list-1') {
         return Promise.resolve({ data: { list: sampleList } });
       }
-      if (url === "/api/v1/todos?listId=list-1") {
+      if (url === '/api/v1/todos?listId=list-1') {
         return Promise.resolve({ data: { todos: [sampleTodo], pendingDeleteRequests: [] } });
       }
       return Promise.resolve({ data: { requests: [] } });
@@ -1231,13 +1324,13 @@ describe("mobile resume and cached startup (#198)", () => {
     await flushAsync(4);
 
     // Cold start with empty cache shows the loader
-    expect(harness.collectText()).toContain("Loading your lists...");
+    expect(harness.collectText()).toContain('Loading your lists...');
 
     resolveLists({ data: { lists: [sampleList] } });
     await flushAsync();
 
-    expect(harness.collectText()).not.toContain("Loading your lists...");
-    expect(harness.collectText()).toContain("Existing task");
+    expect(harness.collectText()).not.toContain('Loading your lists...');
+    expect(harness.collectText()).toContain('Existing task');
 
     // Hard auth failure clears session and returns to sign-in screen
     const failureHandler = mocks.getAuthFailureHandler();
@@ -1245,6 +1338,6 @@ describe("mobile resume and cached startup (#198)", () => {
     await failureHandler!();
     await flushAsync();
 
-    expect(harness.collectText()).toContain("Sign In with sYnID");
+    expect(harness.collectText()).toContain('Sign In with sYnID');
   });
 });

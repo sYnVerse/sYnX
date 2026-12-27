@@ -7,196 +7,196 @@ appId: io.christran.synx
 
 # Create a task on Account 1
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Account One Task"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Account One Task'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Account One Task"
+    visible: 'Account One Task'
     timeout: 15000
 
 # Open Settings -> Add Account 2
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "Add Test Account"
+    element: 'Add Test Account'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- tapOn: "Add Test Account"
+- tapOn: 'Add Test Account'
 
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
-- assertNotVisible: "Account One Task"
+- assertNotVisible: 'Account One Task'
 
 # Create a task on Account 2
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Account Two Task"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Account Two Task'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Account Two Task"
+    visible: 'Account Two Task'
     timeout: 15000
 
 # Open Settings -> Add Account 3
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "Add Test Account"
+    element: 'Add Test Account'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- tapOn: "Add Test Account"
+- tapOn: 'Add Test Account'
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
 
 # Go to Settings -> verify Accounts (3/5) and switch back to Account 1
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "ACCOUNTS (3/5)"
+    element: 'ACCOUNTS (3/5)'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- assertVisible: "ACCOUNTS (3/5)"
+- assertVisible: 'ACCOUNTS (3/5)'
 - scrollUntilVisible:
-    element: "user_mobile_e2e@e2e.local"
+    element: 'user_mobile_e2e@e2e.local'
     direction: DOWN
     speed: 50
     timeout: 45000
     centerElement: true
-- tapOn: "user_mobile_e2e@e2e.local"
+- tapOn: 'user_mobile_e2e@e2e.local'
 - extendedWaitUntil:
-    visible: "Account One Task"
+    visible: 'Account One Task'
     timeout: 15000
-- assertVisible: "Account One Task"
+- assertVisible: 'Account One Task'
 
 # Switch to Account 2 and back to Account 1, verifying each account's tasks load
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "mobile-e2e-2@e2e.local"
+    element: 'mobile-e2e-2@e2e.local'
     direction: DOWN
     speed: 50
     timeout: 45000
     centerElement: true
-- tapOn: "mobile-e2e-2@e2e.local"
+- tapOn: 'mobile-e2e-2@e2e.local'
 - extendedWaitUntil:
-    visible: "Account Two Task"
+    visible: 'Account Two Task'
     timeout: 15000
-- assertVisible: "Account Two Task"
+- assertVisible: 'Account Two Task'
 
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "user_mobile_e2e@e2e.local"
+    element: 'user_mobile_e2e@e2e.local'
     direction: DOWN
     speed: 50
     timeout: 45000
     centerElement: true
-- tapOn: "user_mobile_e2e@e2e.local"
+- tapOn: 'user_mobile_e2e@e2e.local'
 - extendedWaitUntil:
-    visible: "Account One Task"
+    visible: 'Account One Task'
     timeout: 15000
-- assertVisible: "Account One Task"
+- assertVisible: 'Account One Task'
 
 # Sign out Account 1 (2 remaining: Account 2 & Account 3) -> Choose an account screen
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "Log Out of sYnID"
+    element: 'Log Out of sYnID'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- tapOn: "Log Out of sYnID"
+- tapOn: 'Log Out of sYnID'
 - extendedWaitUntil:
-    visible: "Log Out"
+    visible: 'Log Out'
     timeout: 10000
-- tapOn: "Log Out"
+- tapOn: 'Log Out'
 
 - extendedWaitUntil:
-    visible: "Choose an account"
+    visible: 'Choose an account'
     timeout: 15000
-- assertVisible: "mobile-e2e-2@e2e.local"
-- assertVisible: "mobile-e2e-3@e2e.local"
-- assertNotVisible: "user_mobile_e2e@e2e.local"
+- assertVisible: 'mobile-e2e-2@e2e.local'
+- assertVisible: 'mobile-e2e-3@e2e.local'
+- assertNotVisible: 'user_mobile_e2e@e2e.local'
 
 # Select Account 2 -> lands on Account Two Task
-- tapOn: "mobile-e2e-2@e2e.local"
+- tapOn: 'mobile-e2e-2@e2e.local'
 - extendedWaitUntil:
-    visible: "Account Two Task"
+    visible: 'Account Two Task'
     timeout: 15000
-- assertVisible: "Account Two Task"
+- assertVisible: 'Account Two Task'
 
 # Sign out Account 2 (1 remaining: Account 3) -> auto-switches straight into Account 3
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - scrollUntilVisible:
-    element: "Log Out of sYnID"
+    element: 'Log Out of sYnID'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- tapOn: "Log Out of sYnID"
+- tapOn: 'Log Out of sYnID'
 - extendedWaitUntil:
-    visible: "Log Out"
+    visible: 'Log Out'
     timeout: 10000
-- tapOn: "Log Out"
+- tapOn: 'Log Out'
 
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
-- assertNotVisible: "Choose an account"
-- tapOn: "Settings"
+- assertNotVisible: 'Choose an account'
+- tapOn: 'Settings'
 - tapOn:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - extendedWaitUntil:
-    visible: "mobile-e2e-3@e2e.local"
+    visible: 'mobile-e2e-3@e2e.local'
     timeout: 15000
 
 # Verify App Lock Settings UI in Account Settings (#374) without assuming biometrics are enrolled.
 - scrollUntilVisible:
     element:
-      id: "settings-app-lock-switch"
+      id: 'settings-app-lock-switch'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- assertVisible: "SECURITY"
-- assertVisible: "App Lock"
+- assertVisible: 'SECURITY'
+- assertVisible: 'App Lock'
 - assertVisible:
-    id: "settings-app-lock-switch"
+    id: 'settings-app-lock-switch'
 
 # Sign out last Account 3 (0 remaining) -> returns to signed-out screen
 - scrollUntilVisible:
-    element: "Log Out of sYnID"
+    element: 'Log Out of sYnID'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- tapOn: "Log Out of sYnID"
+- tapOn: 'Log Out of sYnID'
 - extendedWaitUntil:
-    visible: "Log Out"
+    visible: 'Log Out'
     timeout: 10000
-- tapOn: "Log Out"
+- tapOn: 'Log Out'
 
 - extendedWaitUntil:
-    visible: "Sign In with sYnID"
+    visible: 'Sign In with sYnID'
     timeout: 15000

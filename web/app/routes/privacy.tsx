@@ -1,12 +1,12 @@
-import { Link } from "react-router";
-import type { Route } from "./+types/privacy";
-import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
+import { Link } from 'react-router';
+import type { Route } from './+types/privacy';
+import { SITE_URL, buildDefaultMeta } from '~/lib/seo';
 
 export const meta: Route.MetaFunction = () =>
   buildDefaultMeta({
-    title: "Privacy Policy | sYnX",
+    title: 'Privacy Policy | sYnX',
     description:
-      "How sYnX handles your account data, encrypted tokens, and Google Tasks API Limited Use disclosures.",
+      'How sYnX handles your account data, encrypted tokens, and Google Tasks API Limited Use disclosures.',
     canonicalUrl: `${SITE_URL}/privacy`,
   });
 
@@ -17,7 +17,13 @@ function PrivacyHeader() {
         to="/"
         className="inline-flex items-center gap-2 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
       >
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
         </svg>
         Back to sYnX
@@ -34,9 +40,10 @@ function AccountDataSection() {
     <section className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-6 space-y-3">
       <h2 className="text-lg font-bold text-white">Account &amp; Task Data</h2>
       <p className="text-sm text-slate-300 leading-relaxed">
-        When you sign in to sYnX, we store your lists, tasks, subtasks, reminder preferences,
-        time zone, and account profile metadata in our Cloudflare D1 database solely to provide
-        synchronization across web and mobile devices, shared lists, and reminders you opt in to receive.
+        When you sign in to sYnX, we store your lists, tasks, subtasks, reminder preferences, time
+        zone, and account profile metadata in our Cloudflare D1 database solely to provide
+        synchronization across web and mobile devices, shared lists, and reminders you opt in to
+        receive.
       </p>
       <p className="text-sm text-slate-300 leading-relaxed">
         Guest mode lists stay locally in your browser unless you explicitly share a list or sign in
@@ -56,10 +63,10 @@ function GoogleTasksDisclosureSection() {
         Google Tasks Integration &amp; Limited Use Disclosure
       </h2>
       <p className="text-sm text-slate-300 leading-relaxed">
-        If you voluntarily connect Google Tasks in Settings, sYnX requests the{" "}
+        If you voluntarily connect Google Tasks in Settings, sYnX requests the{' '}
         <code className="px-1.5 py-0.5 rounded bg-black/40 text-indigo-200 text-xs">
           https://www.googleapis.com/auth/tasks
-        </code>{" "}
+        </code>{' '}
         OAuth scope alongside basic OpenID identity (
         <code className="px-1.5 py-0.5 rounded bg-black/40 text-indigo-200 text-xs">
           openid email
@@ -78,13 +85,13 @@ function GoogleTasksDisclosureSection() {
           only in memory during an active sync request.
         </li>
         <li>
-          <strong className="text-white">No ads, resale, or model training:</strong> sYnX never sells
-          Google user data, never uses it for advertising, and never uses it to train generalized AI
-          or machine-learning models.
+          <strong className="text-white">No ads, resale, or model training:</strong> sYnX never
+          sells Google user data, never uses it for advertising, and never uses it to train
+          generalized AI or machine-learning models.
         </li>
         <li>
-          <strong className="text-white">Limited Use compliance:</strong> sYnX&apos;s use and transfer
-          of information received from Google APIs adheres to the{" "}
+          <strong className="text-white">Limited Use compliance:</strong> sYnX&apos;s use and
+          transfer of information received from Google APIs adheres to the{' '}
           <a
             href="https://developers.google.com/terms/api-services-user-data-policy"
             target="_blank"
@@ -105,14 +112,14 @@ function RevocationSection() {
     <section className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-6 space-y-3">
       <h2 className="text-lg font-bold text-white">Revoking Access &amp; Deletion</h2>
       <p className="text-sm text-slate-300 leading-relaxed">
-        You can disconnect Google Tasks at any time from{" "}
+        You can disconnect Google Tasks at any time from{' '}
         <strong className="text-white">Settings → Google Tasks Sync</strong>. Disconnecting sends a
-        token revocation request to Google and permanently deletes your encrypted refresh token, sync
-        queue entries, and stored list/task link mappings from sYnX. Your existing Google task lists
-        remain intact in Google Tasks.
+        token revocation request to Google and permanently deletes your encrypted refresh token,
+        sync queue entries, and stored list/task link mappings from sYnX. Your existing Google task
+        lists remain intact in Google Tasks.
       </p>
       <p className="text-sm text-slate-300 leading-relaxed">
-        You can also revoke sYnX&apos;s access at any time from your{" "}
+        You can also revoke sYnX&apos;s access at any time from your{' '}
         <a
           href="https://myaccount.google.com/permissions"
           target="_blank"

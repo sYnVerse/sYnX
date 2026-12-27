@@ -1,15 +1,15 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_TASK_SORT_MODE,
   isTaskSortMode,
   type TaskSortMode,
   type TaskSortOverride,
-} from "../shared";
+} from '../shared';
 
 /** App-wide task sort, saved on this device only. */
-export const STORAGE_KEY_TASK_SORT_MODE = "synx_task_sort_mode";
+export const STORAGE_KEY_TASK_SORT_MODE = 'synx_task_sort_mode';
 /** Per-list sort overrides ({ [listId]: TaskSortMode }), saved on this device only. */
-export const STORAGE_KEY_TASK_SORT_OVERRIDES = "synx_task_sort_overrides";
+export const STORAGE_KEY_TASK_SORT_OVERRIDES = 'synx_task_sort_overrides';
 
 export interface TaskSortPreferences {
   appDefault: TaskSortMode;
@@ -29,7 +29,7 @@ function parseOverrides(raw: string | null): Record<string, TaskSortMode> {
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
+    if (!parsed || typeof parsed !== 'object') return {};
     const out: Record<string, TaskSortMode> = {};
     for (const [listId, mode] of Object.entries(parsed as Record<string, unknown>)) {
       if (isTaskSortMode(mode)) out[listId] = mode;
@@ -54,7 +54,7 @@ export function loadTaskSortPreferences(): Promise<void> {
           overrides: parseOverrides(overrides),
         });
       } catch (e) {
-        console.warn("[taskSortPreferences] Failed to read task sort settings:", e);
+        console.warn('[taskSortPreferences] Failed to read task sort settings:', e);
       }
     })();
   }
@@ -80,12 +80,15 @@ export async function setAppTaskSortMode(mode: TaskSortMode): Promise<void> {
   try {
     await AsyncStorage.setItem(STORAGE_KEY_TASK_SORT_MODE, mode);
   } catch (e) {
-    console.warn("[taskSortPreferences] Failed to save task sort:", e);
+    console.warn('[taskSortPreferences] Failed to save task sort:', e);
   }
 }
 
 /** Sets or clears ("app_default") one list's sort override. */
-export async function setListTaskSortOverride(listId: string, override: TaskSortOverride): Promise<void> {
+export async function setListTaskSortOverride(
+  listId: string,
+  override: TaskSortOverride,
+): Promise<void> {
   if (!listId) return;
   // Finish the first read so other lists' saved overrides aren't lost.
   await loadTaskSortPreferences();
@@ -99,6 +102,6 @@ export async function setListTaskSortOverride(listId: string, override: TaskSort
   try {
     await AsyncStorage.setItem(STORAGE_KEY_TASK_SORT_OVERRIDES, JSON.stringify(overrides));
   } catch (e) {
-    console.warn("[taskSortPreferences] Failed to save list sort:", e);
+    console.warn('[taskSortPreferences] Failed to save list sort:', e);
   }
 }

@@ -10,19 +10,20 @@
  * verify) are checked separately by the workflow/repack steps. Exits non-zero
  * loudly on any mismatch.
  */
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 function parseArgs(argv) {
-  const opts = { gradleApk: "", repackedApk: "" };
+  const opts = { gradleApk: '', repackedApk: '' };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--gradle-apk" && argv[i + 1]) opts.gradleApk = path.resolve(argv[++i]);
-    else if (argv[i] === "--repacked-apk" && argv[i + 1]) opts.repackedApk = path.resolve(argv[++i]);
+    if (argv[i] === '--gradle-apk' && argv[i + 1]) opts.gradleApk = path.resolve(argv[++i]);
+    else if (argv[i] === '--repacked-apk' && argv[i + 1])
+      opts.repackedApk = path.resolve(argv[++i]);
     else throw new Error(`Unknown or incomplete argument: ${argv[i]}`);
   }
   if (!opts.gradleApk || !opts.repackedApk) {
-    throw new Error("Usage: node verify-apk-parity.mjs --gradle-apk <path> --repacked-apk <path>");
+    throw new Error('Usage: node verify-apk-parity.mjs --gradle-apk <path> --repacked-apk <path>');
   }
   return opts;
 }
@@ -124,4 +125,4 @@ res_count = sum(1 for k in g_keys if k.startswith("res/"))
 print(f"  res/** entries matched: {res_count}")
 `;
 
-execFileSync("python3", ["-c", pyCheck, gradleApk, repackedApk], { stdio: "inherit" });
+execFileSync('python3', ['-c', pyCheck, gradleApk, repackedApk], { stdio: 'inherit' });

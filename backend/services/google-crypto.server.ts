@@ -3,7 +3,7 @@
  * Uses only standard WebCrypto APIs available in Cloudflare Workers and Node 22+.
  */
 
-const TOKEN_FORMAT_PREFIX = "v1";
+const TOKEN_FORMAT_PREFIX = 'v1';
 const IV_BYTE_LENGTH = 12;
 
 export interface TokenCipherInput {
@@ -17,7 +17,7 @@ export interface SecretComparisonInput {
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
+  let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
@@ -34,10 +34,7 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  return bytesToBase64(bytes)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 function parseHexKey(hex: string): Uint8Array | null {
@@ -61,22 +58,17 @@ function parseBase64Key(encoded: string): Uint8Array | null {
 async function importAesKey(secret: string): Promise<CryptoKey> {
   const trimmed = secret.trim();
   if (!trimmed) {
-    throw new Error("GOOGLE_TASKS_TOKEN_KEY is empty");
+    throw new Error('GOOGLE_TASKS_TOKEN_KEY is empty');
   }
   const direct = parseHexKey(trimmed) ?? parseBase64Key(trimmed);
   const rawBytes =
     direct ??
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(trimmed))
-    );
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(trimmed)));
   const keyBuffer = new Uint8Array(rawBytes).buffer;
-  return crypto.subtle.importKey(
-    "raw",
-    keyBuffer,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"]
-  );
+  return crypto.subtle.importKey('raw', keyBuffer, { name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
 }
 
 /**
@@ -84,15 +76,11 @@ async function importAesKey(secret: string): Promise<CryptoKey> {
  * Output format: `v1:<iv_base64>:<ciphertext_and_tag_base64>`.
  */
 export async function encryptGoogleToken(input: TokenCipherInput): Promise<string> {
-  if (!input.value) throw new Error("Cannot encrypt empty token");
+  if (!input.value) throw new Error('Cannot encrypt empty token');
   const key = await importAesKey(input.secret);
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTE_LENGTH));
   const encoded = new TextEncoder().encode(input.value);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv: iv.buffer },
-    key,
-    encoded
-  );
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv.buffer }, key, encoded);
   return `${TOKEN_FORMAT_PREFIX}:${bytesToBase64(iv)}:${bytesToBase64(new Uint8Array(ciphertext))}`;
 }
 
@@ -101,20 +89,20 @@ export async function encryptGoogleToken(input: TokenCipherInput): Promise<strin
  * Throws if format is invalid, key is wrong, or ciphertext was tampered with.
  */
 export async function decryptGoogleToken(input: TokenCipherInput): Promise<string> {
-  const parts = input.value.split(":");
+  const parts = input.value.split(':');
   if (parts.length !== 3 || parts[0] !== TOKEN_FORMAT_PREFIX) {
-    throw new Error("Unsupported encrypted token format");
+    throw new Error('Unsupported encrypted token format');
   }
   const iv = new Uint8Array(base64ToBytes(parts[1]));
   const ciphertext = new Uint8Array(base64ToBytes(parts[2]));
   if (iv.byteLength !== IV_BYTE_LENGTH || ciphertext.byteLength < 16) {
-    throw new Error("Malformed encrypted token payload");
+    throw new Error('Malformed encrypted token payload');
   }
   const key = await importAesKey(input.secret);
   const decrypted = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: iv.buffer },
+    { name: 'AES-GCM', iv: iv.buffer },
     key,
-    ciphertext.buffer
+    ciphertext.buffer,
   );
   return new TextDecoder().decode(decrypted);
 }
@@ -128,10 +116,7 @@ export function generatePkceVerifier(): string {
 }
 
 export async function computePkceChallenge(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(verifier)
-  );
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   return bytesToBase64Url(new Uint8Array(digest));
 }
 

@@ -12,8 +12,8 @@ import {
   formatReminderDateInZone,
   getUtcDateKey,
   mergeGoogleTaskNotes,
-} from "@synx/shared";
-import { decryptGoogleToken } from "./google-crypto.server";
+} from '@synx/shared';
+import { decryptGoogleToken } from './google-crypto.server';
 import {
   GoogleApiError,
   createGoogleTaskList,
@@ -21,9 +21,9 @@ import {
   patchGoogleTaskList,
   refreshGoogleAccessToken,
   type GoogleTasksConfig,
-} from "./google-tasks-client.server";
-import type { ListSyncDO } from "../durable-objects/list-sync-do";
-import type { ApnsEnv } from "./apns.server";
+} from './google-tasks-client.server';
+import type { ListSyncDO } from '../durable-objects/list-sync-do';
+import type { ApnsEnv } from './apns.server';
 
 export interface GoogleTasksEnv extends ApnsEnv {
   DB: D1Database;
@@ -35,9 +35,12 @@ export interface GoogleTasksEnv extends ApnsEnv {
   GOOGLE_TASKS_REDIRECT_URI?: string;
 }
 
-export type WaitUntilCtx = {
-  waitUntil?: (promise: Promise<unknown>) => void;
-} | null | undefined;
+export type WaitUntilCtx =
+  | {
+      waitUntil?: (promise: Promise<unknown>) => void;
+    }
+  | null
+  | undefined;
 
 export type GoogleConnectionRow = {
   user_id: string;
@@ -88,7 +91,7 @@ export type GoogleTaskLinkRow = {
 export type SyncQueueRow = {
   id: string;
   user_id: string;
-  op_type: "push_todo" | "delete_todo" | "push_list" | "delete_list" | "pull_user";
+  op_type: 'push_todo' | 'delete_todo' | 'push_list' | 'delete_list' | 'pull_user';
   list_id: string | null;
   todo_id: string | null;
   google_list_id: string | null;
@@ -138,33 +141,33 @@ export interface SyncRuntime {
 
 export class QuotaExceededError extends Error {
   constructor() {
-    super("Daily Google Tasks sync quota reached");
-    this.name = "QuotaExceededError";
+    super('Daily Google Tasks sync quota reached');
+    this.name = 'QuotaExceededError';
   }
 }
 
 export function runGoogleTaskAsync(ctx: WaitUntilCtx, work: Promise<unknown>): void {
   const guarded = work.catch((err) => {
-    console.error("[GoogleTasks] Async task failed:", err);
+    console.error('[GoogleTasks] Async task failed:', err);
   });
-  if (ctx && typeof ctx.waitUntil === "function") {
+  if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(guarded);
   }
 }
 
 export function getGoogleConnection(
   db: D1Database,
-  userId: string
+  userId: string,
 ): Promise<GoogleConnectionRow | null> {
   return db
-    .prepare("SELECT * FROM google_connections WHERE user_id = ?")
+    .prepare('SELECT * FROM google_connections WHERE user_id = ?')
     .bind(userId)
     .first<GoogleConnectionRow>();
 }
 
 async function getUserTimeZone(db: D1Database, userId: string): Promise<string | null> {
   const row = await db
-    .prepare("SELECT time_zone FROM user_settings WHERE user_id = ?")
+    .prepare('SELECT time_zone FROM user_settings WHERE user_id = ?')
     .bind(userId)
     .first<{ time_zone: string | null }>();
   return row?.time_zone ?? null;
@@ -182,14 +185,15 @@ export async function recordConnectionError(input: {
   now?: number;
 }): Promise<void> {
   const now = input.now ?? Date.now();
-  const needsReconnect = input.error instanceof GoogleApiError && input.error.isInvalidGrant ? 1 : 0;
+  const needsReconnect =
+    input.error instanceof GoogleApiError && input.error.isInvalidGrant ? 1 : 0;
   await input.db
     .prepare(
       `UPDATE google_connections
        SET last_error = ?, last_error_at = ?,
            needs_reconnect = CASE WHEN ? = 1 THEN 1 ELSE needs_reconnect END,
            updated_at = ?
-       WHERE user_id = ?`
+       WHERE user_id = ?`,
     )
     .bind(formatErrorMessage(input.error), now, needsReconnect, now, input.userId)
     .run();
@@ -205,7 +209,7 @@ export async function clearConnectionError(input: {
     .prepare(
       `UPDATE google_connections
        SET last_error = NULL, last_error_at = NULL, last_sync_at = ?, updated_at = ?
-       WHERE user_id = ?`
+       WHERE user_id = ?`,
     )
     .bind(now, now, input.userId)
     .run();
@@ -234,21 +238,24 @@ export async function consumeGoogleQuota(input: {
            daily_request_date IS NULL
            OR daily_request_date != ?
            OR daily_request_count + ? <= ?
-         )`
+         )`,
     )
     .bind(today, cost, cost, today, now, input.userId, today, cost, GOOGLE_TASKS_DAILY_USER_QUOTA)
     .run();
   return (res.meta?.changes ?? 0) > 0;
 }
 
-export async function ensureQuota(runtime: Pick<SyncRuntime, "db" | "now">, userId: string): Promise<void> {
+export async function ensureQuota(
+  runtime: Pick<SyncRuntime, 'db' | 'now'>,
+  userId: string,
+): Promise<void> {
   const ok = await consumeGoogleQuota({ db: runtime.db, userId, now: runtime.now, cost: 1 });
   if (!ok) throw new QuotaExceededError();
 }
 
 export async function openSyncSession(
   runtime: SyncRuntime,
-  userId: string
+  userId: string,
 ): Promise<SessionTokenCache | null> {
   const config = getGoogleTasksConfig(runtime.env);
   if (!config) return null;
@@ -284,14 +291,14 @@ export function isListEligibleForSync(row: ListEligibilityRow, userId: string): 
 function getListEligibility(
   db: D1Database,
   listId: string,
-  userId: string
+  userId: string,
 ): Promise<ListEligibilityRow | null> {
   return db
     .prepare(
       `SELECT l.id, l.name, l.owner_id, l.is_wishlist, la.archived_at
        FROM lists l
        LEFT JOIN list_archives la ON la.list_id = l.id AND la.user_id = ?
-       WHERE l.id = ?`
+       WHERE l.id = ?`,
     )
     .bind(userId, listId)
     .first<ListEligibilityRow>();
@@ -299,7 +306,7 @@ function getListEligibility(
 
 export interface EnqueueSyncOpInput {
   userId: string;
-  opType: SyncQueueRow["op_type"];
+  opType: SyncQueueRow['op_type'];
   listId?: string | null;
   todoId?: string | null;
   googleListId?: string | null;
@@ -310,17 +317,21 @@ export interface EnqueueSyncOpInput {
 }
 
 async function deduplicateQueueOp(db: D1Database, op: EnqueueSyncOpInput): Promise<void> {
-  if (op.opType === "push_todo" && op.todoId) {
+  if (op.opType === 'push_todo' && op.todoId) {
     await db
-      .prepare("DELETE FROM google_sync_queue WHERE user_id = ? AND op_type = 'push_todo' AND todo_id = ?")
+      .prepare(
+        "DELETE FROM google_sync_queue WHERE user_id = ? AND op_type = 'push_todo' AND todo_id = ?",
+      )
       .bind(op.userId, op.todoId)
       .run();
-  } else if (op.opType === "push_list" && op.listId) {
+  } else if (op.opType === 'push_list' && op.listId) {
     await db
-      .prepare("DELETE FROM google_sync_queue WHERE user_id = ? AND op_type = 'push_list' AND list_id = ?")
+      .prepare(
+        "DELETE FROM google_sync_queue WHERE user_id = ? AND op_type = 'push_list' AND list_id = ?",
+      )
       .bind(op.userId, op.listId)
       .run();
-  } else if (op.opType === "pull_user") {
+  } else if (op.opType === 'pull_user') {
     await db
       .prepare("DELETE FROM google_sync_queue WHERE user_id = ? AND op_type = 'pull_user'")
       .bind(op.userId)
@@ -331,7 +342,7 @@ async function deduplicateQueueOp(db: D1Database, op: EnqueueSyncOpInput): Promi
 export async function enqueueSyncOp(
   db: D1Database,
   op: EnqueueSyncOpInput,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<void> {
   await deduplicateQueueOp(db, op);
   const attempts = op.attempts ?? 0;
@@ -341,7 +352,7 @@ export async function enqueueSyncOp(
       `INSERT INTO google_sync_queue (
          id, user_id, op_type, list_id, todo_id, google_list_id, google_task_id,
          attempts, next_retry_at, last_error, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       crypto.randomUUID(),
@@ -355,7 +366,7 @@ export async function enqueueSyncOp(
       nextRetryAt,
       op.lastError ? op.lastError.slice(0, 300) : null,
       now,
-      now
+      now,
     )
     .run();
 }
@@ -379,7 +390,7 @@ async function createAndStoreListLink(input: {
          google_list_id = excluded.google_list_id,
          google_list_title = excluded.google_list_title,
          last_synced_at = excluded.last_synced_at,
-         last_error = NULL`
+         last_error = NULL`,
     )
     .bind(listId, session.userId, created.id, title, runtime.now)
     .run();
@@ -411,13 +422,18 @@ async function renameExistingListLink(input: {
     });
   } catch (err) {
     if (err instanceof GoogleApiError && err.isNotFound) {
-      await runtime.db.prepare("DELETE FROM google_task_links WHERE list_id = ?").bind(existing.list_id).run();
+      await runtime.db
+        .prepare('DELETE FROM google_task_links WHERE list_id = ?')
+        .bind(existing.list_id)
+        .run();
       return createAndStoreListLink({ runtime, session, listId: existing.list_id, title });
     }
     throw err;
   }
   await runtime.db
-    .prepare("UPDATE google_list_links SET google_list_title = ?, last_synced_at = ?, last_error = NULL WHERE list_id = ?")
+    .prepare(
+      'UPDATE google_list_links SET google_list_title = ?, last_synced_at = ?, last_error = NULL WHERE list_id = ?',
+    )
     .bind(title, runtime.now, existing.list_id)
     .run();
   return { ...existing, google_list_title: title, last_synced_at: runtime.now, last_error: null };
@@ -433,7 +449,7 @@ export async function ensureGoogleListLink(input: {
   if (!listRow || !isListEligibleForSync(listRow, session.userId)) return null;
 
   const existing = await runtime.db
-    .prepare("SELECT * FROM google_list_links WHERE list_id = ?")
+    .prepare('SELECT * FROM google_list_links WHERE list_id = ?')
     .bind(listId)
     .first<GoogleListLinkRow>();
   if (existing && !existing.sync_enabled) return null;
@@ -476,7 +492,7 @@ export function buildRemotePayloadForTodo(input: {
       title: todo.text,
       notes: notes || null,
       due: dueDate ? formatDueRfc3339(dueDate) : null,
-      status: completed ? ("completed" as const) : ("needsAction" as const),
+      status: completed ? ('completed' as const) : ('needsAction' as const),
       completed: completed ? new Date().toISOString() : null,
     },
   };
@@ -514,7 +530,7 @@ export async function upsertTaskLinkRow(input: {
          synced_completed = excluded.synced_completed,
          synced_parent_id = excluded.synced_parent_id,
          synced_notes_meta = excluded.synced_notes_meta,
-         last_synced_at = excluded.last_synced_at`
+         last_synced_at = excluded.last_synced_at`,
     )
     .bind(
       input.todoId,
@@ -528,7 +544,7 @@ export async function upsertTaskLinkRow(input: {
       input.completed ? 1 : 0,
       input.parentId,
       input.metaLine,
-      input.now
+      input.now,
     )
     .run();
 }

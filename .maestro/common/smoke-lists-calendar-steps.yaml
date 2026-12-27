@@ -1,120 +1,120 @@
 appId: io.christran.synx
 ---
 # Verify fire-and-close list edit and instant share-mode toggle (#303).
-- tapOn: "List options for Maestro Smoke List"
+- tapOn: 'List options for Maestro Smoke List'
 - extendedWaitUntil:
-    visible: "Edit Maestro Smoke List"
+    visible: 'Edit Maestro Smoke List'
     timeout: 10000
-- tapOn: "Edit Maestro Smoke List"
+- tapOn: 'Edit Maestro Smoke List'
 - extendedWaitUntil:
-    visible: "Edit List Details"
+    visible: 'Edit List Details'
     timeout: 10000
 - tapOn:
-    text: "Maestro Smoke List"
-    point: "95%,50%"
+    text: 'Maestro Smoke List'
+    point: '95%,50%'
 - eraseText: 25
-- inputText: "Maestro Smoke List v2"
+- inputText: 'Maestro Smoke List v2'
 - hideKeyboard
-- tapOn: "Save"
+- tapOn: 'Save'
 - extendedWaitUntil:
-    visible: "Maestro Smoke List v2"
+    visible: 'Maestro Smoke List v2'
     timeout: 15000
 
-- tapOn: "List options for Maestro Smoke List v2"
+- tapOn: 'List options for Maestro Smoke List v2'
 - extendedWaitUntil:
-    visible: "Share Maestro Smoke List v2"
+    visible: 'Share Maestro Smoke List v2'
     timeout: 10000
-- tapOn: "Share Maestro Smoke List v2"
+- tapOn: 'Share Maestro Smoke List v2'
 - extendedWaitUntil:
-    visible: "Share List Access"
+    visible: 'Share List Access'
     timeout: 10000
-- tapOn: "View-Only"
+- tapOn: 'View-Only'
 - extendedWaitUntil:
-    notVisible: "This list is Private.*"
+    notVisible: 'This list is Private.*'
     timeout: 10000
 # Verify ShareListModal clipboard copy (#373) while list is View-Only (no private-list alert).
-- assertVisible: "Copy Link"
-- tapOn: "Copy Link"
+- assertVisible: 'Copy Link'
+- tapOn: 'Copy Link'
 - extendedWaitUntil:
-    visible: "Copied!"
+    visible: 'Copied!'
     timeout: 10000
-- tapOn: "Private"
+- tapOn: 'Private'
 - extendedWaitUntil:
-    visible: "This list is Private.*"
+    visible: 'This list is Private.*'
     timeout: 10000
 # Verify "List is private" alert opens above ShareListModal and its buttons work.
 - extendedWaitUntil:
-    visible: "Copy Link"
+    visible: 'Copy Link'
     timeout: 10000
-- tapOn: "Copy Link"
+- tapOn: 'Copy Link'
 - extendedWaitUntil:
-    visible: "List is private"
+    visible: 'List is private'
     timeout: 10000
-- assertVisible: "Copy anyway"
-- assertVisible: "Make View-Only"
-- assertVisible: "Cancel"
-- tapOn: "Cancel"
+- assertVisible: 'Copy anyway'
+- assertVisible: 'Make View-Only'
+- assertVisible: 'Cancel'
+- tapOn: 'Cancel'
 - extendedWaitUntil:
-    notVisible: "List is private"
+    notVisible: 'List is private'
     timeout: 10000
-- assertVisible: "Share List Access"
-- assertVisible: "This list is Private.*"
-- tapOn: "Copy Link"
+- assertVisible: 'Share List Access'
+- assertVisible: 'This list is Private.*'
+- tapOn: 'Copy Link'
 - extendedWaitUntil:
-    visible: "List is private"
+    visible: 'List is private'
     timeout: 10000
-- tapOn: "Copy anyway"
+- tapOn: 'Copy anyway'
 - extendedWaitUntil:
-    visible: "Copied!"
+    visible: 'Copied!'
     timeout: 10000
 - extendedWaitUntil:
-    notVisible: "List is private"
+    notVisible: 'List is private'
     timeout: 10000
-- tapOn: "Close"
+- tapOn: 'Close'
 
 # Verify delete confirmation alert from list options and Cancel button.
-- tapOn: "List options for Maestro Smoke List v2"
+- tapOn: 'List options for Maestro Smoke List v2'
 - extendedWaitUntil:
-    visible: "Delete Maestro Smoke List v2"
+    visible: 'Delete Maestro Smoke List v2'
     timeout: 10000
-- tapOn: "Delete Maestro Smoke List v2"
+- tapOn: 'Delete Maestro Smoke List v2'
 - extendedWaitUntil:
-    visible: "Delete List"
+    visible: 'Delete List'
     timeout: 10000
-- assertVisible: "Are you sure you want to delete.*"
-- assertVisible: "Cancel"
-- assertVisible: "Delete"
-- tapOn: "Cancel"
+- assertVisible: 'Are you sure you want to delete.*'
+- assertVisible: 'Cancel'
+- assertVisible: 'Delete'
+- tapOn: 'Cancel'
 - extendedWaitUntil:
-    notVisible: "Delete List"
+    notVisible: 'Delete List'
     timeout: 10000
-- assertVisible: "List options for Maestro Smoke List v2"
+- assertVisible: 'List options for Maestro Smoke List v2'
 
 # Verify CalendarScreen fire-and-close task creation (#303).
-- tapOn: "Calendar"
+- tapOn: 'Calendar'
 - extendedWaitUntil:
-    visible: "Add task for selected date"
+    visible: 'Add task for selected date'
     timeout: 10000
-- tapOn: "Add task for selected date"
-- tapOn: "What needs to be done.*"
-- inputText: "Maestro Calendar Task"
+- tapOn: 'Add task for selected date'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Maestro Calendar Task'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - scrollUntilVisible:
-    element: "Maestro Calendar Task"
+    element: 'Maestro Calendar Task'
     direction: DOWN
     timeout: 15000
 
 # Verify optimistic archive & unarchive on ListsScreen (#303).
-- tapOn: "Lists"
+- tapOn: 'Lists'
 - extendedWaitUntil:
-    visible: "Actions for Maestro Smoke List v2"
+    visible: 'Actions for Maestro Smoke List v2'
     timeout: 15000
-- tapOn: "Actions for Maestro Smoke List v2"
+- tapOn: 'Actions for Maestro Smoke List v2'
 - extendedWaitUntil:
-    visible: "Archive Maestro Smoke List v2"
+    visible: 'Archive Maestro Smoke List v2'
     timeout: 10000
-- tapOn: "Archive Maestro Smoke List v2"
+- tapOn: 'Archive Maestro Smoke List v2'
 - scrollUntilVisible:
     element: "Archived \\(1\\).*"
     direction: DOWN
@@ -122,57 +122,57 @@ appId: io.christran.synx
     timeout: 15000
 - tapOn: "Archived \\(1\\).*"
 - scrollUntilVisible:
-    element: "Actions for Maestro Smoke List v2"
+    element: 'Actions for Maestro Smoke List v2'
     direction: DOWN
     centerElement: true
     timeout: 15000
-- tapOn: "Actions for Maestro Smoke List v2"
+- tapOn: 'Actions for Maestro Smoke List v2'
 - extendedWaitUntil:
-    visible: "Unarchive Maestro Smoke List v2"
+    visible: 'Unarchive Maestro Smoke List v2'
     timeout: 10000
-- tapOn: "Unarchive Maestro Smoke List v2"
+- tapOn: 'Unarchive Maestro Smoke List v2'
 - extendedWaitUntil:
     notVisible: "Archived \\(1\\).*"
     timeout: 15000
-- assertVisible: "Actions for Maestro Smoke List v2"
+- assertVisible: 'Actions for Maestro Smoke List v2'
 
 # Verify Unscheduled Smart View pill on Lists (collapsed by default) and Calendar shortcut (#446, #462).
 - scrollUntilVisible:
     element:
-      id: "lists-smart-views-toggle"
+      id: 'lists-smart-views-toggle'
     direction: UP
     timeout: 10000
 - tapOn:
-    id: "lists-smart-views-toggle"
+    id: 'lists-smart-views-toggle'
 - extendedWaitUntil:
     visible:
-      id: "smart-view-pill-unscheduled"
+      id: 'smart-view-pill-unscheduled'
     timeout: 10000
 - tapOn:
-    id: "smart-view-pill-unscheduled"
+    id: 'smart-view-pill-unscheduled'
 - extendedWaitUntil:
     visible:
-      id: "smart-view-pane-unscheduled"
+      id: 'smart-view-pane-unscheduled'
     timeout: 10000
 - tapOn:
-    id: "smart-view-back-btn"
+    id: 'smart-view-back-btn'
 - extendedWaitUntil:
     visible:
-      id: "smart-view-pill-unscheduled"
+      id: 'smart-view-pill-unscheduled'
     timeout: 10000
-- tapOn: "Calendar"
+- tapOn: 'Calendar'
 - extendedWaitUntil:
     visible:
-      id: "calendar-unscheduled-btn"
-    timeout: 10000
-- tapOn:
-    id: "calendar-unscheduled-btn"
-- extendedWaitUntil:
-    visible:
-      id: "smart-view-pane-unscheduled"
+      id: 'calendar-unscheduled-btn'
     timeout: 10000
 - tapOn:
-    id: "smart-view-back-btn"
+    id: 'calendar-unscheduled-btn'
 - extendedWaitUntil:
-    visible: "Actions for Maestro Smoke List v2"
+    visible:
+      id: 'smart-view-pane-unscheduled'
+    timeout: 10000
+- tapOn:
+    id: 'smart-view-back-btn'
+- extendedWaitUntil:
+    visible: 'Actions for Maestro Smoke List v2'
     timeout: 10000

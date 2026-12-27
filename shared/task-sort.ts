@@ -1,26 +1,32 @@
-import type { PriorityLevel, TodoItem } from "./index";
+import type { PriorityLevel, TodoItem } from './index';
 
-export type TaskSortMode = "created" | "priority" | "reminder" | "alphabetical" | "manual";
-export type TaskSortOverride = TaskSortMode | "app_default";
+export type TaskSortMode = 'created' | 'priority' | 'reminder' | 'alphabetical' | 'manual';
+export type TaskSortOverride = TaskSortMode | 'app_default';
 
-export const DEFAULT_TASK_SORT_MODE: TaskSortMode = "reminder";
+export const DEFAULT_TASK_SORT_MODE: TaskSortMode = 'reminder';
 
 export const TASK_SORT_OPTIONS: { value: TaskSortMode; label: string; description: string }[] = [
-  { value: "created", label: "Date Created", description: "Newest first." },
-  { value: "priority", label: "Priority", description: "High to low." },
+  { value: 'created', label: 'Date Created', description: 'Newest first.' },
+  { value: 'priority', label: 'Priority', description: 'High to low.' },
   {
-    value: "reminder",
-    label: "Reminder Time",
-    description: "Soonest reminder first. Tasks without one follow by priority.",
+    value: 'reminder',
+    label: 'Reminder Time',
+    description: 'Soonest reminder first. Tasks without one follow by priority.',
   },
-  { value: "alphabetical", label: "Alphabetical", description: "A to Z." },
-  { value: "manual", label: "Manual", description: "Your custom order." },
+  { value: 'alphabetical', label: 'Alphabetical', description: 'A to Z.' },
+  { value: 'manual', label: 'Manual', description: 'Your custom order.' },
 ];
 
-const TASK_SORT_MODES = new Set<string>(["created", "priority", "reminder", "alphabetical", "manual"]);
+const TASK_SORT_MODES = new Set<string>([
+  'created',
+  'priority',
+  'reminder',
+  'alphabetical',
+  'manual',
+]);
 
 export function isTaskSortMode(value: unknown): value is TaskSortMode {
-  return typeof value === "string" && TASK_SORT_MODES.has(value);
+  return typeof value === 'string' && TASK_SORT_MODES.has(value);
 }
 
 export function resolveTaskSortMode(fallback: TaskSortMode, override: unknown): TaskSortMode {
@@ -39,25 +45,25 @@ function priorityRank(priority: PriorityLevel | null | undefined): number {
 
 function reminderTime(task: { reminderAt?: number | null }): number | null {
   const at = task.reminderAt;
-  return typeof at === "number" && Number.isFinite(at) && at > 0 ? at : null;
+  return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : null;
 }
 
 function createdTime(task: { createdAt?: number | null }): number {
-  return typeof task.createdAt === "number" && Number.isFinite(task.createdAt) ? task.createdAt : 0;
+  return typeof task.createdAt === 'number' && Number.isFinite(task.createdAt) ? task.createdAt : 0;
 }
 
 function compareSortOrder(
   a: { sortOrder?: number | null },
-  b: { sortOrder?: number | null }
+  b: { sortOrder?: number | null },
 ): number {
-  const ao = typeof a.sortOrder === "number" && Number.isFinite(a.sortOrder) ? a.sortOrder : null;
-  const bo = typeof b.sortOrder === "number" && Number.isFinite(b.sortOrder) ? b.sortOrder : null;
+  const ao = typeof a.sortOrder === 'number' && Number.isFinite(a.sortOrder) ? a.sortOrder : null;
+  const bo = typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder) ? b.sortOrder : null;
   if (ao !== null && bo !== null) return ao - bo;
   if (ao !== null) return -1;
   return bo !== null ? 1 : 0;
 }
 
-export type SortableTask = Pick<TodoItem, "text" | "priority" | "createdAt"> & {
+export type SortableTask = Pick<TodoItem, 'text' | 'priority' | 'createdAt'> & {
   reminderAt?: number | null;
   sortOrder?: number | null;
 };
@@ -75,16 +81,16 @@ function compareByReminder(a: SortableTask, b: SortableTask): number {
 export function compareTaskPrimarySort(
   mode: TaskSortMode,
   a: SortableTask,
-  b: SortableTask
+  b: SortableTask,
 ): number {
   switch (mode) {
-    case "created":
+    case 'created':
       return createdTime(b) - createdTime(a);
-    case "priority":
+    case 'priority':
       return priorityRank(b.priority) - priorityRank(a.priority);
-    case "alphabetical":
-      return (a.text ?? "").localeCompare(b.text ?? "", undefined, { sensitivity: "base" });
-    case "reminder":
+    case 'alphabetical':
+      return (a.text ?? '').localeCompare(b.text ?? '', undefined, { sensitivity: 'base' });
+    case 'reminder':
       return compareByReminder(a, b);
     default:
       return 0;
@@ -103,29 +109,30 @@ function stableSort<U>(items: readonly U[], compare: (a: U, b: U) => number): U[
  */
 export function sortTasks<T extends SortableTask & { subtasks?: SortableTask[] }>(
   tasks: readonly T[],
-  mode: TaskSortMode
+  mode: TaskSortMode,
 ): T[] {
   return stableSort(
     tasks,
     (a, b) =>
       compareTaskPrimarySort(mode, a, b) ||
       compareSortOrder(a, b) ||
-      createdTime(b) - createdTime(a)
+      createdTime(b) - createdTime(a),
   ).map((task) =>
-    task.subtasks?.length ? ({ ...task, subtasks: sortTasks(task.subtasks, mode) } as T) : task
+    task.subtasks?.length ? ({ ...task, subtasks: sortTasks(task.subtasks, mode) } as T) : task,
   );
 }
 
 export function areTasksTiedInSortMode(
   mode: TaskSortMode,
   a: SortableTask,
-  b: SortableTask
+  b: SortableTask,
 ): boolean {
-  return mode === "manual" || compareTaskPrimarySort(mode, a, b) === 0;
+  return mode === 'manual' || compareTaskPrimarySort(mode, a, b) === 0;
 }
 
 export function moveItemInArray<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
-  const outOfBounds = fromIndex < 0 || toIndex < 0 || fromIndex >= items.length || toIndex >= items.length;
+  const outOfBounds =
+    fromIndex < 0 || toIndex < 0 || fromIndex >= items.length || toIndex >= items.length;
   if (outOfBounds || fromIndex === toIndex) return [...items];
   const next = [...items];
   const [moved] = next.splice(fromIndex, 1);
@@ -136,11 +143,11 @@ export function moveItemInArray<T>(items: readonly T[], fromIndex: number, toInd
 export function canMoveTaskInDirection<T extends SortableTask & { id: string }>(
   orderedSiblings: readonly T[],
   taskId: string,
-  direction: "up" | "down",
-  mode: TaskSortMode
+  direction: 'up' | 'down',
+  mode: TaskSortMode,
 ): { canMove: boolean; swapWithId: string | null; orderedIds: string[] | null } {
   const index = orderedSiblings.findIndex((t) => t.id === taskId);
-  const neighborIndex = direction === "up" ? index - 1 : index + 1;
+  const neighborIndex = direction === 'up' ? index - 1 : index + 1;
   if (index === -1 || neighborIndex < 0 || neighborIndex >= orderedSiblings.length) {
     return { canMove: false, swapWithId: null, orderedIds: null };
   }
@@ -151,7 +158,7 @@ export function canMoveTaskInDirection<T extends SortableTask & { id: string }>(
   const orderedIds = moveItemInArray(
     orderedSiblings.map((t) => t.id),
     index,
-    neighborIndex
+    neighborIndex,
   );
   return { canMove: true, swapWithId: neighbor.id, orderedIds };
 }
@@ -159,15 +166,18 @@ export function canMoveTaskInDirection<T extends SortableTask & { id: string }>(
 export function hasTiedNeighborInSortMode<T extends SortableTask & { id: string }>(
   orderedSiblings: readonly T[],
   taskId: string,
-  mode: TaskSortMode
+  mode: TaskSortMode,
 ): boolean {
   return (
-    canMoveTaskInDirection(orderedSiblings, taskId, "up", mode).canMove ||
-    canMoveTaskInDirection(orderedSiblings, taskId, "down", mode).canMove
+    canMoveTaskInDirection(orderedSiblings, taskId, 'up', mode).canMove ||
+    canMoveTaskInDirection(orderedSiblings, taskId, 'down', mode).canMove
   );
 }
 
-function dedupeIdsInScope(orderedIds: readonly string[], scopeIdSet: Set<string>): { seen: Set<string>; uniqueOrdered: string[] } {
+function dedupeIdsInScope(
+  orderedIds: readonly string[],
+  scopeIdSet: Set<string>,
+): { seen: Set<string>; uniqueOrdered: string[] } {
   const seen = new Set<string>();
   const uniqueOrdered: string[] = [];
   for (const id of orderedIds) {
@@ -192,17 +202,20 @@ export function applyOptimisticReorder<
 >(
   todos: readonly T[] | undefined,
   orderedIds: readonly string[],
-  parentId?: string | null
+  parentId?: string | null,
 ): T[] | undefined {
   if (!todos || orderedIds.length === 0) return todos ? [...todos] : todos;
   const targetParent = parentId ?? null;
   const scopeTasks = stableSort(
     todos.filter((t) => (t.parentId ?? null) === targetParent),
-    (a, b) => compareSortOrder(a, b) || createdTime(b) - createdTime(a)
+    (a, b) => compareSortOrder(a, b) || createdTime(b) - createdTime(a),
   );
   if (scopeTasks.length === 0) return [...todos];
 
-  const { seen, uniqueOrdered } = dedupeIdsInScope(orderedIds, new Set(scopeTasks.map((t) => t.id)));
+  const { seen, uniqueOrdered } = dedupeIdsInScope(
+    orderedIds,
+    new Set(scopeTasks.map((t) => t.id)),
+  );
   if (uniqueOrdered.length === 0) return [...todos];
 
   let queueIdx = 0;

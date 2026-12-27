@@ -1,10 +1,10 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from 'react';
 import {
   getTaskSortPreferences,
   loadTaskSortPreferences,
   subscribeTaskSortPreferences,
   type TaskSortPreferences,
-} from "../services/taskSortPreferences";
+} from '../services/taskSortPreferences';
 
 /** The app-wide task sort and per-list overrides, kept in sync across screens. */
 export function useTaskSortPreferences(): TaskSortPreferences {

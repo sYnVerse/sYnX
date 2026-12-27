@@ -4,9 +4,9 @@ import {
   jwtVerify,
   type JSONWebKeySet,
   type JWTVerifyGetKey,
-} from "jose";
+} from 'jose';
 
-export const ALLOWED_JWT_ALGORITHMS = ["ES256"] as const;
+export const ALLOWED_JWT_ALGORITHMS = ['ES256'] as const;
 export const DEFAULT_JWKS_REFETCH_COOLDOWN_MS = 60_000;
 
 interface IssuerJwksEntry {
@@ -28,9 +28,9 @@ function extractKids(keyset: unknown): Set<string> {
   const keys = (keyset as { keys?: unknown })?.keys;
   if (!Array.isArray(keys)) return kids;
   for (const key of keys) {
-    if (key && typeof key === "object" && "kid" in key) {
+    if (key && typeof key === 'object' && 'kid' in key) {
       const kid = (key as { kid?: unknown }).kid;
-      if (typeof kid === "string" && kid.length > 0) {
+      if (typeof kid === 'string' && kid.length > 0) {
         kids.add(kid);
       }
     }
@@ -54,8 +54,8 @@ async function loadInitialIssuerEntry(
     fetchImpl,
     `${issuer}/.well-known/oauth-authorization-server`,
   )) as { jwks_uri?: unknown };
-  if (typeof wellKnown?.jwks_uri !== "string" || !wellKnown.jwks_uri) {
-    throw new Error("Missing jwks_uri in issuer metadata");
+  if (typeof wellKnown?.jwks_uri !== 'string' || !wellKnown.jwks_uri) {
+    throw new Error('Missing jwks_uri in issuer metadata');
   }
   const keyset = (await fetchJson(fetchImpl, wellKnown.jwks_uri)) as JSONWebKeySet;
   return {
@@ -102,12 +102,10 @@ async function maybeRefetchForUnknownKid(
 type SubjectMap = Record<
   string,
   {
-    "~standard": {
+    '~standard': {
       validate: (
         value: unknown,
-      ) =>
-        | Promise<{ issues?: unknown; value?: unknown }>
-        | { issues?: unknown; value?: unknown };
+      ) => Promise<{ issues?: unknown; value?: unknown }> | { issues?: unknown; value?: unknown };
     };
   }
 >;
@@ -149,12 +147,11 @@ export async function verifyAccessJwtWithJwks<TSubjects extends SubjectMap>(
     return null;
   }
 
-  if (header.alg !== "ES256") {
+  if (header.alg !== 'ES256') {
     return null;
   }
 
-  const kid =
-    typeof header.kid === "string" && header.kid.length > 0 ? header.kid : null;
+  const kid = typeof header.kid === 'string' && header.kid.length > 0 ? header.kid : null;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const now = options.now ?? (() => Date.now());
   const cooldownMs = options.cooldownMs ?? DEFAULT_JWKS_REFETCH_COOLDOWN_MS;
@@ -176,7 +173,7 @@ export async function verifyAccessJwtWithJwks<TSubjects extends SubjectMap>(
       algorithms: [...ALLOWED_JWT_ALGORITHMS],
     });
 
-    if (payload.mode !== "access" || typeof payload.type !== "string") {
+    if (payload.mode !== 'access' || typeof payload.type !== 'string') {
       return null;
     }
 
@@ -185,24 +182,24 @@ export async function verifyAccessJwtWithJwks<TSubjects extends SubjectMap>(
       return null;
     }
 
-    const validated = await subjectSchema["~standard"].validate(payload.properties);
-    if (validated.issues || !validated.value || typeof validated.value !== "object") {
+    const validated = await subjectSchema['~standard'].validate(payload.properties);
+    if (validated.issues || !validated.value || typeof validated.value !== 'object') {
       return null;
     }
 
     const hasScopeClaim =
-      Object.prototype.hasOwnProperty.call(payload, "scope") &&
+      Object.prototype.hasOwnProperty.call(payload, 'scope') &&
       payload.scope !== undefined &&
       payload.scope !== null;
 
     return {
       aud: payload.aud,
-      exp: typeof payload.exp === "number" ? payload.exp : undefined,
+      exp: typeof payload.exp === 'number' ? payload.exp : undefined,
       hasScopeClaim,
-      scope: typeof payload.scope === "string" ? payload.scope : undefined,
-      azp: typeof payload.azp === "string" ? payload.azp : undefined,
-      clientId: typeof payload.client_id === "string" ? payload.client_id : undefined,
-      clientName: typeof payload.client_name === "string" ? payload.client_name : undefined,
+      scope: typeof payload.scope === 'string' ? payload.scope : undefined,
+      azp: typeof payload.azp === 'string' ? payload.azp : undefined,
+      clientId: typeof payload.client_id === 'string' ? payload.client_id : undefined,
+      clientName: typeof payload.client_name === 'string' ? payload.client_name : undefined,
       subject: {
         type: payload.type,
         properties: validated.value as Record<string, string>,

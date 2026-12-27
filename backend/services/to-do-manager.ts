@@ -12,9 +12,9 @@ import {
   type TaskCompletionStats,
   type TodoBaseFields,
   type UndoRepeatBaseFields,
-} from "@synx/shared";
-import { isGuestId } from "./guest-access.server";
-import { executeD1Reads } from "./d1-batch.server";
+} from '@synx/shared';
+import { isGuestId } from './guest-access.server';
+import { executeD1Reads } from './d1-batch.server';
 
 export const CLIENT_TIMESTAMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const MAX_STAT_DURATION_SECONDS = 12 * 60 * 60;
@@ -26,7 +26,7 @@ export interface Todo {
   text: string;
   completed: boolean;
   createdAt: number;
-  priority: "low" | "medium" | "high" | "none";
+  priority: 'low' | 'medium' | 'high' | 'none';
   reminderAt?: number;
   reminderSent?: boolean;
   /** Signed-in user ID who created/set the reminder (falls back to list owner when omitted). */
@@ -104,9 +104,9 @@ export interface CompletionSummary {
 /** Clamps a client-supplied timestamp to `[serverNow - 24h, serverNow]`. */
 export function clampClientTimestamp(
   ts: number | undefined | null,
-  serverNow: number = Date.now()
+  serverNow: number = Date.now(),
 ): number {
-  if (typeof ts !== "number" || !Number.isFinite(ts)) {
+  if (typeof ts !== 'number' || !Number.isFinite(ts)) {
     return serverNow;
   }
   const rounded = Math.round(ts);
@@ -116,11 +116,11 @@ export function clampClientTimestamp(
 
 export async function pruneVoidedTaskCompletions(
   db: D1Database,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<number> {
   const cutoff = now - VOIDED_COMPLETIONS_RETENTION_MS;
   const res = await db
-    .prepare("DELETE FROM task_completions WHERE voided_at IS NOT NULL AND voided_at < ?")
+    .prepare('DELETE FROM task_completions WHERE voided_at IS NOT NULL AND voided_at < ?')
     .bind(cutoff)
     .run();
   return Number((res as { meta?: { changes?: number } })?.meta?.changes) || 0;
@@ -153,7 +153,7 @@ interface TaskCompletionRow {
 export function resolveRestoredReminderSent(
   reminderAt: number | null,
   previousReminderSent: number | null | undefined,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): number {
   if (previousReminderSent === 0 || previousReminderSent === 1) {
     return previousReminderSent;
@@ -172,11 +172,11 @@ export async function setCompletionDuration(
   db: D1Database,
   completionId: string,
   userId: string,
-  durationMinutes: number
+  durationMinutes: number,
 ): Promise<{ id: string; todoId: string; listId: string; durationSeconds: number } | null> {
   const maxMinutes = MAX_STAT_DURATION_SECONDS / 60;
   if (
-    typeof durationMinutes !== "number" ||
+    typeof durationMinutes !== 'number' ||
     !Number.isInteger(durationMinutes) ||
     durationMinutes < 1 ||
     durationMinutes > maxMinutes
@@ -188,7 +188,7 @@ export async function setCompletionDuration(
     .prepare(
       `SELECT id, todo_id, list_id, user_id, started_by, duration_seconds, voided_at
        FROM task_completions
-       WHERE id = ?`
+       WHERE id = ?`,
     )
     .bind(completionId)
     .first<{
@@ -213,7 +213,7 @@ export async function setCompletionDuration(
     .prepare(
       `UPDATE task_completions
        SET duration_seconds = ?
-       WHERE id = ? AND voided_at IS NULL AND duration_seconds IS NULL`
+       WHERE id = ? AND voided_at IS NULL AND duration_seconds IS NULL`,
     )
     .bind(durationSeconds, completionId);
   const results = await runD1Batch(db, [
@@ -241,24 +241,26 @@ export async function updateCompletionDuration(
   db: D1Database,
   completionId: string,
   userId: string,
-  durationMinutes: number | null
+  durationMinutes: number | null,
 ): Promise<{ id: string; todoId: string; listId: string; durationSeconds: number | null } | null> {
   const maxMinutes = MAX_STAT_DURATION_SECONDS / 60;
   if (
     durationMinutes !== null &&
-    (typeof durationMinutes !== "number" ||
+    (typeof durationMinutes !== 'number' ||
       !Number.isInteger(durationMinutes) ||
       durationMinutes < 1 ||
       durationMinutes > maxMinutes)
   ) {
-    throw new Error(`Invalid durationMinutes: must be an integer between 1 and ${maxMinutes} or null`);
+    throw new Error(
+      `Invalid durationMinutes: must be an integer between 1 and ${maxMinutes} or null`,
+    );
   }
 
   const row = await db
     .prepare(
       `SELECT id, todo_id, list_id, user_id, started_by, voided_at
        FROM task_completions
-       WHERE id = ?`
+       WHERE id = ?`,
     )
     .bind(completionId)
     .first<{
@@ -282,7 +284,7 @@ export async function updateCompletionDuration(
     .prepare(
       `UPDATE task_completions
        SET duration_seconds = ?
-       WHERE id = ? AND voided_at IS NULL`
+       WHERE id = ? AND voided_at IS NULL`,
     )
     .bind(durationSeconds, completionId);
   const results = await runD1Batch(db, [
@@ -307,7 +309,7 @@ export async function updateCompletionDuration(
  */
 export async function getUserCompletionsForExport(
   db: D1Database,
-  userId: string
+  userId: string,
 ): Promise<CompletionExportRow[]> {
   const { results } = await db
     .prepare(
@@ -318,7 +320,7 @@ export async function getUserCompletionsForExport(
        LEFT JOIN lists l ON l.id = tc.list_id
        WHERE tc.voided_at IS NULL
          AND COALESCE(tc.started_by, tc.user_id) = ?
-       ORDER BY tc.completed_at DESC`
+       ORDER BY tc.completed_at DESC`,
     )
     .bind(userId)
     .all<{
@@ -346,7 +348,7 @@ export async function getUserCompletionsForExport(
     durationSeconds: r.duration_seconds != null ? Number(r.duration_seconds) : null,
     estimatedMinutes: r.estimated_minutes != null ? Number(r.estimated_minutes) : null,
     timeZone: r.time_zone ?? null,
-    source: r.source || "api",
+    source: r.source || 'api',
   }));
 }
 
@@ -357,13 +359,13 @@ export async function getUserCompletionsForExport(
  */
 export function summarizeCompletionDurations(
   rawDurations: ReadonlyArray<number | null | undefined>,
-  estimatedMinutes: number | null = null
-): Omit<TaskCompletionStats, "entries"> {
+  estimatedMinutes: number | null = null,
+): Omit<TaskCompletionStats, 'entries'> {
   const timedDurations = rawDurations
     .map((d) => (d != null ? Number(d) : null))
     .filter(
       (d): d is number =>
-        d !== null && Number.isFinite(d) && d >= 0 && d <= MAX_STAT_DURATION_SECONDS
+        d !== null && Number.isFinite(d) && d >= 0 && d <= MAX_STAT_DURATION_SECONDS,
     );
 
   let averageSeconds: number | null = null;
@@ -375,9 +377,7 @@ export function summarizeCompletionDurations(
     const sorted = [...timedDurations].sort((a, b) => a - b);
     const mid = Math.floor(sorted.length / 2);
     medianSeconds =
-      sorted.length % 2 === 1
-        ? sorted[mid]
-        : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+      sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
   }
 
   return {
@@ -397,7 +397,7 @@ export function summarizeCompletionDurations(
 export async function getListCompletionStats(
   db: D1Database,
   listId: string,
-  callerUserId: string
+  callerUserId: string,
 ): Promise<Record<string, TaskCompletionStats>> {
   const { results } = await db
     .prepare(
@@ -407,7 +407,7 @@ export async function getListCompletionStats(
        WHERE tc.list_id = ?
          AND tc.voided_at IS NULL
          AND COALESCE(tc.started_by, tc.user_id) = ?
-       ORDER BY tc.completed_at DESC`
+       ORDER BY tc.completed_at DESC`,
     )
     .bind(listId, callerUserId)
     .all<{
@@ -425,14 +425,11 @@ export async function getListCompletionStats(
     if (!bucket) {
       bucket = {
         durations: [],
-        estimatedMinutes:
-          row.duration_minutes != null ? Number(row.duration_minutes) : null,
+        estimatedMinutes: row.duration_minutes != null ? Number(row.duration_minutes) : null,
       };
       grouped.set(row.todo_id, bucket);
     }
-    bucket.durations.push(
-      row.duration_seconds != null ? Number(row.duration_seconds) : null
-    );
+    bucket.durations.push(row.duration_seconds != null ? Number(row.duration_seconds) : null);
   }
 
   const statsByTodoId: Record<string, TaskCompletionStats> = {};
@@ -456,10 +453,10 @@ export async function getTodoCompletions(
   todoId: string,
   listId: string,
   callerUserId: string,
-  limit = 20
+  limit = 20,
 ): Promise<TaskCompletionStats> {
   const todoRow = await db
-    .prepare("SELECT duration_minutes FROM todos WHERE id = ? AND list_id = ?")
+    .prepare('SELECT duration_minutes FROM todos WHERE id = ? AND list_id = ?')
     .bind(todoId, listId)
     .first<{ duration_minutes: number | null }>();
   if (!todoRow) {
@@ -474,7 +471,7 @@ export async function getTodoCompletions(
          AND list_id = ?
          AND voided_at IS NULL
          AND COALESCE(started_by, user_id) = ?
-       ORDER BY completed_at DESC`
+       ORDER BY completed_at DESC`,
     )
     .bind(todoId, listId, callerUserId)
     .all<TaskCompletionRow>();
@@ -482,7 +479,7 @@ export async function getTodoCompletions(
   const rows = results || [];
   const summary = summarizeCompletionDurations(
     rows.map((r) => r.duration_seconds),
-    todoRow.duration_minutes != null ? Number(todoRow.duration_minutes) : null
+    todoRow.duration_minutes != null ? Number(todoRow.duration_minutes) : null,
   );
   const entries: TaskCompletionEntry[] = rows.slice(0, safeLimit).map((r) => ({
     id: r.id,
@@ -496,7 +493,7 @@ export async function getTodoCompletions(
     durationSeconds: r.duration_seconds != null ? Number(r.duration_seconds) : null,
     estimatedMinutes: r.estimated_minutes != null ? Number(r.estimated_minutes) : null,
     timeZone: r.time_zone ?? null,
-    source: (r.source || "api") as CompletionSource,
+    source: (r.source || 'api') as CompletionSource,
   }));
 
   return {
@@ -530,8 +527,8 @@ export interface PendingReminder {
 
 export class TodoNotFoundError extends Error {
   constructor(id?: string) {
-    super(id ? `Todo with id ${id} not found in this list` : "Todo not found");
-    this.name = "TodoNotFoundError";
+    super(id ? `Todo with id ${id} not found in this list` : 'Todo not found');
+    this.name = 'TodoNotFoundError';
   }
 }
 
@@ -550,7 +547,7 @@ function buildStateBaseChecks(
     recurrence?: RecurrencePattern | null;
     reminderSent?: boolean | null;
   },
-  tableAlias = ""
+  tableAlias = '',
 ): StateFieldCheck[] {
   if (!base) return [];
   const col = (name: string) => (tableAlias ? `${tableAlias}.${name}` : name);
@@ -559,52 +556,57 @@ function buildStateBaseChecks(
   if (base.completed !== undefined) {
     const expected = base.completed ? 1 : 0;
     checks.push({
-      field: "completed",
-      sqlPredicate: `${col("completed")} = ?`,
+      field: 'completed',
+      sqlPredicate: `${col('completed')} = ?`,
       sqlBindings: [expected],
       matchesRow: (row) => (row.completed ? 1 : 0) === expected,
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(base, "startedAt") && base.startedAt !== undefined) {
+  if (Object.prototype.hasOwnProperty.call(base, 'startedAt') && base.startedAt !== undefined) {
     const expected = base.startedAt ?? null;
     checks.push({
-      field: "startedAt",
-      sqlPredicate: `${col("started_at")} IS ?`,
+      field: 'startedAt',
+      sqlPredicate: `${col('started_at')} IS ?`,
       sqlBindings: [expected],
       matchesRow: (row) =>
-        (row.started_at !== null && row.started_at !== undefined ? Number(row.started_at) : null) ===
-        expected,
+        (row.started_at !== null && row.started_at !== undefined
+          ? Number(row.started_at)
+          : null) === expected,
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(base, "reminderAt") && base.reminderAt !== undefined) {
+  if (Object.prototype.hasOwnProperty.call(base, 'reminderAt') && base.reminderAt !== undefined) {
     const expected = base.reminderAt ?? null;
     checks.push({
-      field: "reminderAt",
-      sqlPredicate: `${col("reminder_at")} IS ?`,
+      field: 'reminderAt',
+      sqlPredicate: `${col('reminder_at')} IS ?`,
       sqlBindings: [expected],
       matchesRow: (row) =>
-        (row.reminder_at !== null && row.reminder_at !== undefined ? Number(row.reminder_at) : null) ===
-        expected,
+        (row.reminder_at !== null && row.reminder_at !== undefined
+          ? Number(row.reminder_at)
+          : null) === expected,
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(base, "recurrence") && base.recurrence !== undefined) {
-    const expected = normalizeRecurrence(base.recurrence ?? "none") ?? "none";
+  if (Object.prototype.hasOwnProperty.call(base, 'recurrence') && base.recurrence !== undefined) {
+    const expected = normalizeRecurrence(base.recurrence ?? 'none') ?? 'none';
     checks.push({
-      field: "recurrence",
-      sqlPredicate: `COALESCE(${col("recurrence")}, 'none') IS ?`,
+      field: 'recurrence',
+      sqlPredicate: `COALESCE(${col('recurrence')}, 'none') IS ?`,
       sqlBindings: [expected],
-      matchesRow: (row) => (normalizeRecurrence(row.recurrence || "none") ?? "none") === expected,
+      matchesRow: (row) => (normalizeRecurrence(row.recurrence || 'none') ?? 'none') === expected,
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(base, "reminderSent") && base.reminderSent !== undefined) {
+  if (
+    Object.prototype.hasOwnProperty.call(base, 'reminderSent') &&
+    base.reminderSent !== undefined
+  ) {
     const expected = base.reminderSent ? 1 : 0;
     checks.push({
-      field: "reminderSent",
-      sqlPredicate: `COALESCE(${col("reminder_sent")}, 0) = ?`,
+      field: 'reminderSent',
+      sqlPredicate: `COALESCE(${col('reminder_sent')}, 0) = ?`,
       sqlBindings: [expected],
       matchesRow: (row) => (row.reminder_sent ? 1 : 0) === expected,
     });
@@ -614,21 +616,21 @@ function buildStateBaseChecks(
 }
 
 export const ALL_EDITABLE_TODO_FIELDS = [
-  "text",
-  "priority",
-  "reminderAt",
-  "recurrence",
-  "durationMinutes",
+  'text',
+  'priority',
+  'reminderAt',
+  'recurrence',
+  'durationMinutes',
 ] as const;
 
 export class VersionConflictError extends Error {
-  readonly code = "version_conflict" as const;
+  readonly code = 'version_conflict' as const;
   readonly currentTodo: Todo;
   readonly conflictingFields: string[];
 
   constructor(currentTodo: Todo, conflictingFields?: string[], message?: string) {
-    super(message ?? "Task was updated on another device");
-    this.name = "VersionConflictError";
+    super(message ?? 'Task was updated on another device');
+    this.name = 'VersionConflictError';
     this.currentTodo = currentTodo;
     this.conflictingFields =
       conflictingFields && conflictingFields.length > 0
@@ -640,18 +642,18 @@ export class VersionConflictError extends Error {
 export function assertD1Success(result: unknown): void {
   if (
     result &&
-    typeof result === "object" &&
-    "success" in result &&
+    typeof result === 'object' &&
+    'success' in result &&
     (result as { success?: boolean }).success === false
   ) {
-    throw new Error("D1 write operation failed");
+    throw new Error('D1 write operation failed');
   }
 }
 
 export function getStatementChanges(result: unknown): number {
-  if (!result || typeof result !== "object") return 0;
+  if (!result || typeof result !== 'object') return 0;
   const changes = (result as { meta?: { changes?: number } }).meta?.changes;
-  return typeof changes === "number" && Number.isFinite(changes) ? changes : 0;
+  return typeof changes === 'number' && Number.isFinite(changes) ? changes : 0;
 }
 
 export function hasStatementChanged(result: unknown): boolean {
@@ -660,14 +662,17 @@ export function hasStatementChanged(result: unknown): boolean {
 
 export async function runD1Batch(
   db: D1Database,
-  statements: D1PreparedStatement[]
+  statements: D1PreparedStatement[],
 ): Promise<Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>> {
   if (statements.length === 0) return [];
   const results = await db.batch(statements);
   for (const r of results) {
     assertD1Success(r);
   }
-  return results as Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>;
+  return results as Array<{
+    meta?: { changes?: number };
+    results?: Array<Record<string, unknown>>;
+  }>;
 }
 
 /**
@@ -680,38 +685,38 @@ export async function runD1Batch(
 export function prepareBumpListRevision(
   db: D1Database,
   listId: string,
-  options: { onlyIfPreviousChanged?: boolean; returning?: boolean } = {}
+  options: { onlyIfPreviousChanged?: boolean; returning?: boolean } = {},
 ): D1PreparedStatement {
-  const where = options.onlyIfPreviousChanged ? "WHERE id = ? AND changes() > 0" : "WHERE id = ?";
-  const returning = options.returning ? " RETURNING revision" : "";
+  const where = options.onlyIfPreviousChanged ? 'WHERE id = ? AND changes() > 0' : 'WHERE id = ?';
+  const returning = options.returning ? ' RETURNING revision' : '';
   return db.prepare(`UPDATE lists SET revision = revision + 1 ${where}${returning}`).bind(listId);
 }
 
 export class CompletionAttributionError extends Error {
-  constructor(message = "Only the list owner or the user who completed this task can undo it.") {
+  constructor(message = 'Only the list owner or the user who completed this task can undo it.') {
     super(message);
-    this.name = "CompletionAttributionError";
+    this.name = 'CompletionAttributionError';
   }
 }
 
 export class OpenSubtasksError extends Error {
-  readonly code = "open_subtasks" as const;
+  readonly code = 'open_subtasks' as const;
   readonly openSubtaskCount: number;
   readonly pendingDeleteCount: number;
 
   constructor(openSubtaskCount: number, pendingDeleteCount = 0) {
     super(
       openSubtaskCount === 1
-        ? "This task has 1 open subtask. Complete or promote subtasks first."
-        : `This task has ${openSubtaskCount} open subtasks. Complete or promote subtasks first.`
+        ? 'This task has 1 open subtask. Complete or promote subtasks first.'
+        : `This task has ${openSubtaskCount} open subtasks. Complete or promote subtasks first.`,
     );
-    this.name = "OpenSubtasksError";
+    this.name = 'OpenSubtasksError';
     this.openSubtaskCount = openSubtaskCount;
     this.pendingDeleteCount = Math.max(0, Math.min(openSubtaskCount, pendingDeleteCount));
   }
 }
 
-export type InvalidSubtaskParentReason = "parent_not_found" | "parent_completed" | "nested_subtask";
+export type InvalidSubtaskParentReason = 'parent_not_found' | 'parent_completed' | 'nested_subtask';
 
 export class InvalidSubtaskParentError extends Error {
   readonly reason: InvalidSubtaskParentReason;
@@ -719,22 +724,22 @@ export class InvalidSubtaskParentError extends Error {
 
   constructor(reason: InvalidSubtaskParentReason, message?: string) {
     const defaultMessage =
-      reason === "parent_not_found"
-        ? "Parent task not found"
-        : reason === "parent_completed"
-          ? "Cannot add or reopen subtasks under a completed parent task. Reopen the parent task first."
-          : "Nested subtasks are not allowed.";
+      reason === 'parent_not_found'
+        ? 'Parent task not found'
+        : reason === 'parent_completed'
+          ? 'Cannot add or reopen subtasks under a completed parent task. Reopen the parent task first.'
+          : 'Nested subtasks are not allowed.';
     super(message ?? defaultMessage);
-    this.name = "InvalidSubtaskParentError";
+    this.name = 'InvalidSubtaskParentError';
     this.reason = reason;
-    this.statusCode = reason === "parent_completed" ? 409 : 400;
+    this.statusCode = reason === 'parent_completed' ? 409 : 400;
   }
 }
 
 export class InvalidReorderTaskIdsError extends Error {
-  constructor(message = "Invalid reorder task IDs") {
+  constructor(message = 'Invalid reorder task IDs') {
     super(message);
-    this.name = "InvalidReorderTaskIdsError";
+    this.name = 'InvalidReorderTaskIdsError';
   }
 }
 
@@ -742,20 +747,20 @@ export class InvalidReorderTaskIdsError extends Error {
 export async function validateSubtaskParent(
   db: D1Database,
   listId: string,
-  parentId: string
+  parentId: string,
 ): Promise<void> {
   const parent = await db
-    .prepare("SELECT completed, parent_id FROM todos WHERE id = ? AND list_id = ?")
+    .prepare('SELECT completed, parent_id FROM todos WHERE id = ? AND list_id = ?')
     .bind(parentId, listId)
     .first<{ completed: number | boolean; parent_id: string | null }>();
   if (!parent) {
-    throw new InvalidSubtaskParentError("parent_not_found");
+    throw new InvalidSubtaskParentError('parent_not_found');
   }
   if (parent.parent_id) {
-    throw new InvalidSubtaskParentError("nested_subtask");
+    throw new InvalidSubtaskParentError('nested_subtask');
   }
   if (parent.completed) {
-    throw new InvalidSubtaskParentError("parent_completed");
+    throw new InvalidSubtaskParentError('parent_completed');
   }
 }
 
@@ -766,7 +771,7 @@ export async function validateSubtaskParent(
 export async function buildPromoteOrphanedSubtasksStatements(
   db: D1Database,
   listId: string,
-  deletedParentIds?: readonly string[]
+  deletedParentIds?: readonly string[],
 ): Promise<D1PreparedStatement[]> {
   let orphanRows: Array<{ id: string }>;
   if (deletedParentIds) {
@@ -776,7 +781,7 @@ export async function buildPromoteOrphanedSubtasksStatements(
       .prepare(
         `SELECT id, parent_id FROM todos
          WHERE list_id = ? AND completed = 0 AND parent_id IS NOT NULL
-         ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+         ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`,
       )
       .bind(listId)
       .all<{ id: string; parent_id: string | null }>();
@@ -787,7 +792,7 @@ export async function buildPromoteOrphanedSubtasksStatements(
         `SELECT id FROM todos
          WHERE list_id = ? AND completed = 0
            AND parent_id IN (SELECT id FROM todos WHERE list_id = ? AND completed = 1)
-         ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+         ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`,
       )
       .bind(listId, listId)
       .all<{ id: string }>();
@@ -795,7 +800,9 @@ export async function buildPromoteOrphanedSubtasksStatements(
   }
   if (orphanRows.length === 0) return [];
   const minTopRow = await db
-    .prepare("SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL")
+    .prepare(
+      'SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL',
+    )
     .bind(listId)
     .first<{ min_order: number | null }>();
   const firstOrder =
@@ -805,9 +812,9 @@ export async function buildPromoteOrphanedSubtasksStatements(
   return orphanRows.map((row, index) =>
     db
       .prepare(
-        "UPDATE todos SET parent_id = NULL, sort_order = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?"
+        'UPDATE todos SET parent_id = NULL, sort_order = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?',
       )
-      .bind(firstOrder + index, row.id, listId)
+      .bind(firstOrder + index, row.id, listId),
   );
 }
 
@@ -825,7 +832,7 @@ export class TodoManager {
   }
 
   private async runBatch(
-    statements: D1PreparedStatement[]
+    statements: D1PreparedStatement[],
   ): Promise<Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>> {
     return runD1Batch(this.db, statements);
   }
@@ -840,17 +847,23 @@ export class TodoManager {
       text: t.text,
       completed: Boolean(t.completed),
       createdAt: Number(t.created_at),
-      priority: (t.priority || "none") as "low" | "medium" | "high" | "none",
+      priority: (t.priority || 'none') as 'low' | 'medium' | 'high' | 'none',
       reminderAt: t.reminder_at ? Number(t.reminder_at) : undefined,
       reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
       reminderUserId: t.reminder_user_id || undefined,
       parentId: t.parent_id || undefined,
-      recurrence: normalizeRecurrence(t.recurrence || "none") ?? "none",
-      recurrenceAnchorAt: t.recurrence_anchor_at != null ? Number(t.recurrence_anchor_at) : undefined,
-      durationMinutes: t.duration_minutes !== null && t.duration_minutes !== undefined ? Number(t.duration_minutes) : undefined,
-      startedAt: t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
+      recurrence: normalizeRecurrence(t.recurrence || 'none') ?? 'none',
+      recurrenceAnchorAt:
+        t.recurrence_anchor_at != null ? Number(t.recurrence_anchor_at) : undefined,
+      durationMinutes:
+        t.duration_minutes !== null && t.duration_minutes !== undefined
+          ? Number(t.duration_minutes)
+          : undefined,
+      startedAt:
+        t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
       startedBy: t.started_by || undefined,
-      sortOrder: t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
+      sortOrder:
+        t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
       createdBy: t.created_by || undefined,
       version: Number(t.version ?? 1),
       itemUrl: t.item_url ?? null,
@@ -876,10 +889,10 @@ export class TodoManager {
     id: string,
     userId: string,
     startedAt?: number,
-    options: { baseFields?: StartTodoBaseFields; expectedReminderAt?: number | null } = {}
+    options: { baseFields?: StartTodoBaseFields; expectedReminderAt?: number | null } = {},
   ): Promise<Todo> {
     const reminderFromBase =
-      options.baseFields && Object.prototype.hasOwnProperty.call(options.baseFields, "reminderAt")
+      options.baseFields && Object.prototype.hasOwnProperty.call(options.baseFields, 'reminderAt')
         ? options.baseFields.reminderAt
         : undefined;
     const effectiveReminderAt =
@@ -890,7 +903,7 @@ export class TodoManager {
     });
 
     const todo = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!todo) {
@@ -903,7 +916,7 @@ export class TodoManager {
     if (todo.started_at !== null && todo.started_at !== undefined) {
       return this.mapRow(todo);
     }
-    const isRecurring = Boolean(todo.recurrence && todo.recurrence !== "none");
+    const isRecurring = Boolean(todo.recurrence && todo.recurrence !== 'none');
     if (Boolean(todo.completed) && !isRecurring) {
       return this.mapRow(todo);
     }
@@ -912,7 +925,7 @@ export class TodoManager {
     const extraPredicates = checks.map((c) => c.sqlPredicate);
     const extraBindings = checks.flatMap((c) => c.sqlBindings);
     const sql = `UPDATE todos SET started_at = ?, started_by = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND started_at IS NULL AND (completed = 0 OR (recurrence IS NOT NULL AND recurrence != 'none'))${
-      extraPredicates.length > 0 ? ` AND ${extraPredicates.join(" AND ")}` : ""
+      extraPredicates.length > 0 ? ` AND ${extraPredicates.join(' AND ')}` : ''
     }`;
     const results = await this.runBatch([
       this.db.prepare(sql).bind(effectiveStartedAt, userId, id, this.listId, ...extraBindings),
@@ -920,7 +933,7 @@ export class TodoManager {
     ]);
     if (!hasStatementChanged(results[0])) {
       const current = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!current) {
@@ -930,14 +943,14 @@ export class TodoManager {
       if (conflicts.length > 0) {
         throw new VersionConflictError(this.mapRow(current), conflicts);
       }
-      if (checks.some((c) => c.field === "startedAt") && current.started_at != null) {
-        throw new VersionConflictError(this.mapRow(current), ["startedAt"]);
+      if (checks.some((c) => c.field === 'startedAt') && current.started_at != null) {
+        throw new VersionConflictError(this.mapRow(current), ['startedAt']);
       }
       return this.mapRow(current);
     }
 
     const updated = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!updated) {
@@ -953,21 +966,25 @@ export class TodoManager {
    */
   async cancelStartTodo(
     id: string,
-    options: { baseStartedAt?: number | null; expectedReminderAt?: number | null } = {}
+    options: { baseStartedAt?: number | null; expectedReminderAt?: number | null } = {},
   ): Promise<Todo> {
     const reminderChecks = buildStateBaseChecks(
-      options.expectedReminderAt !== undefined ? { reminderAt: options.expectedReminderAt } : undefined
+      options.expectedReminderAt !== undefined
+        ? { reminderAt: options.expectedReminderAt }
+        : undefined,
     );
     const checks = buildStateBaseChecks({
-      ...(Object.prototype.hasOwnProperty.call(options, "baseStartedAt") &&
+      ...(Object.prototype.hasOwnProperty.call(options, 'baseStartedAt') &&
       options.baseStartedAt !== undefined
         ? { startedAt: options.baseStartedAt }
         : {}),
-      ...(options.expectedReminderAt !== undefined ? { reminderAt: options.expectedReminderAt } : {}),
+      ...(options.expectedReminderAt !== undefined
+        ? { reminderAt: options.expectedReminderAt }
+        : {}),
     });
 
     const todo = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!todo) {
@@ -988,7 +1005,7 @@ export class TodoManager {
     const extraPredicates = checks.map((c) => c.sqlPredicate);
     const extraBindings = checks.flatMap((c) => c.sqlBindings);
     const sql = `UPDATE todos SET started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND started_at IS NOT NULL${
-      extraPredicates.length > 0 ? ` AND ${extraPredicates.join(" AND ")}` : ""
+      extraPredicates.length > 0 ? ` AND ${extraPredicates.join(' AND ')}` : ''
     }`;
     const results = await this.runBatch([
       this.db.prepare(sql).bind(id, this.listId, ...extraBindings),
@@ -996,7 +1013,7 @@ export class TodoManager {
     ]);
     if (!hasStatementChanged(results[0])) {
       const current = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!current) {
@@ -1019,7 +1036,7 @@ export class TodoManager {
     }
 
     const updated = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!updated) {
@@ -1035,7 +1052,7 @@ export class TodoManager {
   async list(): Promise<Todo[]> {
     const { results } = await this.db
       .prepare(
-        "SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+        'SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC',
       )
       .bind(this.listId)
       .all<TodoRow>();
@@ -1050,9 +1067,9 @@ export class TodoManager {
   static prepareListRows(
     db: D1Database,
     listId: string,
-    authorize?: { mode: "user"; userId: string } | { mode: "public_wishlist" }
+    authorize?: { mode: 'user'; userId: string } | { mode: 'public_wishlist' },
   ): D1PreparedStatement {
-    if (authorize?.mode === "user") {
+    if (authorize?.mode === 'user') {
       return db
         .prepare(
           `SELECT * FROM todos
@@ -1062,11 +1079,11 @@ export class TodoManager {
                WHERE id = ?
                  AND (owner_id = ? OR share_mode IN ('public_read', 'public_edit'))
              )
-           ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+           ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`,
         )
         .bind(listId, listId, authorize.userId);
     }
-    if (authorize?.mode === "public_wishlist") {
+    if (authorize?.mode === 'public_wishlist') {
       return db
         .prepare(
           `SELECT * FROM todos
@@ -1077,13 +1094,13 @@ export class TodoManager {
                  AND COALESCE(is_wishlist, 0) != 0
                  AND share_mode IN ('public_read', 'public_edit')
              )
-           ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+           ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`,
         )
         .bind(listId, listId);
     }
     return db
       .prepare(
-        "SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+        'SELECT * FROM todos WHERE list_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC',
       )
       .bind(listId);
   }
@@ -1102,20 +1119,20 @@ export class TodoManager {
    */
   static prepareListRowsForLists(
     db: D1Database,
-    listIds: readonly string[]
+    listIds: readonly string[],
   ): D1PreparedStatement[] {
     const stmts: D1PreparedStatement[] = [];
     if (listIds.length === 0) return stmts;
     const CHUNK_SIZE = 90;
     for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
       const chunk = listIds.slice(i, i + CHUNK_SIZE);
-      const placeholders = chunk.map(() => "?").join(", ");
+      const placeholders = chunk.map(() => '?').join(', ');
       stmts.push(
         db
           .prepare(
-            `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`
+            `SELECT * FROM todos WHERE list_id IN (${placeholders}) ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC`,
           )
-          .bind(...chunk)
+          .bind(...chunk),
       );
     }
     return stmts;
@@ -1139,7 +1156,7 @@ export class TodoManager {
   static async listForLists(db: D1Database, listIds: readonly string[]): Promise<Todo[]> {
     const rows = await TodoManager.listRowsForLists(db, listIds);
     if (rows.length === 0) return [];
-    const mapper = new TodoManager(db, "");
+    const mapper = new TodoManager(db, '');
     return rows.map((row) => mapper.mapRow(row));
   }
 
@@ -1149,10 +1166,10 @@ export class TodoManager {
    */
   async createWithRevision(
     text: string,
-    priority: "low" | "medium" | "high" | "none" = "none",
+    priority: 'low' | 'medium' | 'high' | 'none' = 'none',
     reminderAt?: number | null,
     parentId?: string,
-    recurrence: RecurrencePattern = "none",
+    recurrence: RecurrencePattern = 'none',
     durationMinutes: number | null = null,
     reminderUserId?: string | null,
     createdBy?: string | null,
@@ -1173,8 +1190,8 @@ export class TodoManager {
     const minOrderRow = await this.db
       .prepare(
         parentId
-          ? "SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id = ?"
-          : "SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL"
+          ? 'SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id = ?'
+          : 'SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL',
       )
       .bind(...(parentId ? [this.listId, parentId] : [this.listId]))
       .first<{ min_order: number | null }>();
@@ -1190,7 +1207,7 @@ export class TodoManager {
 
     const insertStmt = this.db
       .prepare(
-        "INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, item_url, item_price, item_image_url, item_notes, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
+        'INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes, created_by, sort_order, item_url, item_price, item_image_url, item_notes, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
       )
       .bind(
         id,
@@ -1199,7 +1216,7 @@ export class TodoManager {
         0,
         createdAt,
         createdAt,
-        priority === "none" ? null : priority,
+        priority === 'none' ? null : priority,
         reminderAt ?? null,
         reminderAt ? 0 : null,
         effectiveReminderUserId,
@@ -1212,7 +1229,7 @@ export class TodoManager {
         itemUrl,
         itemPrice,
         itemImageUrl,
-        itemNotes
+        itemNotes,
       );
     const bumpStmt = prepareBumpListRevision(this.db, this.listId, {
       onlyIfPreviousChanged: true,
@@ -1225,7 +1242,7 @@ export class TodoManager {
       listRevision = Number(returnedRevision);
     } else {
       const revRow = await this.db
-        .prepare("SELECT revision FROM lists WHERE id = ?")
+        .prepare('SELECT revision FROM lists WHERE id = ?')
         .bind(this.listId)
         .first<{ revision: number | null }>();
       listRevision = Number(revRow?.revision ?? 0);
@@ -1245,7 +1262,8 @@ export class TodoManager {
         parentId,
         recurrence: normalizedRecurrence,
         recurrenceAnchorAt: recurrenceAnchorAt ?? undefined,
-        durationMinutes: durationMinutes !== null && durationMinutes !== undefined ? durationMinutes : undefined,
+        durationMinutes:
+          durationMinutes !== null && durationMinutes !== undefined ? durationMinutes : undefined,
         sortOrder,
         createdBy: createdBy || undefined,
         version: 1,
@@ -1276,10 +1294,10 @@ export class TodoManager {
    */
   async create(
     text: string,
-    priority: "low" | "medium" | "high" | "none" = "none",
+    priority: 'low' | 'medium' | 'high' | 'none' = 'none',
     reminderAt?: number | null,
     parentId?: string,
-    recurrence: RecurrencePattern = "none",
+    recurrence: RecurrencePattern = 'none',
     durationMinutes: number | null = null,
     reminderUserId?: string | null,
     createdBy?: string | null,
@@ -1294,7 +1312,7 @@ export class TodoManager {
       durationMinutes,
       reminderUserId,
       createdBy,
-      wishlistFields
+      wishlistFields,
     );
     return todo;
   }
@@ -1322,11 +1340,9 @@ export class TodoManager {
       params.todo.started_at !== null && params.todo.started_at !== undefined
         ? Number(params.todo.started_at)
         : null;
-    const startedBy = startedAt !== null ? (params.todo.started_by || params.userId) : null;
+    const startedBy = startedAt !== null ? params.todo.started_by || params.userId : null;
     const durationSeconds =
-      startedAt !== null
-        ? Math.max(0, Math.round((params.completedAt - startedAt) / 1000))
-        : null;
+      startedAt !== null ? Math.max(0, Math.round((params.completedAt - startedAt) / 1000)) : null;
     const prevReminderAt =
       params.todo.reminder_at !== null && params.todo.reminder_at !== undefined
         ? Number(params.todo.reminder_at)
@@ -1366,23 +1382,23 @@ export class TodoManager {
     const whereConditions: string[] = [];
     const whereBindings: unknown[] = [];
     if (params.requireTodoExists !== undefined) {
-      const targetPredicates = ["id = ?", "list_id = ?"];
+      const targetPredicates = ['id = ?', 'list_id = ?'];
       whereBindings.push(params.requireTodoExists.id, this.listId);
       if (params.requireTodoExists.expectedCompleted !== undefined) {
-        targetPredicates.push("completed = ?");
+        targetPredicates.push('completed = ?');
         whereBindings.push(params.requireTodoExists.expectedCompleted);
       }
-      whereConditions.push(`EXISTS (SELECT 1 FROM todos WHERE ${targetPredicates.join(" AND ")})`);
+      whereConditions.push(`EXISTS (SELECT 1 FROM todos WHERE ${targetPredicates.join(' AND ')})`);
     }
     if (params.onlyWhenTodoGate !== undefined) {
-      const gatePredicates = ["id = ?", "list_id = ?"];
+      const gatePredicates = ['id = ?', 'list_id = ?'];
       whereBindings.push(params.onlyWhenTodoGate.id, this.listId);
       if (params.onlyWhenTodoGate.expectedCompleted !== undefined) {
-        gatePredicates.push("completed = ?");
+        gatePredicates.push('completed = ?');
         whereBindings.push(params.onlyWhenTodoGate.expectedCompleted);
       }
       if (params.onlyWhenTodoGate.expectedReminderAt !== undefined) {
-        gatePredicates.push("reminder_at IS ?");
+        gatePredicates.push('reminder_at IS ?');
         whereBindings.push(params.onlyWhenTodoGate.expectedReminderAt);
       }
       if (params.onlyWhenTodoGate.baseChecks) {
@@ -1391,7 +1407,7 @@ export class TodoManager {
           whereBindings.push(...c.sqlBindings);
         }
       }
-      whereConditions.push(`EXISTS (SELECT 1 FROM todos WHERE ${gatePredicates.join(" AND ")})`);
+      whereConditions.push(`EXISTS (SELECT 1 FROM todos WHERE ${gatePredicates.join(' AND ')})`);
     }
 
     const stmt =
@@ -1404,7 +1420,7 @@ export class TodoManager {
                 previous_recurrence_anchor_at, estimated_minutes, time_zone, source, op_id, voided_at
               )
               SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL
-              WHERE ${whereConditions.join(" AND ")}`
+              WHERE ${whereConditions.join(' AND ')}`,
             )
             .bind(...baseBindings, ...whereBindings)
         : this.db
@@ -1413,7 +1429,7 @@ export class TodoManager {
                 id, todo_id, list_id, task_text, user_id, started_by, started_at,
                 completed_at, duration_seconds, reminder_at, previous_reminder_sent,
                 previous_recurrence_anchor_at, estimated_minutes, time_zone, source, op_id, voided_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
             )
             .bind(...baseBindings);
 
@@ -1432,7 +1448,7 @@ export class TodoManager {
       for (const parentId of frontier) {
         const { results } = await this.db
           .prepare(
-            "SELECT * FROM todos WHERE list_id = ? AND parent_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC"
+            'SELECT * FROM todos WHERE list_id = ? AND parent_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC',
           )
           .bind(this.listId, parentId)
           .all<TodoRow>();
@@ -1463,7 +1479,7 @@ export class TodoManager {
     options: {
       timeZone?: string;
       completerTimeZone?: string | null;
-      subtaskAction?: "complete" | "promote";
+      subtaskAction?: 'complete' | 'promote';
       userId?: string;
       isOwner?: boolean;
       completedAt?: number;
@@ -1471,7 +1487,7 @@ export class TodoManager {
       baseFields?: SetTodoCompletedBaseFields;
       source?: CompletionSource;
       opId?: string;
-    } = {}
+    } = {},
   ): Promise<{
     todo: Todo;
     rescheduled: boolean;
@@ -1480,7 +1496,7 @@ export class TodoManager {
     completion?: CompletionSummary | null;
   }> {
     const todo = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!todo) {
@@ -1490,7 +1506,7 @@ export class TodoManager {
     const opId = options.opId?.trim() || null;
     if (opId) {
       const existing = await this.db
-        .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+        .prepare('SELECT id, duration_seconds FROM task_completions WHERE op_id = ?')
         .bind(opId)
         .first<{ id: string; duration_seconds: number | null }>();
       if (existing) {
@@ -1510,13 +1526,13 @@ export class TodoManager {
 
     if (!completed && todo.parent_id) {
       const parent = await this.db
-        .prepare("SELECT completed FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT completed FROM todos WHERE id = ? AND list_id = ?')
         .bind(todo.parent_id, this.listId)
         .first<{ completed: number | boolean }>();
       if (parent && Boolean(parent.completed)) {
         throw new InvalidSubtaskParentError(
-          "parent_completed",
-          "Cannot reopen a subtask while its parent task is completed. Reopen the parent task first."
+          'parent_completed',
+          'Cannot reopen a subtask while its parent task is completed. Reopen the parent task first.',
         );
       }
     }
@@ -1525,17 +1541,17 @@ export class TodoManager {
     const canLog = Boolean(options.userId && !isGuestId(options.userId));
     const currentlyCompleted = Boolean(todo.completed);
     const recurrence = todo.recurrence as string | undefined;
-    const isRecurring = Boolean(recurrence && recurrence !== "none");
+    const isRecurring = Boolean(recurrence && recurrence !== 'none');
     const effectiveCompletedAt = clampClientTimestamp(options.completedAt, serverNow);
     const completionTimeZone =
       options.completerTimeZone !== undefined
         ? (options.completerTimeZone ?? undefined)
         : options.timeZone;
-    const source: CompletionSource = options.source ?? "api";
+    const source: CompletionSource = options.source ?? 'api';
 
     const executeBatchIdempotent = async (
       stmts: D1PreparedStatement[],
-      pendingCompletion: CompletionSummary | null
+      pendingCompletion: CompletionSummary | null,
     ): Promise<{
       summary: CompletionSummary | null;
       idempotentHit: boolean;
@@ -1564,21 +1580,21 @@ export class TodoManager {
           ...(options.baseFields.completed !== undefined
             ? { completed: options.baseFields.completed }
             : {}),
-          ...(Object.prototype.hasOwnProperty.call(options.baseFields, "reminderAt")
+          ...(Object.prototype.hasOwnProperty.call(options.baseFields, 'reminderAt')
             ? { reminderAt: options.baseFields.reminderAt }
             : {}),
-          ...(Object.prototype.hasOwnProperty.call(options.baseFields, "recurrence")
+          ...(Object.prototype.hasOwnProperty.call(options.baseFields, 'recurrence')
             ? { recurrence: options.baseFields.recurrence }
             : {}),
         }
       : undefined;
     const hasBaseReminder = Boolean(
       completionBaseFields &&
-        Object.prototype.hasOwnProperty.call(completionBaseFields, "reminderAt") &&
-        completionBaseFields.reminderAt !== undefined
+      Object.prototype.hasOwnProperty.call(completionBaseFields, 'reminderAt') &&
+      completionBaseFields.reminderAt !== undefined,
     );
     const baseChecks = buildStateBaseChecks(completionBaseFields);
-    const subtaskBaseChecks = buildStateBaseChecks(completionBaseFields, "p");
+    const subtaskBaseChecks = buildStateBaseChecks(completionBaseFields, 'p');
 
     const hasCompletionForOccurrence = async (baseReminderAt: number | null): Promise<boolean> => {
       const row = await this.db
@@ -1586,7 +1602,7 @@ export class TodoManager {
           `SELECT id FROM task_completions
            WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
              AND (reminder_at IS ? OR (reminder_at IS NOT NULL AND ? IS NOT NULL AND reminder_at >= ?))
-           LIMIT 1`
+           LIMIT 1`,
         )
         .bind(id, this.listId, baseReminderAt, baseReminderAt, baseReminderAt)
         .first<{ id: string }>();
@@ -1615,7 +1631,7 @@ export class TodoManager {
         const preConflicts = baseChecks.filter((c) => !c.matchesRow(todo)).map((c) => c.field);
         throw new VersionConflictError(
           this.mapRow(todo),
-          preConflicts.length > 0 ? preConflicts : ["reminderAt"]
+          preConflicts.length > 0 ? preConflicts : ['reminderAt'],
         );
       }
 
@@ -1642,7 +1658,7 @@ export class TodoManager {
           `SELECT completed_at FROM task_completions
            WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
            ORDER BY completed_at DESC
-           LIMIT 1`
+           LIMIT 1`,
         )
         .bind(id, this.listId)
         .first<{ completed_at: number }>();
@@ -1661,17 +1677,17 @@ export class TodoManager {
         String(recurrence),
         options.timeZone,
         todo.recurrence_anchor_at,
-        effectiveCompletedAt
+        effectiveCompletedAt,
       );
       const descendants = await this.loadDescendantRows(id);
       const rowsToReset = descendants.filter(
-        (r) => Boolean(r.completed) || r.started_at != null || r.started_by != null
+        (r) => Boolean(r.completed) || r.started_at != null || r.started_by != null,
       );
 
       const stmts: D1PreparedStatement[] = [];
       const extraSubtaskPredicates = subtaskBaseChecks.map((c) => c.sqlPredicate);
       const subtaskParentGateSql = ` AND EXISTS (SELECT 1 FROM todos AS p WHERE p.id = ? AND p.list_id = ? AND p.reminder_at IS ?${
-        extraSubtaskPredicates.length > 0 ? ` AND ${extraSubtaskPredicates.join(" AND ")}` : ""
+        extraSubtaskPredicates.length > 0 ? ` AND ${extraSubtaskPredicates.join(' AND ')}` : ''
       })`;
       const subtaskParentGateBindings: unknown[] = [
         id,
@@ -1684,9 +1700,9 @@ export class TodoManager {
         stmts.push(
           this.db
             .prepare(
-              `UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`
+              `UPDATE todos SET completed = 0, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`,
             )
-            .bind(row.id, this.listId, ...subtaskParentGateBindings)
+            .bind(row.id, this.listId, ...subtaskParentGateBindings),
         );
       }
 
@@ -1711,7 +1727,7 @@ export class TodoManager {
 
       const extraParentPredicates = baseChecks.map((c) => c.sqlPredicate);
       const updateSql = `UPDATE todos SET reminder_at = ?, recurrence_anchor_at = COALESCE(recurrence_anchor_at, ?), reminder_sent = 0, completed = 0, started_at = NULL, started_by = NULL, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND reminder_at IS ?${
-        extraParentPredicates.length > 0 ? ` AND ${extraParentPredicates.join(" AND ")}` : ""
+        extraParentPredicates.length > 0 ? ` AND ${extraParentPredicates.join(' AND ')}` : ''
       }`;
       const updateBindings: unknown[] = [
         nextReminder,
@@ -1729,11 +1745,11 @@ export class TodoManager {
       const batchOutcome = await executeBatchIdempotent(stmts, pendingCompletion);
       if (batchOutcome.idempotentHit && opId) {
         const existing = await this.db
-          .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+          .prepare('SELECT id, duration_seconds FROM task_completions WHERE op_id = ?')
           .bind(opId)
           .first<{ id: string; duration_seconds: number | null }>();
         const currentRow = await this.db
-          .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+          .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
           .bind(id, this.listId)
           .first<TodoRow>();
         return {
@@ -1754,12 +1770,12 @@ export class TodoManager {
       if (!hasStatementChanged(batchOutcome.results[parentResultIndex])) {
         if (opId) {
           const existing = await this.db
-            .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+            .prepare('SELECT id, duration_seconds FROM task_completions WHERE op_id = ?')
             .bind(opId)
             .first<{ id: string; duration_seconds: number | null }>();
           if (existing) {
             const currentRow = await this.db
-              .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+              .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
               .bind(id, this.listId)
               .first<TodoRow>();
             return {
@@ -1776,14 +1792,14 @@ export class TodoManager {
           }
         }
         const currentRow = await this.db
-          .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+          .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
           .bind(id, this.listId)
           .first<TodoRow>();
         if (!currentRow) {
           throw new TodoNotFoundError(id);
         }
         const nonReminderConflicts = baseChecks
-          .filter((c) => c.field !== "reminderAt" && !c.matchesRow(currentRow))
+          .filter((c) => c.field !== 'reminderAt' && !c.matchesRow(currentRow))
           .map((c) => c.field);
         if (nonReminderConflicts.length > 0) {
           throw new VersionConflictError(this.mapRow(currentRow), nonReminderConflicts);
@@ -1796,7 +1812,7 @@ export class TodoManager {
               .map((c) => c.field);
             throw new VersionConflictError(
               this.mapRow(currentRow),
-              allConflicts.length > 0 ? allConflicts : ["reminderAt"]
+              allConflicts.length > 0 ? allConflicts : ['reminderAt'],
             );
           }
         }
@@ -1809,7 +1825,7 @@ export class TodoManager {
       }
 
       const updated = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!updated) {
@@ -1853,7 +1869,7 @@ export class TodoManager {
         const { results: pendingRows } = await this.db
           .prepare(
             `SELECT target_id FROM pending_delete_requests
-             WHERE list_id = ? AND target_type = 'task' AND target_id IN (SELECT value FROM json_each(?))`
+             WHERE list_id = ? AND target_type = 'task' AND target_id IN (SELECT value FROM json_each(?))`,
           )
           .bind(this.listId, JSON.stringify(openDescendants.map((r) => r.id)))
           .all<{ target_id: string }>();
@@ -1870,14 +1886,14 @@ export class TodoManager {
         const extraSubPreds = subtaskBaseChecks.map((c) => c.sqlPredicate);
         const subtaskParentGateSql = !currentlyCompleted
           ? ` AND EXISTS (SELECT 1 FROM todos AS p WHERE p.id = ? AND p.list_id = ? AND p.completed = 0${
-              extraSubPreds.length > 0 ? ` AND ${extraSubPreds.join(" AND ")}` : ""
+              extraSubPreds.length > 0 ? ` AND ${extraSubPreds.join(' AND ')}` : ''
             })`
-          : "";
+          : '';
         const subtaskParentGateBindings: unknown[] = !currentlyCompleted
           ? [id, this.listId, ...subtaskBaseChecks.flatMap((c) => c.sqlBindings)]
           : [];
 
-        if (options.subtaskAction === "complete") {
+        if (options.subtaskAction === 'complete') {
           for (const subRow of openDescendants) {
             if (canLog && options.userId) {
               const subPrepared = this.prepareCompletionInsert({
@@ -1895,9 +1911,9 @@ export class TodoManager {
             stmts.push(
               this.db
                 .prepare(
-                  `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`
+                  `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`,
                 )
-                .bind(subRow.id, this.listId, ...subtaskParentGateBindings)
+                .bind(subRow.id, this.listId, ...subtaskParentGateBindings),
             );
           }
           updatedSubtasks = openDescendants.map((row) => ({
@@ -1907,10 +1923,12 @@ export class TodoManager {
             startedBy: undefined,
             version: Number(row.version ?? 1) + 1,
           }));
-        } else if (options.subtaskAction === "promote") {
+        } else if (options.subtaskAction === 'promote') {
           if (openDescendants.length > 0) {
             const minTopRow = await this.db
-              .prepare("SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL")
+              .prepare(
+                'SELECT MIN(sort_order) AS min_order FROM todos WHERE list_id = ? AND parent_id IS NULL',
+              )
               .bind(this.listId)
               .first<{ min_order: number | null }>();
             const firstOrder =
@@ -1921,9 +1939,9 @@ export class TodoManager {
               stmts.push(
                 this.db
                   .prepare(
-                    `UPDATE todos SET parent_id = NULL, sort_order = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`
+                    `UPDATE todos SET parent_id = NULL, sort_order = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?${subtaskParentGateSql}`,
                   )
-                  .bind(firstOrder + index, row.id, this.listId, ...subtaskParentGateBindings)
+                  .bind(firstOrder + index, row.id, this.listId, ...subtaskParentGateBindings),
               );
             });
             updatedSubtasks = openDescendants.map((row, index) => ({
@@ -1955,7 +1973,7 @@ export class TodoManager {
           }
           const extraParentPreds = baseChecks.map((c) => c.sqlPredicate);
           const parentSql = `UPDATE todos SET completed = 1, started_at = NULL, started_by = NULL, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND completed = 0${
-            extraParentPreds.length > 0 ? ` AND ${extraParentPreds.join(" AND ")}` : ""
+            extraParentPreds.length > 0 ? ` AND ${extraParentPreds.join(' AND ')}` : ''
           }`;
           const parentBindings: unknown[] = [
             Date.now(),
@@ -1966,7 +1984,7 @@ export class TodoManager {
           stmts.push(this.db.prepare(parentSql).bind(...parentBindings));
           parentResultIndex = stmts.length - 1;
           stmts.push(
-            prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true })
+            prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
           );
         } else if (stmts.length > 0) {
           stmts.push(prepareBumpListRevision(this.db, this.listId));
@@ -1977,12 +1995,12 @@ export class TodoManager {
           if (!hasStatementChanged(batchOutcome.results[parentResultIndex])) {
             if (opId) {
               const existing = await this.db
-                .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+                .prepare('SELECT id, duration_seconds FROM task_completions WHERE op_id = ?')
                 .bind(opId)
                 .first<{ id: string; duration_seconds: number | null }>();
               if (existing) {
                 const current = await this.db
-                  .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+                  .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
                   .bind(id, this.listId)
                   .first<TodoRow>();
                 return {
@@ -1999,7 +2017,7 @@ export class TodoManager {
               }
             }
             const current = await this.db
-              .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+              .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
               .bind(id, this.listId)
               .first<TodoRow>();
             if (!current) {
@@ -2007,7 +2025,7 @@ export class TodoManager {
             }
             const conflicts = baseChecks.filter((c) => !c.matchesRow(current)).map((c) => c.field);
             const realConflicts = current.completed
-              ? conflicts.filter((f) => f !== "completed")
+              ? conflicts.filter((f) => f !== 'completed')
               : conflicts;
             if (realConflicts.length > 0) {
               throw new VersionConflictError(this.mapRow(current), realConflicts);
@@ -2017,11 +2035,11 @@ export class TodoManager {
         }
         if (batchOutcome.idempotentHit && opId) {
           const existing = await this.db
-            .prepare("SELECT id, duration_seconds FROM task_completions WHERE op_id = ?")
+            .prepare('SELECT id, duration_seconds FROM task_completions WHERE op_id = ?')
             .bind(opId)
             .first<{ id: string; duration_seconds: number | null }>();
           const current = await this.db
-            .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+            .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
             .bind(id, this.listId)
             .first<TodoRow>();
           return {
@@ -2048,10 +2066,15 @@ export class TodoManager {
            FROM task_completions
            WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
            ORDER BY completed_at DESC, rowid DESC
-           LIMIT 1`
+           LIMIT 1`,
         )
         .bind(id, this.listId)
-        .first<{ id: string; user_id: string; started_at: number | null; started_by: string | null }>();
+        .first<{
+          id: string;
+          user_id: string;
+          started_at: number | null;
+          started_by: string | null;
+        }>();
 
       if (latest) {
         const attributedUserId = latest.started_by || latest.user_id;
@@ -2068,12 +2091,14 @@ export class TodoManager {
                SET voided_at = ?
                WHERE id = ? AND voided_at IS NULL
                  AND EXISTS (SELECT 1 FROM todos WHERE id = ? AND list_id = ? AND completed = 1${
-                   extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
+                   extraPreds.length > 0 ? ` AND ${extraPreds.join(' AND ')}` : ''
                  })`;
-        stmts.push(this.db.prepare(voidSql).bind(serverNow, latest.id, id, this.listId, ...extraBindings));
+        stmts.push(
+          this.db.prepare(voidSql).bind(serverNow, latest.id, id, this.listId, ...extraBindings),
+        );
       }
       const uncompleteSql = `UPDATE todos SET completed = 0, started_at = ?, started_by = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ? AND completed = 1${
-        extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
+        extraPreds.length > 0 ? ` AND ${extraPreds.join(' AND ')}` : ''
       }`;
       const uncompleteBindings: unknown[] = [
         latest?.started_at ?? null,
@@ -2090,7 +2115,7 @@ export class TodoManager {
       const uncompleteResults = await this.runBatch(stmts);
       if (!hasStatementChanged(uncompleteResults[todoResultIndex])) {
         const current = await this.db
-          .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+          .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
           .bind(id, this.listId)
           .first<TodoRow>();
         if (!current) {
@@ -2098,7 +2123,7 @@ export class TodoManager {
         }
         const conflicts = baseChecks.filter((c) => !c.matchesRow(current)).map((c) => c.field);
         const realConflicts = !current.completed
-          ? conflicts.filter((f) => f !== "completed")
+          ? conflicts.filter((f) => f !== 'completed')
           : conflicts;
         if (realConflicts.length > 0) {
           throw new VersionConflictError(this.mapRow(current), realConflicts);
@@ -2115,7 +2140,7 @@ export class TodoManager {
     }
 
     const updated = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!updated) {
@@ -2143,11 +2168,11 @@ export class TodoManager {
       isOwner?: boolean;
       now?: number;
       baseFields?: UndoRepeatBaseFields;
-    } = {}
+    } = {},
   ): Promise<{ todo: Todo; undone: boolean; voidedCompletionId: string | null }> {
     const baseChecks = buildStateBaseChecks(options.baseFields);
     const todo = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!todo) {
@@ -2165,7 +2190,7 @@ export class TodoManager {
          FROM task_completions
          WHERE todo_id = ? AND list_id = ? AND voided_at IS NULL
          ORDER BY completed_at DESC, rowid DESC
-         LIMIT 1`
+         LIMIT 1`,
       )
       .bind(id, this.listId)
       .first<{
@@ -2204,7 +2229,7 @@ export class TodoManager {
     const restoredReminderSent = resolveRestoredReminderSent(
       restoredReminderAt,
       prevSentRaw,
-      serverNow
+      serverNow,
     );
     const restoredStartedAt = row.started_at != null ? Number(row.started_at) : null;
     const restoredStartedBy = restoredStartedAt !== null ? row.started_by : null;
@@ -2221,7 +2246,7 @@ export class TodoManager {
                LIMIT 1
              )
              AND EXISTS (SELECT 1 FROM todos WHERE id = ? AND list_id = ?${
-               extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
+               extraPreds.length > 0 ? ` AND ${extraPreds.join(' AND ')}` : ''
              })`;
     const voidBindings: unknown[] = [
       serverNow,
@@ -2235,7 +2260,7 @@ export class TodoManager {
     const undoSql = `UPDATE todos
            SET completed = 0, reminder_at = ?, recurrence_anchor_at = ?, reminder_sent = ?, started_at = ?, started_by = ?, version = COALESCE(version, 1) + 1
            WHERE id = ? AND list_id = ?${
-             extraPreds.length > 0 ? ` AND ${extraPreds.join(" AND ")}` : ""
+             extraPreds.length > 0 ? ` AND ${extraPreds.join(' AND ')}` : ''
            } AND changes() > 0`;
     const undoBindings: unknown[] = [
       restoredReminderAt,
@@ -2254,7 +2279,7 @@ export class TodoManager {
     ]);
     if (!hasStatementChanged(batchRes[0]) || !hasStatementChanged(batchRes[1])) {
       const current = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!current) {
@@ -2272,7 +2297,7 @@ export class TodoManager {
     }
 
     const updated = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!updated) {
@@ -2297,10 +2322,10 @@ export class TodoManager {
       userId?: string;
       isOwner?: boolean;
       source?: CompletionSource;
-    } = {}
+    } = {},
   ): Promise<Todo & { rescheduled: boolean }> {
     const todo = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!todo) {
@@ -2317,7 +2342,7 @@ export class TodoManager {
    */
   async delete(id: string): Promise<boolean> {
     const results = await this.runBatch([
-      this.db.prepare("DELETE FROM todos WHERE id = ? AND list_id = ?").bind(id, this.listId),
+      this.db.prepare('DELETE FROM todos WHERE id = ? AND list_id = ?').bind(id, this.listId),
       prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
     ]);
     return hasStatementChanged(results[0]);
@@ -2346,11 +2371,11 @@ export class TodoManager {
       reminderUserId?: string | null;
       baseFields?: TodoBaseFields;
       updateRecurrenceAnchor?: boolean;
-    } = {}
+    } = {},
   ): Promise<Todo> {
     const setClauses: string[] = [];
     const setBindings: unknown[] = [];
-    const whereClauses: string[] = ["id = ?", "list_id = ?"];
+    const whereClauses: string[] = ['id = ?', 'list_id = ?'];
     const whereBindings: unknown[] = [id, this.listId];
     const diffClauses: string[] = [];
     const diffBindings: unknown[] = [];
@@ -2366,17 +2391,17 @@ export class TodoManager {
     const base = options.baseFields;
 
     if (fields.text !== undefined) {
-      setClauses.push("text = ?");
+      setClauses.push('text = ?');
       setBindings.push(fields.text);
-      diffClauses.push("text IS NOT ?");
+      diffClauses.push('text IS NOT ?');
       diffBindings.push(fields.text);
       const hasBase = Boolean(base && base.text !== undefined);
       if (hasBase) {
-        whereClauses.push("(text IS ? OR text IS ?)");
+        whereClauses.push('(text IS ? OR text IS ?)');
         whereBindings.push(base!.text!, fields.text);
       }
       checkedFields.push({
-        name: "text",
+        name: 'text',
         hasBase,
         normalizedBase: base?.text,
         normalizedNew: fields.text,
@@ -2385,52 +2410,55 @@ export class TodoManager {
     }
 
     if (fields.priority !== undefined) {
-      setClauses.push("priority = ?");
+      setClauses.push('priority = ?');
       setBindings.push(fields.priority);
-      const newNorm = fields.priority || "none";
+      const newNorm = fields.priority || 'none';
       diffClauses.push("COALESCE(priority, 'none') IS NOT ?");
       diffBindings.push(newNorm);
       const hasBase = Boolean(base && base.priority !== undefined);
-      const baseNorm = hasBase ? base!.priority || "none" : undefined;
+      const baseNorm = hasBase ? base!.priority || 'none' : undefined;
       if (hasBase) {
         whereClauses.push("(COALESCE(priority, 'none') IS ? OR COALESCE(priority, 'none') IS ?)");
         whereBindings.push(baseNorm, newNorm);
       }
       checkedFields.push({
-        name: "priority",
+        name: 'priority',
         hasBase,
         normalizedBase: baseNorm,
         normalizedNew: newNorm,
-        matchesRow: (row, val) => (row.priority || "none") === val,
+        matchesRow: (row, val) => (row.priority || 'none') === val,
       });
     }
 
     if (fields.reminderAt !== undefined) {
       const nextReminderAt = fields.reminderAt ?? null;
-      setClauses.push("reminder_at = ?", "reminder_sent = ?", "reminder_user_id = ?");
+      setClauses.push('reminder_at = ?', 'reminder_sent = ?', 'reminder_user_id = ?');
       setBindings.push(
         nextReminderAt,
         nextReminderAt !== null ? 0 : null,
-        nextReminderAt !== null ? (options.reminderUserId ?? null) : null
+        nextReminderAt !== null ? (options.reminderUserId ?? null) : null,
       );
-      diffClauses.push("reminder_at IS NOT ?");
+      diffClauses.push('reminder_at IS NOT ?');
       diffBindings.push(nextReminderAt);
       const hasBase = Boolean(
-        base && Object.prototype.hasOwnProperty.call(base, "reminderAt") && base.reminderAt !== undefined
+        base &&
+        Object.prototype.hasOwnProperty.call(base, 'reminderAt') &&
+        base.reminderAt !== undefined,
       );
       const baseNorm = hasBase ? (base!.reminderAt ?? null) : undefined;
       if (hasBase) {
-        whereClauses.push("(reminder_at IS ? OR reminder_at IS ?)");
+        whereClauses.push('(reminder_at IS ? OR reminder_at IS ?)');
         whereBindings.push(baseNorm, nextReminderAt);
       }
       checkedFields.push({
-        name: "reminderAt",
+        name: 'reminderAt',
         hasBase,
         normalizedBase: baseNorm,
         normalizedNew: nextReminderAt,
         matchesRow: (row, val) =>
-          (row.reminder_at !== null && row.reminder_at !== undefined ? Number(row.reminder_at) : null) ===
-          val,
+          (row.reminder_at !== null && row.reminder_at !== undefined
+            ? Number(row.reminder_at)
+            : null) === val,
       });
     }
 
@@ -2441,47 +2469,51 @@ export class TodoManager {
         throw new Error(`Invalid recurrence pattern: ${String(fields.recurrence)}`);
       }
       normalizedRecurrenceInput = normalized;
-      setClauses.push("recurrence = ?");
+      setClauses.push('recurrence = ?');
       setBindings.push(normalized);
       diffClauses.push("COALESCE(recurrence, 'none') IS NOT ?");
       diffBindings.push(normalized);
       const hasBase = Boolean(
-        base && Object.prototype.hasOwnProperty.call(base, "recurrence") && base.recurrence !== undefined
+        base &&
+        Object.prototype.hasOwnProperty.call(base, 'recurrence') &&
+        base.recurrence !== undefined,
       );
       const baseNorm = hasBase
-        ? (normalizeRecurrence(base!.recurrence ?? "none") ?? "none")
+        ? (normalizeRecurrence(base!.recurrence ?? 'none') ?? 'none')
         : undefined;
       if (hasBase) {
-        whereClauses.push("(COALESCE(recurrence, 'none') IS ? OR COALESCE(recurrence, 'none') IS ?)");
+        whereClauses.push(
+          "(COALESCE(recurrence, 'none') IS ? OR COALESCE(recurrence, 'none') IS ?)",
+        );
         whereBindings.push(baseNorm, normalized);
       }
       checkedFields.push({
-        name: "recurrence",
+        name: 'recurrence',
         hasBase,
         normalizedBase: baseNorm,
         normalizedNew: normalized,
-        matchesRow: (row, val) => (normalizeRecurrence(row.recurrence || "none") ?? "none") === val,
+        matchesRow: (row, val) => (normalizeRecurrence(row.recurrence || 'none') ?? 'none') === val,
       });
     }
 
     if (fields.durationMinutes !== undefined) {
       const nextDuration = fields.durationMinutes ?? null;
-      setClauses.push("duration_minutes = ?");
+      setClauses.push('duration_minutes = ?');
       setBindings.push(nextDuration);
-      diffClauses.push("duration_minutes IS NOT ?");
+      diffClauses.push('duration_minutes IS NOT ?');
       diffBindings.push(nextDuration);
       const hasBase = Boolean(
         base &&
-          Object.prototype.hasOwnProperty.call(base, "durationMinutes") &&
-          base.durationMinutes !== undefined
+        Object.prototype.hasOwnProperty.call(base, 'durationMinutes') &&
+        base.durationMinutes !== undefined,
       );
       const baseNorm = hasBase ? (base!.durationMinutes ?? null) : undefined;
       if (hasBase) {
-        whereClauses.push("(duration_minutes IS ? OR duration_minutes IS ?)");
+        whereClauses.push('(duration_minutes IS ? OR duration_minutes IS ?)');
         whereBindings.push(baseNorm, nextDuration);
       }
       checkedFields.push({
-        name: "durationMinutes",
+        name: 'durationMinutes',
         hasBase,
         normalizedBase: baseNorm,
         normalizedNew: nextDuration,
@@ -2494,77 +2526,80 @@ export class TodoManager {
 
     if (fields.itemUrl !== undefined) {
       const nextVal = fields.itemUrl ?? null;
-      setClauses.push("item_url = ?");
+      setClauses.push('item_url = ?');
       setBindings.push(nextVal);
-      diffClauses.push("item_url IS NOT ?");
+      diffClauses.push('item_url IS NOT ?');
       diffBindings.push(nextVal);
     }
 
     if (fields.itemPrice !== undefined) {
       const nextVal = fields.itemPrice ?? null;
-      setClauses.push("item_price = ?");
+      setClauses.push('item_price = ?');
       setBindings.push(nextVal);
-      diffClauses.push("item_price IS NOT ?");
+      diffClauses.push('item_price IS NOT ?');
       diffBindings.push(nextVal);
     }
 
     if (fields.itemImageUrl !== undefined) {
       const nextVal = fields.itemImageUrl ?? null;
-      setClauses.push("item_image_url = ?");
+      setClauses.push('item_image_url = ?');
       setBindings.push(nextVal);
-      diffClauses.push("item_image_url IS NOT ?");
+      diffClauses.push('item_image_url IS NOT ?');
       diffBindings.push(nextVal);
     }
 
     if (fields.itemNotes !== undefined) {
       const nextVal = fields.itemNotes ?? null;
-      setClauses.push("item_notes = ?");
+      setClauses.push('item_notes = ?');
       setBindings.push(nextVal);
-      diffClauses.push("item_notes IS NOT ?");
+      diffClauses.push('item_notes IS NOT ?');
       diffBindings.push(nextVal);
     }
 
     if (fields.reminderAt !== undefined || normalizedRecurrenceInput !== undefined) {
       const effectiveRecurrenceExpr =
-        normalizedRecurrenceInput !== undefined ? "?" : "COALESCE(recurrence, 'none')";
+        normalizedRecurrenceInput !== undefined ? '?' : "COALESCE(recurrence, 'none')";
       const effectiveRecurrenceBindings =
         normalizedRecurrenceInput !== undefined ? [normalizedRecurrenceInput] : [];
-      const effectiveReminderExpr = fields.reminderAt !== undefined ? "?" : "reminder_at";
+      const effectiveReminderExpr = fields.reminderAt !== undefined ? '?' : 'reminder_at';
       const effectiveReminderBindings =
         fields.reminderAt !== undefined ? [fields.reminderAt ?? null] : [];
 
       if (options.updateRecurrenceAnchor === false && normalizedRecurrenceInput === undefined) {
         setClauses.push(
-          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL ELSE COALESCE(recurrence_anchor_at, reminder_at, ${effectiveReminderExpr}) END`
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL ELSE COALESCE(recurrence_anchor_at, reminder_at, ${effectiveReminderExpr}) END`,
         );
         setBindings.push(
           ...effectiveRecurrenceBindings,
           ...effectiveReminderBindings,
-          ...effectiveReminderBindings
+          ...effectiveReminderBindings,
         );
-      } else if (options.updateRecurrenceAnchor === false && normalizedRecurrenceInput !== undefined) {
+      } else if (
+        options.updateRecurrenceAnchor === false &&
+        normalizedRecurrenceInput !== undefined
+      ) {
         setClauses.push(
-          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL WHEN COALESCE(recurrence, 'none') IS NOT ? THEN ${effectiveReminderExpr} ELSE COALESCE(recurrence_anchor_at, reminder_at, ${effectiveReminderExpr}) END`
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL WHEN COALESCE(recurrence, 'none') IS NOT ? THEN ${effectiveReminderExpr} ELSE COALESCE(recurrence_anchor_at, reminder_at, ${effectiveReminderExpr}) END`,
         );
         setBindings.push(
           ...effectiveRecurrenceBindings,
           ...effectiveReminderBindings,
           normalizedRecurrenceInput,
           ...effectiveReminderBindings,
-          ...effectiveReminderBindings
+          ...effectiveReminderBindings,
         );
       } else if (fields.reminderAt !== undefined) {
         setClauses.push(
-          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL ELSE ${effectiveReminderExpr} END`
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR ${effectiveReminderExpr} IS NULL THEN NULL ELSE ${effectiveReminderExpr} END`,
         );
         setBindings.push(
           ...effectiveRecurrenceBindings,
           ...effectiveReminderBindings,
-          ...effectiveReminderBindings
+          ...effectiveReminderBindings,
         );
       } else if (normalizedRecurrenceInput !== undefined) {
         setClauses.push(
-          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR reminder_at IS NULL THEN NULL WHEN COALESCE(recurrence, 'none') IS NOT ? OR recurrence_anchor_at IS NULL THEN reminder_at ELSE recurrence_anchor_at END`
+          `recurrence_anchor_at = CASE WHEN ${effectiveRecurrenceExpr} = 'none' OR reminder_at IS NULL THEN NULL WHEN COALESCE(recurrence, 'none') IS NOT ? OR recurrence_anchor_at IS NULL THEN reminder_at ELSE recurrence_anchor_at END`,
         );
         setBindings.push(...effectiveRecurrenceBindings, normalizedRecurrenceInput);
       }
@@ -2572,7 +2607,7 @@ export class TodoManager {
 
     if (setClauses.length === 0) {
       const existing = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!existing) {
@@ -2584,14 +2619,14 @@ export class TodoManager {
     const hasAnyBaseField = checkedFields.some((f) => f.hasBase);
 
     if (diffClauses.length > 0) {
-      whereClauses.push(`(${diffClauses.join(" OR ")})`);
+      whereClauses.push(`(${diffClauses.join(' OR ')})`);
       whereBindings.push(...diffBindings);
     }
 
-    setClauses.push("updated_at = ?", "version = COALESCE(version, 1) + 1");
+    setClauses.push('updated_at = ?', 'version = COALESCE(version, 1) + 1');
     setBindings.push(Date.now());
 
-    const sql = `UPDATE todos SET ${setClauses.join(", ")} WHERE ${whereClauses.join(" AND ")}`;
+    const sql = `UPDATE todos SET ${setClauses.join(', ')} WHERE ${whereClauses.join(' AND ')}`;
     const results = await this.runBatch([
       this.db.prepare(sql).bind(...setBindings, ...whereBindings),
       prepareBumpListRevision(this.db, this.listId, { onlyIfPreviousChanged: true }),
@@ -2599,7 +2634,7 @@ export class TodoManager {
 
     if (!hasStatementChanged(results[0])) {
       const current = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!current) {
@@ -2613,7 +2648,7 @@ export class TodoManager {
           (f) =>
             f.hasBase &&
             !f.matchesRow(current, f.normalizedBase) &&
-            !f.matchesRow(current, f.normalizedNew)
+            !f.matchesRow(current, f.normalizedNew),
         )
         .map((f) => f.name);
       const differingFields = checkedFields
@@ -2628,7 +2663,7 @@ export class TodoManager {
     }
 
     const todo = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .first<TodoRow>();
     if (!todo) {
@@ -2645,7 +2680,7 @@ export class TodoManager {
   async moveToList(id: string, targetListId: string): Promise<Todo> {
     if (!targetListId || targetListId === this.listId) {
       const existing = await this.db
-        .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+        .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
         .bind(id, this.listId)
         .first<TodoRow>();
       if (!existing) {
@@ -2657,12 +2692,12 @@ export class TodoManager {
     const movedAt = Date.now();
     const moveTaskStmt = this.db
       .prepare(
-        "UPDATE todos SET list_id = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?"
+        'UPDATE todos SET list_id = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE id = ? AND list_id = ?',
       )
       .bind(targetListId, movedAt, id, this.listId);
     const moveSubtasksStmt = this.db
       .prepare(
-        "UPDATE todos SET list_id = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE parent_id = ? AND list_id = ?"
+        'UPDATE todos SET list_id = ?, updated_at = ?, version = COALESCE(version, 1) + 1 WHERE parent_id = ? AND list_id = ?',
       )
       .bind(targetListId, movedAt, id, this.listId);
 
@@ -2678,7 +2713,7 @@ export class TodoManager {
     }
 
     const moved = await this.db
-      .prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?")
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
       .bind(id, targetListId)
       .first<TodoRow>();
     if (!moved) {
@@ -2695,11 +2730,14 @@ export class TodoManager {
    */
   async markReminderSent(id: string): Promise<Todo> {
     const res = await this.db
-      .prepare("UPDATE todos SET reminder_sent = 1 WHERE id = ? AND list_id = ?")
+      .prepare('UPDATE todos SET reminder_sent = 1 WHERE id = ? AND list_id = ?')
       .bind(id, this.listId)
       .run();
     this.assertRunSucceeded(res);
-    const todo = await this.db.prepare("SELECT * FROM todos WHERE id = ? AND list_id = ?").bind(id, this.listId).first<TodoRow>();
+    const todo = await this.db
+      .prepare('SELECT * FROM todos WHERE id = ? AND list_id = ?')
+      .bind(id, this.listId)
+      .first<TodoRow>();
     if (!todo) {
       throw new TodoNotFoundError(id);
     }
@@ -2717,7 +2755,7 @@ export class TodoManager {
     }
     const seenRequested = new Set<string>();
     for (const rawId of orderedIds) {
-      if (typeof rawId !== "string" || !rawId.trim() || seenRequested.has(rawId)) {
+      if (typeof rawId !== 'string' || !rawId.trim() || seenRequested.has(rawId)) {
         throw new InvalidReorderTaskIdsError();
       }
       seenRequested.add(rawId);
@@ -2726,8 +2764,8 @@ export class TodoManager {
     const { results: scopeRows } = await this.db
       .prepare(
         normalizedParentId
-          ? "SELECT id, sort_order FROM todos WHERE list_id = ? AND parent_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC, id ASC"
-          : "SELECT id, sort_order FROM todos WHERE list_id = ? AND parent_id IS NULL ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC, id ASC"
+          ? 'SELECT id, sort_order FROM todos WHERE list_id = ? AND parent_id = ? ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC, id ASC'
+          : 'SELECT id, sort_order FROM todos WHERE list_id = ? AND parent_id IS NULL ORDER BY CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, created_at DESC, id ASC',
       )
       .bind(...(normalizedParentId ? [this.listId, normalizedParentId] : [this.listId]))
       .all<{ id: string; sort_order: number | null }>();
@@ -2753,7 +2791,7 @@ export class TodoManager {
       scopeRows.map((r) => [
         r.id,
         r.sort_order !== null && r.sort_order !== undefined ? Number(r.sort_order) : null,
-      ])
+      ]),
     );
     const changedEntries: Array<{ id: string; sortOrder: number }> = [];
     mergedIds.forEach((id, index) => {
@@ -2775,7 +2813,7 @@ export class TodoManager {
          )
          WHERE list_id = ?
            AND parent_id IS ?
-           AND id IN (SELECT json_extract(je.value, '$.id') FROM json_each(?) AS je)`
+           AND id IN (SELECT json_extract(je.value, '$.id') FROM json_each(?) AS je)`,
       )
       .bind(payloadJson, this.listId, normalizedParentId, payloadJson);
     await this.runBatch([
@@ -2793,7 +2831,7 @@ export class TodoManager {
     const promoteStmts = await buildPromoteOrphanedSubtasksStatements(this.db, this.listId);
     const writeStatements: D1PreparedStatement[] = [
       ...promoteStmts,
-      this.db.prepare("DELETE FROM todos WHERE list_id = ? AND completed = 1").bind(this.listId),
+      this.db.prepare('DELETE FROM todos WHERE list_id = ? AND completed = 1').bind(this.listId),
     ];
     const results = await this.runBatch([
       ...writeStatements,

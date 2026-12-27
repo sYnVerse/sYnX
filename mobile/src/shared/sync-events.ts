@@ -1,4 +1,4 @@
-export const X_SYNX_CLIENT_ID_HEADER = "X-sYnX-Client-Id";
+export const X_SYNX_CLIENT_ID_HEADER = 'X-sYnX-Client-Id';
 
 export const SYNC_HEARTBEAT_INTERVAL_MS = 30_000;
 export const SYNC_RECONNECT_BASE_MS = 1_000;
@@ -8,29 +8,35 @@ export const SYNC_RECONNECTING_STATUS_DELAY_MS = 5_000;
 export const SYNC_REVALIDATE_DEBOUNCE_MS = 120;
 export const SYNC_MAX_CONSECUTIVE_FAILURES_BEFORE_PROBE = 3;
 
-export const SYNC_STATUS_OFFLINE_TEXT = "Offline, changes will sync";
-export const SYNC_STATUS_RECONNECTING_TEXT = "Reconnecting…";
+export const SYNC_STATUS_OFFLINE_TEXT = 'Offline, changes will sync';
+export const SYNC_STATUS_RECONNECTING_TEXT = 'Reconnecting…';
 
 export const SYNC_WS_CLOSE_NORMAL = 1000;
 export const SYNC_WS_CLOSE_UNAUTHORIZED = 4401;
 export const SYNC_WS_CLOSE_FORBIDDEN = 4403;
 export const SYNC_WS_CLOSE_NOT_FOUND = 4404;
 
-export type SyncChannel = "list" | "user";
+export type SyncChannel = 'list' | 'user';
 
 /** Strictly metadata-only WebSocket frames for `list:{listId}` and `user:{userId}`. */
 export type ListChannelServerEvent =
-  | { type: "connected"; listId: string; revision: number; catchUpNeeded?: boolean }
-  | { type: "list_updated"; listId: string; revision: number; actorClientId?: string | null; reason?: string }
-  | { type: "list_deleted"; listId: string }
-  | { type: "access_revoked"; listId: string };
+  | { type: 'connected'; listId: string; revision: number; catchUpNeeded?: boolean }
+  | {
+      type: 'list_updated';
+      listId: string;
+      revision: number;
+      actorClientId?: string | null;
+      reason?: string;
+    }
+  | { type: 'list_deleted'; listId: string }
+  | { type: 'access_revoked'; listId: string };
 
 export type UserChannelServerEvent =
-  | { type: "connected"; channel: "user" }
-  | { type: "lists_changed"; listId?: string; reason?: string; actorClientId?: string | null }
-  | { type: "delete_requests_changed"; listId?: string; actorClientId?: string | null }
-  | { type: "list_archived"; listId: string; archived: boolean; actorClientId?: string | null }
-  | { type: "session_revoked" };
+  | { type: 'connected'; channel: 'user' }
+  | { type: 'lists_changed'; listId?: string; reason?: string; actorClientId?: string | null }
+  | { type: 'delete_requests_changed'; listId?: string; actorClientId?: string | null }
+  | { type: 'list_archived'; listId: string; archived: boolean; actorClientId?: string | null }
+  | { type: 'session_revoked' };
 
 export type SyncServerEvent = ListChannelServerEvent | UserChannelServerEvent;
 
@@ -51,7 +57,7 @@ export function isTerminalSyncProbeStatus(status: number | null | undefined): bo
  */
 export function computeSyncReconnectDelayMs(
   attempt: number,
-  randomValue: number = Math.random()
+  randomValue: number = Math.random(),
 ): number {
   const safeAttempt = Number.isFinite(attempt) ? attempt : 0;
   const clampedAttempt = Math.min(30, Math.max(0, Math.floor(safeAttempt)));
@@ -64,32 +70,32 @@ export function computeSyncReconnectDelayMs(
 
 export function shouldShowReconnectingStatus(
   downSinceMs: number | null,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): boolean {
   if (downSinceMs == null || !Number.isFinite(downSinceMs)) return false;
   return nowMs - downSinceMs >= SYNC_RECONNECTING_STATUS_DELAY_MS;
 }
 
 export function parseLastSeenRevisionParam(raw: string | null | undefined): number | null {
-  if (typeof raw !== "string" || raw.trim() === "") return null;
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
   const parsed = Number(raw.trim());
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function nonEmptyTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
 function optionalActorField(value: unknown): { actorClientId?: string | null } {
-  return typeof value === "string" || value === null ? { actorClientId: value } : {};
+  return typeof value === 'string' || value === null ? { actorClientId: value } : {};
 }
 
 function optionalReasonField(value: unknown): { reason?: string } {
-  return typeof value === "string" ? { reason: value } : {};
+  return typeof value === 'string' ? { reason: value } : {};
 }
 
 function optionalListIdField(value: unknown): { listId?: string } {
@@ -98,14 +104,14 @@ function optionalListIdField(value: unknown): { listId?: string } {
 }
 
 function parseConnectedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
-  if (obj.channel === "user") return { type: "connected", channel: "user" };
+  if (obj.channel === 'user') return { type: 'connected', channel: 'user' };
   const listId = nonEmptyTrimmedString(obj.listId);
   if (!listId || !isNonNegativeInt(obj.revision)) return null;
   return {
-    type: "connected",
+    type: 'connected',
     listId,
     revision: obj.revision,
-    ...(typeof obj.catchUpNeeded === "boolean" ? { catchUpNeeded: obj.catchUpNeeded } : {}),
+    ...(typeof obj.catchUpNeeded === 'boolean' ? { catchUpNeeded: obj.catchUpNeeded } : {}),
   };
 }
 
@@ -113,7 +119,7 @@ function parseListUpdatedEvent(obj: Record<string, unknown>): SyncServerEvent | 
   const listId = nonEmptyTrimmedString(obj.listId);
   if (!listId || !isNonNegativeInt(obj.revision)) return null;
   return {
-    type: "list_updated",
+    type: 'list_updated',
     listId,
     revision: obj.revision,
     ...optionalActorField(obj.actorClientId),
@@ -123,17 +129,17 @@ function parseListUpdatedEvent(obj: Record<string, unknown>): SyncServerEvent | 
 
 function parseListDeletedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
   const listId = nonEmptyTrimmedString(obj.listId);
-  return listId ? { type: "list_deleted", listId } : null;
+  return listId ? { type: 'list_deleted', listId } : null;
 }
 
 function parseAccessRevokedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
   const listId = nonEmptyTrimmedString(obj.listId);
-  return listId ? { type: "access_revoked", listId } : null;
+  return listId ? { type: 'access_revoked', listId } : null;
 }
 
 function parseListsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
   return {
-    type: "lists_changed",
+    type: 'lists_changed',
     ...optionalListIdField(obj.listId),
     ...optionalReasonField(obj.reason),
     ...optionalActorField(obj.actorClientId),
@@ -142,7 +148,7 @@ function parseListsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
 
 function parseDeleteRequestsChangedEvent(obj: Record<string, unknown>): SyncServerEvent {
   return {
-    type: "delete_requests_changed",
+    type: 'delete_requests_changed',
     ...optionalListIdField(obj.listId),
     ...optionalActorField(obj.actorClientId),
   };
@@ -150,9 +156,9 @@ function parseDeleteRequestsChangedEvent(obj: Record<string, unknown>): SyncServ
 
 function parseListArchivedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
   const listId = nonEmptyTrimmedString(obj.listId);
-  if (!listId || typeof obj.archived !== "boolean") return null;
+  if (!listId || typeof obj.archived !== 'boolean') return null;
   return {
-    type: "list_archived",
+    type: 'list_archived',
     listId,
     archived: obj.archived,
     ...optionalActorField(obj.actorClientId),
@@ -161,13 +167,13 @@ function parseListArchivedEvent(obj: Record<string, unknown>): SyncServerEvent |
 
 function parseListSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
   switch (obj.type) {
-    case "list_updated":
+    case 'list_updated':
       return parseListUpdatedEvent(obj);
-    case "list_deleted":
+    case 'list_deleted':
       return parseListDeletedEvent(obj);
-    case "lists_changed":
+    case 'lists_changed':
       return parseListsChangedEvent(obj);
-    case "list_archived":
+    case 'list_archived':
       return parseListArchivedEvent(obj);
     default:
       return null;
@@ -176,31 +182,31 @@ function parseListSyncEvent(obj: Record<string, unknown>): SyncServerEvent | nul
 
 function parseSessionOrAccessSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
   switch (obj.type) {
-    case "connected":
+    case 'connected':
       return parseConnectedEvent(obj);
-    case "access_revoked":
+    case 'access_revoked':
       return parseAccessRevokedEvent(obj);
-    case "delete_requests_changed":
+    case 'delete_requests_changed':
       return parseDeleteRequestsChangedEvent(obj);
-    case "session_revoked":
-      return { type: "session_revoked" };
+    case 'session_revoked':
+      return { type: 'session_revoked' };
     default:
       return null;
   }
 }
 
 export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
-  if (typeof raw !== "string" || raw === "pong") return null;
+  if (typeof raw !== 'string' || raw === 'pong') return null;
   const obj = parseJsonRecord(raw);
-  if (!obj || typeof obj.type !== "string") return null;
+  if (!obj || typeof obj.type !== 'string') return null;
   return parseListSyncEvent(obj) ?? parseSessionOrAccessSyncEvent(obj);
 }
 
-export const SILENT_SYNC_PUSH_TYPE = "sync_list";
+export const SILENT_SYNC_PUSH_TYPE = 'sync_list';
 export const SILENT_SYNC_HIGH_THROTTLE_MS = 15_000;
 export const SILENT_SYNC_NORMAL_THROTTLE_MS = 60_000;
 
-export type SilentSyncUrgency = "high" | "normal";
+export type SilentSyncUrgency = 'high' | 'normal';
 
 export interface SilentSyncPushData {
   type: typeof SILENT_SYNC_PUSH_TYPE;
@@ -214,13 +220,13 @@ export function buildSilentSyncCollapseKey(listId: string): string {
 }
 
 function asPlainRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
-  if (typeof raw !== "string" || !raw.trim()) return null;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
   try {
     return asPlainRecord(JSON.parse(raw));
   } catch {
@@ -229,10 +235,10 @@ function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
 }
 
 function parseRevisionNumber(rawRevision: unknown): number {
-  if (typeof rawRevision === "number" && Number.isFinite(rawRevision) && rawRevision >= 0) {
+  if (typeof rawRevision === 'number' && Number.isFinite(rawRevision) && rawRevision >= 0) {
     return Math.floor(rawRevision);
   }
-  if (typeof rawRevision === "string" && rawRevision.trim().length > 0) {
+  if (typeof rawRevision === 'string' && rawRevision.trim().length > 0) {
     const parsed = Number(rawRevision.trim());
     if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);
   }
@@ -258,15 +264,15 @@ const MAX_SILENT_SYNC_EXTRACT_DEPTH = 4;
 
 function pushContentCandidates(contentObj: Record<string, unknown> | null, out: unknown[]): void {
   if (!contentObj) return;
-  if ("data" in contentObj) out.push(contentObj.data);
-  if ("dataString" in contentObj) out.push(contentObj.dataString);
+  if ('data' in contentObj) out.push(contentObj.data);
+  if ('dataString' in contentObj) out.push(contentObj.dataString);
 }
 
 function pushNestedField(
   root: Record<string, unknown>,
-  key: "data" | "body",
+  key: 'data' | 'body',
   out: unknown[],
-  includeInnerData = false
+  includeInnerData = false,
 ): void {
   if (!(key in root)) return;
   const raw = root[key];
@@ -274,20 +280,20 @@ function pushNestedField(
   const obj = asPlainRecord(raw) ?? parseJsonRecord(raw);
   if (!obj) return;
   out.push(obj);
-  if (includeInnerData && "data" in obj) out.push(obj.data);
+  if (includeInnerData && 'data' in obj) out.push(obj.data);
 }
 
 function collectSilentSyncCandidates(root: Record<string, unknown>): unknown[] {
   const candidates: unknown[] = [];
-  pushNestedField(root, "data", candidates, true);
-  pushNestedField(root, "body", candidates);
+  pushNestedField(root, 'data', candidates, true);
+  pushNestedField(root, 'body', candidates);
 
   const requestObj =
     asPlainRecord(root.request) ?? asPlainRecord(asPlainRecord(root.notification)?.request);
   pushContentCandidates(asPlainRecord(requestObj?.content), candidates);
 
   const remoteData = asPlainRecord(asPlainRecord(requestObj?.trigger)?.remoteMessage);
-  if (remoteData && "data" in remoteData) candidates.push(remoteData.data);
+  if (remoteData && 'data' in remoteData) candidates.push(remoteData.data);
 
   const dataRequest = asPlainRecord(asPlainRecord(asPlainRecord(root.data)?.notification)?.request);
   pushContentCandidates(asPlainRecord(dataRequest?.content), candidates);
@@ -296,7 +302,7 @@ function collectSilentSyncCandidates(root: Record<string, unknown>): unknown[] {
 
 function extractSilentSyncPushDataWithDepth(
   rawEvent: unknown,
-  depth: number
+  depth: number,
 ): SilentSyncPushData | null {
   if (depth > MAX_SILENT_SYNC_EXTRACT_DEPTH) return null;
   const direct = parseSilentSyncPushData(rawEvent);
@@ -345,13 +351,16 @@ interface SyncReminderBaseContext {
   skipUnattributed?: boolean;
   listRemoved: boolean;
   listArchived?: boolean;
-  todoById: ReadonlyMap<string, { completed?: boolean; reminderAt?: number | null; recurrence?: string | null }>;
+  todoById: ReadonlyMap<
+    string,
+    { completed?: boolean; reminderAt?: number | null; recurrence?: string | null }
+  >;
   nowMs?: number;
 }
 
 function passesSyncReminderScopeGuard(
   item: SilentSyncReminderSnapshot,
-  context: SyncReminderBaseContext
+  context: SyncReminderBaseContext,
 ): boolean {
   if (item.isSilentSync || item.isSystemUpdate) return false;
   if (item.listId && item.listId !== context.listId) return false;
@@ -364,7 +373,7 @@ function passesSyncReminderScopeGuard(
 
 function resolveCommonSyncReminderDecision(
   item: SilentSyncReminderSnapshot,
-  context: SyncReminderBaseContext
+  context: SyncReminderBaseContext,
 ): boolean | null {
   if (!passesSyncReminderScopeGuard(item, context)) return false;
   if (context.listRemoved || context.listArchived) return true;
@@ -386,7 +395,7 @@ export function shouldDismissPresentedReminderOnSync(
       { completed?: boolean; reminderAt?: number | null; reminderSent?: boolean }
     >;
     nowMs?: number;
-  }
+  },
 ): boolean {
   const decided = resolveCommonSyncReminderDecision(item, context);
   if (decided !== null) return decided;
@@ -410,14 +419,14 @@ export function shouldCancelScheduledReminderOnSync(
       { completed?: boolean; reminderAt?: number | null; recurrence?: string | null }
     >;
     nowMs?: number;
-  }
+  },
 ): boolean {
   const decided = resolveCommonSyncReminderDecision(item, context);
   if (decided !== null) return decided;
   const todo = context.todoById.get(item.todoId)!;
   const reminderAt = todo.reminderAt!;
   const isRepeating =
-    typeof todo.recurrence === "string" && todo.recurrence.length > 0 && todo.recurrence !== "none";
+    typeof todo.recurrence === 'string' && todo.recurrence.length > 0 && todo.recurrence !== 'none';
   const matchesSnoozedTrigger =
     !isRepeating &&
     item.triggerTimestampMs != null &&

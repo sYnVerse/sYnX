@@ -1,22 +1,15 @@
-import { useCallback, useEffect, useRef } from "react";
-import type { QueryClient } from "@tanstack/react-query";
-import { callMobileApi } from "../api/callMobileApi";
-import {
-  useMobileRealtimeSync,
-  verifyMobileSessionAfterRevoke,
-} from "../services/realtimeSync";
-import {
-  API_ENDPOINTS,
-  GOOGLE_TASKS_SYNC_REASON,
-  GOOGLE_TASKS_TOAST_UPDATED,
-} from "../shared";
+import { useCallback, useEffect, useRef } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { callMobileApi } from '../api/callMobileApi';
+import { useMobileRealtimeSync, verifyMobileSessionAfterRevoke } from '../services/realtimeSync';
+import { API_ENDPOINTS, GOOGLE_TASKS_SYNC_REASON, GOOGLE_TASKS_TOAST_UPDATED } from '../shared';
 
 interface UseGoogleTasksMobileIntegrationOptions {
   token: string | null;
   isLoading: boolean;
   user: { userId?: string | null } | null;
   activeListId: string | null;
-  showToast: (message: string, variant?: "success" | "error" | "info") => void;
+  showToast: (message: string, variant?: 'success' | 'error' | 'info') => void;
 }
 
 function shouldShowGoogleSyncToast(input: {
@@ -27,7 +20,8 @@ function shouldShowGoogleSyncToast(input: {
   now: number;
 }): boolean {
   if (input.reason !== GOOGLE_TASKS_SYNC_REASON) return false;
-  if (input.eventListId && input.activeListId && input.eventListId !== input.activeListId) return false;
+  if (input.eventListId && input.activeListId && input.eventListId !== input.activeListId)
+    return false;
   return input.now - input.lastToastAt >= 4000;
 }
 
@@ -53,11 +47,20 @@ export function useGoogleTasksMobileIntegration(options: UseGoogleTasksMobileInt
   return useCallback(
     (reason: string, eventListId?: string) => {
       const now = Date.now();
-      if (!shouldShowGoogleSyncToast({ reason, eventListId, activeListId, lastToastAt: lastToastAtRef.current, now })) return;
+      if (
+        !shouldShowGoogleSyncToast({
+          reason,
+          eventListId,
+          activeListId,
+          lastToastAt: lastToastAtRef.current,
+          now,
+        })
+      )
+        return;
       lastToastAtRef.current = now;
-      showToast(GOOGLE_TASKS_TOAST_UPDATED, "info");
+      showToast(GOOGLE_TASKS_TOAST_UPDATED, 'info');
     },
-    [activeListId, showToast]
+    [activeListId, showToast],
   );
 }
 
@@ -67,7 +70,7 @@ export function useMainAppRealtimeSync(input: {
   user: { userId?: string | null } | null;
   activeListId: string | null;
   queryClient: QueryClient;
-  showToast: (message: string, variant?: "success" | "error" | "info") => void;
+  showToast: (message: string, variant?: 'success' | 'error' | 'info') => void;
   onListRemoved: (removedListId: string, reasonCode?: number) => void;
 }) {
   const onExternalSyncReason = useGoogleTasksMobileIntegration(input);

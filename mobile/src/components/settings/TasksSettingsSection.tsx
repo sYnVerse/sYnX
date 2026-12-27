@@ -1,25 +1,28 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, View, Text, Switch, TouchableOpacity } from "react-native";
-import { Archive, Calendar, Check, Download, Sparkles } from "lucide-react-native";
-import { useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "../../context/AuthContext";
-import { useTheme } from "../../context/ThemeContext";
-import { useToast } from "../../context/ToastContext";
-import { useTaskSortPreferences } from "../../hooks/useTaskSortPreferences";
-import { setAppTaskSortMode } from "../../services/taskSortPreferences";
-import { useQuickAddPreferences } from "../../hooks/useQuickAddPreferences";
-import { setSmartQuickAddEnabled } from "../../services/quickAddPreferences";
-import { updateArchiveSuggestionsPreference, useArchivePreferences } from "../../services/archivePreferences";
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, View, Text, Switch, TouchableOpacity } from 'react-native';
+import { Archive, Calendar, Check, Download, Sparkles } from 'lucide-react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
+import { useTaskSortPreferences } from '../../hooks/useTaskSortPreferences';
+import { setAppTaskSortMode } from '../../services/taskSortPreferences';
+import { useQuickAddPreferences } from '../../hooks/useQuickAddPreferences';
+import { setSmartQuickAddEnabled } from '../../services/quickAddPreferences';
+import {
+  updateArchiveSuggestionsPreference,
+  useArchivePreferences,
+} from '../../services/archivePreferences';
 import {
   getAgendaIncludeSharedLists,
   setAgendaIncludeSharedLists,
-} from "../../services/widgetPreferences";
-import { syncAgendaWidget } from "../../services/widgetSync";
-import { TASK_SORT_OPTIONS } from "../../shared";
-import { getErrorMessage } from "../../utils/feedback";
-import { exportCompletionsCsv } from "../../utils/exportCompletions";
-import { MIN_TOUCH_TARGET } from "../../theme/theme";
-import { settingsStyles as styles } from "./settingsStyles";
+} from '../../services/widgetPreferences';
+import { syncAgendaWidget } from '../../services/widgetSync';
+import { TASK_SORT_OPTIONS } from '../../shared';
+import { getErrorMessage } from '../../utils/feedback';
+import { exportCompletionsCsv } from '../../utils/exportCompletions';
+import { MIN_TOUCH_TARGET } from '../../theme/theme';
+import { settingsStyles as styles } from './settingsStyles';
 
 export interface TasksSettingsSectionProps {
   triggerImpact: () => void;
@@ -51,11 +54,11 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
     try {
       const result = await exportCompletionsCsv();
       if (!mountedRef.current) return;
-      if (result.status === "copied") {
-        showSuccess("Completion log CSV copied to clipboard");
-      } else if (result.status === "empty") {
-        showToast(result.message, "info");
-      } else if (result.status === "error") {
+      if (result.status === 'copied') {
+        showSuccess('Completion log CSV copied to clipboard');
+      } else if (result.status === 'empty') {
+        showToast(result.message, 'info');
+      } else if (result.status === 'error') {
         showError(result.message);
       }
     } finally {
@@ -84,7 +87,7 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
 
       <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
         <View style={styles.switchRow}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
             <Sparkles size={18} color={theme.textSecondary} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: theme.textPrimary }]}>Smart Quick Add</Text>
@@ -107,7 +110,7 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
         </View>
 
         <View style={styles.switchRow}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
             <Archive size={18} color={theme.textSecondary} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: theme.textPrimary }]}>
@@ -134,7 +137,7 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
         </View>
 
         <View style={styles.switchRow}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
             <Calendar size={18} color={theme.textSecondary} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: theme.textPrimary }]}>
@@ -151,7 +154,7 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
               triggerImpact();
               setAgendaIncludeShared(val);
               void setAgendaIncludeSharedLists(val, user?.userId).then(() =>
-                syncAgendaWidget(queryClient, undefined, user?.userId)
+                syncAgendaWidget(queryClient, undefined, user?.userId),
               );
             }}
             trackColor={{ false: theme.inputBg, true: theme.accentLight }}
@@ -162,7 +165,11 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
         </View>
 
         <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>TASK ORDER</Text>
-        <View style={styles.themeRow} accessibilityRole="radiogroup" accessibilityLabel="Task order">
+        <View
+          style={styles.themeRow}
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Task order"
+        >
           {TASK_SORT_OPTIONS.map((opt) => {
             const selected = taskSortMode === opt.value;
             return (
@@ -175,7 +182,11 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
                 style={[
                   styles.themeOption,
                   { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                  selected && { backgroundColor: theme.accentLight, borderColor: theme.accent, borderWidth: 2 },
+                  selected && {
+                    backgroundColor: theme.accentLight,
+                    borderColor: theme.accent,
+                    borderWidth: 2,
+                  },
                 ]}
                 onPress={() => {
                   triggerImpact();
@@ -183,7 +194,9 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
                 }}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>{opt.label}</Text>
+                  <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>
+                    {opt.label}
+                  </Text>
                   <Text style={[styles.hint, { color: theme.textMuted }]}>{opt.description}</Text>
                 </View>
                 {selected && <Check size={14} color={theme.accent} />}
@@ -195,12 +208,14 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
           Applies to all your lists on this phone. To change one list, edit it on the Lists tab.
         </Text>
 
-        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>DATA EXPORT</Text>
+        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>
+          DATA EXPORT
+        </Text>
         <TouchableOpacity
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
             paddingVertical: 10,
             paddingHorizontal: 12,
             borderRadius: 12,
@@ -216,7 +231,7 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
           accessibilityLabel="Export completion log as CSV"
           testID="settings-export-completions-csv-btn"
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
             <Download size={18} color={theme.accent} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: theme.textPrimary }]}>
@@ -227,9 +242,7 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
               </Text>
             </View>
           </View>
-          {exportingCsv ? (
-            <ActivityIndicator size="small" color={theme.accent} />
-          ) : null}
+          {exportingCsv ? <ActivityIndicator size="small" color={theme.accent} /> : null}
         </TouchableOpacity>
       </View>
     </>

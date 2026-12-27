@@ -1,16 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from 'vitest';
 import {
   NO_PHONE_CARRIER_LABEL,
   PHONE_CARRIERS,
   findPhoneCarrier,
   phoneCarrierGatewayDomain,
-} from "../shared/phone-carriers";
-import * as mobileCarriers from "../mobile/src/shared/phone-carriers";
-import { PHONE_CARRIERS as SHARED_INDEX_CARRIERS } from "../shared";
-import { PHONE_CARRIERS as MOBILE_INDEX_CARRIERS } from "../mobile/src/shared";
-import serverSource from "../backend/server.ts?raw";
-import * as mobileTheme from "../mobile/src/theme/theme";
-import { findAll, findFirst, collectText } from "./helpers/jsxTree";
+} from '../shared/phone-carriers';
+import * as mobileCarriers from '../mobile/src/shared/phone-carriers';
+import { PHONE_CARRIERS as SHARED_INDEX_CARRIERS } from '../shared';
+import { PHONE_CARRIERS as MOBILE_INDEX_CARRIERS } from '../mobile/src/shared';
+import serverSource from '../backend/server.ts?raw';
+import * as mobileTheme from '../mobile/src/theme/theme';
+import { findAll, findFirst, collectText } from './helpers/jsxTree';
 
 const webMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -18,7 +18,7 @@ const webMocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     Suspense: ({ children }: { children?: unknown }) => children,
@@ -27,20 +27,20 @@ const webMocks = vi.hoisted(() => {
   return { jsxRuntime, react };
 });
 
-vi.mock("react", () => webMocks.react);
-vi.mock("react/jsx-runtime", () => webMocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => webMocks.jsxRuntime);
-vi.mock("react-router", () => ({
+vi.mock('react', () => webMocks.react);
+vi.mock('react/jsx-runtime', () => webMocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => webMocks.jsxRuntime);
+vi.mock('react-router', () => ({
   Await: ({ children }: { children?: unknown }) => children,
   href: (p: string) => p,
 }));
-vi.mock("~/components/profile-avatar", () => ({
+vi.mock('~/components/profile-avatar', () => ({
   ProfileAvatar: () => null,
 }));
-vi.mock("~/profile-label", () => ({
-  getProfileLabel: () => ({ primary: "Test", secondary: "test@example.com", initials: "T" }),
+vi.mock('~/profile-label', () => ({
+  getProfileLabel: () => ({ primary: 'Test', secondary: 'test@example.com', initials: 'T' }),
 }));
-vi.mock("~/components/SignOutConfirmModal", () => ({
+vi.mock('~/components/SignOutConfirmModal', () => ({
   SignOutConfirmModal: () => null,
   useSignOutConfirm: () => ({
     pendingSignOut: false,
@@ -49,45 +49,45 @@ vi.mock("~/components/SignOutConfirmModal", () => ({
     confirmSignOut: vi.fn(),
   }),
 }));
-vi.mock("~/components/WebModal", () => ({
+vi.mock('~/components/WebModal', () => ({
   WebModal: ({ isOpen, children }: { isOpen: boolean; children?: unknown }) =>
     isOpen ? children : null,
 }));
-vi.mock("~/constants/changelog", () => ({
-  WEB_VERSION: "0.0.0",
+vi.mock('~/constants/changelog', () => ({
+  WEB_VERSION: '0.0.0',
 }));
 
-import { ProfileModal } from "../web/app/features/list/components/ProfileModal";
+import { ProfileModal } from '../web/app/features/list/components/ProfileModal';
 
 // The values people already have saved in user_settings.phone_carrier, and the
 // gateway each one was sent to before the list moved into shared/. These must
 // never change, or saved carriers would stop working.
 const SAVED_CARRIER_GATEWAYS: Record<string, string> = {
-  verizon: "vtext.com",
-  att: "txt.att.net",
-  tmobile: "tmomail.net",
-  sprint: "messaging.sprintpcs.com",
-  boost: "myboostmobile.com",
-  cricket: "sms.cricketwireless.net",
-  uscellular: "email.uscc.net",
-  googlefi: "msg.fi.google.com",
+  verizon: 'vtext.com',
+  att: 'txt.att.net',
+  tmobile: 'tmomail.net',
+  sprint: 'messaging.sprintpcs.com',
+  boost: 'myboostmobile.com',
+  cricket: 'sms.cricketwireless.net',
+  uscellular: 'email.uscc.net',
+  googlefi: 'msg.fi.google.com',
 };
 
-describe("shared phone carrier list", () => {
-  it("lists the same 8 carriers, in the web dropdown order", () => {
+describe('shared phone carrier list', () => {
+  it('lists the same 8 carriers, in the web dropdown order', () => {
     expect(PHONE_CARRIERS.map((c) => [c.id, c.label])).toEqual([
-      ["verizon", "Verizon"],
-      ["att", "AT&T"],
-      ["tmobile", "T-Mobile"],
-      ["sprint", "Sprint"],
-      ["googlefi", "Google Fi"],
-      ["boost", "Boost Mobile"],
-      ["cricket", "Cricket Wireless"],
-      ["uscellular", "US Cellular"],
+      ['verizon', 'Verizon'],
+      ['att', 'AT&T'],
+      ['tmobile', 'T-Mobile'],
+      ['sprint', 'Sprint'],
+      ['googlefi', 'Google Fi'],
+      ['boost', 'Boost Mobile'],
+      ['cricket', 'Cricket Wireless'],
+      ['uscellular', 'US Cellular'],
     ]);
   });
 
-  it("keeps every saved carrier value and its gateway domain unchanged", () => {
+  it('keeps every saved carrier value and its gateway domain unchanged', () => {
     const gateways = Object.fromEntries(PHONE_CARRIERS.map((c) => [c.id, c.gatewayDomain]));
     expect(gateways).toEqual(SAVED_CARRIER_GATEWAYS);
     for (const [id, domain] of Object.entries(SAVED_CARRIER_GATEWAYS)) {
@@ -95,22 +95,22 @@ describe("shared phone carrier list", () => {
     }
   });
 
-  it("has unique ids", () => {
+  it('has unique ids', () => {
     expect(new Set(PHONE_CARRIERS.map((c) => c.id)).size).toBe(PHONE_CARRIERS.length);
   });
 
-  it("matches saved values case-insensitively, like the reminder sender always did", () => {
-    expect(phoneCarrierGatewayDomain("TMobile")).toBe("tmomail.net");
-    expect(findPhoneCarrier(" GoogleFi ")?.label).toBe("Google Fi");
+  it('matches saved values case-insensitively, like the reminder sender always did', () => {
+    expect(phoneCarrierGatewayDomain('TMobile')).toBe('tmomail.net');
+    expect(findPhoneCarrier(' GoogleFi ')?.label).toBe('Google Fi');
   });
 
-  it("returns nothing for no carrier or an unknown one", () => {
-    expect(findPhoneCarrier("")).toBeUndefined();
+  it('returns nothing for no carrier or an unknown one', () => {
+    expect(findPhoneCarrier('')).toBeUndefined();
     expect(findPhoneCarrier(null)).toBeUndefined();
-    expect(phoneCarrierGatewayDomain("unknown")).toBeUndefined();
+    expect(phoneCarrierGatewayDomain('unknown')).toBeUndefined();
   });
 
-  it("is exported from shared/index for web and mobile", () => {
+  it('is exported from shared/index for web and mobile', () => {
     expect(SHARED_INDEX_CARRIERS).toBe(PHONE_CARRIERS);
     expect(MOBILE_INDEX_CARRIERS).toEqual(PHONE_CARRIERS);
   });
@@ -118,44 +118,44 @@ describe("shared phone carrier list", () => {
   it("mobile's mirrored copy matches the shared one", () => {
     expect(mobileCarriers.PHONE_CARRIERS).toEqual(PHONE_CARRIERS);
     expect(mobileCarriers.NO_PHONE_CARRIER_LABEL).toBe(NO_PHONE_CARRIER_LABEL);
-    expect(NO_PHONE_CARRIER_LABEL).toBe("None (Twilio)");
+    expect(NO_PHONE_CARRIER_LABEL).toBe('None (Twilio)');
   });
 });
 
-describe("carrier list is not duplicated", () => {
-  it("web settings render <select> options matching all shared PHONE_CARRIERS", () => {
+describe('carrier list is not duplicated', () => {
+  it('web settings render <select> options matching all shared PHONE_CARRIERS', () => {
     const setPhoneCarrier = vi.fn();
     const tree = ProfileModal({
       isProfileOpen: true,
       requestCloseProfile: vi.fn(),
-      profileLabel: { primary: "Test User", secondary: "test@example.com", initials: "TU" },
-      displayNameInput: "Test User",
+      profileLabel: { primary: 'Test User', secondary: 'test@example.com', initials: 'TU' },
+      displayNameInput: 'Test User',
       setDisplayNameInput: vi.fn(),
-      email: "test@example.com",
-      userId: "user-1",
+      email: 'test@example.com',
+      userId: 'user-1',
       showToast: vi.fn(),
       pendingNameSuggestion: null,
       acceptNameSuggestion: vi.fn(),
       dismissNameSuggestion: vi.fn(),
       isLoggedIn: true,
-      homeTimeZoneInput: "UTC",
+      homeTimeZoneInput: 'UTC',
       setHomeTimeZoneInput: vi.fn(),
-      timeZoneOptions: ["UTC"],
-      browserTimeZone: "UTC",
+      timeZoneOptions: ['UTC'],
+      browserTimeZone: 'UTC',
       stats: { totalLists: 1, totalTasks: 2, completedTasks: 1 },
-      theme: "dark",
+      theme: 'dark',
       changeTheme: vi.fn(),
       emailEnabled: false,
       setEmailEnabled: vi.fn(),
       smsEnabled: true,
       setSmsEnabled: vi.fn(),
-      phoneInput: "+15551234567",
+      phoneInput: '+15551234567',
       setPhoneInput: vi.fn(),
-      phoneCarrier: "verizon",
+      phoneCarrier: 'verizon',
       setPhoneCarrier,
       discordEnabled: false,
       setDiscordEnabled: vi.fn(),
-      discordInput: "",
+      discordInput: '',
       setDiscordInput: vi.fn(),
       handleSaveSettings: () => true,
       setIsProfileOpen: vi.fn(),
@@ -168,27 +168,27 @@ describe("carrier list is not duplicated", () => {
 
     const carrierSelect = findFirst(
       tree,
-      (el) => el.type === "select" && el.props.value === "verizon"
+      (el) => el.type === 'select' && el.props.value === 'verizon',
     );
     expect(carrierSelect).not.toBeNull();
-    const options = findAll(carrierSelect, (el) => el.type === "option");
+    const options = findAll(carrierSelect, (el) => el.type === 'option');
     expect(options.map((o) => [o.props.value, collectText(o)])).toEqual([
-      ["", "-- Mobile Carrier (Optional / Twilio) --"],
+      ['', '-- Mobile Carrier (Optional / Twilio) --'],
       ...PHONE_CARRIERS.map((c) => [c.id, c.label]),
     ]);
     (carrierSelect!.props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "tmobile" },
+      target: { value: 'tmobile' },
     });
-    expect(setPhoneCarrier).toHaveBeenCalledWith("tmobile");
+    expect(setPhoneCarrier).toHaveBeenCalledWith('tmobile');
   });
 
-  it("the reminder sender looks up gateways from the shared list", () => {
-    expect(serverSource).toContain("phoneCarrierGatewayDomain(reminder.phoneCarrier)");
-    expect(serverSource).not.toContain("vtext.com");
+  it('the reminder sender looks up gateways from the shared list', () => {
+    expect(serverSource).toContain('phoneCarrierGatewayDomain(reminder.phoneCarrier)');
+    expect(serverSource).not.toContain('vtext.com');
   });
 
-  it("mobile theme module does not define or export carrier data", () => {
-    expect("PHONE_CARRIERS" in mobileTheme).toBe(false);
+  it('mobile theme module does not define or export carrier data', () => {
+    expect('PHONE_CARRIERS' in mobileTheme).toBe(false);
     expect(mobileTheme.typography).toBeDefined();
   });
 });

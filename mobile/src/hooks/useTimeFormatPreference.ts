@@ -1,5 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { resolveUse24HourClock, type TimeFormatPreference } from "../shared/reminder-time";
+import { useEffect, useSyncExternalStore } from 'react';
+import { resolveUse24HourClock, type TimeFormatPreference } from '../shared/reminder-time';
 import {
   getSystemUses24HourClock,
   getTimeFormatPreference,
@@ -9,7 +9,7 @@ import {
   setUse24HourPickerPreference,
   subscribeTimeFormatPreference,
   subscribeUse24HourPickerPreference,
-} from "../services/timeFormatPreferences";
+} from '../services/timeFormatPreferences';
 
 export interface UseTimeFormatPreferenceResult {
   timeFormat: TimeFormatPreference;
@@ -26,17 +26,14 @@ export function useTimeFormatPreference(): UseTimeFormatPreferenceResult {
   useEffect(() => {
     void loadTimeFormatPreference();
   }, []);
-  const timeFormat = useSyncExternalStore(
-    subscribeTimeFormatPreference,
-    getTimeFormatPreference
-  );
+  const timeFormat = useSyncExternalStore(subscribeTimeFormatPreference, getTimeFormatPreference);
   const use24HourPicker = useSyncExternalStore(
     subscribeUse24HourPickerPreference,
-    getUse24HourPickerPreference
+    getUse24HourPickerPreference,
   );
   const systemUses24Hour = useSyncExternalStore(
     subscribeTimeFormatPreference,
-    getSystemUses24HourClock
+    getSystemUses24HourClock,
   );
   const use24Hour = resolveUse24HourClock(timeFormat, undefined, systemUses24Hour);
   const pickerUse24Hour = use24Hour || use24HourPicker;

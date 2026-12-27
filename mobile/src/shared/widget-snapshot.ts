@@ -1,12 +1,12 @@
-import type { TodoItem, TodoList, RecurrencePattern } from "./index";
+import type { TodoItem, TodoList, RecurrencePattern } from './index';
 import {
   formatWidgetReminderLabel,
   listOwnershipLabel,
   stripLeadingCategoryEmoji,
-} from "./mobile-ux";
-import { DEFAULT_TASK_SORT_MODE, sortTasks, type TaskSortMode } from "./task-sort";
-import { countTaskProgress } from "./task-progress";
-import { getCategoryEmoji } from "./categories";
+} from './mobile-ux';
+import { DEFAULT_TASK_SORT_MODE, sortTasks, type TaskSortMode } from './task-sort';
+import { countTaskProgress } from './task-progress';
+import { getCategoryEmoji } from './categories';
 
 export {
   WIDGET_UNDO_WINDOW_MS,
@@ -24,13 +24,13 @@ export {
   type WidgetReplayOutcome,
   type MergePendingOpsOptions,
   type MergeAgendaPendingOpsOptions,
-} from "./widget-snapshot-ops";
+} from './widget-snapshot-ops';
 
 export interface WidgetTaskItem {
   id: string;
   text: string;
   completed: boolean;
-  priority: "high" | "medium" | "low" | "none";
+  priority: 'high' | 'medium' | 'low' | 'none';
   recurrence: RecurrencePattern;
   recurrenceAnchorAt?: number;
   reminderAt?: number;
@@ -123,7 +123,7 @@ export interface BuildSnapshotOptions {
   locale?: string;
 }
 
-const AGENDA_PRIORITY_RANK: Record<WidgetTaskItem["priority"], number> = {
+const AGENDA_PRIORITY_RANK: Record<WidgetTaskItem['priority'], number> = {
   high: 3,
   medium: 2,
   low: 1,
@@ -155,7 +155,10 @@ function groupTodosByParent(allTodos: readonly TodoItem[]): GroupedTodos {
 }
 
 /** Open (not done, including pending-delete) subtasks from the flat list or nested on the task. */
-function hasOpenWidgetSubtasks(task: TodoItem, flatSubtasks: readonly TodoItem[]): true | undefined {
+function hasOpenWidgetSubtasks(
+  task: TodoItem,
+  flatSubtasks: readonly TodoItem[],
+): true | undefined {
   const isOpen = (s: TodoItem) => !s.completed;
   return flatSubtasks.some(isOpen) || (task.subtasks ?? []).some(isOpen) ? true : undefined;
 }
@@ -175,7 +178,7 @@ interface WidgetTaskMapContext {
 function mapTodoToWidgetTask(
   task: TodoItem,
   subtasks: readonly TodoItem[],
-  ctx: WidgetTaskMapContext
+  ctx: WidgetTaskMapContext,
 ): WidgetTaskItem {
   const isOverdue = Boolean(task.reminderAt && task.reminderAt < ctx.now);
   const reminderLabel = task.reminderAt
@@ -185,8 +188,8 @@ function mapTodoToWidgetTask(
     id: task.id,
     text: task.text,
     completed: false,
-    priority: task.priority || "none",
-    recurrence: task.recurrence || "none",
+    priority: task.priority || 'none',
+    recurrence: task.recurrence || 'none',
     ...(task.recurrenceAnchorAt != null ? { recurrenceAnchorAt: task.recurrenceAnchorAt } : {}),
     reminderAt: task.reminderAt,
     reminderLabel,
@@ -206,19 +209,19 @@ function mapTodoToWidgetTask(
 export function buildListWidgetSnapshot(
   listMeta: TodoList | null | undefined,
   todos: TodoItem[] | null | undefined,
-  options?: BuildSnapshotOptions
+  options?: BuildSnapshotOptions,
 ): ListWidgetSnapshot {
   const now = options?.now ?? Date.now();
   const maxTasks = options?.maxTasks ?? 20;
 
   if (!listMeta) {
     return {
-      listId: "",
-      listTitle: "sYnX",
-      categoryEmoji: "📋",
+      listId: '',
+      listTitle: 'sYnX',
+      categoryEmoji: '📋',
       canEdit: false,
       isOwner: false,
-      ownershipLabel: "",
+      ownershipLabel: '',
       tasks: [],
       doneCount: 0,
       totalCount: 0,
@@ -231,7 +234,7 @@ export function buildListWidgetSnapshot(
   const grouped = groupTodosByParent(todos || []);
   const openTopLevel = sortTasks(
     grouped.topLevelTasks.filter((t) => !t.completed),
-    options?.sortMode ?? DEFAULT_TASK_SORT_MODE
+    options?.sortMode ?? DEFAULT_TASK_SORT_MODE,
   );
   const mapCtx = { now, locale: options?.locale, includeSubtaskProgress: true };
   const widgetTasks = openTopLevel
@@ -264,7 +267,7 @@ export function buildListWidgetSnapshot(
 export function buildUpNextWidgetSnapshot(
   listMeta: TodoList | null | undefined,
   todos: TodoItem[] | null | undefined,
-  options?: BuildSnapshotOptions
+  options?: BuildSnapshotOptions,
 ): ListWidgetSnapshot {
   const now = options?.now ?? Date.now();
   const maxTasks = options?.maxTasks ?? 20;
@@ -284,7 +287,7 @@ export function buildUpNextWidgetSnapshot(
   return {
     ...base,
     listTitle: `${base.listTitle} — Up Next`,
-    categoryEmoji: "⏰",
+    categoryEmoji: '⏰',
     tasks: reminderTasks,
   };
 }
@@ -295,14 +298,14 @@ export function buildUpNextWidgetSnapshot(
 export function buildProgressWidgetSnapshot(
   listMeta: TodoList | null | undefined,
   todos: TodoItem[] | null | undefined,
-  options?: { now?: number; sortMode?: TaskSortMode }
+  options?: { now?: number; sortMode?: TaskSortMode },
 ): ProgressWidgetSnapshot {
   const now = options?.now ?? Date.now();
 
   if (!listMeta) {
     return {
-      listId: "",
-      listTitle: "sYnX",
+      listId: '',
+      listTitle: 'sYnX',
       canEdit: false,
       doneCount: 0,
       totalCount: 0,
@@ -313,10 +316,14 @@ export function buildProgressWidgetSnapshot(
   }
 
   const allTodos = todos || [];
-  const { done: doneCount, total: totalCount, percent: progressPercent } = countTaskProgress(allTodos);
+  const {
+    done: doneCount,
+    total: totalCount,
+    percent: progressPercent,
+  } = countTaskProgress(allTodos);
   const openTasks = sortTasks(
     allTodos.filter((t) => !t.completed && !t.parentId),
-    options?.sortMode ?? DEFAULT_TASK_SORT_MODE
+    options?.sortMode ?? DEFAULT_TASK_SORT_MODE,
   );
 
   return {
@@ -347,7 +354,11 @@ interface AgendaCandidate {
 
 function isDueByEndOfDay(task: TodoItem, endOfTodayMs: number): boolean {
   if (task.completed) return false;
-  if (typeof task.reminderAt !== "number" || !Number.isFinite(task.reminderAt) || task.reminderAt <= 0) {
+  if (
+    typeof task.reminderAt !== 'number' ||
+    !Number.isFinite(task.reminderAt) ||
+    task.reminderAt <= 0
+  ) {
     return false;
   }
   return task.reminderAt < endOfTodayMs;
@@ -357,7 +368,7 @@ function collectAgendaCandidates(
   entry: AgendaListEntry | null | undefined,
   includeSharedLists: boolean,
   endOfTodayMs: number,
-  mapCtx: WidgetTaskMapContext
+  mapCtx: WidgetTaskMapContext,
 ): AgendaCandidate[] {
   const list = entry?.list;
   if (!list || list.isArchived) return [];
@@ -373,7 +384,7 @@ function collectAgendaCandidates(
     if (!isDueByEndOfDay(t, endOfTodayMs)) continue;
     const item = mapTodoToWidgetTask(t, grouped.subtasksByParent[t.id] || [], mapCtx);
     results.push({
-      createdAt: typeof t.createdAt === "number" && Number.isFinite(t.createdAt) ? t.createdAt : 0,
+      createdAt: typeof t.createdAt === 'number' && Number.isFinite(t.createdAt) ? t.createdAt : 0,
       item: { ...item, listId: list.id, listTitle, listEmoji, canEdit },
     });
   }
@@ -399,7 +410,7 @@ function compareAgendaCandidates(a: AgendaCandidate, b: AgendaCandidate): number
  */
 export function buildAgendaWidgetSnapshot(
   entries: readonly AgendaListEntry[] | null | undefined,
-  options?: BuildAgendaSnapshotOptions
+  options?: BuildAgendaSnapshotOptions,
 ): AgendaWidgetSnapshot {
   const now = options?.now ?? Date.now();
   const maxTasks = options?.maxTasks ?? 20;

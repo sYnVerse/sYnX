@@ -7,13 +7,13 @@ import {
   type PriorityLevel,
   type RecurrencePattern,
   type ReminderSelection,
-} from "../shared";
+} from '../shared';
 import {
   parseQuickAdd,
   resolveQuickAddTargetListId,
   type QuickAddListCandidate,
   type QuickAddMatchKind,
-} from "../shared/quick-add";
+} from '../shared/quick-add';
 
 export interface QuickAddChip {
   key: string;
@@ -60,10 +60,10 @@ export interface QuickAddFormState {
   resolveEffectiveReminderAt: (at: number) => number | null | undefined;
 }
 
-const PRIORITY_CHIP_LABELS: Record<Exclude<PriorityLevel, "none">, string> = {
-  high: "🔴 High",
-  medium: "🟡 Medium",
-  low: "🟢 Low",
+const PRIORITY_CHIP_LABELS: Record<Exclude<PriorityLevel, 'none'>, string> = {
+  high: '🔴 High',
+  medium: '🟡 Medium',
+  low: '🟢 Low',
 };
 
 export function computeQuickAddFormState(input: ComputeQuickAddFormInput): QuickAddFormState {
@@ -88,7 +88,7 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     isSubtask = false,
   } = input;
 
-  const baseDurationText = initialDurationMinutes != null ? String(initialDurationMinutes) : "";
+  const baseDurationText = initialDurationMinutes != null ? String(initialDurationMinutes) : '';
   const baseReminderSelection = initialReminderSelection(initialReminderAt);
 
   let parsed = parseQuickAdd(text, {
@@ -112,14 +112,12 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
   if (hasAvailableLists && parsed.listHint) {
     // Only strip a #list token when it matches a real non-archived list;
     // keep unmatched #tags in the saved title so user text is never lost.
-    const listMatches = parsed.matches.filter((m) => m.kind === "list");
+    const listMatches = parsed.matches.filter((m) => m.kind === 'list');
     const unmatchedDismiss: string[] = [];
     for (const m of listMatches) {
-      const candidateTag = m.text.replace(/^#/, "");
+      const candidateTag = m.text.replace(/^#/, '');
       const candidateId: string | null =
-        matchedListId === null
-          ? resolveQuickAddTargetListId(candidateTag, availableLists)
-          : null;
+        matchedListId === null ? resolveQuickAddTargetListId(candidateTag, availableLists) : null;
       if (candidateId !== null) {
         matchedListId = candidateId;
         matchedListName = availableLists.find((l) => l.id === candidateId)?.name ?? null;
@@ -150,54 +148,56 @@ export function computeQuickAddFormState(input: ComputeQuickAddFormInput): Quick
     manualDurationText !== null
       ? manualDurationText
       : parsed.durationMinutes != null
-      ? String(parsed.durationMinutes)
-      : baseDurationText;
+        ? String(parsed.durationMinutes)
+        : baseDurationText;
 
   const hasParsedReminder = manualReminder === null && parsed.reminderAt !== null;
   const effectiveReminderSelection: ReminderSelection =
     manualReminder ??
-    (parsed.reminderAt !== null ? { kind: "at", timestamp: parsed.reminderAt } : baseReminderSelection);
+    (parsed.reminderAt !== null
+      ? { kind: 'at', timestamp: parsed.reminderAt }
+      : baseReminderSelection);
   const reminderTouchedEffective = manualReminder !== null || hasParsedReminder;
 
   const chips: QuickAddChip[] = [];
   for (const m of parsed.matches) {
-    if (m.kind === "date") {
+    if (m.kind === 'date') {
       if (manualReminder !== null || parsed.reminderAt === null) continue;
       chips.push({
         key: `date:${m.start}:${m.end}`,
-        kind: "date",
+        kind: 'date',
         dismissToken: `date:${m.text}`,
         label: `📅 ${formatReminderPillLabel(parsed.reminderAt, undefined, use24Hour)}`,
       });
-    } else if (m.kind === "recurrence") {
-      if (manualRecurrence !== null || !parsed.recurrence || parsed.recurrence === "none") continue;
+    } else if (m.kind === 'recurrence') {
+      if (manualRecurrence !== null || !parsed.recurrence || parsed.recurrence === 'none') continue;
       chips.push({
         key: `recurrence:${m.start}:${m.end}`,
-        kind: "recurrence",
+        kind: 'recurrence',
         dismissToken: `recurrence:${m.text}`,
         label: `🔁 ${formatRecurrenceLabel(parsed.recurrence)}`,
       });
-    } else if (m.kind === "priority") {
-      if (manualPriority !== null || !parsed.priority || parsed.priority === "none") continue;
+    } else if (m.kind === 'priority') {
+      if (manualPriority !== null || !parsed.priority || parsed.priority === 'none') continue;
       chips.push({
         key: `priority:${m.start}:${m.end}`,
-        kind: "priority",
+        kind: 'priority',
         dismissToken: `priority:${m.text}`,
         label: PRIORITY_CHIP_LABELS[parsed.priority],
       });
-    } else if (m.kind === "duration") {
+    } else if (m.kind === 'duration') {
       if (manualDurationText !== null || parsed.durationMinutes == null) continue;
       chips.push({
         key: `duration:${m.start}:${m.end}`,
-        kind: "duration",
+        kind: 'duration',
         dismissToken: `duration:${m.text}`,
         label: `⏱ ${parsed.durationMinutes}m`,
       });
-    } else if (m.kind === "list") {
+    } else if (m.kind === 'list') {
       const isMatchedToken = matchedListToken !== null && m.text === matchedListToken;
       chips.push({
         key: `list:${m.start}:${m.end}`,
-        kind: "list",
+        kind: 'list',
         dismissToken: `list:${m.text}`,
         label: isMatchedToken && matchedListName ? `🏷 ${matchedListName}` : `🏷 ${m.text}`,
       });

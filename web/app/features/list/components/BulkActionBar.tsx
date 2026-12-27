@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { getBulkReschedulePresets } from "../batch-actions";
-import { FloatingPopover } from "./FloatingPopover";
+import { useRef, useState } from 'react';
+import { getBulkReschedulePresets } from '../batch-actions';
+import { FloatingPopover } from './FloatingPopover';
 
 export interface BulkMoveListOption {
   id: string;
@@ -26,7 +26,7 @@ interface BulkActionBarProps {
 
 function toLocalDateTimeInputValue(timestampMs: number): string {
   const d = new Date(timestampMs);
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
@@ -49,7 +49,7 @@ export function BulkActionBar({
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [customDateTime, setCustomDateTime] = useState(() =>
-    toLocalDateTimeInputValue(Date.now() + 60 * 60 * 1000)
+    toLocalDateTimeInputValue(Date.now() + 60 * 60 * 1000),
   );
   const [customDateTimeError, setCustomDateTimeError] = useState<string | null>(null);
 
@@ -60,17 +60,17 @@ export function BulkActionBar({
 
   if (selectedCount <= 0) return null;
 
-  const positionClass = hasRunningTimer ? "bottom-24 sm:bottom-20" : "bottom-4 sm:bottom-6";
+  const positionClass = hasRunningTimer ? 'bottom-24 sm:bottom-20' : 'bottom-4 sm:bottom-6';
 
   const handleApplyCustom = () => {
     if (!customDateTime) return;
     const parsed = new Date(customDateTime).getTime();
     if (!Number.isFinite(parsed)) {
-      setCustomDateTimeError("Pick a valid date and time");
+      setCustomDateTimeError('Pick a valid date and time');
       return;
     }
     if (parsed <= Date.now()) {
-      setCustomDateTimeError("Pick a time in the future");
+      setCustomDateTimeError('Pick a time in the future');
       return;
     }
     setCustomDateTimeError(null);
@@ -100,7 +100,7 @@ export function BulkActionBar({
             data-testid="bulk-select-all"
             className="text-xs font-semibold text-slate-300 hover:text-white px-2 py-1 rounded-lg hover:bg-white/[0.06] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
           >
-            {isAllSelected ? "Deselect all" : "Select all"}
+            {isAllSelected ? 'Deselect all' : 'Select all'}
           </button>
         </div>
 
@@ -165,8 +165,8 @@ export function BulkActionBar({
                   <span>Today</span>
                   <span className="text-[10px] text-slate-400">
                     {new Date(presets.today).toLocaleTimeString(undefined, {
-                      hour: "numeric",
-                      minute: "2-digit",
+                      hour: 'numeric',
+                      minute: '2-digit',
                       ...(timeZone ? { timeZone } : {}),
                     })}
                   </span>
@@ -195,9 +195,9 @@ export function BulkActionBar({
                   <span>Next week</span>
                   <span className="text-[10px] text-slate-400">
                     {new Date(presets.nextWeek).toLocaleDateString(undefined, {
-                      weekday: "short",
-                      month: "short",
-                      day: "numeric",
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
                       ...(timeZone ? { timeZone } : {}),
                     })}
                   </span>

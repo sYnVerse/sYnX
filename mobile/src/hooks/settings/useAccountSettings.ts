@@ -1,29 +1,29 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useAuth } from "../../context/AuthContext";
-import { useToast } from "../../context/ToastContext";
-import { MAX_MOBILE_ACCOUNTS } from "../../shared/mobile-session";
-import { getLocalTimeZone } from "../../shared";
-import { confirmSignOutWithDraftWarning } from "../../services/signOutConfirmation";
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { MAX_MOBILE_ACCOUNTS } from '../../shared/mobile-session';
+import { getLocalTimeZone } from '../../shared';
+import { confirmSignOutWithDraftWarning } from '../../services/signOutConfirmation';
 import {
   getKnownHomeTimeZone,
   setHomeTimeZone,
   subscribeHomeTimeZone,
-} from "../../services/timeZoneSync";
+} from '../../services/timeZoneSync';
 import {
   acceptDisplayNameSuggestion,
   dismissDisplayNameSuggestion,
   subscribeDisplayNameSuggestion,
-} from "../../services/displayNameSuggestion";
+} from '../../services/displayNameSuggestion';
 import {
   authenticateAppLock,
   getAppLockAvailability,
   getAppLockEnabled,
   setAppLockEnabled,
   subscribeAppLockEnabled,
-} from "../../services/appLock";
-import { getErrorMessage } from "../../utils/feedback";
-import { showAppAlert } from "../../utils/appAlert";
-import type { SettingsSectionActions } from "./useNotificationsSettings";
+} from '../../services/appLock';
+import { getErrorMessage } from '../../utils/feedback';
+import { showAppAlert } from '../../utils/appAlert';
+import type { SettingsSectionActions } from './useNotificationsSettings';
 
 export interface InitialAccountSettings {
   displayName: string;
@@ -50,9 +50,9 @@ export function computeAccountInitials(displayName: string, email?: string | nul
           .split(/\s+/)
           .filter(Boolean)
           .slice(0, 2)
-          .map((w) => Array.from(w)[0] ?? "")
-          .join("")
-      : (email || "").split("@")[0].slice(0, 2)
+          .map((w) => Array.from(w)[0] ?? '')
+          .join('')
+      : (email || '').split('@')[0].slice(0, 2)
   ).toUpperCase();
 }
 
@@ -78,7 +78,7 @@ export function useAccountSettings({
   const [suggestionBusy, setSuggestionBusy] = useState(false);
 
   const [homeTimeZone, setHomeTimeZoneState] = useState<string | null | undefined>(
-    initialAccount.homeTimeZone ?? getKnownHomeTimeZone()
+    initialAccount.homeTimeZone ?? getKnownHomeTimeZone(),
   );
   const [homeTimeZoneBusy, setHomeTimeZoneBusy] = useState(false);
   const deviceTimeZone = getLocalTimeZone();
@@ -88,7 +88,7 @@ export function useAccountSettings({
   const [appLockBusy, setAppLockBusy] = useState(false);
   const [appLockAvailable, setAppLockAvailable] = useState(true);
   const [appLockUnavailableReason, setAppLockUnavailableReason] = useState<string | undefined>(
-    undefined
+    undefined,
   );
 
   const hydrated = useRef(accountLoaded);
@@ -136,14 +136,14 @@ export function useAccountSettings({
     () =>
       subscribeDisplayNameSuggestion((outcome) => {
         setSuggestedName(null);
-        if (outcome.kind === "accepted") {
+        if (outcome.kind === 'accepted') {
           // Already saved on the server, so it isn't an unsaved edit.
           latestSavedDisplayName.current = outcome.displayName;
           setDisplayName(outcome.displayName);
           onDisplayNameChange?.(outcome.displayName);
         }
       }),
-    [onDisplayNameChange]
+    [onDisplayNameChange],
   );
 
   const persistDisplayName = useCallback(async (): Promise<boolean> => {
@@ -195,9 +195,12 @@ export function useAccountSettings({
     };
   }, [onRegisterActions, persistDisplayName, resetDisplayName]);
 
-  useEffect(() => () => {
-    onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useEffect(
+    () => () => {
+      onDirtyChange?.(false);
+    },
+    [onDirtyChange],
+  );
 
   const handleChangeDisplayName = useCallback((value: string) => {
     const next = value.slice(0, 64);
@@ -212,7 +215,7 @@ export function useAccountSettings({
       try {
         if (accept) {
           const saved = await acceptDisplayNameSuggestion();
-          if (saved) showSuccess("Display name saved");
+          if (saved) showSuccess('Display name saved');
         } else {
           await dismissDisplayNameSuggestion();
         }
@@ -222,7 +225,7 @@ export function useAccountSettings({
         setSuggestionBusy(false);
       }
     },
-    [showError, showSuccess, suggestionBusy, triggerImpact]
+    [showError, showSuccess, suggestionBusy, triggerImpact],
   );
 
   const handleUseDeviceTimeZone = useCallback(async () => {
@@ -249,12 +252,12 @@ export function useAccountSettings({
           showError(result.message);
         }
       } catch (e) {
-        showError(getErrorMessage(e, "Failed to switch accounts."));
+        showError(getErrorMessage(e, 'Failed to switch accounts.'));
       } finally {
         setSwitchingUserId(null);
       }
     },
-    [showError, switchAccount, switchingUserId, triggerImpact]
+    [showError, switchAccount, switchingUserId, triggerImpact],
   );
 
   const handleAddAccountPress = useCallback(() => {
@@ -264,7 +267,7 @@ export function useAccountSettings({
       return;
     }
     addAccount().catch((e) => {
-      showError(getErrorMessage(e, "Failed to add account."));
+      showError(getErrorMessage(e, 'Failed to add account.'));
     });
   }, [accounts.length, addAccount, showError, triggerImpact]);
 
@@ -275,7 +278,7 @@ export function useAccountSettings({
       return;
     }
     addTestAccount().catch((e) => {
-      showError(getErrorMessage(e, "Failed to add test account."));
+      showError(getErrorMessage(e, 'Failed to add test account.'));
     });
   }, [accounts.length, addTestAccount, showError, triggerImpact]);
 
@@ -285,11 +288,11 @@ export function useAccountSettings({
       userId: user?.userId,
       onConfirm: () => logout(),
       onNoDrafts: () => {
-        showAppAlert("Log out?", "You'll need to sign in with sYnID again to access your lists.", [
-          { text: "Cancel", style: "cancel" },
+        showAppAlert('Log out?', "You'll need to sign in with sYnID again to access your lists.", [
+          { text: 'Cancel', style: 'cancel' },
           {
-            text: "Log Out",
-            style: "destructive",
+            text: 'Log Out',
+            style: 'destructive',
             onPress: () => logout(),
           },
         ]);
@@ -304,16 +307,16 @@ export function useAccountSettings({
       onConfirm: () => logoutAll(),
       onNoDrafts: () => {
         showAppAlert(
-          "Sign out of all accounts?",
-          "All signed-in accounts on this device will be removed.",
+          'Sign out of all accounts?',
+          'All signed-in accounts on this device will be removed.',
           [
-            { text: "Cancel", style: "cancel" },
+            { text: 'Cancel', style: 'cancel' },
             {
-              text: "Sign Out All",
-              style: "destructive",
+              text: 'Sign Out All',
+              style: 'destructive',
               onPress: () => logoutAll(),
             },
-          ]
+          ],
         );
       },
     });
@@ -331,18 +334,18 @@ export function useAccountSettings({
           if (!availability.available) {
             showError(
               availability.reason ||
-                "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock."
+                'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.',
             );
             return;
           }
         }
 
         const auth = await authenticateAppLock(
-          nextEnabled ? "Confirm to enable App Lock" : "Confirm to disable App Lock"
+          nextEnabled ? 'Confirm to enable App Lock' : 'Confirm to disable App Lock',
         );
         if (!auth.success) {
           if (!auth.cancelled) {
-            showError(auth.error || "Authentication failed");
+            showError(auth.error || 'Authentication failed');
           }
           return;
         }
@@ -350,14 +353,14 @@ export function useAccountSettings({
         await setAppLockEnabled(nextEnabled);
         setAppLockEnabledState(nextEnabled);
         triggerImpact();
-        showSuccess(nextEnabled ? "App Lock enabled" : "App Lock disabled");
+        showSuccess(nextEnabled ? 'App Lock enabled' : 'App Lock disabled');
       } catch (e: unknown) {
         showError(getErrorMessage(e, "Couldn't update App Lock"));
       } finally {
         setAppLockBusy(false);
       }
     },
-    [appLockBusy, showError, showSuccess, triggerImpact]
+    [appLockBusy, showError, showSuccess, triggerImpact],
   );
 
   const accountInitials = computeAccountInitials(displayName, user?.email);

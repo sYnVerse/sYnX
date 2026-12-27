@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { WebModal } from "~/components/WebModal";
-import type { GuestList } from "../guest-lists";
+import { useState } from 'react';
+import { WebModal } from '~/components/WebModal';
+import type { GuestList } from '../guest-lists';
 
 export interface GuestImportModalProps {
   open: boolean;
@@ -17,7 +17,7 @@ export function GuestImportModal({
   onImportSelected,
   onSkip,
 }: GuestImportModalProps) {
-  const listKey = lists.map((l) => l.id).join("|");
+  const listKey = lists.map((l) => l.id).join('|');
   const [prevKey, setPrevKey] = useState(listKey);
   const [selectedIds, setSelectedIds] = useState<string[]>(() => lists.map((l) => l.id));
 
@@ -28,7 +28,7 @@ export function GuestImportModal({
 
   const toggleId = (id: string) => {
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
@@ -55,7 +55,8 @@ export function GuestImportModal({
           Import browser guest lists?
         </h3>
         <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-          You have guest lists saved in this browser. Choose which lists to move into your signed-in account. Any unchecked or skipped lists stay in your browser.
+          You have guest lists saved in this browser. Choose which lists to move into your signed-in
+          account. Any unchecked or skipped lists stay in your browser.
         </p>
       </div>
 
@@ -63,7 +64,7 @@ export function GuestImportModal({
         {lists.map((gList) => {
           const checked = selectedIds.includes(gList.id);
           const taskCount = Array.isArray(gList.todos) ? gList.todos.length : 0;
-          const displayName = (gList.name || "My Tasks").trim() || "My Tasks";
+          const displayName = (gList.name || 'My Tasks').trim() || 'My Tasks';
           return (
             <li key={gList.id}>
               <label className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.05] px-3.5 py-2.5 cursor-pointer transition">
@@ -75,12 +76,10 @@ export function GuestImportModal({
                     onChange={() => toggleId(gList.id)}
                     className="h-4 w-4 rounded border-slate-600 accent-themeAccentFrom cursor-pointer"
                   />
-                  <span className="text-sm font-medium text-slate-100 truncate">
-                    {displayName}
-                  </span>
+                  <span className="text-sm font-medium text-slate-100 truncate">{displayName}</span>
                 </span>
                 <span className="text-[11px] text-slate-400 shrink-0">
-                  {taskCount} {taskCount === 1 ? "task" : "tasks"}
+                  {taskCount} {taskCount === 1 ? 'task' : 'tasks'}
                 </span>
               </label>
             </li>
@@ -103,7 +102,7 @@ export function GuestImportModal({
           disabled={selectedIds.length === 0 || isImporting}
           className="text-xs font-semibold text-white bg-gradient-to-r from-themeAccentFrom to-themeAccentTo hover:opacity-95 rounded-xl px-4 py-2.5 shadow-lg shadow-themeAccentFrom/15 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {isImporting ? "Importing..." : `Import selected (${selectedIds.length})`}
+          {isImporting ? 'Importing...' : `Import selected (${selectedIds.length})`}
         </button>
       </div>
     </WebModal>

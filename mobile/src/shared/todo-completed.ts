@@ -1,40 +1,41 @@
-import { addCalendarInterval, getLocalTimeZone, isValidTimeZone } from "./time-zone";
-import { parseRecurrence, type ParsedRecurrence } from "./recurrence";
-import type { SubtaskCompletionAction } from "./index";
+import { addCalendarInterval, getLocalTimeZone, isValidTimeZone } from './time-zone';
+import { parseRecurrence, type ParsedRecurrence } from './recurrence';
+import type { SubtaskCompletionAction } from './index';
 
 /** Toast message shown when another device or queued offline op already completed this occurrence. */
-export const ALREADY_COMPLETED_OCCURRENCE_MESSAGE = "This occurrence was already completed.";
+export const ALREADY_COMPLETED_OCCURRENCE_MESSAGE = 'This occurrence was already completed.';
 /** Toast message shown when a quick-tap hits a real 409 conflict and refreshes from the server. */
-export const UPDATED_ON_ANOTHER_DEVICE_MESSAGE = "Updated on another device — refreshed";
+export const UPDATED_ON_ANOTHER_DEVICE_MESSAGE = 'Updated on another device — refreshed';
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 /** True when a task repeats on a schedule (not "none"). */
 export function isRecurring(recurrence?: string | null): boolean {
-  return Boolean(recurrence && recurrence !== "none");
+  return Boolean(recurrence && recurrence !== 'none');
 }
 
-function resolveRecurrenceStep(
-  parsed: Extract<ParsedRecurrence, { kind: "interval" }>
-): { unit: "day" | "month"; amount: number } {
-  if (parsed.unit === "days") return { unit: "day", amount: parsed.interval };
-  if (parsed.unit === "weeks") return { unit: "day", amount: parsed.interval * 7 };
-  if (parsed.unit === "months") return { unit: "month", amount: parsed.interval };
-  return { unit: "month", amount: parsed.interval * 12 };
+function resolveRecurrenceStep(parsed: Extract<ParsedRecurrence, { kind: 'interval' }>): {
+  unit: 'day' | 'month';
+  amount: number;
+} {
+  if (parsed.unit === 'days') return { unit: 'day', amount: parsed.interval };
+  if (parsed.unit === 'weeks') return { unit: 'day', amount: parsed.interval * 7 };
+  if (parsed.unit === 'months') return { unit: 'month', amount: parsed.interval };
+  return { unit: 'month', amount: parsed.interval * 12 };
 }
 
 function advanceCalendarFromAnchor(
   anchor: number,
-  step: { unit: "day" | "month"; amount: number },
+  step: { unit: 'day' | 'month'; amount: number },
   multiplier: number,
-  zone: string
+  zone: string,
 ): number {
   if (multiplier === 0) return anchor;
   const totalAmount = step.amount * multiplier;
   try {
     return addCalendarInterval(anchor, step.unit, totalAmount, zone);
   } catch {
-    if (step.unit === "day") return anchor + totalAmount * ONE_DAY_MS;
+    if (step.unit === 'day') return anchor + totalAmount * ONE_DAY_MS;
     const date = new Date(anchor);
     date.setUTCMonth(date.getUTCMonth() + totalAmount);
     return date.getTime();
@@ -51,17 +52,17 @@ export function nextReminderAt(
   recurrence: string,
   timeZone?: string | null,
   recurrenceAnchorAt?: number | null,
-  nowMs?: number
+  nowMs?: number,
 ): number {
   const effectiveNow = nowMs ?? Date.now();
   const anchor = recurrenceAnchorAt ?? currentReminderAt ?? effectiveNow;
-  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
+  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : 'UTC';
   const parsed = parseRecurrence(recurrence);
-  if (!parsed || parsed.kind !== "interval") return anchor;
+  if (!parsed || parsed.kind !== 'interval') return anchor;
 
   const step = resolveRecurrenceStep(parsed);
   const threshold = Math.max(currentReminderAt ?? 0, effectiveNow);
-  const maxUnitMs = (step.unit === "day" ? step.amount : step.amount * 31) * ONE_DAY_MS;
+  const maxUnitMs = (step.unit === 'day' ? step.amount : step.amount * 31) * ONE_DAY_MS;
 
   let k = Math.floor((threshold - anchor) / maxUnitMs);
   while (advanceCalendarFromAnchor(anchor, step, k - 1, zone) > threshold) {
@@ -101,7 +102,7 @@ export function applySetCompletedLocal<T extends SetCompletedFields>(
   todo: T,
   completed: boolean,
   timeZone: string | undefined = getLocalTimeZone(),
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): SetCompletedLocalResult<T> {
   if (completed && isRecurring(todo.recurrence)) {
     const next = nextReminderAt(
@@ -109,7 +110,7 @@ export function applySetCompletedLocal<T extends SetCompletedFields>(
       String(todo.recurrence),
       timeZone,
       todo.recurrenceAnchorAt,
-      nowMs
+      nowMs,
     );
     return {
       todo: {
@@ -132,7 +133,9 @@ export function applySetCompletedLocal<T extends SetCompletedFields>(
   }
 
   return {
-    todo: completed ? { ...clearRunningTimer(todo), completed: true } : { ...todo, completed: false },
+    todo: completed
+      ? { ...clearRunningTimer(todo), completed: true }
+      : { ...todo, completed: false },
     rescheduled: false,
   };
 }
@@ -148,7 +151,7 @@ export type SubtaskPromptCandidate = {
 
 function collectUniqueById<T extends { id: string }>(
   first: readonly T[] | undefined,
-  second: readonly T[] | undefined
+  second: readonly T[] | undefined,
 ): T[] {
   const byId = new Map<string, T>();
   for (const item of [...(first ?? []), ...(second ?? [])]) {
@@ -195,9 +198,14 @@ export function shouldPromptSubtaskCompletion<
     subtasks?: readonly T[];
   },
   desiredCompleted: boolean,
-  allTodos?: readonly T[]
+  allTodos?: readonly T[],
 ): boolean {
-  if (!desiredCompleted || parent.completed || parent.pendingDelete || isRecurring(parent.recurrence)) {
+  if (
+    !desiredCompleted ||
+    parent.completed ||
+    parent.pendingDelete ||
+    isRecurring(parent.recurrence)
+  ) {
     return false;
   }
   const resolvedParentId =
@@ -207,9 +215,9 @@ export function shouldPromptSubtaskCompletion<
 }
 
 function buildSubtaskPromptMessage(total: number, pending: number): string {
-  const plural = total === 1 ? "subtask" : "subtasks";
-  const pronoun = total === 1 ? "it" : "them";
-  const target = total === 1 ? "a top-level task" : "top-level tasks";
+  const plural = total === 1 ? 'subtask' : 'subtasks';
+  const pronoun = total === 1 ? 'it' : 'them';
+  const target = total === 1 ? 'a top-level task' : 'top-level tasks';
   if (pending === 0) {
     return `This task has ${total} incomplete ${plural}. Would you like to mark ${pronoun} complete too, or keep ${pronoun} open as ${target}?`;
   }
@@ -222,7 +230,7 @@ function buildSubtaskPromptMessage(total: number, pending: number): string {
 /** Formats alert copy for completing or promoting incomplete subtasks. */
 export function formatSubtaskCompletionPrompt(
   incompleteCount: number,
-  pendingDeleteCount = 0
+  pendingDeleteCount = 0,
 ): {
   title: string;
   message: string;
@@ -233,11 +241,11 @@ export function formatSubtaskCompletionPrompt(
   const total = Math.max(1, incompleteCount);
   const pending = Math.max(0, Math.min(total, pendingDeleteCount));
   return {
-    title: "Complete subtasks too?",
+    title: 'Complete subtasks too?',
     message: buildSubtaskPromptMessage(total, pending),
-    completeLabel: "Yes, complete all",
-    promoteLabel: "No, keep open",
-    cancelLabel: "Cancel",
+    completeLabel: 'Yes, complete all',
+    promoteLabel: 'No, keep open',
+    cancelLabel: 'Cancel',
   };
 }
 
@@ -262,13 +270,12 @@ export function getParentToPromptOnLastSubtask<
     pendingDelete?: boolean;
   },
   desiredCompleted: boolean,
-  allTodos?: readonly T[]
+  allTodos?: readonly T[],
 ): T | null {
   if (!desiredCompleted || subtask.completed || subtask.pendingDelete || !allTodos) {
     return null;
   }
-  const parentId =
-    subtask.parentId ?? allTodos.find((item) => item.id === subtask.id)?.parentId;
+  const parentId = subtask.parentId ?? allTodos.find((item) => item.id === subtask.id)?.parentId;
   if (!parentId) return null;
 
   const parent = allTodos.find((item) => item.id === parentId);
@@ -278,7 +285,7 @@ export function getParentToPromptOnLastSubtask<
 
   const siblings = collectUniqueById<{ id: string; completed: boolean }>(
     allTodos.filter((item) => item.parentId === parentId),
-    parent.subtasks
+    parent.subtasks,
   );
   return siblings.some((s) => s.id !== subtask.id && !s.completed) ? null : parent;
 }
@@ -292,12 +299,12 @@ export function formatParentCompletionPrompt(parentTitle?: string): {
 } {
   const trimmed = parentTitle?.trim();
   return {
-    title: "All subtasks complete!",
+    title: 'All subtasks complete!',
     message: trimmed
       ? `You finished the last subtask for "${trimmed}". Mark the parent task complete too?`
-      : "You finished the last subtask. Mark the parent task complete too?",
-    completeLabel: "Complete parent",
-    keepOpenLabel: "Keep parent open",
+      : 'You finished the last subtask. Mark the parent task complete too?',
+    completeLabel: 'Complete parent',
+    keepOpenLabel: 'Keep parent open',
   };
 }
 
@@ -312,15 +319,15 @@ function updateParentNestedSubtasks<T extends CacheTodoItem>(
   subtasks: T[] | undefined,
   action: SubtaskCompletionAction | undefined,
   promotedIds: Set<string>,
-  timeZone: string | undefined
+  timeZone: string | undefined,
 ): { nextSubtasks: T[] | undefined; promotedFromNested: T[] } {
   if (!subtasks || !action) {
     return { nextSubtasks: subtasks, promotedFromNested: [] };
   }
-  if (action === "complete") {
+  if (action === 'complete') {
     return {
       nextSubtasks: subtasks.map((st) =>
-        !st.completed ? applySetCompletedLocal(st, true, timeZone).todo : st
+        !st.completed ? applySetCompletedLocal(st, true, timeZone).todo : st,
       ),
       promotedFromNested: [],
     };
@@ -340,7 +347,7 @@ function updateParentNestedSubtasks<T extends CacheTodoItem>(
 function collectPromotedSubtasks<T extends CacheTodoItem>(
   todos: readonly T[],
   parentId: string,
-  enabled: boolean
+  enabled: boolean,
 ): { promotedIds: Set<string>; promotedFromFlat: T[] } {
   const promotedIds = new Set<string>();
   const promotedFromFlat: T[] = [];
@@ -371,18 +378,18 @@ export function applySetCompletedWithSubtasksLocal<
   id: string,
   completed: boolean,
   subtaskAction?: SubtaskCompletionAction,
-  timeZone: string | undefined = getLocalTimeZone()
+  timeZone: string | undefined = getLocalTimeZone(),
 ): T[] | undefined {
   if (!todos) return todos;
 
   const parentRow = todos.find((item) => item.id === id);
   const parentBecameCompleted = Boolean(
-    completed && parentRow && applySetCompletedLocal(parentRow, completed, timeZone).todo.completed
+    completed && parentRow && applySetCompletedLocal(parentRow, completed, timeZone).todo.completed,
   );
   const { promotedIds, promotedFromFlat } = collectPromotedSubtasks(
     todos,
     id,
-    parentBecameCompleted && subtaskAction === "promote"
+    parentBecameCompleted && subtaskAction === 'promote',
   );
 
   const nextList: T[] = [];
@@ -395,18 +402,23 @@ export function applySetCompletedWithSubtasksLocal<
         item.subtasks,
         parentBecameCompleted ? subtaskAction : undefined,
         promotedIds,
-        timeZone
+        timeZone,
       );
       nextList.push(
-        nextSubtasks !== undefined ? { ...updatedParent, subtasks: nextSubtasks } : updatedParent
+        nextSubtasks !== undefined ? { ...updatedParent, subtasks: nextSubtasks } : updatedParent,
       );
-      if (parentBecameCompleted && subtaskAction === "promote") {
+      if (parentBecameCompleted && subtaskAction === 'promote') {
         nextList.push(...promotedFromFlat, ...promotedFromNested);
       }
       continue;
     }
 
-    if (item.parentId === id && parentBecameCompleted && subtaskAction === "complete" && !item.completed) {
+    if (
+      item.parentId === id &&
+      parentBecameCompleted &&
+      subtaskAction === 'complete' &&
+      !item.completed
+    ) {
       nextList.push(applySetCompletedLocal(item, true, timeZone).todo);
       continue;
     }
@@ -415,7 +427,7 @@ export function applySetCompletedWithSubtasksLocal<
       nextList.push({
         ...item,
         subtasks: item.subtasks.map((st) =>
-          st.id === id ? applySetCompletedLocal(st, completed, timeZone).todo : st
+          st.id === id ? applySetCompletedLocal(st, completed, timeZone).todo : st,
         ),
       });
       continue;

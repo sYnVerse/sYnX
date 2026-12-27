@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  SYNC_STATUS_OFFLINE_TEXT,
-  SYNC_STATUS_RECONNECTING_TEXT,
-} from "../shared/sync-events";
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SYNC_STATUS_OFFLINE_TEXT, SYNC_STATUS_RECONNECTING_TEXT } from '../shared/sync-events';
 
 class MockWebSocket {
   static CONNECTING = 0;
@@ -35,31 +32,31 @@ class MockWebSocket {
     this.sent.push(data);
   }
 
-  close(code = 1000, reason = "") {
+  close(code = 1000, reason = '') {
     if (this.readyState === MockWebSocket.CLOSED) return;
     this.readyState = MockWebSocket.CLOSED;
     this.closedWith.push({ code, reason });
-    this.emit("close", { code, reason });
+    this.emit('close', { code, reason });
   }
 
   triggerOpen() {
     this.readyState = MockWebSocket.OPEN;
-    this.emit("open", {});
+    this.emit('open', {});
   }
 
   triggerMessage(data: unknown) {
-    this.emit("message", {
-      data: typeof data === "string" ? data : JSON.stringify(data),
+    this.emit('message', {
+      data: typeof data === 'string' ? data : JSON.stringify(data),
     });
   }
 
   triggerError() {
-    this.emit("error", {});
+    this.emit('error', {});
   }
 
-  triggerClose(code = 1006, reason = "") {
+  triggerClose(code = 1006, reason = '') {
     this.readyState = MockWebSocket.CLOSED;
-    this.emit("close", { code, reason });
+    this.emit('close', { code, reason });
   }
 
   private emit(type: string, event: any) {
@@ -90,11 +87,11 @@ const mocks = vi.hoisted(() => {
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
     const idx = hookIdx++;
     if (!(idx in hookInst.hooks)) {
-      hookInst.hooks[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      hookInst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = hookInst.hooks[idx];
-      const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
       if (!Object.is(prev, val)) {
         hookInst.hooks[idx] = val;
         renderFn?.();
@@ -155,7 +152,7 @@ const mocks = vi.hoisted(() => {
   }
 
   const revalidator = {
-    state: "idle" as "idle" | "loading",
+    state: 'idle' as 'idle' | 'loading',
     revalidate: vi.fn<() => Promise<void>>(async () => {}),
   };
 
@@ -191,14 +188,17 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.reactMock);
-vi.mock("react-router", () => ({
+vi.mock('react', () => mocks.reactMock);
+vi.mock('react-router', () => ({
   useRevalidator: () => mocks.revalidator,
 }));
 
-import { useRealtimeSync, type UseRealtimeSyncOptions } from "../web/app/features/list/hooks/useRealtimeSync";
+import {
+  useRealtimeSync,
+  type UseRealtimeSyncOptions,
+} from '../web/app/features/list/hooks/useRealtimeSync';
 
-describe("Web useRealtimeSync hook", () => {
+describe('Web useRealtimeSync hook', () => {
   const origWindow = globalThis.window;
   const origDocument = globalThis.document;
   const origNavigator = globalThis.navigator;
@@ -209,7 +209,7 @@ describe("Web useRealtimeSync hook", () => {
   let winListeners = new Map<string, Set<(...args: any[]) => void>>();
   let docListeners = new Map<string, Set<(...args: any[]) => void>>();
   let mockOnline = true;
-  let mockVisibility: "visible" | "hidden" = "visible";
+  let mockVisibility: 'visible' | 'hidden' = 'visible';
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -218,10 +218,10 @@ describe("Web useRealtimeSync hook", () => {
     winListeners = new Map();
     docListeners = new Map();
     mockOnline = true;
-    mockVisibility = "visible";
-    mocks.revalidator.state = "idle";
+    mockVisibility = 'visible';
+    mocks.revalidator.state = 'idle';
     mocks.revalidator.revalidate = vi.fn(async () => {});
-    fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
 
     class TrackingWebSocket extends MockWebSocket {
       constructor(url: string) {
@@ -230,17 +230,17 @@ describe("Web useRealtimeSync hook", () => {
       }
     }
 
-    Object.defineProperty(globalThis, "WebSocket", {
+    Object.defineProperty(globalThis, 'WebSocket', {
       value: TrackingWebSocket,
       configurable: true,
       writable: true,
     });
-    Object.defineProperty(globalThis, "fetch", {
+    Object.defineProperty(globalThis, 'fetch', {
       value: fetchMock,
       configurable: true,
       writable: true,
     });
-    Object.defineProperty(globalThis, "navigator", {
+    Object.defineProperty(globalThis, 'navigator', {
       value: {
         get onLine() {
           return mockOnline;
@@ -249,7 +249,7 @@ describe("Web useRealtimeSync hook", () => {
       configurable: true,
       writable: true,
     });
-    Object.defineProperty(globalThis, "document", {
+    Object.defineProperty(globalThis, 'document', {
       value: {
         get visibilityState() {
           return mockVisibility;
@@ -266,9 +266,9 @@ describe("Web useRealtimeSync hook", () => {
       configurable: true,
       writable: true,
     });
-    Object.defineProperty(globalThis, "window", {
+    Object.defineProperty(globalThis, 'window', {
       value: {
-        location: { protocol: "https:", host: "synx.christran.io" },
+        location: { protocol: 'https:', host: 'synx.christran.io' },
         addEventListener(type: string, cb: (...args: any[]) => void) {
           const set = winListeners.get(type) ?? new Set();
           set.add(cb);
@@ -286,41 +286,61 @@ describe("Web useRealtimeSync hook", () => {
   afterEach(() => {
     mocks.unmountAll();
     vi.useRealTimers();
-    Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "document", { value: origDocument, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "navigator", { value: origNavigator, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "WebSocket", { value: origWebSocket, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "fetch", { value: origFetch, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'window', {
+      value: origWindow,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'document', {
+      value: origDocument,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: origNavigator,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'WebSocket', {
+      value: origWebSocket,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'fetch', {
+      value: origFetch,
+      configurable: true,
+      writable: true,
+    });
   });
 
   function emitWindow(type: string) {
     for (const cb of [...(winListeners.get(type) ?? [])]) cb({});
   }
 
-  function emitVisibility(next: "visible" | "hidden") {
+  function emitVisibility(next: 'visible' | 'hidden') {
     mockVisibility = next;
-    for (const cb of [...(docListeners.get("visibilitychange") ?? [])]) cb({});
+    for (const cb of [...(docListeners.get('visibilitychange') ?? [])]) cb({});
   }
 
   function mountWithProps(initial: UseRealtimeSyncOptions) {
     return mocks.mountHook(() => useRealtimeSync(initial));
   }
 
-  it("keeps the user socket open across list switches while reconnecting the list socket", () => {
+  it('keeps the user socket open across list switches while reconnecting the list socket', () => {
     const view = mountWithProps({
       enabled: true,
       isLoggedIn: true,
-      userId: "user-1",
-      activeListId: "list-1",
+      userId: 'user-1',
+      activeListId: 'list-1',
       activeListRevision: 3,
       isSharedServerList: false,
       hasQueuedSaves: false,
     });
 
     expect(sockets).toHaveLength(2);
-    const userSock = sockets.find((s) => s.url.includes("/api/v1/sync/ws"))!;
-    const listSock1 = sockets.find((s) => s.url.includes("/api/v1/lists/list-1/ws"))!;
-    expect(listSock1.url).toContain("lastSeenRevision=3");
+    const userSock = sockets.find((s) => s.url.includes('/api/v1/sync/ws'))!;
+    const listSock1 = sockets.find((s) => s.url.includes('/api/v1/lists/list-1/ws'))!;
+    expect(listSock1.url).toContain('lastSeenRevision=3');
     userSock.triggerOpen();
     listSock1.triggerOpen();
 
@@ -329,28 +349,28 @@ describe("Web useRealtimeSync hook", () => {
       useRealtimeSync({
         enabled: true,
         isLoggedIn: true,
-        userId: "user-1",
-        activeListId: "list-2",
+        userId: 'user-1',
+        activeListId: 'list-2',
         activeListRevision: 9,
         isSharedServerList: false,
         hasQueuedSaves: false,
-      })
+      }),
     );
 
     expect(listSock1.closedWith).toHaveLength(1);
     expect(userSock.closedWith).toHaveLength(0);
     expect(sockets).toHaveLength(3);
     const listSock2 = sockets[2];
-    expect(listSock2.url).toContain("/api/v1/lists/list-2/ws");
-    expect(listSock2.url).toContain("lastSeenRevision=9");
+    expect(listSock2.url).toContain('/api/v1/lists/list-2/ws');
+    expect(listSock2.url).toContain('lastSeenRevision=9');
   });
 
-  it("handles visibility hide/show, online/offline transitions, 5s reconnecting status, and backoff", async () => {
+  it('handles visibility hide/show, online/offline transitions, 5s reconnecting status, and backoff', async () => {
     let currentProps: UseRealtimeSyncOptions = {
       enabled: true,
       isLoggedIn: true,
-      userId: "user-1",
-      activeListId: "list-1",
+      userId: 'user-1',
+      activeListId: 'list-1',
       activeListRevision: 1,
       isSharedServerList: false,
       hasQueuedSaves: true,
@@ -363,25 +383,25 @@ describe("Web useRealtimeSync hook", () => {
 
     // Going offline with queued saves surfaces quiet offline copy
     mockOnline = false;
-    emitWindow("offline");
+    emitWindow('offline');
     await vi.advanceTimersByTimeAsync(0);
     expect(view.getResult().isOnline).toBe(false);
     expect(view.getResult().syncStatusText).toBe(SYNC_STATUS_OFFLINE_TEXT);
 
     // Returning online clears offline indicator and schedules revalidate
     mockOnline = true;
-    emitWindow("online");
+    emitWindow('online');
     await vi.advanceTimersByTimeAsync(150);
     expect(view.getResult().isOnline).toBe(true);
     expect(view.getResult().syncStatusText).toBeNull();
     expect(mocks.revalidator.revalidate).toHaveBeenCalled();
 
     // Hiding tab closes both sockets cleanly; showing reconnects
-    emitVisibility("hidden");
+    emitVisibility('hidden');
     expect(sockets[0].closedWith).toHaveLength(1);
     expect(sockets[1].closedWith).toHaveLength(1);
 
-    emitVisibility("visible");
+    emitVisibility('visible');
     expect(sockets).toHaveLength(4);
     const userSock2 = sockets[2];
     const listSock2 = sockets[3];
@@ -389,7 +409,7 @@ describe("Web useRealtimeSync hook", () => {
     listSock2.triggerOpen();
 
     // Closing abnormally starts the 5s reconnecting indicator timer & backoff
-    listSock2.triggerClose(1006, "drop");
+    listSock2.triggerClose(1006, 'drop');
     expect(view.getResult().syncStatusText).toBeNull();
     await vi.advanceTimersByTimeAsync(4999);
     expect(view.getResult().syncStatusText).toBeNull();
@@ -398,7 +418,7 @@ describe("Web useRealtimeSync hook", () => {
 
     // Wait for backoff reconnect and open -> indicator clears
     await vi.advanceTimersByTimeAsync(5000);
-    const listSock3 = sockets.find((s, i) => i >= 4 && s.url.includes("/lists/"))!;
+    const listSock3 = sockets.find((s, i) => i >= 4 && s.url.includes('/lists/'))!;
     expect(listSock3).toBeDefined();
     listSock3.triggerOpen();
     expect(view.getResult().syncStatusText).toBeNull();
@@ -408,162 +428,166 @@ describe("Web useRealtimeSync hook", () => {
     view.rerender(() => useRealtimeSync(currentProps));
   });
 
-  it("defers lastSeenRevision until revalidation succeeds and stops after terminal close codes or 3-failure probe", async () => {
+  it('defers lastSeenRevision until revalidation succeeds and stops after terminal close codes or 3-failure probe', async () => {
     const revalidateGate: { shouldFail: boolean } = { shouldFail: true };
     mocks.revalidator.revalidate = vi.fn(async () => {
       if (revalidateGate.shouldFail) {
-        throw new Error("Network down");
+        throw new Error('Network down');
       }
     });
 
     const view = mountWithProps({
       enabled: true,
       isLoggedIn: true,
-      userId: "user-1",
-      activeListId: "list-1",
+      userId: 'user-1',
+      activeListId: 'list-1',
       activeListRevision: 4,
       isSharedServerList: false,
     });
 
-    const userSock = sockets.find((s) => s.url.includes("/sync/ws"))!;
-    const listSock1 = sockets.find((s) => s.url.includes("/lists/list-1/ws"))!;
+    const userSock = sockets.find((s) => s.url.includes('/sync/ws'))!;
+    const listSock1 = sockets.find((s) => s.url.includes('/lists/list-1/ws'))!;
     userSock.triggerOpen();
     listSock1.triggerOpen();
 
     // Remote list_updated pushes revision 8 while revalidator fails -> lastSeenRevision must stay 4
     listSock1.triggerMessage({
-      type: "list_updated",
-      listId: "list-1",
+      type: 'list_updated',
+      listId: 'list-1',
       revision: 8,
-      actorClientId: "other-device",
+      actorClientId: 'other-device',
     });
     await vi.advanceTimersByTimeAsync(200);
     expect(mocks.revalidator.revalidate).toHaveBeenCalledTimes(1);
 
     // Reconnect after drop still sends lastSeenRevision=4
-    listSock1.triggerClose(1006, "drop");
+    listSock1.triggerClose(1006, 'drop');
     await vi.advanceTimersByTimeAsync(2000);
     const listSock2 = sockets[sockets.length - 1];
-    expect(listSock2.url).toContain("lastSeenRevision=4");
+    expect(listSock2.url).toContain('lastSeenRevision=4');
     listSock2.triggerOpen();
 
     // Now revalidation succeeds for revision 8 -> subsequent reconnect sends lastSeenRevision=8
     revalidateGate.shouldFail = false;
     listSock2.triggerMessage({
-      type: "connected",
-      listId: "list-1",
+      type: 'connected',
+      listId: 'list-1',
       revision: 8,
       catchUpNeeded: true,
     });
     await vi.advanceTimersByTimeAsync(200);
 
-    listSock2.triggerClose(1006, "drop2");
+    listSock2.triggerClose(1006, 'drop2');
     await vi.advanceTimersByTimeAsync(2000);
     const listSock3 = sockets[sockets.length - 1];
-    expect(listSock3.url).toContain("lastSeenRevision=8");
+    expect(listSock3.url).toContain('lastSeenRevision=8');
     listSock3.triggerOpen();
 
     // Terminal 4403 on list channel stops list reconnects without closing user socket
-    listSock3.triggerClose(4403, "Access revoked");
+    listSock3.triggerClose(4403, 'Access revoked');
     const countAfter4403 = sockets.length;
     await vi.advanceTimersByTimeAsync(35_000);
     expect(sockets).toHaveLength(countAfter4403);
     expect(userSock.closedWith).toHaveLength(0);
 
     // Now test 3 consecutive failures on user channel probing once and stopping on 401
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 }));
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }),
+    );
     view.rerender(() =>
       useRealtimeSync({
         enabled: true,
         isLoggedIn: true,
-        userId: "user-1",
-        activeListId: "list-1",
+        userId: 'user-1',
+        activeListId: 'list-1',
         activeListRevision: 8,
         isSharedServerList: false,
-      })
+      }),
     );
 
     const findLatestUserSock = () =>
-      [...sockets].reverse().find((s) => s.url.includes("/sync/ws"))!;
-    findLatestUserSock().triggerClose(1006, "fail-1");
+      [...sockets].reverse().find((s) => s.url.includes('/sync/ws'))!;
+    findLatestUserSock().triggerClose(1006, 'fail-1');
     await vi.advanceTimersByTimeAsync(2000);
-    findLatestUserSock().triggerClose(1006, "fail-2");
+    findLatestUserSock().triggerClose(1006, 'fail-2');
     await vi.advanceTimersByTimeAsync(5000);
-    findLatestUserSock().triggerClose(1006, "fail-3");
+    findLatestUserSock().triggerClose(1006, 'fail-3');
     await vi.advanceTimersByTimeAsync(0);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/lists", {
-      method: "GET",
-      credentials: "same-origin",
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/lists', {
+      method: 'GET',
+      credentials: 'same-origin',
     });
     const countAfter401Probe = sockets.length;
     await vi.advanceTimersByTimeAsync(40_000);
     expect(sockets).toHaveLength(countAfter401Probe);
 
     // 429 probe on list channel should retry with backoff instead of permanently stopping
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Rate limited" }), { status: 429 }));
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Rate limited' }), { status: 429 }),
+    );
     view.rerender(() =>
       useRealtimeSync({
         enabled: true,
         isLoggedIn: true,
-        userId: "user-2",
-        activeListId: "list-9",
+        userId: 'user-2',
+        activeListId: 'list-9',
         activeListRevision: 1,
         isSharedServerList: false,
-      })
+      }),
     );
     const findLatestList9 = () =>
-      [...sockets].reverse().find((s) => s.url.includes("/lists/list-9/ws"))!;
-    findLatestList9().triggerClose(1006, "rate-1");
+      [...sockets].reverse().find((s) => s.url.includes('/lists/list-9/ws'))!;
+    findLatestList9().triggerClose(1006, 'rate-1');
     await vi.advanceTimersByTimeAsync(2000);
-    findLatestList9().triggerClose(1006, "rate-2");
+    findLatestList9().triggerClose(1006, 'rate-2');
     await vi.advanceTimersByTimeAsync(5000);
-    findLatestList9().triggerClose(1006, "rate-3");
+    findLatestList9().triggerClose(1006, 'rate-3');
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/lists/list-9", {
-      method: "GET",
-      credentials: "same-origin",
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/lists/list-9', {
+      method: 'GET',
+      credentials: 'same-origin',
     });
     const countAfter429Probe = sockets.length;
     await vi.advanceTimersByTimeAsync(40_000);
     expect(sockets.length).toBeGreaterThan(countAfter429Probe);
   });
 
-  it("ignores stale socket close events, revalidates user channel on visibility return, and closes replaced controllers on unmount", async () => {
+  it('ignores stale socket close events, revalidates user channel on visibility return, and closes replaced controllers on unmount', async () => {
     const view = mountWithProps({
       enabled: true,
       isLoggedIn: true,
-      userId: "user-1",
-      activeListId: "list-1",
+      userId: 'user-1',
+      activeListId: 'list-1',
       activeListRevision: 1,
       isSharedServerList: true,
     });
 
-    const userSock1 = sockets.find((s) => s.url.includes("/api/v1/sync/ws"))!;
-    const listSock1 = sockets.find((s) => s.url.includes("/lists/list-1/ws"))!;
+    const userSock1 = sockets.find((s) => s.url.includes('/api/v1/sync/ws'))!;
+    const listSock1 = sockets.find((s) => s.url.includes('/lists/list-1/ws'))!;
     userSock1.triggerOpen();
     listSock1.triggerOpen();
 
     // Hide and return visible so new sockets replace the old ones
-    emitVisibility("hidden");
-    emitVisibility("visible");
+    emitVisibility('hidden');
+    emitVisibility('visible');
 
-    const userSock2 = [...sockets].reverse().find((s) => s.url.includes("/api/v1/sync/ws"))!;
-    const listSock2 = [...sockets].reverse().find((s) => s.url.includes("/lists/list-1/ws"))!;
+    const userSock2 = [...sockets].reverse().find((s) => s.url.includes('/api/v1/sync/ws'))!;
+    const listSock2 = [...sockets].reverse().find((s) => s.url.includes('/lists/list-1/ws'))!;
     expect(userSock2).not.toBe(userSock1);
     expect(listSock2).not.toBe(listSock1);
     userSock2.triggerOpen();
     listSock2.triggerOpen();
 
     // Late close events from stale sockets must NOT stop active heartbeat timers
-    userSock1.triggerClose(1006, "stale-user");
-    listSock1.triggerClose(1006, "stale-list");
+    userSock1.triggerClose(1006, 'stale-user');
+    listSock1.triggerClose(1006, 'stale-list');
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(userSock2.sent).toContain("ping");
-    expect(listSock2.sent).toContain("ping");
+    expect(userSock2.sent).toContain('ping');
+    expect(listSock2.sent).toContain('ping');
     expect(view.getResult().isOnline).toBe(true);
     expect(view.getResult().syncStatusText).toBeNull();
 
@@ -572,18 +596,18 @@ describe("Web useRealtimeSync hook", () => {
       useRealtimeSync({
         enabled: true,
         isLoggedIn: true,
-        userId: "user-2",
+        userId: 'user-2',
         activeListId: undefined,
         activeListRevision: 1,
         isSharedServerList: false,
-      })
+      }),
     );
-    const user2Sock = [...sockets].reverse().find((s) => s.url.includes("/api/v1/sync/ws"))!;
+    const user2Sock = [...sockets].reverse().find((s) => s.url.includes('/api/v1/sync/ws'))!;
     user2Sock.triggerOpen();
     mocks.revalidator.revalidate.mockClear();
 
-    emitVisibility("hidden");
-    emitVisibility("visible");
+    emitVisibility('hidden');
+    emitVisibility('visible');
     await vi.advanceTimersByTimeAsync(200);
     expect(mocks.revalidator.revalidate).toHaveBeenCalledTimes(1);
 
@@ -592,14 +616,14 @@ describe("Web useRealtimeSync hook", () => {
       useRealtimeSync({
         enabled: true,
         isLoggedIn: true,
-        userId: "user-2",
-        activeListId: "list-2",
+        userId: 'user-2',
+        activeListId: 'list-2',
         activeListRevision: 2,
         isSharedServerList: true,
-      })
+      }),
     );
-    const latestUserSock = [...sockets].reverse().find((s) => s.url.includes("/api/v1/sync/ws"))!;
-    const latestListSock = [...sockets].reverse().find((s) => s.url.includes("/lists/list-2/ws"))!;
+    const latestUserSock = [...sockets].reverse().find((s) => s.url.includes('/api/v1/sync/ws'))!;
+    const latestListSock = [...sockets].reverse().find((s) => s.url.includes('/lists/list-2/ws'))!;
     latestUserSock.triggerOpen();
     latestListSock.triggerOpen();
 
@@ -610,25 +634,25 @@ describe("Web useRealtimeSync hook", () => {
     expect(latestListSock.closedWith.length).toBeGreaterThan(0);
   });
 
-  it("closes both user and list sockets immediately on user-channel session_revoked", async () => {
+  it('closes both user and list sockets immediately on user-channel session_revoked', async () => {
     const view = mountWithProps({
       enabled: true,
       isLoggedIn: true,
-      userId: "user-rev",
-      activeListId: "public-list-1",
+      userId: 'user-rev',
+      activeListId: 'public-list-1',
       activeListRevision: 1,
       isSharedServerList: true,
     });
 
-    const userSock = sockets.find((s) => s.url.includes("/api/v1/sync/ws"))!;
-    const listSock = sockets.find((s) => s.url.includes("/lists/public-list-1/ws"))!;
+    const userSock = sockets.find((s) => s.url.includes('/api/v1/sync/ws'))!;
+    const listSock = sockets.find((s) => s.url.includes('/lists/public-list-1/ws'))!;
     userSock.triggerOpen();
     listSock.triggerOpen();
 
     const socketsBeforeRevoke = sockets.length;
     mocks.revalidator.revalidate.mockClear();
 
-    userSock.triggerMessage({ type: "session_revoked" });
+    userSock.triggerMessage({ type: 'session_revoked' });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(userSock.closedWith[0]?.code).toBe(1000);
@@ -637,9 +661,9 @@ describe("Web useRealtimeSync hook", () => {
 
     // Neither channel reconnects on timer advances, visibility return, or online event
     await vi.advanceTimersByTimeAsync(40_000);
-    emitVisibility("hidden");
-    emitVisibility("visible");
-    emitWindow("online");
+    emitVisibility('hidden');
+    emitVisibility('visible');
+    emitWindow('online');
     await vi.advanceTimersByTimeAsync(0);
     expect(sockets).toHaveLength(socketsBeforeRevoke);
 

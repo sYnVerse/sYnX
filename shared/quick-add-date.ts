@@ -1,7 +1,7 @@
-import type { ParsedComponents } from "chrono-node";
-import * as chronoEn from "chrono-node/en";
-import { isMatchDismissed, type QuickAddMatch } from "./quick-add-matchers";
-import { addCalendarInterval, fromWallClock, toWallClock } from "./time-zone";
+import type { ParsedComponents } from 'chrono-node';
+import * as chronoEn from 'chrono-node/en';
+import { isMatchDismissed, type QuickAddMatch } from './quick-add-matchers';
+import { addCalendarInterval, fromWallClock, toWallClock } from './time-zone';
 
 export interface CalendarDateParts {
   year: number;
@@ -32,14 +32,14 @@ export interface ChronoDateResult {
 }
 
 const MEANINGFUL_COMPONENTS: readonly chronoEn.Component[] = [
-  "year",
-  "month",
-  "day",
-  "weekday",
-  "hour",
-  "minute",
-  "second",
-  "meridiem",
+  'year',
+  'month',
+  'day',
+  'weekday',
+  'hour',
+  'minute',
+  'second',
+  'meridiem',
 ];
 
 const RELATIVE_OFFSET_RE =
@@ -47,14 +47,14 @@ const RELATIVE_OFFSET_RE =
 
 export function parseBaseDayParts(
   baseDay: string | number | null | undefined,
-  zone: string
+  zone: string,
 ): CalendarDateParts | null {
-  if (baseDay == null || baseDay === "") return null;
-  if (typeof baseDay === "number" && Number.isFinite(baseDay)) {
+  if (baseDay == null || baseDay === '') return null;
+  if (typeof baseDay === 'number' && Number.isFinite(baseDay)) {
     const wc = toWallClock(baseDay, zone);
     return { year: wc.year, month: wc.month, day: wc.day };
   }
-  if (typeof baseDay !== "string") return null;
+  if (typeof baseDay !== 'string') return null;
   const trimmed = baseDay.trim();
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (isoMatch) {
@@ -125,7 +125,7 @@ export function nextDayOfMonthWallClock(
   fromMs: number,
   targetDay: number,
   time: { hour: number; minute: number },
-  zone: string
+  zone: string,
 ): number {
   const todayWc = toWallClock(fromMs, zone);
   const fullTime = { hour: time.hour, minute: time.minute, second: 0 };
@@ -155,7 +155,7 @@ export function nextWeekdayWallClock(
   fromMs: number,
   targetWeekday: number,
   time: { hour: number; minute: number },
-  zone: string
+  zone: string,
 ): number {
   const todayWc = toWallClock(fromMs, zone);
   const fullTime = { hour: time.hour, minute: time.minute, second: 0 };
@@ -200,21 +200,21 @@ function isExplicit24HourClock(input: ClockCheckInput): boolean {
 function shouldSkipChronoResult(
   res: chronoEn.ParsedResult,
   tags: Set<string>,
-  rawCore: string
+  rawCore: string,
 ): boolean {
   const startComp = res.start;
   if (!MEANINGFUL_COMPONENTS.some((c) => startComp.isCertain(c))) {
     return true;
   }
   const isBareMonth =
-    startComp.isCertain("month") &&
-    !startComp.isCertain("day") &&
-    !startComp.isCertain("hour") &&
-    !startComp.isCertain("weekday");
+    startComp.isCertain('month') &&
+    !startComp.isCertain('day') &&
+    !startComp.isCertain('hour') &&
+    !startComp.isCertain('weekday');
   if (isBareMonth) return true;
 
   // Chrono treats "for 15m" / "for 1h" as relative reminders; sYnX treats them as durations.
-  const isRelativeTag = tags.has("result/relativeDate") || tags.has("result/relativeDateAndTime");
+  const isRelativeTag = tags.has('result/relativeDate') || tags.has('result/relativeDateAndTime');
   return isRelativeTag && /^for\s+/i.test(rawCore.trim());
 }
 
@@ -227,38 +227,35 @@ function resolveRelativeOffsetMs(input: {
   if (!relMatch) return null;
   const amount = parseInt(relMatch[1], 10);
   const unit = relMatch[2].toLowerCase();
-  if (unit.startsWith("m") && !unit.startsWith("mo")) {
+  if (unit.startsWith('m') && !unit.startsWith('mo')) {
     return input.now + amount * 60_000;
   }
-  if (unit.startsWith("h")) {
+  if (unit.startsWith('h')) {
     return input.now + amount * 3_600_000;
   }
-  if (unit.startsWith("d")) {
-    return addCalendarInterval(input.now, "day", amount, input.zone);
+  if (unit.startsWith('d')) {
+    return addCalendarInterval(input.now, 'day', amount, input.zone);
   }
-  if (unit.startsWith("w")) {
-    return addCalendarInterval(input.now, "day", amount * 7, input.zone);
+  if (unit.startsWith('w')) {
+    return addCalendarInterval(input.now, 'day', amount * 7, input.zone);
   }
-  return addCalendarInterval(input.now, "month", amount, input.zone);
+  return addCalendarInterval(input.now, 'month', amount, input.zone);
 }
 
 function hasExplicitCalendarComponent(startComp: ParsedComponents): boolean {
   return (
-    startComp.isCertain("day") ||
-    startComp.isCertain("month") ||
-    startComp.isCertain("year") ||
-    startComp.isCertain("weekday")
+    startComp.isCertain('day') ||
+    startComp.isCertain('month') ||
+    startComp.isCertain('year') ||
+    startComp.isCertain('weekday')
   );
 }
 
-function isSameDayWeekdayOnly(
-  startComp: ParsedComponents,
-  rawCore: string
-): boolean {
+function isSameDayWeekdayOnly(startComp: ParsedComponents, rawCore: string): boolean {
   return (
-    startComp.isCertain("weekday") &&
-    !startComp.isCertain("day") &&
-    !startComp.isCertain("month") &&
+    startComp.isCertain('weekday') &&
+    !startComp.isCertain('day') &&
+    !startComp.isCertain('month') &&
     !/\bnext\b/i.test(rawCore)
   );
 }
@@ -267,7 +264,7 @@ function resolveSameDayBareHourMs(
   targetCal: CalendarDateParts,
   bareH: number,
   time: WallClockTimeParts,
-  ctx: ChronoDateContext
+  ctx: ChronoDateContext,
 ): number {
   const amHour = bareH === 12 ? 0 : bareH;
   const amMs = toWallClockMs({ cal: targetCal, time: { ...time, hour: amHour }, zone: ctx.zone });
@@ -286,11 +283,11 @@ function resolveSameDayBareHourMs(
 
 function hasRelativeDayOrOffsetTag(tags: Set<string>): boolean {
   return (
-    tags.has("result/relativeDate") ||
-    tags.has("result/relativeDateAndTime") ||
-    tags.has("casualReference/today") ||
-    tags.has("casualReference/tomorrow") ||
-    tags.has("casualReference/yesterday")
+    tags.has('result/relativeDate') ||
+    tags.has('result/relativeDateAndTime') ||
+    tags.has('casualReference/today') ||
+    tags.has('casualReference/tomorrow') ||
+    tags.has('casualReference/yesterday')
   );
 }
 
@@ -298,15 +295,15 @@ function computeTargetCalendar(
   startComp: ParsedComponents,
   rawCore: string,
   todayCal: CalendarDateParts,
-  baseDayCal: CalendarDateParts | null
+  baseDayCal: CalendarDateParts | null,
 ): CalendarDateParts {
   const hasExplicitCal = hasExplicitCalendarComponent(startComp);
   let targetCal: CalendarDateParts;
   if (hasExplicitCal) {
     targetCal = {
-      year: startComp.get("year") ?? todayCal.year,
-      month: startComp.get("month") ?? todayCal.month,
-      day: startComp.get("day") ?? todayCal.day,
+      year: startComp.get('year') ?? todayCal.year,
+      month: startComp.get('month') ?? todayCal.month,
+      day: startComp.get('day') ?? todayCal.day,
     };
   } else if (baseDayCal) {
     targetCal = { ...baseDayCal };
@@ -316,7 +313,7 @@ function computeTargetCalendar(
 
   if (
     isSameDayWeekdayOnly(startComp, rawCore) &&
-    startComp.get("weekday") === weekdayOfCalendarDate(todayCal)
+    startComp.get('weekday') === weekdayOfCalendarDate(todayCal)
   ) {
     return { ...todayCal };
   }
@@ -329,9 +326,11 @@ function resolveTimeParts(input: {
   defaultHour: number;
 }): WallClockTimeParts {
   return {
-    hour: input.hasExplicitHour ? (input.startComp.get("hour") ?? input.defaultHour) : input.defaultHour,
-    minute: input.hasExplicitHour ? (input.startComp.get("minute") ?? 0) : 0,
-    second: input.hasExplicitHour ? (input.startComp.get("second") ?? 0) : 0,
+    hour: input.hasExplicitHour
+      ? (input.startComp.get('hour') ?? input.defaultHour)
+      : input.defaultHour,
+    minute: input.hasExplicitHour ? (input.startComp.get('minute') ?? 0) : 0,
+    second: input.hasExplicitHour ? (input.startComp.get('second') ?? 0) : 0,
   };
 }
 
@@ -369,9 +368,9 @@ function resolvePastChronoFallbackMs(params: {
 
 function hasCasualTimeKeyword(tags: Set<string>): boolean {
   return (
-    tags.has("casualReference/tonight") ||
-    tags.has("casualReference/noon") ||
-    tags.has("casualReference/midnight")
+    tags.has('casualReference/tonight') ||
+    tags.has('casualReference/noon') ||
+    tags.has('casualReference/midnight')
   );
 }
 
@@ -405,14 +404,14 @@ function resolveChronoTimestamp(
   res: chronoEn.ParsedResult,
   tags: Set<string>,
   todayCal: CalendarDateParts,
-  ctx: ChronoDateContext
+  ctx: ChronoDateContext,
 ): number {
   const startComp = res.start;
   const rawCore = res.text;
   const hasCasualTime = hasCasualTimeKeyword(tags);
   const hasExplicitCal = hasExplicitCalendarComponent(startComp);
-  const hasExplicitHour = startComp.isCertain("hour") || hasCasualTime;
-  const hasExplicitMeridiem = startComp.isCertain("meridiem") || hasCasualTime;
+  const hasExplicitHour = startComp.isCertain('hour') || hasCasualTime;
+  const hasExplicitMeridiem = startComp.isCertain('meridiem') || hasCasualTime;
 
   const targetCal = computeTargetCalendar(startComp, rawCore, todayCal, ctx.baseDayCal);
   const time = resolveTimeParts({ startComp, hasExplicitHour, defaultHour: ctx.defaultHour });
@@ -441,7 +440,7 @@ function resolveChronoTimestamp(
 function buildChronoCandidate(
   res: chronoEn.ParsedResult,
   todayCal: CalendarDateParts,
-  ctx: ChronoDateContext
+  ctx: ChronoDateContext,
 ): ChronoDateResult | null {
   const tags = res.tags();
   const rawCore = res.text;
@@ -452,16 +451,19 @@ function buildChronoCandidate(
 
   const leadingWs = rawCore.length - rawCore.trimStart().length;
   const coreIndex = res.index + leadingWs;
-  const removalStart = stripLeadingPrepositionStart({ workText: ctx.workText, dateStart: coreIndex });
+  const removalStart = stripLeadingPrepositionStart({
+    workText: ctx.workText,
+    dateStart: coreIndex,
+  });
   const removalEnd = coreIndex + trimmedCore.length;
   const matchedSlice = ctx.text.slice(removalStart, removalEnd);
 
-  if (isMatchDismissed(ctx.dismissed, "date", matchedSlice, trimmedCore)) {
+  if (isMatchDismissed(ctx.dismissed, 'date', matchedSlice, trimmedCore)) {
     return null;
   }
 
   const match: QuickAddMatch = {
-    kind: "date",
+    kind: 'date',
     text: matchedSlice,
     start: removalStart,
     end: removalEnd,
@@ -489,7 +491,7 @@ export function resolveChronoDateResult(ctx: ChronoDateContext): ChronoDateResul
     refWc.hour,
     refWc.minute,
     refWc.second,
-    0
+    0,
   );
 
   const results = chronoEn.casual.parse(ctx.workText, refLocal, { forwardDate: true });

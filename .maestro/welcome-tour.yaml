@@ -8,83 +8,83 @@ appId: io.christran.synx
 
 # First launch, signed out: the tour appears before the sign-in screen.
 - extendedWaitUntil:
-    visible: "Welcome to sYnX"
+    visible: 'Welcome to sYnX'
     timeout: 30000
-- assertVisible: "Skip"
-- tapOn: "Next"
+- assertVisible: 'Skip'
+- tapOn: 'Next'
 - extendedWaitUntil:
-    visible: "Smart Quick Add"
+    visible: 'Smart Quick Add'
     timeout: 10000
-- tapOn: "Skip"
+- tapOn: 'Skip'
 - extendedWaitUntil:
-    notVisible: "Welcome to sYnX"
+    notVisible: 'Welcome to sYnX'
     timeout: 10000
 
 - extendedWaitUntil:
-    visible: "Test Sign In"
+    visible: 'Test Sign In'
     timeout: 30000
-- tapOn: "Test Sign In"
+- tapOn: 'Test Sign In'
 
 - waitForAnimationToEnd:
     timeout: 2000
 - tapOn:
-    text: "Not now"
+    text: 'Not now'
     optional: true
 - tapOn:
-    text: "Not now"
+    text: 'Not now'
     optional: true
 
 # After sign-in, neither the tour nor What's New shows: new installs see only the tour.
 - extendedWaitUntil:
-    visible: "Lists"
+    visible: 'Lists'
     timeout: 30000
-- assertNotVisible: "Welcome to sYnX"
-- assertNotVisible: "Got it!"
+- assertNotVisible: 'Welcome to sYnX'
+- assertNotVisible: 'Got it!'
 
 # Relaunch without clearing state: still signed in, and neither the tour nor What's New returns.
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: "Lists"
+    visible: 'Lists'
     timeout: 30000
-- assertNotVisible: "Welcome to sYnX"
-- assertNotVisible: "Got it!"
+- assertNotVisible: 'Welcome to sYnX'
+- assertNotVisible: 'Got it!'
 - tapOn:
-    text: "Not now"
+    text: 'Not now'
     optional: true
 
 # Reopen the tour from Settings.
-- tapOn: "Settings"
-- tapOn: "About"
+- tapOn: 'Settings'
+- tapOn: 'About'
 # Center the row so the floating tab bar does not cover it when tapping.
 - scrollUntilVisible:
     element:
-      text: "Welcome tour"
+      text: 'Welcome tour'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
 - waitForAnimationToEnd:
     timeout: 2000
-- tapOn: "Welcome tour"
+- tapOn: 'Welcome tour'
 - extendedWaitUntil:
-    visible: "Welcome to sYnX"
+    visible: 'Welcome to sYnX'
     timeout: 10000
-- tapOn: "Skip"
+- tapOn: 'Skip'
 - extendedWaitUntil:
-    notVisible: "Welcome to sYnX"
+    notVisible: 'Welcome to sYnX'
     timeout: 10000
 # Reopening the tour does not reset What's New.
-- assertNotVisible: "Got it!"
+- assertNotVisible: 'Got it!'
 
 # Verify About Diagnostics clipboard copy in Settings -> About (#373).
 - scrollUntilVisible:
-    element: "Copy Diagnostics"
+    element: 'Copy Diagnostics'
     direction: DOWN
     speed: 70
     timeout: 45000
     centerElement: true
-- tapOn: "Copy Diagnostics"
+- tapOn: 'Copy Diagnostics'
 - extendedWaitUntil:
-    visible: "Diagnostics copied"
+    visible: 'Diagnostics copied'
     timeout: 10000

@@ -1,4 +1,4 @@
-import { formatFriendlyDate, formatReminderTime } from "./mobile-ux";
+import { formatFriendlyDate, formatReminderTime } from './mobile-ux';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -11,15 +11,15 @@ const HOUR_MS = 60 * MINUTE_MS;
  *   existing reminder, or the day picked on the Calendar screen.
  */
 export type ReminderSelection =
-  | { kind: "none" }
-  | { kind: "offset"; minutes: number }
-  | { kind: "at"; timestamp: number };
+  | { kind: 'none' }
+  | { kind: 'offset'; minutes: number }
+  | { kind: 'at'; timestamp: number };
 
 /** Selection a task sheet opens with: the reminder it was given, or none. */
 export function initialReminderSelection(initialReminderAt?: number | null): ReminderSelection {
   return initialReminderAt != null && Number.isFinite(initialReminderAt)
-    ? { kind: "at", timestamp: initialReminderAt }
-    : { kind: "none" };
+    ? { kind: 'at', timestamp: initialReminderAt }
+    : { kind: 'none' };
 }
 
 export interface ResolveReminderInput {
@@ -42,11 +42,11 @@ export function resolveReminderAt(input: ResolveReminderInput): number | null | 
   const { selection, isEditing, existingReminderAt } = input;
   const now = input.now ?? Date.now();
   switch (selection.kind) {
-    case "none":
+    case 'none':
       return isEditing ? null : undefined;
-    case "at":
+    case 'at':
       return selection.timestamp;
-    case "offset": {
+    case 'offset': {
       const base = isEditing && existingReminderAt != null ? existingReminderAt : now;
       return base + selection.minutes * MINUTE_MS;
     }
@@ -64,7 +64,10 @@ export function nextFullHour(now: number = Date.now()): number {
  * Value the date & time picker opens on: the current reminder if it is still
  * in the future, otherwise the next full hour.
  */
-export function defaultPickerValue(current: number | null | undefined, now: number = Date.now()): number {
+export function defaultPickerValue(
+  current: number | null | undefined,
+  now: number = Date.now(),
+): number {
   return current != null && current > now ? current : nextFullHour(now);
 }
 
@@ -79,12 +82,12 @@ export function combineDateAndTime(datePart: Date | number, timePart: Date | num
     time.getHours(),
     time.getMinutes(),
     0,
-    0
+    0,
   ).getTime();
 }
 
 /** Device-local clock display preference for the mobile time picker and reminder labels. */
-export type TimeFormatPreference = "auto" | "24h" | "12h";
+export type TimeFormatPreference = 'auto' | '24h' | '12h';
 
 /** Preset wall-clock hours shown as one-tap quick time chips in the reminder picker. */
 export const QUICK_REMINDER_HOURS = [9, 12, 17, 20] as const;
@@ -103,27 +106,19 @@ export function nextOccurrenceForHour(hour: number, now: number = Date.now()): n
     hour,
     0,
     0,
-    0
+    0,
   ).getTime();
   if (todayCandidate > now) {
     return todayCandidate;
   }
-  return new Date(
-    base.getFullYear(),
-    base.getMonth(),
-    base.getDate() + 1,
-    hour,
-    0,
-    0,
-    0
-  ).getTime();
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, hour, 0, 0, 0).getTime();
 }
 
 /** Compact pill label for a specific reminder, e.g. "Sun, Nov 8 · 8:00 AM". */
 export function formatReminderPillLabel(
   timestamp: number,
   locale?: string,
-  use24Hour?: boolean
+  use24Hour?: boolean,
 ): string {
   return `${formatFriendlyDate(timestamp, locale)} · ${formatReminderTime(timestamp, locale, use24Hour)}`;
 }
@@ -131,9 +126,9 @@ export function formatReminderPillLabel(
 /** Whether the locale formats times on a 24-hour clock, so the time picker matches the labels. */
 export function prefers24HourClock(locale?: string): boolean {
   try {
-    const options = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions();
-    if (typeof options.hour12 === "boolean") return !options.hour12;
-    return options.hourCycle === "h23" || options.hourCycle === "h24";
+    const options = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions();
+    if (typeof options.hour12 === 'boolean') return !options.hour12;
+    return options.hourCycle === 'h23' || options.hourCycle === 'h24';
   } catch {
     return false;
   }
@@ -146,11 +141,11 @@ export function prefers24HourClock(locale?: string): boolean {
 export function resolveUse24HourClock(
   preference: TimeFormatPreference,
   locale?: string,
-  systemUses24Hour?: boolean | null
+  systemUses24Hour?: boolean | null,
 ): boolean {
-  if (preference === "24h") return true;
-  if (preference === "12h") return false;
-  if (typeof systemUses24Hour === "boolean") return systemUses24Hour;
+  if (preference === '24h') return true;
+  if (preference === '12h') return false;
+  if (typeof systemUses24Hour === 'boolean') return systemUses24Hour;
   return prefers24HourClock(locale);
 }
 
@@ -166,7 +161,9 @@ const RELATIVE_HINT_MAX_MS = 3 * HOUR_MS;
 
 function localDayIndex(timestamp: number): number {
   const d = new Date(timestamp);
-  return Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / (24 * HOUR_MS));
+  return Math.round(
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / (24 * HOUR_MS),
+  );
 }
 
 /**
@@ -180,12 +177,12 @@ export function formatReminderPreview(
   reminderAt: number | null | undefined,
   now: number = Date.now(),
   locale?: string,
-  use24Hour?: boolean
+  use24Hour?: boolean,
 ): ReminderPreview | null {
   if (reminderAt == null || !Number.isFinite(reminderAt)) return null;
   const dayDiff = localDayIndex(reminderAt) - localDayIndex(now);
   const day =
-    dayDiff === 0 ? "today" : dayDiff === 1 ? "tomorrow" : formatFriendlyDate(reminderAt, locale);
+    dayDiff === 0 ? 'today' : dayDiff === 1 ? 'tomorrow' : formatFriendlyDate(reminderAt, locale);
   const when = `${day} at ${formatReminderTime(reminderAt, locale, use24Hour)}`;
 
   if (reminderAt <= now) {
@@ -193,7 +190,7 @@ export function formatReminderPreview(
   }
   // Whole-minute difference, matching the minute shown in the label.
   const diffMs = (Math.floor(reminderAt / MINUTE_MS) - Math.floor(now / MINUTE_MS)) * MINUTE_MS;
-  let hint = "";
+  let hint = '';
   if (diffMs < RELATIVE_HINT_MAX_MS) {
     hint =
       diffMs < HOUR_MS

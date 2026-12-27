@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Animated, Easing, StyleSheet, View, useWindowDimensions } from "react-native";
+import React, { useEffect, useMemo, useState } from 'react';
+import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 export interface MobileSnowflakeSpec {
   id: number;
@@ -21,7 +21,7 @@ export const MOBILE_SNOWFLAKES: readonly MobileSnowflakeSpec[] = Array.from(
     durationMs: 7200 + (i % 6) * 1400,
     phase: Number(((i * 0.17) % 1).toFixed(2)),
     swayPx: (i % 2 === 0 ? 1 : -1) * (8 + (i % 4) * 4),
-  })
+  }),
 );
 
 interface SnowflakeDotProps {
@@ -67,7 +67,7 @@ const SnowflakeDot: React.FC<SnowflakeDotProps> = ({
           duration: flake.durationMs,
           easing: (t) => Easing.linear(t),
           useNativeDriver: true,
-        })
+        }),
       );
       activeLoop.start();
     });
@@ -85,7 +85,7 @@ const SnowflakeDot: React.FC<SnowflakeDotProps> = ({
         inputRange: [0, 1],
         outputRange: [-18, screenHeight + 24],
       }),
-    [progress, screenHeight]
+    [progress, screenHeight],
   );
 
   const translateX = useMemo(
@@ -94,7 +94,7 @@ const SnowflakeDot: React.FC<SnowflakeDotProps> = ({
         inputRange: [0, 0.5, 1],
         outputRange: [0, flake.swayPx, 0],
       }),
-    [progress, flake.swayPx]
+    [progress, flake.swayPx],
   );
 
   return (
@@ -150,17 +150,17 @@ export const ChristmasSnowOverlay: React.FC<ChristmasSnowOverlayProps> = ({
 
 const styles = StyleSheet.create({
   overlay: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
     zIndex: 90,
-    overflow: "hidden",
+    overflow: 'hidden',
   },
   flake: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
-    backgroundColor: "#E0F2FE",
+    backgroundColor: '#E0F2FE',
   },
 });
