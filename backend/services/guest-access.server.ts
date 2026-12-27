@@ -18,7 +18,7 @@ const GUEST_ID_PATTERN = /^guest_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
  */
 export const GUEST_ID_GLOB = "guest_????????-????-????-????-????????????";
 
-export function isGuestId(value: unknown): value is string {
+export function isGuestId(value: unknown): boolean {
   return typeof value === "string" && GUEST_ID_PATTERN.test(value);
 }
 

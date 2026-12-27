@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import appJson from "../mobile/app.json";
 import appConfigSource from "../mobile/app.config.js?raw";
-import eslintConfigSource from "../mobile/eslint.config.js?raw";
+import oxlintConfigSource from "../oxlint.config.ts?raw";
 import tasksScreenSource from "../mobile/src/screens/TasksScreen.tsx?raw";
 import calendarScreenSource from "../mobile/src/screens/CalendarScreen.tsx?raw";
 import listsScreenSource from "../mobile/src/screens/ListsScreen.tsx?raw";
@@ -21,9 +21,9 @@ describe("mobile React Compiler configuration (#171)", () => {
     expect(appConfigSource).not.toMatch(/experiments\s*:/);
   });
 
-  it("configures React Compiler ESLint rules as errors in mobile/eslint.config.js", () => {
-    expect(eslintConfigSource).toContain('"react-hooks/incompatible-library": "error"');
-    expect(eslintConfigSource).toContain('"react-hooks/unsupported-syntax": "error"');
+  it("configures React Compiler lint rules as errors in oxlint.config.ts", () => {
+    expect(oxlintConfigSource).toMatch(/['"]react\/incompatible-library['"]:\s*['"]error['"]/);
+    expect(oxlintConfigSource).toMatch(/['"]react\/unsupported-syntax['"]:\s*['"]error['"]/);
   });
 
   it("keeps core mobile screens and components opted in and widgets opted out via 'widget' directive", () => {

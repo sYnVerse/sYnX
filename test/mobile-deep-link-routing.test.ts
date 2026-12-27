@@ -6,11 +6,11 @@ describe("useDeepLinkRouting deep-link routing & cold-start pending resolution (
   const routingSrc = deepLinkRoutingRaw.replace(/\r\n/g, "\n");
 
   it("switches to the lists tab when a list+view deep link opens Smart View or Time Insights", () => {
-    expect(routingSrc).toContain(
-      'deps.setActiveSmartView(null);\n    deps.setActiveTimeInsights(true);\n    deps.switchToTab("lists", { resetHistory: ctx.resetHistory });'
+    expect(routingSrc).toMatch(
+      /deps\.setActiveSmartView\(null\);\s*deps\.setActiveTimeInsights\(true\);\s*deps\.switchToTab\(['"]lists['"],\s*\{\s*resetHistory:\s*ctx\.resetHistory\s*\}\);/
     );
-    expect(routingSrc).toContain(
-      'deps.setActiveTimeInsights(false);\n    deps.setActiveSmartView(view);\n    deps.switchToTab("lists", { resetHistory: ctx.resetHistory });'
+    expect(routingSrc).toMatch(
+      /deps\.setActiveTimeInsights\(false\);\s*deps\.setActiveSmartView\(view\);\s*deps\.switchToTab\(['"]lists['"],\s*\{\s*resetHistory:\s*ctx\.resetHistory\s*\}\);/
     );
     expect(parseDeepLinkUrl("synx://list/list-1?view=today")).toEqual({
       listId: "list-1",

@@ -733,7 +733,7 @@ function resetSignal() {
 
 async function pressAlertButton(label: string) {
   const btn = getCurrentAppAlert()!.buttons!.find((b) => b.text === label);
-  await btn?.onPress?.();
+  btn?.onPress?.();
   await flushAsync();
 }
 

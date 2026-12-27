@@ -69,7 +69,7 @@ export const ChristmasSleighGlide: React.FC<ChristmasSleighGlideProps> = ({
         Animated.timing(translateX, {
           toValue: trackWidth + 24,
           duration: 6200,
-          easing: Easing.linear,
+          easing: (t) => Easing.linear(t),
           useNativeDriver: true,
         }),
         Animated.sequence([
@@ -199,7 +199,7 @@ export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({
         Animated.timing(translateY, {
           toValue: -9,
           duration: 140,
-          easing: Easing.out(Easing.quad),
+          easing: Easing.out((t) => Easing.quad(t)),
           useNativeDriver: true,
         }),
         Animated.timing(scale, {

@@ -337,7 +337,7 @@ describe("native update prompt UI integration (Issue #256)", () => {
       expect(buttons).toHaveLength(1);
       expect(buttons[0].props.testID).toBe("native-update-gate-install");
 
-      await (buttons[0].props.onPress as () => void)();
+      (buttons[0].props.onPress as () => void)();
       expect(mocks.getNativeUpdateOpenAction).toHaveBeenCalledTimes(1);
       expect(mocks.linkingOpenURL).toHaveBeenCalledWith("https://synx.app/apk/latest.apk");
     });
@@ -428,7 +428,7 @@ describe("native update prompt UI integration (Issue #256)", () => {
       expect(updateBtn).not.toBeNull();
       expect(dismissBtn).not.toBeNull();
 
-      await (updateBtn!.props.onPress as () => void)();
+      (updateBtn!.props.onPress as () => void)();
       expect(mocks.getNativeUpdateOpenAction).toHaveBeenCalledTimes(1);
       expect(mocks.linkingOpenURL).toHaveBeenCalledWith("https://synx.app/apk/5.2.1.apk");
 

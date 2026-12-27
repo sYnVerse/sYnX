@@ -15,7 +15,7 @@ function readVersion() {
   for (const versionPath of [mobileShared, repoShared]) {
     if (!fs.existsSync(versionPath)) continue;
     const src = fs.readFileSync(versionPath, "utf8");
-    const match = src.match(/MOBILE_APP_VERSION\s*=\s*"([^"]+)"/);
+    const match = src.match(/MOBILE_APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
     if (match) return { version: match[1], from: versionPath };
   }
   console.error("[sync-version] MOBILE_APP_VERSION not found");

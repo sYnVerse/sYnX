@@ -1505,7 +1505,7 @@ describe("Stage 1a: versions, revisions, field-level merge, and device_id", () =
       manager.undoRepeatCompletion(rep.id, { userId: ownerId, isOwner: true }),
       manager.undoRepeatCompletion(rep.id, { userId: ownerId, isOwner: true }),
     ]);
-    expect([undo1.undone, undo2.undone].sort()).toEqual([false, true]);
+    expect([undo1.undone, undo2.undone].sort((a, b) => Number(a) - Number(b))).toEqual([false, true]);
     expect(await getListRevision()).toBe(revBeforeDoubleUndo + 1);
   });
 

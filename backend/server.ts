@@ -1,5 +1,4 @@
 import { createRequestHandler, type ServerBuild } from "react-router";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore This file won’t exist if it hasn’t yet been built
 import * as build from "virtual:react-router/server-build";
 import { getLoadContext } from "./load-context";
@@ -34,8 +33,7 @@ import { handleMcpWorkerRequest } from "./services/mcp-server.server";
 
 export { ListSyncDO } from "./durable-objects/list-sync-do";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const handleRequest = createRequestHandler(build as any as ServerBuild);
+const handleRequest = createRequestHandler(build as unknown as ServerBuild);
 
 async function enqueueDueReminderMobilePushes(
   db: D1Database,

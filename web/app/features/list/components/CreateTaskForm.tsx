@@ -169,6 +169,7 @@ export function CreateTaskForm({
   }
 
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- tracks focus within form controls
     <form
       method="post"
       className="shrink-0 mb-3 full:mb-6"

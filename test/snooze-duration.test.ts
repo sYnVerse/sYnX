@@ -199,7 +199,7 @@ describe("Issue #211 /api/v1/settings snoozeMinutes D1 persistence", () => {
       makeContext(),
     );
     expect(minPut?.status).toBe(200);
-    expect(((await minPut?.json()) as { settings: { snoozeMinutes: number } }).settings.snoozeMinutes).toBe(1);
+    expect(((await minPut!.json()) as { settings: { snoozeMinutes: number } }).settings.snoozeMinutes).toBe(1);
 
     // 5. Reset via null -> restores default 10
     const resetPut = await handleApiRequest(
@@ -211,7 +211,7 @@ describe("Issue #211 /api/v1/settings snoozeMinutes D1 persistence", () => {
       makeContext(),
     );
     expect(resetPut?.status).toBe(200);
-    expect(((await resetPut?.json()) as { settings: { snoozeMinutes: number } }).settings.snoozeMinutes).toBe(10);
+    expect(((await resetPut!.json()) as { settings: { snoozeMinutes: number } }).settings.snoozeMinutes).toBe(10);
   });
 
   it("rejects out-of-range or non-integer snoozeMinutes with 400 without mutating DB", async () => {

@@ -364,7 +364,7 @@ describe("task event create/update/delete", () => {
       [task({ id: "x1", listId: "a" }), task({ id: "x2", listId: "b", priority: "medium" })],
       (listId) => names[listId] ?? null
     );
-    const notes = [...cal.state.events.values()].map((e: any) => e.notes).sort();
+    const notes = [...cal.state.events.values()].map((e: any) => e.notes).sort((a, b) => String(a).localeCompare(String(b)));
     expect(notes).toEqual([
       "sYnX Task · Home | Priority: 🟡 MEDIUM",
       "sYnX Task · Work | Priority: 🔴 HIGH",

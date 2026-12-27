@@ -453,7 +453,7 @@ describe("AgendaWidget (#346)", () => {
     expect(countOpenUrlButtons(tree, "synx://list/list-b?task=t-2")).toBe(1);
     expect(countOpenUrlButtons(tree, "synx://list/list-a?task=t-1")).toBe(1);
 
-    const afterComplete = (completeBtn!.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
+    const afterComplete = (completeBtn!.props!.onButtonPressed as () => AgendaWidgetSnapshot)();
     expect(afterComplete.overdueCount).toBe(0);
     expect(afterComplete.totalCount).toBe(1);
     expect(afterComplete.pendingOps).toHaveLength(1);
@@ -466,7 +466,7 @@ describe("AgendaWidget (#346)", () => {
       "undo:t-1"
     );
     expect(undoBtn).toBeDefined();
-    const afterUndo = (undoBtn!.props?.onButtonPressed as () => AgendaWidgetSnapshot)();
+    const afterUndo = (undoBtn!.props!.onButtonPressed as () => AgendaWidgetSnapshot)();
     expect(afterUndo.overdueCount).toBe(1);
     expect(afterUndo.totalCount).toBe(2);
     expect(afterUndo.pendingOps[1].completed).toBe(false);

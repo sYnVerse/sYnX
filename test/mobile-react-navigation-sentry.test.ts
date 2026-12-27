@@ -51,12 +51,15 @@ describe("React Navigation route helpers and dispatch", () => {
       navigateToTab({ tab: "calendar", onBeforeNavigate })
     ).toBe(true);
     expect(onBeforeNavigate).toHaveBeenCalledWith("calendar");
+    // oxlint-disable-next-line typescript/unbound-method
     expect(navigationRef.navigate).toHaveBeenCalledWith("calendar");
+    // oxlint-disable-next-line typescript/unbound-method
     expect(navigationRef.resetRoot).not.toHaveBeenCalled();
 
     expect(
       navigateToTab({ tab: "lists", resetHistory: true, onBeforeNavigate })
     ).toBe(true);
+    // oxlint-disable-next-line typescript/unbound-method
     expect(navigationRef.resetRoot).toHaveBeenCalledWith(buildTabResetState("lists"));
   });
 
@@ -68,7 +71,9 @@ describe("React Navigation route helpers and dispatch", () => {
       navigateToTab({ tab: "settings", resetHistory: true, onBeforeNavigate })
     ).toBe(false);
     expect(onBeforeNavigate).toHaveBeenCalledWith("settings");
+    // oxlint-disable-next-line typescript/unbound-method
     expect(navigationRef.navigate).not.toHaveBeenCalled();
+    // oxlint-disable-next-line typescript/unbound-method
     expect(navigationRef.resetRoot).not.toHaveBeenCalled();
   });
 

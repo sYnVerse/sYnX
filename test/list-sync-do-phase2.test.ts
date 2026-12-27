@@ -804,8 +804,6 @@ describe("Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       });
 
       // Socket 2 (no sessionId: local test token) on user:owner + collaborator on list:{listId}
-      const origDevAuth = (authServer as Record<string, unknown>).isLocalTestToken;
-      void origDevAuth;
       vi.spyOn(authServer, "verifyBearerToken").mockResolvedValueOnce({
         userId: ownerId,
         email: `${ownerId}@example.com`,

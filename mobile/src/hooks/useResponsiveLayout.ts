@@ -57,7 +57,6 @@ function loadExpoHinge(): ExpoHingeModule | null {
     return null;
   }
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require("expo-hinge") as ExpoHingeModule;
   } catch {
     return null;

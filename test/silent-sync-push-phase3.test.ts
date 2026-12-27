@@ -572,7 +572,8 @@ describe("Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         .prepare(
           "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, device_id, app_version) VALUES (?, ?, ?, 'android', ?, ?, '5.0.0')"
         )
-        .bind("dt-cron", ownerId, "tok-cron", now, "dev-cron");
+        .bind("dt-cron", ownerId, "tok-cron", now, "dev-cron")
+        .run();
 
       const manager = new TodoManager(db, listB);
       const task = await manager.create(

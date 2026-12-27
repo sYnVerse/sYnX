@@ -439,7 +439,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
     expect(init.res.status).toBe(200);
     expect(init.res.headers.get("Mcp-Protocol-Version")).toBe("2025-03-26");
     expect(init.json.result?.protocolVersion).toBe("2025-03-26");
-    expect((init.json.result?.serverInfo as { name: string }).name).toBe("synx-mcp");
+    expect((init.json.result!.serverInfo as { name: string }).name).toBe("synx-mcp");
 
     // Ping
     const ping = await rpcCall(env, "ping", undefined, "tok-owner");
@@ -498,7 +498,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       wait.ctx
     );
     expect(created.result.isError).toBeUndefined();
-    const listId = (created.data?.list as { id: string }).id;
+    const listId = (created.data!.list as { id: string }).id;
     expect(listId).toBeTruthy();
 
     await wait.flush();
@@ -536,7 +536,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       "tok-owner",
       wait.ctx
     );
-    const taskId = (added.data?.task as { id: string }).id;
+    const taskId = (added.data!.task as { id: string }).id;
     expect(taskId).toBeTruthy();
     expect(added.data?.task).toMatchObject({
       text: "Weekly standup prep",
@@ -598,7 +598,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       "tok-owner"
     );
     expect(
-      (overdueRes.data?.tasks as Array<{ text: string }>).map((t) => t.text)
+      (overdueRes.data!.tasks as Array<{ text: string }>).map((t) => t.text)
     ).toContain("Overdue invoice review");
 
     const unscheduledRes = await toolCall(
@@ -608,7 +608,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       "tok-owner"
     );
     expect(
-      (unscheduledRes.data?.tasks as Array<{ text: string }>).map((t) => t.text)
+      (unscheduledRes.data!.tasks as Array<{ text: string }>).map((t) => t.text)
     ).toContain("Someday refactor backlog");
 
     // 6. synx_search_tasks
@@ -619,7 +619,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       "tok-owner"
     );
     expect(searchRes.data?.count).toBe(1);
-    expect((searchRes.data?.tasks as Array<{ text: string }>)[0].text).toBe(
+    expect((searchRes.data!.tasks as Array<{ text: string }>)[0].text).toBe(
       "Overdue invoice review"
     );
 
@@ -748,7 +748,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       .run();
     const editRes = await toolCall(env, "synx_add_task", { listId, text: "Allowed" }, "tok-other");
     expect(editRes.result.isError).toBeUndefined();
-    expect((editRes.data?.task as { text: string }).text).toBe("Allowed");
+    expect((editRes.data!.task as { text: string }).text).toBe("Allowed");
   });
 
   it("enforces Wishlist Surprise Mode so owners never see claim status or claimer identity", async () => {
@@ -832,7 +832,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       { listId: wishlistId },
       "tok-claimant"
     );
-    const claimantTask = (claimantView.data?.tasks as Array<Record<string, unknown>>)[0];
+    const claimantTask = (claimantView.data!.tasks as Array<Record<string, unknown>>)[0];
     expect(claimantTask.isClaimed).toBe(true);
     expect(claimantTask.claimedByName).toBe("Aunt May");
     expect(claimantTask.claimedByMe).toBe(true);
@@ -850,7 +850,7 @@ describe("Remote Streamable HTTP MCP server (#497)", () => {
       { listId: wishlistId },
       "tok-owner"
     );
-    const revealedTask = (revealed.data?.tasks as Array<Record<string, unknown>>)[0];
+    const revealedTask = (revealed.data!.tasks as Array<Record<string, unknown>>)[0];
     expect(revealedTask.isClaimed).toBe(true);
     expect(revealedTask.claimedByName).toBe("Aunt May");
     expect(revealedTask.claimedByMe).toBe(false);

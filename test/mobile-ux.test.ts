@@ -322,8 +322,8 @@ describe("floating action button and tab bar layout math", () => {
       ["ChangelogModal", ChangelogModalSource],
       ["PhoneCarrierPickerModal", PhoneCarrierPickerModalSource],
     ]) {
-      expect(source, `${name} must import SafeAreaView from react-native-safe-area-context`).toContain(
-        'from "react-native-safe-area-context"'
+      expect(source, `${name} must import SafeAreaView from react-native-safe-area-context`).toMatch(
+        /from ['"]react-native-safe-area-context['"]/
       );
       expect(source, `${name} must not import SafeAreaView from react-native`).not.toMatch(
         /import\s+[^}]*SafeAreaView[^}]*\s+from\s+["']react-native["']/
@@ -493,7 +493,7 @@ describe("SettingsScreen permission synchronization source guards (#133)", () =>
   });
 
   it("re-checks push state in the foreground AppState listener", () => {
-    expect(useNotificationsSettingsSource).toMatch(/AppState\.addEventListener\("change",[^}]*refreshPushState/);
+    expect(useNotificationsSettingsSource).toMatch(/AppState\.addEventListener\(['"]change['"],[^}]*refreshPushState/);
   });
 
   it("renders a clear warning and action when calendar sync is on without permission", () => {
@@ -507,10 +507,10 @@ describe("SettingsScreen permission synchronization source guards (#133)", () =>
 describe("Settings menu hub source contract", () => {
   it("shows the five section rows, pinned Account card, and Android back handling", () => {
     for (const title of ["Appearance", "Tasks", "Notifications", "Integrations", "About"]) {
-      expect(SettingsScreenSource).toContain(`title: "${title}"`);
+      expect(SettingsScreenSource).toMatch(new RegExp(`title:\\s*['"]${title}['"]`));
     }
     expect(SettingsScreenSource).toContain('testID="settings-menu-account"');
-    expect(SettingsScreenSource).toContain('BackHandler.addEventListener("hardwareBackPress"');
+    expect(SettingsScreenSource).toMatch(/BackHandler\.addEventListener\(['"]hardwareBackPress['"]/);
     expect(SettingsScreenSource).toContain("subscription.remove()");
     expect(AccountSettingsSectionSource).toContain(">Account</Text>");
   });
@@ -607,7 +607,7 @@ describe("TasksScreen Header & Default Values (#158)", () => {
   });
 
   it("hides ListPermissionBanner when shareMode is private", () => {
-    expect(TasksScreenSource).toContain('listMeta && shareMode !== "private" ? (');
+    expect(TasksScreenSource).toMatch(/listMeta && shareMode !== ['"]private['"] \? \(/);
   });
 
   it("renders expandable search bar on demand via search icon", () => {
@@ -628,8 +628,8 @@ describe("Theme Mode Resolution and Background Refresh (#176)", () => {
 
   it("ThemeContext subscribes to Appearance and AppState foreground transitions", () => {
     expect(ThemeContextSource).toContain("Appearance.addChangeListener");
-    expect(ThemeContextSource).toContain('AppState.addEventListener("change"');
-    expect(ThemeContextSource).toContain('nextState === "active"');
+    expect(ThemeContextSource).toMatch(/AppState\.addEventListener\(['"]change['"]/);
+    expect(ThemeContextSource).toMatch(/nextState === ['"]active['"]/);
     expect(ThemeContextSource).toContain("resolveThemeMode");
   });
 });

@@ -162,7 +162,7 @@ export interface BroadcastListUpdateOptions {
   listId: string;
   revision?: number;
   ownerId?: string;
-  shareMode?: ShareMode | string | null;
+  shareMode?: ShareMode | (string & {}) | null;
   actorClientId?: string | null;
   actorDeviceId?: string | null;
   reason?: string;

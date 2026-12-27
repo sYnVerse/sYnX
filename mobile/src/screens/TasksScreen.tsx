@@ -461,7 +461,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
       showToast("List archived", "info");
       if (isMountedRef.current) {
-        onGoToMyLists?.() ?? onSwitchLists?.();
+        onGoToMyLists?.();
+        onSwitchLists?.();
       }
     },
     onUnarchiveSuccess: () => {
@@ -484,7 +485,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
       showToast("List deleted", "info");
       if (isMountedRef.current) {
-        onGoToMyLists?.() ?? onSwitchLists?.();
+        onGoToMyLists?.();
+        onSwitchLists?.();
       }
     },
   });
@@ -1817,7 +1819,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           </Text>
           <TouchableOpacity
             style={[styles.archiveBannerBtn, { backgroundColor: theme.accent }]}
-            onPress={() => void handleArchiveOrUnarchiveActiveList()}
+            onPress={handleArchiveOrUnarchiveActiveList}
             disabled={archivePending}
             accessibilityRole="button"
             accessibilityLabel={`Unarchive ${listMeta.name}`}
@@ -1847,7 +1849,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           <View style={styles.archiveBannerActions}>
             <TouchableOpacity
               style={[styles.archiveBannerBtn, { backgroundColor: theme.accent }]}
-              onPress={() => void handleArchiveOrUnarchiveActiveList()}
+              onPress={handleArchiveOrUnarchiveActiveList}
               disabled={archivePending}
               accessibilityRole="button"
               accessibilityLabel={`Archive ${listMeta.name}`}
@@ -2489,7 +2491,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             showToast(`Pinned "${listMeta.name}" to widget`, "success");
           }
         }}
-        onToggleArchive={() => void handleArchiveOrUnarchiveActiveList()}
+        onToggleArchive={handleArchiveOrUnarchiveActiveList}
         onShareAccess={() => setShowShareListModal(true)}
         onEditDetails={() => setShowEditListModal(true)}
         onViewActivity={canViewActivity ? openActivity : undefined}

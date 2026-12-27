@@ -814,12 +814,10 @@ export async function buildPromoteOrphanedSubtasksStatements(
 export class TodoManager {
   private db: D1Database;
   private listId: string;
-  private expirationTtl?: number;
 
-  constructor(db: D1Database, listId: string, expirationTtl?: number) {
+  constructor(db: D1Database, listId: string, _expirationTtl?: number) {
     this.db = db;
     this.listId = listId;
-    this.expirationTtl = expirationTtl;
   }
 
   private assertRunSucceeded(result: unknown): void {

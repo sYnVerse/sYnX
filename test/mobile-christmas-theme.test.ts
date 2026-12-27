@@ -40,9 +40,7 @@ const mocks = vi.hoisted(() => {
     notifyTaskCompleted: vi.fn(),
   };
 
-  const animStartMock = vi.fn((cb?: (res: { finished: boolean }) => void) => {
-    void cb;
-  });
+  const animStartMock = vi.fn((_cb?: (res: { finished: boolean }) => void) => {});
   const animStopMock = vi.fn();
   const timingMock = vi.fn(() => ({ start: animStartMock, stop: animStopMock }));
   const springMock = vi.fn(() => ({ start: animStartMock, stop: animStopMock }));

@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
 // Both imports name the same file on purpose: the test checks they resolve to it.
-/* eslint-disable import/no-duplicates */
 import * as viaAlias from "~/profile-label";
 import * as viaRelative from "../web/app/profile-label";
-/* eslint-enable import/no-duplicates */
 // This module imports its own dependencies through ~/ too.
 import { action as listAction } from "~/features/list/action.server";
 

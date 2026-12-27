@@ -533,7 +533,7 @@ describe("AppLockGate", () => {
         el.type === mocks.TouchableOpacity && el.props.testID === "app-lock-unlock-btn"
     );
     expect(unlockBtn).not.toBeNull();
-    (unlockBtn?.props.onPress as () => void)();
+    (unlockBtn!.props.onPress as () => void)();
     expect(onUnlock).toHaveBeenCalledTimes(1);
   });
 });
@@ -571,7 +571,7 @@ describe("AccountSettingsSection App Lock UI", () => {
     expect(appLockSwitch?.props.value).toBe(false);
     expect(appLockSwitch?.props.disabled).toBe(false);
 
-    (appLockSwitch?.props.onValueChange as (val: boolean) => void)(true);
+    (appLockSwitch!.props.onValueChange as (val: boolean) => void)(true);
     expect(mocks.handleToggleAppLock).toHaveBeenCalledWith(true);
   });
 

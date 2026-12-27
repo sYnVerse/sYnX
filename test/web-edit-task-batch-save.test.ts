@@ -446,7 +446,7 @@ const harness = vi.hoisted(() => {
     node: any = currentTree,
     acc: any[] = []
   ): any[] {
-    if (!node || typeof node === "object" === false) return acc;
+    if (!node || typeof node !== "object") return acc;
     if (Array.isArray(node)) {
       for (const item of node) findAll(predicate, item, acc);
       return acc;

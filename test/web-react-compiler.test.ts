@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import pkgJson from "../package.json";
 import webPkgJson from "../web/package.json";
-import eslintConfigRaw from "../eslint.config.js?raw";
+import oxlintConfigRaw from "../oxlint.config.ts?raw";
 import viteConfigRaw from "../web/vite.config.ts?raw";
 import todoPageRaw from "../web/app/features/list/TodoPage.tsx?raw";
 import useGuestListsRaw from "../web/app/features/list/hooks/useGuestLists.ts?raw";
@@ -33,10 +33,12 @@ describe("web React Compiler configuration (#171, #227)", () => {
     expect(reactRouterIndex).toBeGreaterThan(babelIndex);
   });
 
-  it("enables strict React Compiler ESLint rules as errors", () => {
-    expect(eslintConfigRaw).toContain("recommended-latest");
-    expect(eslintConfigRaw).toContain('"react-hooks/incompatible-library": "error"');
-    expect(eslintConfigRaw).toContain('"react-hooks/unsupported-syntax": "error"');
+  it("enables strict React Compiler lint rules as errors in oxlint.config.ts", () => {
+    expect(oxlintConfigRaw).toMatch(/['"]react\/rules-of-hooks['"]:\s*['"]error['"]/);
+    expect(oxlintConfigRaw).toMatch(/['"]react\/set-state-in-effect['"]:\s*['"]error['"]/);
+    expect(oxlintConfigRaw).toMatch(/['"]react\/purity['"]:\s*['"]error['"]/);
+    expect(oxlintConfigRaw).toMatch(/['"]react\/incompatible-library['"]:\s*['"]error['"]/);
+    expect(oxlintConfigRaw).toMatch(/['"]react\/unsupported-syntax['"]:\s*['"]error['"]/);
   });
 
   it("compiles core web list modules without opt-outs or disabled react-hooks rules", () => {

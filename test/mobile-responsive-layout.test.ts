@@ -549,9 +549,9 @@ describe("ScreenContainer", () => {
 describe("two-pane TasksScreen Switch lists header button", () => {
   it("omits onSwitchLists in BottomTabNavigator during two-pane mode and keeps it on single-pane phones", () => {
     expect(tabShellSource).toMatch(
-      /onSwitchLists=\{shell\.isTwoPane\s*\?\s*undefined\s*:\s*\(\)\s*=>\s*shell\.handleTabSwitch\("lists"\)\}/,
+      /onSwitchLists=\{shell\.isTwoPane\s*\?\s*undefined\s*:\s*\(\)\s*=>\s*shell\.handleTabSwitch\(['"]lists['"]\)\}/,
     );
-    expect(tabShellSource).not.toMatch(/onSwitchLists=\{\(\)\s*=>\s*shell\.handleTabSwitch\("lists"\)\}/);
+    expect(tabShellSource).not.toMatch(/onSwitchLists=\{\(\)\s*=>\s*shell\.handleTabSwitch\(['"]lists['"]\)\}/);
   });
 
   it("conditionally renders the Switch lists button in TasksScreen only when onSwitchLists is provided", () => {

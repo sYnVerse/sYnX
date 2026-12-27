@@ -127,7 +127,7 @@ const PATCH_SPECS = [
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
-        android.util.Log.w("ExpoWidgets", "Failed to refresh widget \$name (appWidgetId=\$appWidgetId)", e)
+        android.util.Log.w("ExpoWidgets", "Failed to refresh widget $name (appWidgetId=$appWidgetId)", e)
       }
     }`,
       },

@@ -12,7 +12,9 @@ Task management monorepo (`sYnX`) with:
 
 ## Commands & Checks
 CI (`.github/workflows/ci.yml` and `.github/workflows/web-e2e.yml`) runs these checks:
-- `npm run lint` — ESLint across the repo (`--max-warnings 0`; warnings fail CI).
+- `npm run lint` — Type-aware Oxlint (`oxlint --type-aware`) using `oxlint.config.ts` (`correctness: 'error'`, `suspicious: 'warn'`).
+- `npm run fmt` — Format the repository with oxfmt (`oxfmt --write .`) using `oxfmt.config.ts` and `.editorconfig` (2-space indent, single quotes, trailing commas, `printWidth: 100`, LF). Run `cd mobile && npm run sync-version` after formatting `shared/` so `mobile/src/shared/` stays byte-identical.
+- `npm run fmt:check` — Verify formatting without modifying files (`oxfmt --check .`); enforced in CI.
 - `npm test -- --run --maxWorkers=2` — Vitest unit/integration suite.
 - `npm run typecheck` — Type-check `web`, `backend`, and root (`tsc --noEmit`).
 - `npm run typecheck:mobile-tests` — Type-check mobile-importing root tests (`test/tsconfig.mobile.json`).
@@ -20,7 +22,7 @@ CI (`.github/workflows/ci.yml` and `.github/workflows/web-e2e.yml`) runs these c
 - `npm run check` — `typecheck` + `build` + `node scripts/verify-react-compiler-bundle.mjs` + `wrangler deploy --dry-run`.
 - `npm run test:e2e` — Build and run Playwright E2E suite (`e2e/playwright.config.ts`). Individual suite: `npx playwright test -c e2e/playwright.config.ts e2e/<file>.spec.ts`.
 - `npm --workspace=mobile run typecheck` — Mobile TypeScript check.
-- `npm --workspace=mobile run lint` — Expo ESLint (`--max-warnings 0`).
+- `npm --workspace=mobile run lint` — Type-aware Oxlint run against `mobile/` using the shared `../oxlint.config.ts`.
 - `cd mobile && npm run doctor` — Run after changing mobile deps or before mobile builds/releases (Node 22.13+). Fix SDK mismatches with `cd mobile && npx expo install --fix`. In CI, `expo-doctor` is a warning only; do not bump Expo/RN versions solely to clear patch-version drift unless asked.
 - `cd mobile && npm run sync-version` — Syncs `shared/` -> `mobile/src/shared/` and `shared/mobile-version.ts` -> `mobile/package.json` / `mobile/app.json`.
 
@@ -60,8 +62,17 @@ PR previews deploy via `npm run deploy:preview` using `backend/wrangler.jsonc` (
 ## Mobile UI
 - Never place 4+ text/count pills in a single non-wrapping `flexDirection: "row"` inside mobile or two-pane sidebar containers (`ListsScreen`, etc.). Use a 2-column `flexWrap: "wrap"` grid or horizontal `ScrollView` with `numberOfLines={1}` for ~360dp phones and ~300dp unfolded sidebars.
 
+## CodeScene MCP & Code Health
+Use the CodeScene MCP server (`codescene`) as the Code Health gate alongside Oxlint and tests:
+- **Setup & health check**: Authenticate via the MCP `login` tool (OAuth) or `CS_ACCESS_TOKEN`. Run `verify_installation` if any CodeScene MCP call fails to diagnose CLI or repo configuration issues.
+- **Single-file review**: Run `code_health_review` (or `code_health_score`) on non-trivial source files you edit (skip unsupported types like `.sql`, `.json`, `.yaml`, `.md`, `.css`, `.sh`). Score bands: **10.0** optimal, **9.0–9.9** green, **4.0–8.9** yellow (technical debt), **1.0–3.9** red (severe debt).
+- **Pre-commit safeguard**: Run `pre_commit_code_health_safeguard` with `git_repository_path` before creating commits. Fix any reported Code Health degradation before committing.
+- **Pre-PR review**: Run `analyze_change_set` with `base_ref: "origin/main"` (or `"main"`) before opening or updating a PR. Resolve any degraded quality gate findings (for example, `Large Method` or `Bumpy Road Ahead` regressions introduced by formatting or edits) in a follow-up commit rather than rebasing commits listed in `.git-blame-ignore-revs`.
+- **Backlog queries (when API-connected)**: Use `list_technical_debt_hotspots_for_project` and `list_technical_debt_goals_for_project` to prioritize refactoring targets.
+
 ## Git & Repo Hygiene
 - Use Conventional Commit prefixes on commits and PR titles.
 - PRs into `main` may use `Closes #N` / `Fixes #N`; PRs into a release branch must use `Part of #N`.
-- Keep LF (`\n`) line endings only; verify `git diff --check` is clean.
+- Keep LF (`\n`) line endings only (enforced by `.editorconfig` and `oxfmt.config.ts`); verify `git diff --check` is clean.
+- Bulk formatting commits are recorded in `.git-blame-ignore-revs`; do not rebase or rewrite those SHAs after recording them.
 - Never push directly to `main` or merge PRs without authorization.

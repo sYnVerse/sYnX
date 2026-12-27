@@ -268,7 +268,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     const runningSleighActor = findFirst(sleighTree, (el) =>
       String(el.props.className ?? "").includes("animate-christmas-sleigh-glide")
     );
-    expect((runningSleighActor?.props.style as Record<string, unknown>).animationPlayState).toBe(
+    expect((runningSleighActor!.props.style as Record<string, unknown>).animationPlayState).toBe(
       "running"
     );
 
@@ -280,7 +280,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     const pausedSleighActor = findFirst(pausedSleighTree, (el) =>
       String(el.props.className ?? "").includes("animate-christmas-sleigh-glide")
     );
-    expect((pausedSleighActor?.props.style as Record<string, unknown>).animationPlayState).toBe(
+    expect((pausedSleighActor!.props.style as Record<string, unknown>).animationPlayState).toBe(
       "paused"
     );
 
@@ -557,7 +557,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     expect(resolveWebTheme("midnight")).toBe("midnight");
     expect(resolveWebTheme("emerald")).toBe("emerald");
 
-    expect(todoPageRaw).toContain('useStoredValue("synx_theme")');
+    expect(todoPageRaw).toMatch(/useStoredValue\(['"]synx_theme['"]\)/);
     expect(todoPageRaw).toContain("resolveWebTheme(");
     expect(FESTIVE_ANIMATIONS_STORAGE_KEY).toBe("synx_festive_animations");
     expect(todoPageRaw).toContain("FESTIVE_ANIMATIONS_STORAGE_KEY");

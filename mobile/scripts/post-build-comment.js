@@ -276,7 +276,7 @@ function parseUpdateRuntimeVersion(updatesJson) {
     if (parsed && typeof parsed === "object" && parsed.runtimeVersion) {
       return parsed.runtimeVersion;
     }
-  } catch (_) {
+  } catch {
     return null;
   }
   return null;

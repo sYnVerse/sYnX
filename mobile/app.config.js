@@ -13,7 +13,7 @@ function readMobileAppVersion() {
   for (const versionPath of candidates) {
     if (!fs.existsSync(versionPath)) continue;
     const src = fs.readFileSync(versionPath, "utf8");
-    const match = src.match(/MOBILE_APP_VERSION\s*=\s*"([^"]+)"/);
+    const match = src.match(/MOBILE_APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
     if (match) return match[1];
   }
   throw new Error(

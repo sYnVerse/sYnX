@@ -225,12 +225,12 @@ function TodoPageContent({
     email,
     isLoggedIn,
     settings,
-    signedInAccounts = [],
+    signedInAccounts,
     lists: serverLists,
     activeListId,
     stats,
-    completionStatsByTodoId = {},
-    pendingDeleteRequests = [],
+    completionStatsByTodoId,
+    pendingDeleteRequests,
     ownedPendingDeleteRequests,
     providerProfile,
     listActivity: loaderListActivity,
@@ -3733,7 +3733,7 @@ function TodoPageContent({
           open={Boolean(bulkDeleteConfirmState)}
           summary={bulkDeleteConfirmState?.summary ?? null}
           isSubmitting={isBulkSubmitting}
-          onConfirm={() => void handleConfirmBulkDelete()}
+          onConfirm={handleConfirmBulkDelete}
           onCancel={() => setBulkDeleteConfirmState(null)}
         />
         </Suspense>

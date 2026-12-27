@@ -32,7 +32,6 @@ export const ListRow: React.FC<ListRowProps> = ({
   item,
   isActive,
   isPinned,
-  isShared,
   ownerName,
   viewMode,
   pickingPinnedList,

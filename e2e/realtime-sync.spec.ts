@@ -226,6 +226,7 @@ test.describe("Stage 1c: atomic modal saves and Reopen draft recovery", () => {
 
     // Simulate localStorage quota failure for guest list key
     await page.evaluate(() => {
+      // oxlint-disable-next-line typescript/unbound-method -- invoked via .call(this, ...)
       const origSetItem = Storage.prototype.setItem;
       (window as unknown as { __origSetItem?: typeof origSetItem }).__origSetItem = origSetItem;
       Storage.prototype.setItem = function (key: string, value: string) {

@@ -252,7 +252,6 @@ export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
       }
       return;
     }
-    void changeKey;
     timerRef.current = setTimeout(() => { timerRef.current = null; flushNow(); }, debounceMs);
     return () => cancelPendingSave();
   }, [enabled, isDirty, todoId, changeKey, debounceMs, preserveExistingDraft, fallbackStorageKey, cancelPendingSave, flushNow]);

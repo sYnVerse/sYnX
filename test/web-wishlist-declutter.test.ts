@@ -155,19 +155,19 @@ describe("TodoPage Wishlist Mode state guards", () => {
   const source = todoPageSource;
 
   it("forces list view and all filter when activeIsWishlist is true", () => {
-    expect(source).toContain(
-      'const effectiveViewMode: "list" | "calendar" = activeIsWishlist ? "list" : viewMode;'
+    expect(source).toMatch(
+      /const effectiveViewMode:\s*['"]list['"]\s*\|\s*['"]calendar['"]\s*=\s*activeIsWishlist\s*\?\s*['"]list['"]\s*:\s*viewMode;/
     );
-    expect(source).toContain(
-      'const effectiveFilter: Filter = activeIsWishlist ? "all" : filter;'
+    expect(source).toMatch(
+      /const effectiveFilter:\s*Filter\s*=\s*activeIsWishlist\s*\?\s*['"]all['"]\s*:\s*filter;/
     );
-    expect(source).toContain("filter: effectiveFilter, searchQuery, sortBy");
-    expect(source).toContain('{effectiveViewMode === "calendar" ? (');
+    expect(source).toMatch(/filter:\s*effectiveFilter,\s*searchQuery,\s*sortBy/);
+    expect(source).toMatch(/\{effectiveViewMode === ['"]calendar['"] \? \(/);
   });
 
   it("disables selection mode, bulk bar, CreateTaskForm, and overdue banner in Wishlist Mode", () => {
-    expect(source).toContain(
-      'if (activeIsWishlist || activeTimeInsights || effectiveViewMode !== "list" || !canEdit || isActiveListArchived)'
+    expect(source).toMatch(
+      /if \(\s*activeIsWishlist \|\|\s*activeTimeInsights \|\|\s*effectiveViewMode !== ['"]list['"] \|\|\s*!canEdit \|\|\s*isActiveListArchived\s*\)/
     );
     expect(source).toContain("{isSelectionMode && !activeIsWishlist && (");
     expect(source).toContain("{!activeIsWishlist && activeOverdueCount > 0 && (");

@@ -65,7 +65,7 @@ function readPackageVersion(pkgName, searchPaths) {
 function readMobileAppVersion() {
   const versionPath = path.join(repoRoot, "shared/mobile-version.ts");
   if (!fs.existsSync(versionPath)) return null;
-  const match = fs.readFileSync(versionPath, "utf8").match(/MOBILE_APP_VERSION\s*=\s*"([^"]+)"/);
+  const match = fs.readFileSync(versionPath, "utf8").match(/MOBILE_APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return match ? match[1] : null;
 }
 
@@ -92,7 +92,7 @@ function readNativeAssetsFromAppJson() {
   }
 
   return Array.from(assetRefs)
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .map((relPath) => ({
       path: relPath,
       sha256: sha256File(path.join(mobileDir, relPath)),

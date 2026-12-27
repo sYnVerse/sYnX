@@ -37,7 +37,7 @@ export const ChristmasSparkleBurst: React.FC<ChristmasSparkleBurstProps> = ({
     const anim = Animated.timing(progress, {
       toValue: 1,
       duration: 520,
-      easing: Easing.out(Easing.quad),
+      easing: Easing.out((t) => Easing.quad(t)),
       useNativeDriver: true,
     });
     anim.start();

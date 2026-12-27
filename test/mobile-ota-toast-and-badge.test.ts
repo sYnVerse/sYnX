@@ -846,7 +846,7 @@ describe("OTA update toast, skip support, and Settings tab badge", () => {
       "X-sYnX-Client-Version",
       "X-App-Build",
     ]) {
-      expect(apiClientSource).toContain(`config.headers["${header}"]`);
+      expect(apiClientSource).toMatch(new RegExp(`config\\.headers\\[['"]${header}['"]\\]`));
     }
     // Registration goes through the shared apiClient, so those headers are attached to it.
     expect(notificationsSource).toContain("API_ENDPOINTS.devices.register()");

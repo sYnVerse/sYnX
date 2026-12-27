@@ -24,7 +24,7 @@ export interface ListActionContext {
   actorDeviceId?: string | null;
 }
 
-export type ListActionHandler = (ctx: ListActionContext) => Promise<unknown> | unknown;
+export type ListActionHandler = (ctx: ListActionContext) => unknown;
 
 export function parseConcurrencyOptions<
   TSchema extends v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>,

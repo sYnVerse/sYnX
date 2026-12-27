@@ -11,7 +11,7 @@ export interface GlobalSearchTodo {
   listName: string;
   text: string;
   completed: boolean;
-  priority?: PriorityLevel | string;
+  priority?: PriorityLevel | (string & {});
   parentId?: string | null;
   reminderAt?: number | null;
   canEdit?: boolean;

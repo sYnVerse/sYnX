@@ -497,7 +497,7 @@ describe("ListsScreen search hardware back button", () => {
 
     const tree = renderLists();
     const inputProps = findSearchInput(tree);
-    (inputProps?.onChangeText as (q: string) => void)("milk");
+    (inputProps!.onChangeText as (q: string) => void)("milk");
 
     mocks.resetRenderCursor();
     mocks.backListeners.length = 0;
@@ -521,18 +521,18 @@ describe("BottomTabNavigator React Navigation history & warm deep-link/notificat
     expect(navSrc).toContain("navigationRef");
     expect(navSrc).toContain("tabBar={renderTabBar}");
     expect(navSrc).toContain("useUnsavedSettingsBackGuard");
-    expect(navSrc).toContain(
-      "switchToTabRef.current(\"tasks\", { resetHistory: Boolean(options?.isColdStart) });"
+    expect(navSrc).toMatch(
+      /switchToTabRef\.current\(['"]tasks['"],\s*\{\s*resetHistory:\s*Boolean\(options\?\.isColdStart\)\s*\}\);/
     );
-    expect(routingSrc).toContain(
-      "Linking.getInitialURL().then((url) => {\n      handleDeepLink(url, { isColdStart: true });\n    });"
+    expect(routingSrc).toMatch(
+      /Linking\.getInitialURL\(\)\.then\(\(url\) => \{\s*handleDeepLink\(url,\s*\{\s*isColdStart:\s*true\s*\}\);\s*\}\);/
     );
-    expect(routingSrc).toContain(
-      'Linking.addEventListener("url", (event) => {\n      handleDeepLink(event.url, { isColdStart: false });\n    });'
+    expect(routingSrc).toMatch(
+      /Linking\.addEventListener\(['"]url['"],\s*\(event\) => \{\s*handleDeepLink\(event\.url,\s*\{\s*isColdStart:\s*false\s*\}\);\s*\}\);/
     );
-    expect(routingSrc).toContain('deps.switchToTab("lists", { resetHistory });');
-    expect(routingSrc).toContain('deps.switchToTab("calendar", { resetHistory });');
-    expect(routingSrc).toContain('deps.switchToTab("settings", { resetHistory });');
+    expect(routingSrc).toMatch(/deps\.switchToTab\(['"]lists['"],\s*\{\s*resetHistory\s*\}\);/);
+    expect(routingSrc).toMatch(/deps\.switchToTab\(['"]calendar['"],\s*\{\s*resetHistory\s*\}\);/);
+    expect(routingSrc).toMatch(/deps\.switchToTab\(['"]settings['"],\s*\{\s*resetHistory\s*\}\);/);
     expect(routingSrc).toContain(
       "subscribeToTaskCompleteRequests((url) => handleDeepLink(url, { isColdStart: false }))"
     );

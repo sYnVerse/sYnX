@@ -54,7 +54,7 @@ const SnowflakeDot: React.FC<SnowflakeDotProps> = ({
     const initialPass = Animated.timing(progress, {
       toValue: 1,
       duration: remainingDuration,
-      easing: Easing.linear,
+      easing: (t) => Easing.linear(t),
       useNativeDriver: true,
     });
 
@@ -65,7 +65,7 @@ const SnowflakeDot: React.FC<SnowflakeDotProps> = ({
         Animated.timing(progress, {
           toValue: 1,
           duration: flake.durationMs,
-          easing: Easing.linear,
+          easing: (t) => Easing.linear(t),
           useNativeDriver: true,
         })
       );

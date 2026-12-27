@@ -14,7 +14,7 @@
     "eas-build-pre-install": "node ./scripts/sync-shared.js && node ./scripts/sync-version.js && node ./scripts/decode-google-services.js",
     "sync-version": "node ./scripts/sync-shared.js && node ./scripts/sync-version.js",
     "typecheck": "tsc --noEmit",
-    "lint": "expo lint --max-warnings 0",
+    "lint": "oxlint --config ../oxlint.config.ts --type-aware .",
     "doctor": "npx expo-doctor"
   },
   "dependencies": {
@@ -68,9 +68,6 @@
   "devDependencies": {
     "@babel/core": "^7.29.6",
     "@types/react": "~19.3.0",
-    "eslint": "^9.39.5",
-    "eslint-config-expo": "~58.0.4",
-    "globals": "^17.13.0",
     "typescript": "6.0.3"
   },
   "expo": {

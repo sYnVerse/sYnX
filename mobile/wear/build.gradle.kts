@@ -32,7 +32,7 @@ fun resolveWearVersionName(): String {
     File(projectDir, "../src/shared/mobile-version.ts"),
     File(projectDir, "../../shared/mobile-version.ts"),
   )
-  val pattern = Regex("""MOBILE_APP_VERSION\s*=\s*"([^"]+)"""")
+  val pattern = Regex("""MOBILE_APP_VERSION\s*=\s*['"]([^'"]+)['"]""")
   for (candidate in candidates) {
     if (!candidate.exists()) continue
     val match = pattern.find(candidate.readText())
