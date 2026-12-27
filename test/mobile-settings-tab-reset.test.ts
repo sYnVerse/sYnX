@@ -17,11 +17,9 @@ const harness = vi.hoisted(() => {
   let renderQueued = false;
 
   const isSameDeps = (a?: any[], b?: any[]) => {
-    if (!a || !b || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (!Object.is(a[i], b[i])) return false;
-    }
-    return true;
+    if (!a || !b) return false;
+    if (a.length !== b.length) return false;
+    return a.every((item, i) => Object.is(item, b[i]));
   };
 
   function getInstance(path: string): HookState {
@@ -118,46 +116,68 @@ const harness = vi.hoisted(() => {
     }
   }
 
+  function renderContextProvider(node: any, path: string, seen: Set<string>): any {
+    let stack = ContextStack.get(node.id);
+    if (!stack) {
+      stack = [];
+      ContextStack.set(node.id, stack);
+    }
+    stack.push(node.value);
+    const rendered = renderNode(node.children, `${path}.pv`, seen);
+    stack.pop();
+    return rendered;
+  }
+
+  function renderFunctionNode(node: any, path: string, seen: Set<string>): any {
+    const key = node.key != null ? `k:${String(node.key)}` : node.type.name || "Fn";
+    const childPath = `${path}/${key}`;
+    seen.add(childPath);
+    const prevPath = currentPath;
+    const prevIdx = hookIdx;
+    currentPath = childPath;
+    hookIdx = 0;
+    let out: any;
+    try {
+      out = node.type(node.props ?? {});
+    } finally {
+      currentPath = prevPath;
+      hookIdx = prevIdx;
+    }
+    return renderNode(out, childPath, seen);
+  }
+
+  function renderElementNode(node: any, path: string, seen: Set<string>): any {
+    const props = node.props;
+    const rawChildren = props?.children;
+    if (rawChildren == null) {
+      return { type: node.type, props: { ...props }, key: node.key ?? null };
+    }
+    const children = renderNode(rawChildren, `${path}.c`, seen);
+    return { type: node.type, props: { ...props, children }, key: node.key ?? null };
+  }
+
   function renderNode(node: any, path: string, seen: Set<string>): any {
     if (node == null || typeof node !== "object") return node;
     if (Array.isArray(node)) {
       return node.map((child, i) => renderNode(child, `${path}[${i}]`, seen));
     }
     if (node.$$typeof === Symbol.for("react.context.provider")) {
-      let stack = ContextStack.get(node.id);
-      if (!stack) {
-        stack = [];
-        ContextStack.set(node.id, stack);
-      }
-      stack.push(node.value);
-      const rendered = renderNode(node.children, `${path}.pv`, seen);
-      stack.pop();
-      return rendered;
+      return renderContextProvider(node, path, seen);
     }
-    const { type, props } = node;
-    if (typeof type === "function") {
-      const key = node.key != null ? `k:${String(node.key)}` : type.name || "Fn";
-      const childPath = `${path}/${key}`;
-      seen.add(childPath);
-      const prevPath = currentPath;
-      const prevIdx = hookIdx;
-      currentPath = childPath;
-      hookIdx = 0;
-      let out: any;
-      try {
-        out = type(props ?? {});
-      } finally {
-        currentPath = prevPath;
-        hookIdx = prevIdx;
-      }
-      return renderNode(out, childPath, seen);
+    if (typeof node.type === "function") {
+      return renderFunctionNode(node, path, seen);
     }
-    const children = props?.children != null ? renderNode(props.children, `${path}.c`, seen) : undefined;
-    return {
-      type,
-      props: { ...props, ...(children !== undefined ? { children } : {}) },
-      key: node.key ?? null,
-    };
+    return renderElementNode(node, path, seen);
+  }
+
+  function pruneUnmounted(seen: Set<string>) {
+    for (const p of Array.from(mountedPaths)) {
+      if (seen.has(p)) continue;
+      instances.get(p)?.effects.forEach((e) => e?.cleanup?.());
+      instances.delete(p);
+      mountedPaths.delete(p);
+    }
+    seen.forEach((p) => mountedPaths.add(p));
   }
 
   function flushEffects() {
@@ -173,6 +193,19 @@ const harness = vi.hoisted(() => {
     }
   }
 
+  function runRenderCycle(makeElement: () => any) {
+    renderQueued = false;
+    isRendering = true;
+    const seen = new Set<string>();
+    try {
+      currentTree = renderNode(makeElement(), "root", seen);
+    } finally {
+      isRendering = false;
+    }
+    pruneUnmounted(seen);
+    flushEffects();
+  }
+
   function mount(makeElement: () => any) {
     rootRenderFn = () => {
       if (isRendering) {
@@ -181,23 +214,7 @@ const harness = vi.hoisted(() => {
       }
       let guard = 0;
       do {
-        renderQueued = false;
-        isRendering = true;
-        const seen = new Set<string>();
-        try {
-          currentTree = renderNode(makeElement(), "root", seen);
-        } finally {
-          isRendering = false;
-        }
-        for (const p of Array.from(mountedPaths)) {
-          if (!seen.has(p)) {
-            instances.get(p)?.effects.forEach((e) => e?.cleanup?.());
-            instances.delete(p);
-            mountedPaths.delete(p);
-          }
-        }
-        seen.forEach((p) => mountedPaths.add(p));
-        flushEffects();
+        runRenderCycle(makeElement);
       } while (renderQueued && guard++ < 20);
     };
     rootRenderFn();
@@ -212,13 +229,19 @@ const harness = vi.hoisted(() => {
     currentTree = null;
   }
 
+  function shouldSkipNode(node: any, visited: Set<any>): boolean {
+    if (node == null) return true;
+    if (typeof node !== "object") return true;
+    return visited.has(node);
+  }
+
   function findAll(
     predicate: (n: any) => boolean,
     node = currentTree,
     out: any[] = [],
     visited = new Set<any>()
   ): any[] {
-    if (node == null || typeof node !== "object" || visited.has(node)) return out;
+    if (shouldSkipNode(node, visited)) return out;
     visited.add(node);
     if (Array.isArray(node)) {
       node.forEach((c) => findAll(predicate, c, out, visited));
@@ -330,48 +353,6 @@ const mocks = vi.hoisted(() => {
     ChevronRight: iconStub,
     ShieldAlert: iconStub,
   };
-  const reactNative = {
-    Platform: { OS: "android", select: (obj: any) => obj.android ?? obj.default },
-    StyleSheet: { create: <T>(s: T) => s, hairlineWidth: 1, absoluteFill: {} },
-    View: "View",
-    Text: "Text",
-    ActivityIndicator: "ActivityIndicator",
-    ScrollView: "ScrollView",
-    Animated: {
-      Value: class {
-        constructor(public val: number) {}
-        interpolate() {
-          return 0;
-        }
-      },
-      spring: () => ({ start: () => {} }),
-      timing: () => ({ start: () => {} }),
-      View: "Animated.View",
-    },
-    TouchableOpacity: "TouchableOpacity",
-    Pressable: "Pressable",
-    AppState: {
-      currentState: "active",
-      addEventListener: () => ({ remove: () => {} }),
-    },
-    BackHandler: {
-      addEventListener: (_event: string, handler: () => boolean) => {
-        backHandlers.push(handler);
-        return {
-          remove: () => {
-            const idx = backHandlers.indexOf(handler);
-            if (idx >= 0) backHandlers.splice(idx, 1);
-          },
-        };
-      },
-    },
-    Linking: {
-      getInitialURL: vi.fn(async () => null),
-      addEventListener: vi.fn(() => ({ remove: () => {} })),
-    },
-    useWindowDimensions: () => ({ width: layout.width, height: 844, scale: 2, fontScale: 1 }),
-  };
-
   const queryClient = {
     invalidateQueries: vi.fn(async () => {}),
     getQueryData: vi.fn(() => undefined),
@@ -389,10 +370,51 @@ const mocks = vi.hoisted(() => {
     linkingListeners,
     storage,
     icons,
-    reactNative,
     queryClient,
   };
 });
+
+const rnMock = vi.hoisted(() => ({
+  Platform: { OS: "android", select: (obj: any) => obj.android ?? obj.default },
+  StyleSheet: { create: <T>(s: T) => s, hairlineWidth: 1, absoluteFill: {} },
+  View: "View",
+  Text: "Text",
+  ActivityIndicator: "ActivityIndicator",
+  ScrollView: "ScrollView",
+  Animated: {
+    Value: class {
+      constructor(public val: number) {}
+      interpolate() {
+        return 0;
+      }
+    },
+    spring: () => ({ start: () => {} }),
+    timing: () => ({ start: () => {} }),
+    View: "Animated.View",
+  },
+  TouchableOpacity: "TouchableOpacity",
+  Pressable: "Pressable",
+  AppState: {
+    currentState: "active",
+    addEventListener: () => ({ remove: () => {} }),
+  },
+  BackHandler: {
+    addEventListener: (_event: string, handler: () => boolean) => {
+      mocks.backHandlers.push(handler);
+      return {
+        remove: () => {
+          const idx = mocks.backHandlers.indexOf(handler);
+          if (idx >= 0) mocks.backHandlers.splice(idx, 1);
+        },
+      };
+    },
+  },
+  Linking: {
+    getInitialURL: vi.fn(async () => null),
+    addEventListener: vi.fn(() => ({ remove: () => {} })),
+  },
+  useWindowDimensions: () => ({ width: mocks.layout.width, height: 844, scale: 2, fontScale: 1 }),
+}));
 
 vi.mock("react", () => harness.reactMock);
 vi.mock("../node_modules/react", () => harness.reactMock);
@@ -421,33 +443,53 @@ vi.mock("@react-navigation/native", () => ({
     return children ?? null;
   },
 }));
+const navMockHelpers = vi.hoisted(() => {
+  const renderTabScreen = (screen: any) => {
+    const Comp = screen?.props?.component;
+    return Comp ? harness.reactMock.createElement(Comp, { key: screen.props.name }) : null;
+  };
+
+  const buildMockTabState = (screens: any[]) => {
+    const stack = mocks.nav.routeStack;
+    const currentName = stack[stack.length - 1] ?? "tasks";
+    const foundIdx = screens.findIndex((s: any) => s?.props?.name === currentName);
+    const routes = screens.map((s: any) => ({ key: s?.props?.name, name: s?.props?.name }));
+    return { index: Math.max(0, foundIdx), routes };
+  };
+
+  const renderMockTabNavigator = ({
+    children,
+    tabBar,
+  }: {
+    children?: any;
+    tabBar?: (props: any) => any;
+  }) => {
+    const screens = (Array.isArray(children) ? children : [children]).filter(Boolean);
+    const state = buildMockTabState(screens);
+    const renderedTabBar = tabBar
+      ? tabBar({ state, navigation: mocks.nav.navRef, descriptors: {} })
+      : null;
+    // Render all screens like React Navigation's mounted tabs (so SettingsScreen stays mounted)
+    return harness.reactMock.createElement(
+      harness.reactMock.Fragment,
+      null,
+      ...screens.map(renderTabScreen),
+      renderedTabBar
+    );
+  };
+
+  return { renderMockTabNavigator };
+});
+
 vi.mock("@react-navigation/bottom-tabs", () => ({
   createBottomTabNavigator: () => ({
-    Navigator: ({ children, tabBar }: { children?: any; tabBar?: (props: any) => any }) => {
-      const screens = (Array.isArray(children) ? children : [children]).filter(Boolean);
-      const currentName = mocks.nav.routeStack[mocks.nav.routeStack.length - 1] ?? "tasks";
-      const index = Math.max(0, screens.findIndex((s: any) => s?.props?.name === currentName));
-      const state = {
-        index,
-        routes: screens.map((s: any) => ({ key: s?.props?.name, name: s?.props?.name })),
-      };
-      // Render all screens like React Navigation's mounted tabs (so SettingsScreen stays mounted)
-      return harness.reactMock.createElement(
-        harness.reactMock.Fragment,
-        null,
-        ...screens.map((s: any) => {
-          const Comp = s?.props?.component;
-          return Comp ? harness.reactMock.createElement(Comp, { key: s.props.name }) : null;
-        }),
-        tabBar ? tabBar({ state, navigation: mocks.nav.navRef, descriptors: {} }) : null
-      );
-    },
+    Navigator: navMockHelpers.renderMockTabNavigator,
     Screen: () => null,
   }),
 }));
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock("react-native", () => rnMock);
+vi.mock("../node_modules/react-native", () => rnMock);
+vi.mock("../node_modules/react-native/index.js", () => rnMock);
 vi.mock("expo-updates", () => ({
   useUpdates: () => ({ isUpdatePending: false, downloadedManifest: null }),
   reloadAsync: vi.fn(async () => {}),
@@ -671,6 +713,48 @@ function getTabButton(label: string) {
   return matches[0];
 }
 
+async function mountNavigator() {
+  harness.mount(() => harness.reactMock.createElement(BottomTabNavigator, null));
+  await flushAsync();
+}
+
+async function tapTab(label: string) {
+  getTabButton(label).props.onPress();
+  await flushAsync();
+}
+
+function currentRoute() {
+  return mocks.nav.routeStack[mocks.nav.routeStack.length - 1];
+}
+
+function resetSignal() {
+  return mocks.latestSettingsProps.current?.resetToHubSignal;
+}
+
+async function pressAlertButton(label: string) {
+  const btn = getCurrentAppAlert()!.buttons!.find((b) => b.text === label);
+  await btn?.onPress?.();
+  await flushAsync();
+}
+
+async function markSettingsDirty(
+  saveSpy: () => Promise<boolean>,
+  resetSpy: () => void
+) {
+  const props = mocks.latestSettingsProps.current!;
+  props.onRegisterActions({ save: saveSpy, reset: resetSpy });
+  props.onDirtyChange(true);
+  await flushAsync();
+}
+
+async function triggerHardwareBack() {
+  resetAppAlertsForTest();
+  const handler = mocks.backHandlers[mocks.backHandlers.length - 1];
+  const handled = handler?.();
+  await flushAsync();
+  return handled;
+}
+
 describe("BottomTabNavigator Settings hub reset on tab exit (#562)", () => {
   beforeEach(() => {
     harness.reset();
@@ -690,123 +774,91 @@ describe("BottomTabNavigator Settings hub reset on tab exit (#562)", () => {
   });
 
   it("increments resetToHubSignal when leaving Settings via tab switch or back on phones", async () => {
-    harness.mount(() => harness.reactMock.createElement(BottomTabNavigator, null));
-    await flushAsync();
+    await mountNavigator();
 
     // Entering Settings from Tasks does NOT increment resetToHubSignal
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(0);
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(0);
+    expect(resetSignal()).toBe(0);
+    await tapTab("Settings");
+    expect(resetSignal()).toBe(0);
 
     // Leaving Settings -> Lists via tab switch increments resetToHubSignal
-    getTabButton("Lists").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(1);
+    await tapTab("Lists");
+    expect(resetSignal()).toBe(1);
 
     // Return to Settings (still 1), then leave via navigation state change (hardware back)
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(1);
+    await tapTab("Settings");
+    expect(resetSignal()).toBe(1);
     mocks.nav.navRef.goBack();
     await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(2);
+    expect(resetSignal()).toBe(2);
 
     // Return to Settings (still 2); re-tapping the active tab in FloatingTabBar is a no-op
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(2);
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(2);
+    await tapTab("Settings");
+    expect(resetSignal()).toBe(2);
+    await tapTab("Settings");
+    expect(resetSignal()).toBe(2);
   });
 
   it("preserves unsaved-changes prompt before leaving Settings on tab switch and back", async () => {
-    harness.mount(() => harness.reactMock.createElement(BottomTabNavigator, null));
-    await flushAsync();
-
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
+    await mountNavigator();
+    await tapTab("Settings");
 
     const resetSpy = vi.fn();
     const saveSpy = vi.fn(async () => true);
-    mocks.latestSettingsProps.current?.onRegisterActions({ save: saveSpy, reset: resetSpy });
-    mocks.latestSettingsProps.current?.onDirtyChange(true);
-    await flushAsync();
+    await markSettingsDirty(saveSpy, resetSpy);
 
-    // Tab switch while dirty -> alert shown, resetToHubSignal untouched
-    getTabButton("Tasks").props.onPress();
-    await flushAsync();
+    // Tab switch while dirty -> Cancel leaves user on Settings without resetting
+    await tapTab("Tasks");
     expect(getCurrentAppAlert()?.title).toBe("Unsaved Settings");
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(0);
-
-    // Cancel leaves user on Settings without resetting
-    const cancelBtn = getCurrentAppAlert()!.buttons!.find((b) => b.text === "Cancel");
-    cancelBtn?.onPress?.();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(0);
-    expect(mocks.nav.routeStack[mocks.nav.routeStack.length - 1]).toBe("settings");
+    expect(resetSignal()).toBe(0);
+    await pressAlertButton("Cancel");
+    expect(resetSignal()).toBe(0);
+    expect(currentRoute()).toBe("settings");
 
     // Discard leaves Settings and resets hub
-    getTabButton("Tasks").props.onPress();
-    await flushAsync();
-    const discardBtn = getCurrentAppAlert()!.buttons!.find((b) => b.text === "Discard");
-    discardBtn?.onPress?.();
-    await flushAsync();
+    await tapTab("Tasks");
+    await pressAlertButton("Discard");
     expect(resetSpy).toHaveBeenCalledTimes(1);
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(1);
+    expect(resetSignal()).toBe(1);
 
     // Hardware back while dirty -> Save persists, leaves, and resets hub
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    resetAppAlertsForTest();
-    const handled = mocks.backHandlers[mocks.backHandlers.length - 1]?.();
-    expect(handled).toBe(true);
-    await flushAsync();
+    await tapTab("Settings");
+    expect(await triggerHardwareBack()).toBe(true);
     expect(getCurrentAppAlert()?.title).toBe("Unsaved Settings");
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(1);
-    const saveBtn = getCurrentAppAlert()!.buttons!.find((b) => b.text === "Save");
-    await saveBtn?.onPress?.();
-    await flushAsync();
+    expect(resetSignal()).toBe(1);
+    await pressAlertButton("Save");
     expect(saveSpy).toHaveBeenCalledTimes(1);
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(2);
+    expect(resetSignal()).toBe(2);
   });
 
   it("preserves Settings section deep links without wiping the requested section", async () => {
-    harness.mount(() => harness.reactMock.createElement(BottomTabNavigator, null));
-    await flushAsync();
+    await mountNavigator();
 
     // Visit Settings, leave to Tasks (increments reset signal to 1)
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    getTabButton("Tasks").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(1);
+    await tapTab("Settings");
+    await tapTab("Tasks");
+    expect(resetSignal()).toBe(1);
 
     // Trigger deep link into Settings -> appearance
     mocks.linkingListeners.forEach((fn) => fn({ url: "synx://settings?section=appearance" }));
     await flushAsync();
-    expect(mocks.nav.routeStack[mocks.nav.routeStack.length - 1]).toBe("settings");
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(1);
+    expect(currentRoute()).toBe("settings");
+    expect(resetSignal()).toBe(1);
     expect(mocks.latestSettingsProps.current?.sectionRequest?.section).toBe("appearance");
   });
 
   it("does NOT increment resetToHubSignal on two-pane tablet layouts", async () => {
     mocks.layout.width = 1024;
     mocks.layout.isTwoPane = true;
-    harness.mount(() => harness.reactMock.createElement(BottomTabNavigator, null));
-    await flushAsync();
+    await mountNavigator();
 
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
-    getTabButton("Tasks").props.onPress();
-    await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(0);
+    await tapTab("Settings");
+    await tapTab("Tasks");
+    expect(resetSignal()).toBe(0);
 
-    getTabButton("Settings").props.onPress();
-    await flushAsync();
+    await tapTab("Settings");
     mocks.nav.navRef.goBack();
     await flushAsync();
-    expect(mocks.latestSettingsProps.current?.resetToHubSignal).toBe(0);
+    expect(resetSignal()).toBe(0);
   });
 });
