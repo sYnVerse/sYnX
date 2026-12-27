@@ -97,66 +97,89 @@ function optionalListIdField(value: unknown): { listId?: string } {
   return listId ? { listId } : {};
 }
 
-const SYNC_EVENT_PARSERS: Readonly<Record<string, (obj: Record<string, unknown>) => SyncServerEvent | null>> = {
-  connected: (obj) => {
-    if (obj.channel === "user") return { type: "connected", channel: "user" };
-    const listId = nonEmptyTrimmedString(obj.listId);
-    if (!listId || !isNonNegativeInt(obj.revision)) return null;
-    return {
-      type: "connected",
-      listId,
-      revision: obj.revision,
-      ...(typeof obj.catchUpNeeded === "boolean" ? { catchUpNeeded: obj.catchUpNeeded } : {}),
-    };
-  },
-  list_updated: (obj) => {
-    const listId = nonEmptyTrimmedString(obj.listId);
-    if (!listId || !isNonNegativeInt(obj.revision)) return null;
-    return {
-      type: "list_updated",
-      listId,
-      revision: obj.revision,
-      ...optionalActorField(obj.actorClientId),
+type SyncEventParser = (obj: Record<string, unknown>) => SyncServerEvent | null;
+
+const SYNC_EVENT_PARSERS: ReadonlyMap<string, SyncEventParser> = new Map<string, SyncEventParser>([
+  [
+    "connected",
+    (obj) => {
+      if (obj.channel === "user") return { type: "connected", channel: "user" };
+      const listId = nonEmptyTrimmedString(obj.listId);
+      if (!listId || !isNonNegativeInt(obj.revision)) return null;
+      return {
+        type: "connected",
+        listId,
+        revision: obj.revision,
+        ...(typeof obj.catchUpNeeded === "boolean" ? { catchUpNeeded: obj.catchUpNeeded } : {}),
+      };
+    },
+  ],
+  [
+    "list_updated",
+    (obj) => {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      if (!listId || !isNonNegativeInt(obj.revision)) return null;
+      return {
+        type: "list_updated",
+        listId,
+        revision: obj.revision,
+        ...optionalActorField(obj.actorClientId),
+        ...optionalReasonField(obj.reason),
+      };
+    },
+  ],
+  [
+    "list_deleted",
+    (obj) => {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      return listId ? { type: "list_deleted", listId } : null;
+    },
+  ],
+  [
+    "access_revoked",
+    (obj) => {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      return listId ? { type: "access_revoked", listId } : null;
+    },
+  ],
+  [
+    "lists_changed",
+    (obj) => ({
+      type: "lists_changed",
+      ...optionalListIdField(obj.listId),
       ...optionalReasonField(obj.reason),
-    };
-  },
-  list_deleted: (obj) => {
-    const listId = nonEmptyTrimmedString(obj.listId);
-    return listId ? { type: "list_deleted", listId } : null;
-  },
-  access_revoked: (obj) => {
-    const listId = nonEmptyTrimmedString(obj.listId);
-    return listId ? { type: "access_revoked", listId } : null;
-  },
-  lists_changed: (obj) => ({
-    type: "lists_changed",
-    ...optionalListIdField(obj.listId),
-    ...optionalReasonField(obj.reason),
-    ...optionalActorField(obj.actorClientId),
-  }),
-  delete_requests_changed: (obj) => ({
-    type: "delete_requests_changed",
-    ...optionalListIdField(obj.listId),
-    ...optionalActorField(obj.actorClientId),
-  }),
-  list_archived: (obj) => {
-    const listId = nonEmptyTrimmedString(obj.listId);
-    if (!listId || typeof obj.archived !== "boolean") return null;
-    return {
-      type: "list_archived",
-      listId,
-      archived: obj.archived,
       ...optionalActorField(obj.actorClientId),
-    };
-  },
-  session_revoked: () => ({ type: "session_revoked" }),
-};
+    }),
+  ],
+  [
+    "delete_requests_changed",
+    (obj) => ({
+      type: "delete_requests_changed",
+      ...optionalListIdField(obj.listId),
+      ...optionalActorField(obj.actorClientId),
+    }),
+  ],
+  [
+    "list_archived",
+    (obj) => {
+      const listId = nonEmptyTrimmedString(obj.listId);
+      if (!listId || typeof obj.archived !== "boolean") return null;
+      return {
+        type: "list_archived",
+        listId,
+        archived: obj.archived,
+        ...optionalActorField(obj.actorClientId),
+      };
+    },
+  ],
+  ["session_revoked", () => ({ type: "session_revoked" })],
+]);
 
 export function parseSyncServerEvent(raw: unknown): SyncServerEvent | null {
   if (typeof raw !== "string" || raw === "pong") return null;
   const obj = parseJsonRecord(raw);
   if (!obj || typeof obj.type !== "string") return null;
-  const parser = SYNC_EVENT_PARSERS[obj.type];
+  const parser = SYNC_EVENT_PARSERS.get(obj.type);
   return parser ? parser(obj) : null;
 }
 
