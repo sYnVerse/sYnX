@@ -52,6 +52,15 @@ export type OAuthPkceChallenge = {
   addAccount?: boolean;
 };
 
+const AUTH_ENDPOINT_PATHS = new Set([
+  "/login",
+  "/logout",
+  "/callback",
+  "/mobile/callback",
+  "/accounts/switch",
+  "/accounts/select",
+]);
+
 /**
  * Validates a redirect path to ensure it is a safe, relative application path:
  * - Must start with `/`
@@ -62,25 +71,11 @@ export type OAuthPkceChallenge = {
 export function parseSafeRedirectTo(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
-  if (
-    trimmed.startsWith("/") &&
-    !trimmed.startsWith("//") &&
-    !trimmed.includes("\\")
-  ) {
-    const pathname = trimmed.split("?")[0].toLowerCase();
-    if (
-      pathname === "/login" ||
-      pathname === "/logout" ||
-      pathname === "/callback" ||
-      pathname === "/mobile/callback" ||
-      pathname === "/accounts/switch" ||
-      pathname === "/accounts/select"
-    ) {
-      return undefined;
-    }
-    return trimmed;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return undefined;
   }
-  return undefined;
+  const pathname = trimmed.split("?")[0].toLowerCase();
+  return AUTH_ENDPOINT_PATHS.has(pathname) ? undefined : trimmed;
 }
 
 export function getCookieDomain(requestUrl: string): string {

@@ -70,6 +70,14 @@ export function isHttpsUpdateUrl(value: unknown): value is string {
   }
 }
 
+function matchesAllowedHostPattern(host: string, entry: string): boolean {
+  const pattern = entry.trim().toLowerCase();
+  if (!pattern) return false;
+  if (!pattern.startsWith("*.")) return host === pattern;
+  const suffix = pattern.slice(1);
+  return host.length > suffix.length && host.endsWith(suffix);
+}
+
 /** Returns true when `hostname` matches an entry of the update download host allowlist. */
 export function isAllowedUpdateDownloadHost(
   hostname: unknown,
@@ -78,15 +86,17 @@ export function isAllowedUpdateDownloadHost(
   if (typeof hostname !== "string") return false;
   const host = hostname.trim().toLowerCase().replace(/\.$/, "");
   if (!host) return false;
-  return allowedHosts.some((entry) => {
-    const pattern = entry.trim().toLowerCase();
-    if (!pattern) return false;
-    if (pattern.startsWith("*.")) {
-      const suffix = pattern.slice(1);
-      return host.length > suffix.length && host.endsWith(suffix);
-    }
-    return host === pattern;
-  });
+  return allowedHosts.some((entry) => matchesAllowedHostPattern(host, entry));
+}
+
+function isAllowedIosProtocolHost(parsed: URL): boolean {
+  if (parsed.protocol === "https:") {
+    return isAllowedUpdateDownloadHost(parsed.hostname, IOS_UPDATE_ALLOWED_HOSTS);
+  }
+  if (parsed.protocol === "itms-apps:") {
+    return isAllowedUpdateDownloadHost(parsed.hostname, IOS_STORE_ONLY_HOSTS);
+  }
+  return false;
 }
 
 /**
@@ -98,15 +108,10 @@ export function isAllowedIosUpdateUrl(value: unknown): value is string {
   if (!candidate) return false;
   try {
     const parsed = new URL(candidate);
-    if (hasForbiddenUrlParts(parsed)) return false;
-    if (BLOCKED_IOS_BINARY_EXT_RE.test(parsed.pathname)) return false;
-    if (parsed.protocol === "https:") {
-      return isAllowedUpdateDownloadHost(parsed.hostname, IOS_UPDATE_ALLOWED_HOSTS);
+    if (hasForbiddenUrlParts(parsed) || BLOCKED_IOS_BINARY_EXT_RE.test(parsed.pathname)) {
+      return false;
     }
-    if (parsed.protocol === "itms-apps:") {
-      return isAllowedUpdateDownloadHost(parsed.hostname, IOS_STORE_ONLY_HOSTS);
-    }
-    return false;
+    return isAllowedIosProtocolHost(parsed);
   } catch {
     return false;
   }
@@ -144,31 +149,33 @@ function extractNotificationDataRecord(
   }
 }
 
-/**
- * Extracts OTA / native update navigation details when a user taps a push
- * notification dispatched by `/api/v1/mobile/update-notify`.
- */
-export function extractMobileUpdateNotificationTap(
-  rawEvent: unknown
-): MobileUpdateNotificationTap | null {
+function resolveTapEvent(rawEvent: unknown): Record<string, unknown> | null {
   const root = asRecord(rawEvent);
   if (!root) return null;
   const event = typeof root.actionIdentifier === "string" ? root : asRecord(root.data);
   if (!event || !nonEmptyString(event.actionIdentifier)) return null;
+  return event;
+}
 
-  const request = asRecord(asRecord(event.notification)?.request);
-  const data = extractNotificationDataRecord(asRecord(request?.content));
-  if (!data) return null;
-
+function buildNotificationCommonFields(
+  request: Record<string, unknown> | null,
+  data: Record<string, unknown>
+): { notificationId: string; channel?: string; runtimeVersion?: string } {
   const notificationId = typeof request?.identifier === "string" ? request.identifier : "";
   const channel = nonEmptyString(data.channel);
   const runtimeVersion = nonEmptyString(data.runtimeVersion);
-  const common = {
+  return {
     notificationId,
     ...(channel ? { channel } : {}),
     ...(runtimeVersion ? { runtimeVersion } : {}),
   };
+}
 
+function buildNotificationTap(
+  request: Record<string, unknown> | null,
+  data: Record<string, unknown>
+): MobileUpdateNotificationTap | null {
+  const common = buildNotificationCommonFields(request, data);
   if (data.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
     const updateId = nonEmptyString(data.updateId);
     return { kind: APP_UPDATE_NOTIFICATION_KIND_OTA, ...common, ...(updateId ? { updateId } : {}) };
@@ -182,6 +189,20 @@ export function extractMobileUpdateNotificationTap(
     };
   }
   return null;
+}
+
+/**
+ * Extracts OTA / native update navigation details when a user taps a push
+ * notification dispatched by `/api/v1/mobile/update-notify`.
+ */
+export function extractMobileUpdateNotificationTap(
+  rawEvent: unknown
+): MobileUpdateNotificationTap | null {
+  const event = resolveTapEvent(rawEvent);
+  if (!event) return null;
+  const request = asRecord(asRecord(event.notification)?.request);
+  const data = extractNotificationDataRecord(asRecord(request?.content));
+  return data ? buildNotificationTap(request, data) : null;
 }
 
 export function shouldShowSettingsUpdateBadge(input: {

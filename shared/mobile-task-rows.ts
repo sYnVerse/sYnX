@@ -13,6 +13,25 @@ export interface ListPreviewTasksResult<T> {
   totalMainCount: number;
 }
 
+function groupTopLevelWithSubtasks<
+  T extends { id: string; parentId?: string | null },
+>(todos: readonly T[]): (T & { subtasks: T[] })[] {
+  const parentMap = new Map<string, T & { subtasks: T[] }>();
+  const topLevel: (T & { subtasks: T[] })[] = [];
+
+  for (const t of todos) {
+    if (t.parentId) continue;
+    const item = { ...t, subtasks: [] as T[] };
+    parentMap.set(t.id, item);
+    topLevel.push(item);
+  }
+  for (const st of todos) {
+    const parent = st.parentId ? parentMap.get(st.parentId) : undefined;
+    if (parent) parent.subtasks.push(st);
+  }
+  return topLevel;
+}
+
 /**
  * Groups and filters tasks for the Lists screen inline preview (#131).
  */
@@ -24,21 +43,7 @@ export function buildListPreviewTasks<
     subtasks?: T[];
   } & Partial<SortableTask>,
 >(todos: readonly T[], sortMode?: TaskSortMode): ListPreviewTasksResult<T> {
-  const parentMap: Record<string, T & { subtasks: T[] }> = {};
-  const topLevel: (T & { subtasks: T[] })[] = [];
-
-  for (const t of todos) {
-    if (!t.parentId) {
-      const item = { ...t, subtasks: [] as T[] };
-      parentMap[t.id] = item;
-      topLevel.push(item);
-    }
-  }
-  for (const st of todos) {
-    if (st.parentId && parentMap[st.parentId]) {
-      parentMap[st.parentId].subtasks.push(st as T);
-    }
-  }
+  const topLevel = groupTopLevelWithSubtasks(todos);
 
   type PreviewSortItem = SortableTask & { subtasks?: SortableTask[] };
   const sortedTopLevel = sortMode
@@ -121,38 +126,54 @@ function sortSubtaskList<T extends InlineRowTask>(items: readonly T[], sortMode:
   return sortTasks(items as (T & SortableTask & { subtasks?: SortableTask[] })[], sortMode) as T[];
 }
 
-function appendParentWithSubtasks<T extends InlineRowTask>(ctx: AppendSubtasksContext<T>): void {
-  const { rows, parent, q, isSearching, sortMode, hiddenIds } = ctx;
-  rows.push({ kind: "task", task: parent, isSubtask: false });
-
+function resolveSubtasksForParent<T extends InlineRowTask>(
+  ctx: AppendSubtasksContext<T>
+): { allActiveSubs: T[]; activeSubs: T[]; completedSubs: T[] } | null {
+  const { parent, q, isSearching, sortMode, hiddenIds } = ctx;
   const rawSubs = ((parent.subtasks ?? []) as readonly T[]).filter((st) => !hiddenIds?.has(st.id));
-  if (rawSubs.length === 0) return;
+  if (rawSubs.length === 0) return null;
 
   const matchingSubs = isSearching
     ? rawSubs.filter((st) => st.text.toLowerCase().includes(q))
     : rawSubs;
-  const shouldExpand = isSearching ? matchingSubs.length > 0 : ctx.expandedParentIds.has(parent.id);
-  if (!shouldExpand || matchingSubs.length === 0) return;
+  if (matchingSubs.length === 0) return null;
+  if (!isSearching && !ctx.expandedParentIds.has(parent.id)) return null;
 
   const sortedAllSubs = sortSubtaskList(rawSubs, sortMode);
   const { active: allActiveSubs } = splitCompletedTasks(sortedAllSubs);
   const sortedDisplaySubs = isSearching ? sortSubtaskList(matchingSubs, sortMode) : sortedAllSubs;
   const { active: activeSubs, completed: completedSubs } = splitCompletedTasks(sortedDisplaySubs);
+  return { allActiveSubs, activeSubs, completedSubs };
+}
 
-  for (const sub of activeSubs) rows.push(makeSubtaskRow(parent, sub, allActiveSubs));
+function appendCompletedSubtasks<T extends InlineRowTask>(
+  ctx: AppendSubtasksContext<T>,
+  completedSubs: T[],
+  allActiveSubs: T[]
+): void {
   if (completedSubs.length === 0) return;
-
-  const completedExpanded = isSearching || ctx.expandedCompletedSubtaskParentIds.has(parent.id);
-  rows.push({
+  const completedExpanded =
+    ctx.isSearching || ctx.expandedCompletedSubtaskParentIds.has(ctx.parent.id);
+  ctx.rows.push({
     kind: "subtask-completed-header",
-    parentId: parent.id,
-    parentTitle: parent.text,
+    parentId: ctx.parent.id,
+    parentTitle: ctx.parent.text,
     count: completedSubs.length,
     expanded: completedExpanded,
   });
-  if (completedExpanded) {
-    for (const sub of completedSubs) rows.push(makeSubtaskRow(parent, sub, allActiveSubs));
+  if (!completedExpanded) return;
+  for (const sub of completedSubs) ctx.rows.push(makeSubtaskRow(ctx.parent, sub, allActiveSubs));
+}
+
+function appendParentWithSubtasks<T extends InlineRowTask>(ctx: AppendSubtasksContext<T>): void {
+  ctx.rows.push({ kind: "task", task: ctx.parent, isSubtask: false });
+  const resolved = resolveSubtasksForParent(ctx);
+  if (!resolved) return;
+
+  for (const sub of resolved.activeSubs) {
+    ctx.rows.push(makeSubtaskRow(ctx.parent, sub, resolved.allActiveSubs));
   }
+  appendCompletedSubtasks(ctx, resolved.completedSubs, resolved.allActiveSubs);
 }
 
 function matchesSearchParent<T extends InlineRowTask>(

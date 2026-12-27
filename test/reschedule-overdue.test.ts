@@ -42,6 +42,69 @@ async function callReschedule(
   return res;
 }
 
+async function clearTables(db: D1Database): Promise<void> {
+  await db.exec("DELETE FROM list_archives");
+  await db.exec("DELETE FROM shared_list_access");
+  await db.exec("DELETE FROM todos");
+  await db.exec("DELETE FROM lists");
+}
+
+async function seedList(
+  db: D1Database,
+  opts: { id: string; name: string; ownerId: string; shareMode: string; revision?: number }
+): Promise<void> {
+  await db
+    .prepare(
+      "INSERT INTO lists (id, name, owner_id, created_at, share_mode, revision) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .bind(opts.id, opts.name, opts.ownerId, 1000, opts.shareMode, opts.revision ?? 0)
+    .run();
+}
+
+async function seedTodo(
+  db: D1Database,
+  opts: {
+    id: string;
+    listId: string;
+    text: string;
+    completed?: number;
+    reminderAt: number | null;
+    reminderSent?: number;
+    version?: number;
+  }
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      opts.id,
+      opts.listId,
+      opts.text,
+      opts.completed ?? 0,
+      1000,
+      opts.reminderAt,
+      opts.reminderSent ?? 0,
+      opts.version ?? 1
+    )
+    .run();
+}
+
+async function archiveListForUser(db: D1Database, userId: string, listId: string): Promise<void> {
+  await db
+    .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
+    .bind(userId, listId, 1000)
+    .run();
+}
+
+async function grantSharedAccess(db: D1Database, userId: string, listId: string): Promise<void> {
+  await db
+    .prepare("INSERT INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
+    .bind(userId, listId, 1000)
+    .run();
+}
+
 describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
   let db: D1Database;
   const userId = "overdue-user-1";
@@ -56,18 +119,12 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
       token: "test-token",
     });
 
-    await db.exec("DELETE FROM list_archives");
-    await db.exec("DELETE FROM shared_list_access");
-    await db.exec("DELETE FROM todos");
-    await db.exec("DELETE FROM lists");
+    await clearTables(db);
   });
 
   afterEach(async () => {
     vi.useRealTimers();
-    await db.exec("DELETE FROM list_archives");
-    await db.exec("DELETE FROM shared_list_access");
-    await db.exec("DELETE FROM todos");
-    await db.exec("DELETE FROM lists");
+    await clearTables(db);
   });
 
   it("returns 405 for non-POST methods and 401 when unauthenticated", async () => {
@@ -104,12 +161,12 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
     });
     expect(missingRes.status).toBe(404);
 
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)"
-      )
-      .bind("read-only-list", "Read Only", otherOwnerId, 1000, "public_read")
-      .run();
+    await seedList(db, {
+      id: "read-only-list",
+      name: "Read Only",
+      ownerId: otherOwnerId,
+      shareMode: "public_read",
+    });
 
     const forbiddenRes = await callReschedule("POST", {
       target: "today",
@@ -119,16 +176,13 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
   });
 
   it("returns 400 when listId points to a list archived by the user", async () => {
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)"
-      )
-      .bind("archived-list", "Archived", userId, 1000, "private")
-      .run();
-    await db
-      .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
-      .bind(userId, "archived-list", 1000)
-      .run();
+    await seedList(db, {
+      id: "archived-list",
+      name: "Archived",
+      ownerId: userId,
+      shareMode: "private",
+    });
+    await archiveListForUser(db, userId, "archived-list");
 
     const archivedRes = await callReschedule("POST", {
       target: "today",
@@ -159,79 +213,29 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
       zone
     );
 
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, revision) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .bind("list-1", "Inbox", userId, 1000, "private", 3)
-      .run();
-
-    await db
-      .prepare(
-        `INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind("t-overdue", "list-1", "Overdue", 0, 1000, overdueReminder, 1, 2)
-      .run();
-    await db
-      .prepare(
-        `INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind("t-today-earlier", "list-1", "Due earlier today", 0, 1000, dueEarlierToday, 1, 4)
-      .run();
-    await db
-      .prepare(
-        `INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind("t-today-boundary", "list-1", "At midnight today", 0, 1000, bounds.startOfToday, 0, 1)
-      .run();
-    await db
-      .prepare(
-        `INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind("t-completed-old", "list-1", "Done old", 1, 1000, overdueReminder, 1, 1)
-      .run();
-    await db
-      .prepare(
-        `INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind("t-no-rem", "list-1", "No reminder", 0, 1000, null, 0, 1)
-      .run();
+    await seedList(db, {
+      id: "list-1",
+      name: "Inbox",
+      ownerId: userId,
+      shareMode: "private",
+      revision: 3,
+    });
+    await seedTodo(db, { id: "t-overdue", listId: "list-1", text: "Overdue", reminderAt: overdueReminder, reminderSent: 1, version: 2 });
+    await seedTodo(db, { id: "t-today-earlier", listId: "list-1", text: "Due earlier today", reminderAt: dueEarlierToday, reminderSent: 1, version: 4 });
+    await seedTodo(db, { id: "t-today-boundary", listId: "list-1", text: "At midnight today", reminderAt: bounds.startOfToday });
+    await seedTodo(db, { id: "t-completed-old", listId: "list-1", text: "Done old", completed: 1, reminderAt: overdueReminder, reminderSent: 1 });
+    await seedTodo(db, { id: "t-no-rem", listId: "list-1", text: "No reminder", reminderAt: null });
 
     const broadcastSpy = vi.spyOn(broadcastServer, "broadcastListUpdate");
 
-    const res = await callReschedule("POST", {
-      target: "today",
-      timeZone: zone,
-      listId: "list-1",
-    });
+    const res = await callReschedule("POST", { target: "today", timeZone: zone, listId: "list-1" });
     expect(res.status).toBe(200);
-    const payload = (await res.json()) as {
-      updatedCount: number;
-      updatedListIds: string[];
-      target: string;
-    };
-    expect(payload).toEqual({
-      updatedCount: 1,
-      updatedListIds: ["list-1"],
-      target: "today",
-    });
+    expect(await res.json()).toEqual({ updatedCount: 1, updatedListIds: ["list-1"], target: "today" });
 
     const updated = await db
-      .prepare(
-        "SELECT reminder_at, reminder_sent, reminder_user_id, version FROM todos WHERE id = ?"
-      )
+      .prepare("SELECT reminder_at, reminder_sent, reminder_user_id, version FROM todos WHERE id = ?")
       .bind("t-overdue")
-      .first<{
-        reminder_at: number;
-        reminder_sent: number;
-        reminder_user_id: string | null;
-        version: number;
-      }>();
+      .first<{ reminder_at: number; reminder_sent: number; reminder_user_id: string | null; version: number }>();
     expect(updated?.reminder_sent).toBe(0);
     expect(updated?.reminder_user_id).toBe(userId);
     expect(updated?.version).toBe(3);
@@ -276,51 +280,18 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
 
     const overdueReminder = Date.UTC(2026, 5, 12, 8, 45, 0);
 
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, revision) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .bind("owned-active", "Owned Active", userId, 1000, "private", 0)
-      .run();
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, revision) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .bind("owned-archived", "Owned Archived", userId, 1000, "private", 0)
-      .run();
-    await db
-      .prepare("INSERT INTO list_archives (user_id, list_id, archived_at) VALUES (?, ?, ?)")
-      .bind(userId, "owned-archived", 1000)
-      .run();
+    await seedList(db, { id: "owned-active", name: "Owned Active", ownerId: userId, shareMode: "private" });
+    await seedList(db, { id: "owned-archived", name: "Owned Archived", ownerId: userId, shareMode: "private" });
+    await archiveListForUser(db, userId, "owned-archived");
+    await seedList(db, { id: "shared-edit", name: "Shared Edit", ownerId: otherOwnerId, shareMode: "public_edit", revision: 5 });
+    await grantSharedAccess(db, userId, "shared-edit");
+    await seedList(db, { id: "shared-read", name: "Shared Read", ownerId: otherOwnerId, shareMode: "public_read", revision: 2 });
+    await grantSharedAccess(db, userId, "shared-read");
 
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, revision) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .bind("shared-edit", "Shared Edit", otherOwnerId, 1000, "public_edit", 5)
-      .run();
-    await db
-      .prepare("INSERT INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
-      .bind(userId, "shared-edit", 1000)
-      .run();
-
-    await db
-      .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, revision) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .bind("shared-read", "Shared Read", otherOwnerId, 1000, "public_read", 2)
-      .run();
-    await db
-      .prepare("INSERT INTO shared_list_access (user_id, list_id, opened_at) VALUES (?, ?, ?)")
-      .bind(userId, "shared-read", 1000)
-      .run();
-
-    const insertTodo =
-      "INSERT INTO todos (id, list_id, text, completed, created_at, reminder_at, reminder_sent, version) VALUES (?, ?, ?, 0, 1000, ?, 1, 1)";
-    await db.prepare(insertTodo).bind("t-owned", "owned-active", "A", overdueReminder).run();
-    await db.prepare(insertTodo).bind("t-arch", "owned-archived", "B", overdueReminder).run();
-    await db.prepare(insertTodo).bind("t-edit", "shared-edit", "C", overdueReminder).run();
-    await db.prepare(insertTodo).bind("t-read", "shared-read", "D", overdueReminder).run();
+    await seedTodo(db, { id: "t-owned", listId: "owned-active", text: "A", reminderAt: overdueReminder, reminderSent: 1 });
+    await seedTodo(db, { id: "t-arch", listId: "owned-archived", text: "B", reminderAt: overdueReminder, reminderSent: 1 });
+    await seedTodo(db, { id: "t-edit", listId: "shared-edit", text: "C", reminderAt: overdueReminder, reminderSent: 1 });
+    await seedTodo(db, { id: "t-read", listId: "shared-read", text: "D", reminderAt: overdueReminder, reminderSent: 1 });
 
     const res = await callReschedule("POST", { target: "tomorrow", timeZone: zone });
     expect(res.status).toBe(200);
@@ -333,30 +304,15 @@ describe("POST /api/v1/todos/reschedule-overdue (#397)", () => {
     expect(payload.updatedListIds.sort()).toEqual(["owned-active", "shared-edit"]);
     expect(payload.target).toBe("tomorrow");
 
-    const ownedTodo = await db
-      .prepare("SELECT reminder_at FROM todos WHERE id = ?")
-      .bind("t-owned")
-      .first<{ reminder_at: number }>();
-    expect(ownedTodo?.reminder_at).toBe(Date.UTC(2026, 5, 16, 8, 45, 0));
+    const getReminderAt = (id: string) =>
+      db.prepare("SELECT reminder_at FROM todos WHERE id = ?").bind(id).first<{ reminder_at: number }>();
 
-    const archivedTodo = await db
-      .prepare("SELECT reminder_at FROM todos WHERE id = ?")
-      .bind("t-arch")
-      .first<{ reminder_at: number }>();
-    expect(archivedTodo?.reminder_at).toBe(overdueReminder);
-
-    const readOnlyTodo = await db
-      .prepare("SELECT reminder_at FROM todos WHERE id = ?")
-      .bind("t-read")
-      .first<{ reminder_at: number }>();
-    expect(readOnlyTodo?.reminder_at).toBe(overdueReminder);
+    expect((await getReminderAt("t-owned"))?.reminder_at).toBe(Date.UTC(2026, 5, 16, 8, 45, 0));
+    expect((await getReminderAt("t-arch"))?.reminder_at).toBe(overdueReminder);
+    expect((await getReminderAt("t-read"))?.reminder_at).toBe(overdueReminder);
 
     const emptyRes = await callReschedule("POST", { target: "today", timeZone: zone });
     expect(emptyRes.status).toBe(200);
-    expect(await emptyRes.json()).toEqual({
-      updatedCount: 0,
-      updatedListIds: [],
-      target: "today",
-    });
+    expect(await emptyRes.json()).toEqual({ updatedCount: 0, updatedListIds: [], target: "today" });
   });
 });

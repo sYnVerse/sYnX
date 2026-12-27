@@ -80,8 +80,24 @@ function compareCalendarDates(a: CalendarDateParts, b: CalendarDateParts): numbe
   return a.day - b.day;
 }
 
-function shiftCalendarDays(cal: CalendarDateParts, deltaDays: number): CalendarDateParts {
-  const d = new Date(Date.UTC(cal.year, cal.month - 1, cal.day + deltaDays));
+interface DayClampSpec {
+  year: number;
+  month: number;
+  day: number;
+}
+
+function clampDayOfMonth(spec: DayClampSpec): number {
+  const lastDay = new Date(Date.UTC(spec.year, spec.month, 0)).getUTCDate();
+  return Math.min(spec.day, lastDay);
+}
+
+interface DayShiftSpec {
+  cal: CalendarDateParts;
+  deltaDays: number;
+}
+
+function shiftCalendarDays(spec: DayShiftSpec): CalendarDateParts {
+  const d = new Date(Date.UTC(spec.cal.year, spec.cal.month - 1, spec.cal.day + spec.deltaDays));
   return {
     year: d.getUTCFullYear(),
     month: d.getUTCMonth() + 1,
@@ -89,19 +105,20 @@ function shiftCalendarDays(cal: CalendarDateParts, deltaDays: number): CalendarD
   };
 }
 
-function futureDayBareHour(rawHour1To12: number): number {
-  if (rawHour1To12 === 12) return 12;
-  if (rawHour1To12 >= 1 && rawHour1To12 <= 7) return rawHour1To12 + 12;
-  return rawHour1To12;
+function futureDayBareHour(hour: { rawHour1To12: number }): number {
+  if (hour.rawHour1To12 === 12) return 12;
+  if (hour.rawHour1To12 >= 1 && hour.rawHour1To12 <= 7) return hour.rawHour1To12 + 12;
+  return hour.rawHour1To12;
 }
 
-function clampDayOfMonth(year: number, month: number, day: number): number {
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return Math.min(day, lastDay);
+interface TimeCandidate {
+  cal: CalendarDateParts;
+  time: WallClockTimeParts;
+  zone: string;
 }
 
-function toWallClockMs(cal: CalendarDateParts, time: WallClockTimeParts, zone: string): number {
-  return fromWallClock({ ...cal, ...time, millisecond: 0 }, zone);
+function toWallClockMs(input: TimeCandidate): number {
+  return fromWallClock({ ...input.cal, ...input.time, millisecond: 0 }, input.zone);
 }
 
 export function nextDayOfMonthWallClock(
@@ -114,22 +131,22 @@ export function nextDayOfMonthWallClock(
   const fullTime = { hour: time.hour, minute: time.minute, second: 0 };
   let year = todayWc.year;
   let month = todayWc.month;
-  let candidateMs = toWallClockMs(
-    { year, month, day: clampDayOfMonth(year, month, targetDay) },
-    fullTime,
-    zone
-  );
+  let candidateMs = toWallClockMs({
+    cal: { year, month, day: clampDayOfMonth({ year, month, day: targetDay }) },
+    time: fullTime,
+    zone,
+  });
   if (candidateMs <= fromMs) {
     month += 1;
     if (month > 12) {
       month = 1;
       year += 1;
     }
-    candidateMs = toWallClockMs(
-      { year, month, day: clampDayOfMonth(year, month, targetDay) },
-      fullTime,
-      zone
-    );
+    candidateMs = toWallClockMs({
+      cal: { year, month, day: clampDayOfMonth({ year, month, day: targetDay }) },
+      time: fullTime,
+      zone,
+    });
   }
   return candidateMs;
 }
@@ -144,22 +161,40 @@ export function nextWeekdayWallClock(
   const fullTime = { hour: time.hour, minute: time.minute, second: 0 };
   const todayWeekday = weekdayOfCalendarDate(todayWc);
   const delta = (targetWeekday - todayWeekday + 7) % 7;
-  const candidateMs = toWallClockMs(shiftCalendarDays(todayWc, delta), fullTime, zone);
+  const candidateMs = toWallClockMs({
+    cal: shiftCalendarDays({ cal: todayWc, deltaDays: delta }),
+    time: fullTime,
+    zone,
+  });
   if (delta === 0 && candidateMs <= fromMs) {
-    return toWallClockMs(shiftCalendarDays(todayWc, 7), fullTime, zone);
+    return toWallClockMs({
+      cal: shiftCalendarDays({ cal: todayWc, deltaDays: 7 }),
+      time: fullTime,
+      zone,
+    });
   }
   return candidateMs;
 }
 
-function stripLeadingPrepositionStart(workText: string, dateStart: number): number {
-  const before = workText.slice(0, dateStart);
-  const m = /(?:^|(?<=[\s({,]))(?:at|on|by)\s+$/i.exec(before);
-  return m ? m.index : dateStart;
+interface PrepositionInput {
+  workText: string;
+  dateStart: number;
 }
 
-function isExplicit24HourClock(rawDateText: string, rawHour: number): boolean {
-  if (rawHour === 0 || rawHour >= 13) return true;
-  return /\b0\d:\d{2}\b/.test(rawDateText) || /\b2[0-3]:\d{2}\b/.test(rawDateText);
+function stripLeadingPrepositionStart(input: PrepositionInput): number {
+  const before = input.workText.slice(0, input.dateStart);
+  const m = /(?:^|(?<=[\s({,]))(?:at|on|by)\s+$/i.exec(before);
+  return m ? m.index : input.dateStart;
+}
+
+interface ClockCheckInput {
+  rawDateText: string;
+  rawHour: number;
+}
+
+function isExplicit24HourClock(input: ClockCheckInput): boolean {
+  if (input.rawHour === 0 || input.rawHour >= 13) return true;
+  return /\b0\d:\d{2}\b/.test(input.rawDateText) || /\b2[0-3]:\d{2}\b/.test(input.rawDateText);
 }
 
 function shouldSkipChronoResult(
@@ -183,28 +218,28 @@ function shouldSkipChronoResult(
   return isRelativeTag && /^for\s+/i.test(rawCore.trim());
 }
 
-function resolveRelativeOffsetMs(
-  trimmedCore: string,
-  now: number,
-  zone: string
-): number | null {
-  const relMatch = RELATIVE_OFFSET_RE.exec(trimmedCore);
+function resolveRelativeOffsetMs(input: {
+  trimmedCore: string;
+  now: number;
+  zone: string;
+}): number | null {
+  const relMatch = RELATIVE_OFFSET_RE.exec(input.trimmedCore);
   if (!relMatch) return null;
   const amount = parseInt(relMatch[1], 10);
   const unit = relMatch[2].toLowerCase();
   if (unit.startsWith("m") && !unit.startsWith("mo")) {
-    return now + amount * 60_000;
+    return input.now + amount * 60_000;
   }
   if (unit.startsWith("h")) {
-    return now + amount * 3_600_000;
+    return input.now + amount * 3_600_000;
   }
   if (unit.startsWith("d")) {
-    return addCalendarInterval(now, "day", amount, zone);
+    return addCalendarInterval(input.now, "day", amount, input.zone);
   }
   if (unit.startsWith("w")) {
-    return addCalendarInterval(now, "day", amount * 7, zone);
+    return addCalendarInterval(input.now, "day", amount * 7, input.zone);
   }
-  return addCalendarInterval(now, "month", amount, zone);
+  return addCalendarInterval(input.now, "month", amount, input.zone);
 }
 
 function hasExplicitCalendarComponent(startComp: ParsedComponents): boolean {
@@ -235,18 +270,18 @@ function resolveSameDayBareHourMs(
   ctx: ChronoDateContext
 ): number {
   const amHour = bareH === 12 ? 0 : bareH;
-  const amMs = toWallClockMs(targetCal, { ...time, hour: amHour }, ctx.zone);
+  const amMs = toWallClockMs({ cal: targetCal, time: { ...time, hour: amHour }, zone: ctx.zone });
   if (amMs > ctx.now) return amMs;
 
   const pmHour = bareH === 12 ? 12 : bareH + 12;
-  const pmMs = toWallClockMs(targetCal, { ...time, hour: pmHour }, ctx.zone);
+  const pmMs = toWallClockMs({ cal: targetCal, time: { ...time, hour: pmHour }, zone: ctx.zone });
   if (pmMs > ctx.now) return pmMs;
 
-  return toWallClockMs(
-    shiftCalendarDays(targetCal, 1),
-    { ...time, hour: futureDayBareHour(bareH) },
-    ctx.zone
-  );
+  return toWallClockMs({
+    cal: shiftCalendarDays({ cal: targetCal, deltaDays: 1 }),
+    time: { ...time, hour: futureDayBareHour({ rawHour1To12: bareH }) },
+    zone: ctx.zone,
+  });
 }
 
 function hasRelativeDayOrOffsetTag(tags: Set<string>): boolean {
@@ -288,6 +323,84 @@ function computeTargetCalendar(
   return targetCal;
 }
 
+function resolveTimeParts(input: {
+  startComp: ParsedComponents;
+  hasExplicitHour: boolean;
+  defaultHour: number;
+}): WallClockTimeParts {
+  return {
+    hour: input.hasExplicitHour ? (input.startComp.get("hour") ?? input.defaultHour) : input.defaultHour,
+    minute: input.hasExplicitHour ? (input.startComp.get("minute") ?? 0) : 0,
+    second: input.hasExplicitHour ? (input.startComp.get("second") ?? 0) : 0,
+  };
+}
+
+function resolvePastChronoFallbackMs(params: {
+  startComp: ParsedComponents;
+  rawCore: string;
+  targetCal: CalendarDateParts;
+  todayCal: CalendarDateParts;
+  time: WallClockTimeParts;
+  hasExplicitCal: boolean;
+  hasExplicitMeridiem: boolean;
+  candidateMs: number;
+  ctx: ChronoDateContext;
+}): number {
+  const { startComp, rawCore, targetCal, todayCal, time, candidateMs, ctx } = params;
+  const isTodayWeekday =
+    isSameDayWeekdayOnly(startComp, rawCore) && compareCalendarDates(targetCal, todayCal) === 0;
+  if (isTodayWeekday) {
+    return toWallClockMs({
+      cal: shiftCalendarDays({ cal: targetCal, deltaDays: 7 }),
+      time,
+      zone: ctx.zone,
+    });
+  }
+  const isBareTimeWithoutDay = !params.hasExplicitCal && !ctx.baseDayCal;
+  if (isBareTimeWithoutDay && params.hasExplicitMeridiem) {
+    return toWallClockMs({
+      cal: shiftCalendarDays({ cal: todayCal, deltaDays: 1 }),
+      time,
+      zone: ctx.zone,
+    });
+  }
+  return candidateMs;
+}
+
+function hasCasualTimeKeyword(tags: Set<string>): boolean {
+  return (
+    tags.has("casualReference/tonight") ||
+    tags.has("casualReference/noon") ||
+    tags.has("casualReference/midnight")
+  );
+}
+
+function resolveAmbiguousBareHourMs(params: {
+  targetCal: CalendarDateParts;
+  todayCal: CalendarDateParts;
+  time: WallClockTimeParts;
+  ctx: ChronoDateContext;
+}): number | null {
+  const bareH = params.time.hour % 12 === 0 ? 12 : params.time.hour % 12;
+  if (compareCalendarDates(params.targetCal, params.todayCal) === 0) {
+    return resolveSameDayBareHourMs(params.targetCal, bareH, params.time, params.ctx);
+  }
+  params.time.hour = futureDayBareHour({ rawHour1To12: bareH });
+  return null;
+}
+
+interface AmbiguousBareHourCheck {
+  hasExplicitHour: boolean;
+  hasExplicitMeridiem: boolean;
+  rawCore: string;
+  hour: number;
+}
+
+function isAmbiguousBareHour(check: AmbiguousBareHourCheck): boolean {
+  if (!check.hasExplicitHour || check.hasExplicitMeridiem) return false;
+  return !isExplicit24HourClock({ rawDateText: check.rawCore, rawHour: check.hour });
+}
+
 function resolveChronoTimestamp(
   res: chronoEn.ParsedResult,
   tags: Set<string>,
@@ -296,44 +409,33 @@ function resolveChronoTimestamp(
 ): number {
   const startComp = res.start;
   const rawCore = res.text;
-  const hasCasualKeywordTime =
-    tags.has("casualReference/tonight") ||
-    tags.has("casualReference/noon") ||
-    tags.has("casualReference/midnight");
+  const hasCasualTime = hasCasualTimeKeyword(tags);
   const hasExplicitCal = hasExplicitCalendarComponent(startComp);
-  const hasExplicitHour = startComp.isCertain("hour") || hasCasualKeywordTime;
-  const hasExplicitMeridiem = startComp.isCertain("meridiem") || hasCasualKeywordTime;
+  const hasExplicitHour = startComp.isCertain("hour") || hasCasualTime;
+  const hasExplicitMeridiem = startComp.isCertain("meridiem") || hasCasualTime;
 
   const targetCal = computeTargetCalendar(startComp, rawCore, todayCal, ctx.baseDayCal);
-  const time: WallClockTimeParts = {
-    hour: hasExplicitHour ? (startComp.get("hour") ?? ctx.defaultHour) : ctx.defaultHour,
-    minute: hasExplicitHour ? (startComp.get("minute") ?? 0) : 0,
-    second: hasExplicitHour ? (startComp.get("second") ?? 0) : 0,
-  };
+  const time = resolveTimeParts({ startComp, hasExplicitHour, defaultHour: ctx.defaultHour });
 
-  const isAmbiguousBareHour =
-    hasExplicitHour && !hasExplicitMeridiem && !isExplicit24HourClock(rawCore, time.hour);
-  if (isAmbiguousBareHour) {
-    const bareH = time.hour % 12 === 0 ? 12 : time.hour % 12;
-    if (compareCalendarDates(targetCal, todayCal) === 0) {
-      return resolveSameDayBareHourMs(targetCal, bareH, time, ctx);
-    }
-    time.hour = futureDayBareHour(bareH);
+  if (isAmbiguousBareHour({ hasExplicitHour, hasExplicitMeridiem, rawCore, hour: time.hour })) {
+    const resolvedSameDay = resolveAmbiguousBareHourMs({ targetCal, todayCal, time, ctx });
+    if (resolvedSameDay !== null) return resolvedSameDay;
   }
 
-  const candidateMs = toWallClockMs(targetCal, time, ctx.zone);
+  const candidateMs = toWallClockMs({ cal: targetCal, time, zone: ctx.zone });
   if (candidateMs > ctx.now) return candidateMs;
 
-  if (
-    isSameDayWeekdayOnly(startComp, rawCore) &&
-    compareCalendarDates(targetCal, todayCal) === 0
-  ) {
-    return toWallClockMs(shiftCalendarDays(targetCal, 7), time, ctx.zone);
-  }
-  if (!hasExplicitCal && !ctx.baseDayCal && hasExplicitMeridiem) {
-    return toWallClockMs(shiftCalendarDays(todayCal, 1), time, ctx.zone);
-  }
-  return candidateMs;
+  return resolvePastChronoFallbackMs({
+    startComp,
+    rawCore,
+    targetCal,
+    todayCal,
+    time,
+    hasExplicitCal,
+    hasExplicitMeridiem,
+    candidateMs,
+    ctx,
+  });
 }
 
 function buildChronoCandidate(
@@ -350,7 +452,7 @@ function buildChronoCandidate(
 
   const leadingWs = rawCore.length - rawCore.trimStart().length;
   const coreIndex = res.index + leadingWs;
-  const removalStart = stripLeadingPrepositionStart(ctx.workText, coreIndex);
+  const removalStart = stripLeadingPrepositionStart({ workText: ctx.workText, dateStart: coreIndex });
   const removalEnd = coreIndex + trimmedCore.length;
   const matchedSlice = ctx.text.slice(removalStart, removalEnd);
 
@@ -365,7 +467,7 @@ function buildChronoCandidate(
     end: removalEnd,
   };
 
-  const relMs = resolveRelativeOffsetMs(trimmedCore, ctx.now, ctx.zone);
+  const relMs = resolveRelativeOffsetMs({ trimmedCore, now: ctx.now, zone: ctx.zone });
   if (relMs !== null) {
     return { reminderAt: relMs, match, hasExplicitDate: true };
   }

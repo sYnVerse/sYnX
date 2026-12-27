@@ -74,6 +74,15 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
+function hasQuickAddPrefillContent(prefill: DeepLinkQuickAddPrefill): boolean {
+  return (
+    prefill.text !== undefined ||
+    prefill.due !== undefined ||
+    prefill.priority !== undefined ||
+    prefill.tags !== undefined
+  );
+}
+
 function buildQuickAddPrefill(
   params: URLSearchParams,
   listId: string | null
@@ -89,24 +98,19 @@ function buildQuickAddPrefill(
   const tagsParam = sanitizeTags(params.get("tags"));
   if (tagsParam) prefill.tags = tagsParam;
 
-  const hasContent =
-    prefill.text !== undefined ||
-    prefill.due !== undefined ||
-    prefill.priority !== undefined ||
-    prefill.tags !== undefined;
-  return hasContent ? prefill : undefined;
+  return hasQuickAddPrefillContent(prefill) ? prefill : undefined;
+}
+
+function isCustomSchemeListHost(ctx: DeepLinkParseContext): boolean {
+  if (!ctx.isCustomScheme || !ctx.host) return false;
+  if (RESERVED_PATHS.has(ctx.host) || ctx.host === "localhost") return false;
+  return !ctx.host.includes(".");
 }
 
 function applyListShorthand(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
   if (ctx.idParam) {
     result.listId = ctx.idParam;
-  } else if (
-    ctx.isCustomScheme &&
-    ctx.host &&
-    !RESERVED_PATHS.has(ctx.host) &&
-    ctx.host !== "localhost" &&
-    !ctx.host.includes(".")
-  ) {
+  } else if (isCustomSchemeListHost(ctx)) {
     result.listId = ctx.parsed.host;
   } else if (ctx.rawSegments.length > 0 && !RESERVED_PATHS.has(ctx.primary)) {
     result.listId = ctx.rawSegments[0];
@@ -116,93 +120,134 @@ function applyListShorthand(ctx: DeepLinkParseContext, result: ParsedDeepLink): 
   if (qParam) result.query = qParam.slice(0, MAX_QUERY_LENGTH);
 }
 
-function applyPrimaryRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
-  const { primary, secondary, params, idParam, actionRaw } = ctx;
+function applyCalendarRoute(result: ParsedDeepLink): void {
+  result.action = "openCalendar";
+  if (result.date) result.tab = "calendar";
+}
 
-  if (primary === "calendar" || primary === "today") {
-    result.action = "openCalendar";
-    if (result.date) result.tab = "calendar";
+function applyTasksTabRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.tab = "tasks";
+  if (ctx.idParam) result.listId = ctx.idParam;
+  result.action = sanitizeAction(ctx.actionRaw, "default");
+}
+
+function applyListsRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.tab = "lists";
+  const archivedParam = ctx.params.get("archived")?.trim().toLowerCase();
+  if (archivedParam === "true" || archivedParam === "1") result.archived = true;
+  result.action = sanitizeAction(ctx.actionRaw, "lists");
+}
+
+function applySettingsRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.tab = "settings";
+  const sec =
+    sanitizeSettingsSection(ctx.secondary) ?? sanitizeSettingsSection(ctx.params.get("section"));
+  if (sec) result.settingsSection = sec;
+}
+
+type RouteHandler = (ctx: DeepLinkParseContext, result: ParsedDeepLink) => void;
+
+const PRIMARY_ROUTE_HANDLERS: ReadonlyMap<string, RouteHandler> = new Map<string, RouteHandler>([
+  ["calendar", (_ctx, result) => applyCalendarRoute(result)],
+  ["today", (_ctx, result) => applyCalendarRoute(result)],
+  ["tasks", (ctx, result) => applyTasksTabRoute(ctx, result)],
+  ["lists", (ctx, result) => applyListsRoute(ctx, result)],
+  ["settings", (ctx, result) => applySettingsRoute(ctx, result)],
+  ["view", (ctx, result) => applyViewParamRoute(ctx, result)],
+  ["views", (ctx, result) => applyViewParamRoute(ctx, result)],
+  ["quick-add", (ctx, result) => applyQuickAddRoute(ctx, result)],
+  ["add", (ctx, result) => applyQuickAddRoute(ctx, result)],
+  ["search", (ctx, result) => applySearchRoute(ctx, result)],
+  ["task", (ctx, result) => applyTaskRoute(ctx, result)],
+  ["list", (ctx, result) => applyListRoute(ctx, result)],
+  ["timer", (ctx, result) => applyTimerRoute(ctx, result)],
+  ["invite", (ctx, result) => applyInviteRoute(ctx, result, "invite")],
+  ["join", (ctx, result) => applyInviteRoute(ctx, result, "join")],
+]);
+
+function applyQuickAddRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.action = "newTask";
+  result.listId = ctx.idParam ?? (ctx.secondary ? decodeURIComponent(ctx.secondary) : null);
+  const prefill = buildQuickAddPrefill(ctx.params, result.listId);
+  if (prefill) result.quickAdd = prefill;
+}
+
+function applySearchRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.feature = "search";
+  const qParam = ctx.params.get("q")?.trim();
+  if (qParam) result.query = qParam.slice(0, MAX_QUERY_LENGTH);
+}
+
+function applyTaskRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  if (ctx.secondary) {
+    const decoded = safeDecodeURIComponent(ctx.secondary).trim();
+    if (decoded) result.taskId = decoded;
+  }
+  if (ctx.idParam) result.listId = ctx.idParam;
+  result.action = sanitizeAction(ctx.actionRaw, "default");
+}
+
+function applyInviteRoute(
+  ctx: DeepLinkParseContext,
+  result: ParsedDeepLink,
+  kind: "invite" | "join"
+): void {
+  const token = sanitizeToken(ctx.secondary ?? ctx.params.get("token"));
+  if (!token) return;
+  result.inviteToken = token;
+  result.inviteKind = kind;
+}
+
+function applyViewParamRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  const targetView = sanitizeViewKind(ctx.secondary) ?? ctx.viewParam;
+  if (targetView) result.view = targetView;
+}
+
+function applyListRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.listId = ctx.idParam ?? ctx.secondary ?? null;
+  result.action = sanitizeAction(ctx.actionRaw, "default");
+}
+
+function applyTimerRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  result.feature = "timer";
+  if (ctx.idParam) result.listId = ctx.idParam;
+  result.action = sanitizeAction(ctx.actionRaw, "timer");
+}
+
+function applyPrimaryRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): void {
+  const handler = PRIMARY_ROUTE_HANDLERS.get(ctx.primary);
+  if (handler) {
+    handler(ctx, result);
     return;
   }
-  if (primary === "tasks") {
-    result.tab = "tasks";
-    if (idParam) result.listId = idParam;
-    result.action = sanitizeAction(actionRaw, "default");
-    return;
-  }
-  if (primary === "lists") {
-    result.tab = "lists";
-    const archivedParam = params.get("archived")?.trim().toLowerCase();
-    if (archivedParam === "true" || archivedParam === "1") result.archived = true;
-    result.action = sanitizeAction(actionRaw, "lists");
-    return;
-  }
-  if (primary === "settings") {
+  if (TOP_LEVEL_SETTINGS_SECTION_ALIASES.has(ctx.primary as DeepLinkSettingsSection)) {
     result.tab = "settings";
-    const sec =
-      sanitizeSettingsSection(secondary) ?? sanitizeSettingsSection(params.get("section"));
-    if (sec) result.settingsSection = sec;
+    result.settingsSection = ctx.primary as DeepLinkSettingsSection;
     return;
   }
-  if (TOP_LEVEL_SETTINGS_SECTION_ALIASES.has(primary as DeepLinkSettingsSection)) {
-    result.tab = "settings";
-    result.settingsSection = primary as DeepLinkSettingsSection;
+  if (ctx.primary in DIRECT_VIEW_MAP) {
+    result.view = DIRECT_VIEW_MAP[ctx.primary];
     return;
   }
-  if (primary === "view" || primary === "views") {
-    const targetView = sanitizeViewKind(secondary) ?? ctx.viewParam;
-    if (targetView) result.view = targetView;
-    return;
-  }
-  if (primary in DIRECT_VIEW_MAP) {
-    result.view = DIRECT_VIEW_MAP[primary];
-    return;
-  }
-  if (primary === "quick-add" || primary === "add") {
-    result.action = "newTask";
-    result.listId = idParam ?? (secondary ? decodeURIComponent(secondary) : null);
-    const prefill = buildQuickAddPrefill(params, result.listId);
-    if (prefill) result.quickAdd = prefill;
-    return;
-  }
-  if (primary === "search") {
-    result.feature = "search";
-    const qParam = params.get("q")?.trim();
-    if (qParam) result.query = qParam.slice(0, MAX_QUERY_LENGTH);
-    return;
-  }
-  if (primary === "task") {
-    if (secondary) {
-      result.taskId = safeDecodeURIComponent(secondary).trim() || result.taskId;
-    }
-    if (idParam) result.listId = idParam;
-    result.action = sanitizeAction(actionRaw, "default");
-    return;
-  }
-  if (primary === "list") {
-    result.listId = idParam ?? secondary ?? null;
-    result.action = sanitizeAction(actionRaw, "default");
-    return;
-  }
-  if (primary === "timer") {
-    result.feature = "timer";
-    if (idParam) result.listId = idParam;
-    result.action = sanitizeAction(actionRaw, "timer");
-    return;
-  }
-  if (primary in DIRECT_FEATURE_MAP) {
-    result.feature = DIRECT_FEATURE_MAP[primary];
-    return;
-  }
-  if (primary === "invite" || primary === "join") {
-    const token = sanitizeToken(secondary ?? params.get("token"));
-    if (token) {
-      result.inviteToken = token;
-      result.inviteKind = primary;
-    }
+  if (ctx.primary in DIRECT_FEATURE_MAP) {
+    result.feature = DIRECT_FEATURE_MAP[ctx.primary];
     return;
   }
   applyListShorthand(ctx, result);
+}
+
+function extractFallbackListId(trimmed: string): string | null {
+  const uuidMatch = trimmed.match(
+    /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/
+  );
+  if (uuidMatch?.[1]) return uuidMatch[1];
+  const matchPath = trimmed.match(/\/list\/([a-zA-Z0-9_-]+)/);
+  return matchPath?.[1] ?? null;
+}
+
+function extractFallbackAction(trimmed: string): DeepLinkAction | null {
+  const entry = FALLBACK_ACTION_ENTRIES.find(([needle]) => trimmed.includes(needle));
+  return entry ? entry[1] : null;
 }
 
 function parseMalformedDeepLink(trimmed: string): ParsedDeepLink {
@@ -213,29 +258,56 @@ function parseMalformedDeepLink(trimmed: string): ParsedDeepLink {
     return { listId: null, action: "openCalendar" };
   }
 
-  let listId: string | null = null;
-  const uuidMatch = trimmed.match(
-    /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/
-  );
-  if (uuidMatch?.[1]) {
-    listId = uuidMatch[1];
-  } else {
-    const matchPath = trimmed.match(/\/list\/([a-zA-Z0-9_-]+)/);
-    if (matchPath?.[1]) listId = matchPath[1];
-  }
-
-  const result: ParsedDeepLink = { listId, action: null };
+  const result: ParsedDeepLink = {
+    listId: extractFallbackListId(trimmed),
+    action: extractFallbackAction(trimmed),
+  };
   const taskMatch = trimmed.match(/[?&]task=([^&#]+)/);
-  if (taskMatch?.[1]) {
-    const decoded = safeDecodeURIComponent(taskMatch[1]).trim();
-    if (decoded) result.taskId = decoded;
-  }
-  for (const [needle, fallbackAction] of FALLBACK_ACTION_ENTRIES) {
-    if (trimmed.includes(needle)) {
-      result.action = fallbackAction;
-      break;
-    }
-  }
+  const decodedTask = taskMatch?.[1] ? safeDecodeURIComponent(taskMatch[1]).trim() : "";
+  if (decodedTask) result.taskId = decodedTask;
+  return result;
+}
+
+function parseRouteSegments(pathname: string): string[] {
+  const clean = pathname.replace(/^\/+|\/+$/g, "");
+  return clean ? clean.split("/").filter(Boolean) : [];
+}
+
+function readListIdParam(params: URLSearchParams): string | null {
+  return params.get("id")?.trim() || params.get("listId")?.trim() || null;
+}
+
+function buildDeepLinkContext(parsed: URL): DeepLinkParseContext {
+  const isCustomScheme = parsed.protocol.toLowerCase() === "synx:";
+  const host = parsed.host.toLowerCase();
+  const rawSegments = parseRouteSegments(parsed.pathname);
+  const routeSegments = isCustomScheme && host ? [host, ...rawSegments] : rawSegments;
+  const params = parsed.searchParams;
+  return {
+    parsed,
+    isCustomScheme,
+    host,
+    rawSegments,
+    primary: routeSegments[0]?.toLowerCase() ?? "",
+    secondary: routeSegments[1],
+    params,
+    idParam: readListIdParam(params),
+    actionRaw: params.get("action"),
+    viewParam: sanitizeViewKind(params.get("view")),
+  };
+}
+
+function shouldIgnoreDeepLink(trimmed: string): boolean {
+  return trimmed.includes("/mobile/callback") || trimmed.includes("/callback");
+}
+
+function seedDeepLinkResult(ctx: DeepLinkParseContext): ParsedDeepLink {
+  const result: ParsedDeepLink = { listId: null, action: null };
+  const taskParam = ctx.params.get("task")?.trim() || null;
+  if (taskParam) result.taskId = taskParam;
+  if (ctx.viewParam) result.view = ctx.viewParam;
+  const dateParam = ctx.params.get("date");
+  if (isValidDeepLinkDate(dateParam)) result.date = dateParam.trim();
   return result;
 }
 
@@ -247,47 +319,17 @@ export function parseDeepLinkUrl(rawUrl: string | null | undefined): ParsedDeepL
     return { listId: null, action: null };
   }
   const trimmed = rawUrl.trim();
-  if (trimmed.includes("/mobile/callback") || trimmed.includes("/callback")) {
+  if (shouldIgnoreDeepLink(trimmed)) {
     return { listId: null, action: null };
   }
 
   try {
-    const parsed = new URL(trimmed);
-    const isCustomScheme = parsed.protocol.toLowerCase() === "synx:";
-    const host = parsed.host.toLowerCase();
-    const pathname = parsed.pathname.replace(/^\/+|\/+$/g, "");
-    const rawSegments = pathname ? pathname.split("/").filter(Boolean) : [];
-    const routeSegments = isCustomScheme && host ? [host, ...rawSegments] : rawSegments;
-    const primary = routeSegments[0]?.toLowerCase() ?? "";
-    if (primary === "pick-pinned-list") {
+    const ctx = buildDeepLinkContext(new URL(trimmed));
+    if (ctx.primary === "pick-pinned-list") {
       return { listId: null, action: "pickPinnedList" };
     }
-
-    const params = parsed.searchParams;
-    const viewParam = sanitizeViewKind(params.get("view"));
-    const result: ParsedDeepLink = { listId: null, action: null };
-
-    const taskParam = params.get("task")?.trim() || null;
-    if (taskParam) result.taskId = taskParam;
-    if (viewParam) result.view = viewParam;
-    const dateParam = params.get("date");
-    if (isValidDeepLinkDate(dateParam)) result.date = dateParam.trim();
-
-    applyPrimaryRoute(
-      {
-        parsed,
-        isCustomScheme,
-        host,
-        rawSegments,
-        primary,
-        secondary: routeSegments[1],
-        params,
-        idParam: params.get("id")?.trim() || params.get("listId")?.trim() || null,
-        actionRaw: params.get("action"),
-        viewParam,
-      },
-      result
-    );
+    const result = seedDeepLinkResult(ctx);
+    applyPrimaryRoute(ctx, result);
     return result;
   } catch {
     return parseMalformedDeepLink(trimmed);

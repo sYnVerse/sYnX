@@ -90,248 +90,321 @@ const FAQ_ITEMS = [
 export default function FeaturesPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-white/10 bg-slate-900/70 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+      <FeaturesHeader />
+      <main className="mx-auto max-w-5xl px-6 py-16">
+        <FeaturesHero />
+        <CoreFeaturesSection />
+        <McpIntegrationSection />
+        <FaqSection />
+      </main>
+      <FeaturesFooter />
+    </div>
+  );
+}
+
+function FeaturesHeader() {
+  return (
+    <header className="border-b border-white/10 bg-slate-900/70 backdrop-blur">
+      <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 text-slate-100 hover:text-white transition-colors"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 shadow-lg">
+            <svg
+              className="h-5 w-5 text-white"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
+              />
+            </svg>
+          </span>
+          <span className="font-display text-xl font-extrabold tracking-tight">
+            sYnX
+          </span>
+        </Link>
+        <nav aria-label="Primary" className="flex items-center gap-4 text-sm font-medium">
+          <a
+            href="/download/android"
+            className="text-slate-300 hover:text-emerald-300 transition-colors"
+          >
+            Android App
+          </a>
+          <Link
+            to="/login"
+            className="text-slate-300 hover:text-emerald-300 transition-colors"
+          >
+            Sign In
+          </Link>
           <Link
             to="/"
-            className="flex items-center gap-2.5 text-slate-100 hover:text-white transition-colors"
+            className="rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-600 transition-colors"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 shadow-lg">
-              <svg
-                className="h-5 w-5 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
-                />
-              </svg>
-            </span>
-            <span className="font-display text-xl font-extrabold tracking-tight">
-              sYnX
-            </span>
+            Open App
           </Link>
-          <nav aria-label="Primary" className="flex items-center gap-4 text-sm font-medium">
-            <a
-              href="/download/android"
-              className="text-slate-300 hover:text-emerald-300 transition-colors"
-            >
-              Android App
-            </a>
-            <Link
-              to="/login"
-              className="text-slate-300 hover:text-emerald-300 transition-colors"
-            >
-              Sign In
-            </Link>
-            <Link
-              to="/"
-              className="rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-600 transition-colors"
-            >
-              Open App
-            </Link>
-          </nav>
-        </div>
-      </header>
+        </nav>
+      </div>
+    </header>
+  );
+}
 
-      <main className="mx-auto max-w-5xl px-6 py-16">
-        <section className="mx-auto max-w-3xl text-center">
-          <p className="mb-4 inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
-            Free · Web &amp; Android · No sign-up required to start
-          </p>
-          <h1 className="font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
-            Sync your tasks. Execute your day.
-          </h1>
-          <p className="mt-5 text-lg leading-relaxed text-slate-300">
-            sYnX brings real-time collaborative to-do lists, Smart Views, and
-            spoiler-free gift wishlists together in one fast, distraction-free workspace.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              to="/"
-              className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-lg hover:bg-emerald-600 transition-colors"
-            >
-              Start a Guest List
-            </Link>
-            <Link
-              to="/login"
-              className="rounded-xl border border-white/15 bg-slate-900 px-6 py-3 text-sm font-semibold text-slate-100 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
-            >
-              Sign In with sYnID
-            </Link>
-            <a
-              href="/download/android"
-              className="rounded-xl border border-white/15 bg-slate-900 px-6 py-3 text-sm font-semibold text-slate-100 hover:border-sky-400/50 hover:text-sky-200 transition-colors"
-            >
-              Download Android App
-            </a>
-          </div>
-        </section>
-
-        <section aria-labelledby="core-features-heading" className="mt-20">
-          <h2
-            id="core-features-heading"
-            className="font-display text-2xl font-bold text-white sm:text-3xl"
-          >
-            Everything you need to stay organized together
-          </h2>
-          <div className="mt-8 grid gap-6 md:grid-cols-2">
-            {FEATURES.map((feature) => (
-              <article
-                key={feature.title}
-                className="rounded-2xl border border-white/10 bg-slate-900/75 p-6 shadow-sm"
-              >
-                <span
-                  className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${feature.badgeClass}`}
-                >
-                  {feature.badge}
-                </span>
-                <h3 className="mt-3 font-display text-xl font-bold text-white">
-                  {feature.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  {feature.description}
-                </p>
-                <ul className="mt-4 space-y-2 text-sm text-slate-300">
-                  {feature.bullets.map((bullet) => (
-                    <li key={bullet} className="flex items-start gap-2">
-                      <span
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
-                        aria-hidden="true"
-                      />
-                      <span>{bullet}</span>
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section
-          id="mcp"
-          aria-labelledby="mcp-heading"
-          className="mt-20 rounded-2xl border border-emerald-500/25 bg-slate-900/75 p-6 sm:p-8"
+function FeaturesHero() {
+  return (
+    <section className="mx-auto max-w-3xl text-center">
+      <p className="mb-4 inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
+        Free · Web &amp; Android · No sign-up required to start
+      </p>
+      <h1 className="font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+        Sync your tasks. Execute your day.
+      </h1>
+      <p className="mt-5 text-lg leading-relaxed text-slate-300">
+        sYnX brings real-time collaborative to-do lists, Smart Views, and
+        spoiler-free gift wishlists together in one fast, distraction-free workspace.
+      </p>
+      <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+        <Link
+          to="/"
+          className="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-lg hover:bg-emerald-600 transition-colors"
         >
-          <span className="inline-block rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-            AI Integrations · MCP
-          </span>
-          <h2
-            id="mcp-heading"
-            className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl"
-          >
-            Connect with MCP
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
-            Connect compatible AI clients to your sYnX lists over Streamable HTTP using
-            OAuth 2.1 Bearer authentication via sYnID. Query Smart Views, search tasks,
-            create lists, and complete items with instant sync to web and Android — while
-            Wishlist Surprise Mode keeps gift claims hidden from list owners.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <code className="rounded-xl border border-white/10 bg-slate-950/90 px-4 py-2.5 text-sm text-emerald-300 select-all">
-              {MCP_ENDPOINT_URL}
-            </code>
-            <a
-              href={MCP_SERVER_CARD_URL}
-              className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
-            >
-              Server Card (SEP-1649)
-            </a>
-            <a
-              href={MCP_MANIFEST_URL}
-              className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
-            >
-              MCP Manifest (SEP-1960)
-            </a>
-            <a
-              href={MCP_RESOURCE_METADATA_URL}
-              className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
-            >
-              OAuth Resource Metadata (RFC 9728)
-            </a>
-          </div>
-          <McpClientSetupGrid />
-        </section>
+          Start a Guest List
+        </Link>
+        <Link
+          to="/login"
+          className="rounded-xl border border-white/15 bg-slate-900 px-6 py-3 text-sm font-semibold text-slate-100 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+        >
+          Sign In with sYnID
+        </Link>
+        <a
+          href="/download/android"
+          className="rounded-xl border border-white/15 bg-slate-900 px-6 py-3 text-sm font-semibold text-slate-100 hover:border-sky-400/50 hover:text-sky-200 transition-colors"
+        >
+          Download Android App
+        </a>
+      </div>
+    </section>
+  );
+}
 
-        <section aria-labelledby="faq-heading" className="mt-20">
-          <h2
-            id="faq-heading"
-            className="font-display text-2xl font-bold text-white sm:text-3xl"
-          >
-            Frequently asked questions
-          </h2>
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {FAQ_ITEMS.map((item) => (
-              <article
-                key={item.question}
-                className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"
-              >
-                <h3 className="text-base font-bold text-white">{item.question}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                  {item.answer}
-                </p>
-              </article>
-            ))}
-          </div>
-        </section>
-      </main>
+function FeatureCard({ feature }: { feature: (typeof FEATURES)[number] }) {
+  return (
+    <article className="rounded-2xl border border-white/10 bg-slate-900/75 p-6 shadow-sm">
+      <span
+        className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${feature.badgeClass}`}
+      >
+        {feature.badge}
+      </span>
+      <h3 className="mt-3 font-display text-xl font-bold text-white">
+        {feature.title}
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-slate-300">
+        {feature.description}
+      </p>
+      <ul className="mt-4 space-y-2 text-sm text-slate-300">
+        {feature.bullets.map((bullet) => (
+          <li key={bullet} className="flex items-start gap-2">
+            <span
+              className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+              aria-hidden="true"
+            />
+            <span>{bullet}</span>
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
 
-      <footer className="border-t border-white/10 bg-slate-900/50">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 px-6 py-8 text-sm text-slate-400 sm:flex-row">
-          <p>
-            sYnX · Built by{" "}
-            <a
-              href="https://christran.io"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-slate-200 underline decoration-slate-500 underline-offset-2 hover:text-emerald-300 hover:decoration-emerald-300 transition-colors"
-            >
-              Chris Tran
-            </a>
-          </p>
-          <div className="flex flex-wrap items-center gap-5">
-            <a
-              href="https://github.com/sYnVerse/sYnX"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-emerald-300 transition-colors"
-            >
-              GitHub
-            </a>
-            <a
-              href="https://christran.io/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-emerald-300 transition-colors"
-            >
-              Privacy
-            </a>
-            <a
-              href="https://christran.io/terms"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-emerald-300 transition-colors"
-            >
-              Terms
-            </a>
-            <a
-              href="https://christran.io/support"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-emerald-300 transition-colors"
-            >
-              Support
-            </a>
-          </div>
+function CoreFeaturesSection() {
+  return (
+    <section aria-labelledby="core-features-heading" className="mt-20">
+      <h2
+        id="core-features-heading"
+        className="font-display text-2xl font-bold text-white sm:text-3xl"
+      >
+        Everything you need to stay organized together
+      </h2>
+      <div className="mt-8 grid gap-6 md:grid-cols-2">
+        {FEATURES.map((feature) => (
+          <FeatureCard key={feature.title} feature={feature} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function McpIntegrationSection() {
+  return (
+    <section
+      id="mcp"
+      aria-labelledby="mcp-heading"
+      className="mt-20 rounded-2xl border border-emerald-500/25 bg-slate-900/75 p-6 sm:p-8"
+    >
+      <span className="inline-block rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+        AI Integrations · MCP
+      </span>
+      <h2
+        id="mcp-heading"
+        className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl"
+      >
+        Connect with MCP
+      </h2>
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
+        Connect compatible AI clients to your sYnX lists over Streamable HTTP using
+        OAuth 2.1 Bearer authentication via sYnID. Query Smart Views, search tasks,
+        create lists, and complete items with instant sync to web and Android — while
+        Wishlist Surprise Mode keeps gift claims hidden from list owners.
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <code className="rounded-xl border border-white/10 bg-slate-950/90 px-4 py-2.5 text-sm text-emerald-300 select-all">
+          {MCP_ENDPOINT_URL}
+        </code>
+        <a
+          href={MCP_SERVER_CARD_URL}
+          className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+        >
+          Server Card (SEP-1649)
+        </a>
+        <a
+          href={MCP_MANIFEST_URL}
+          className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+        >
+          MCP Manifest (SEP-1960)
+        </a>
+        <a
+          href={MCP_RESOURCE_METADATA_URL}
+          className="rounded-xl border border-white/15 bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+        >
+          OAuth Resource Metadata (RFC 9728)
+        </a>
+      </div>
+      <McpClientSetupGrid />
+    </section>
+  );
+}
+
+function FaqSection() {
+  return (
+    <section aria-labelledby="faq-heading" className="mt-20">
+      <h2
+        id="faq-heading"
+        className="font-display text-2xl font-bold text-white sm:text-3xl"
+      >
+        Frequently asked questions
+      </h2>
+      <div className="mt-6 grid gap-4 md:grid-cols-3">
+        {FAQ_ITEMS.map((item) => (
+          <article
+            key={item.question}
+            className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"
+          >
+            <h3 className="text-base font-bold text-white">{item.question}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {item.answer}
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function FeaturesFooter() {
+  return (
+    <footer className="border-t border-white/10 bg-slate-900/50">
+      <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 px-6 py-8 text-sm text-slate-400 sm:flex-row">
+        <p>
+          sYnX · Built by{" "}
+          <a
+            href="https://christran.io"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-200 underline decoration-slate-500 underline-offset-2 hover:text-emerald-300 hover:decoration-emerald-300 transition-colors"
+          >
+            Chris Tran
+          </a>
+        </p>
+        <div className="flex flex-wrap items-center gap-5">
+          <a
+            href="https://github.com/sYnVerse/sYnX"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-emerald-300 transition-colors"
+          >
+            GitHub
+          </a>
+          <a
+            href="https://christran.io/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-emerald-300 transition-colors"
+          >
+            Privacy
+          </a>
+          <a
+            href="https://christran.io/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-emerald-300 transition-colors"
+          >
+            Terms
+          </a>
+          <a
+            href="https://christran.io/support"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-emerald-300 transition-colors"
+          >
+            Support
+          </a>
         </div>
-      </footer>
-    </div>
+      </div>
+    </footer>
+  );
+}
+
+function McpClientCard({
+  client,
+  isCopied,
+  onCopy,
+}: {
+  client: (typeof MCP_CLIENT_SNIPPETS)[number];
+  isCopied: boolean;
+  onCopy: (id: string, text: string) => void;
+}) {
+  return (
+    <article className="flex flex-col rounded-xl border border-white/10 bg-slate-950/70 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-white">{client.label}</h3>
+        <div className="flex items-center gap-2">
+          {client.installUrl && client.installLabel && (
+            <a
+              href={client.installUrl}
+              className="rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-600 transition-colors"
+            >
+              {client.installLabel}
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => onCopy(client.id, client.snippet)}
+            className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors cursor-pointer"
+          >
+            {isCopied ? "Copied!" : client.copyLabel}
+          </button>
+        </div>
+      </div>
+      <p className="mt-1.5 text-xs text-slate-400">{client.hint}</p>
+      <pre className="mt-2.5 overflow-x-auto rounded-lg border border-white/10 bg-slate-950 p-3 text-xs leading-relaxed text-emerald-300 select-all">
+        <code>{client.snippet}</code>
+      </pre>
+    </article>
   );
 }
 
@@ -349,35 +422,12 @@ function McpClientSetupGrid() {
   return (
     <div className="mt-6 grid gap-4 md:grid-cols-2">
       {MCP_CLIENT_SNIPPETS.map((client) => (
-        <article
+        <McpClientCard
           key={client.id}
-          className="flex flex-col rounded-xl border border-white/10 bg-slate-950/70 p-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">{client.label}</h3>
-            <div className="flex items-center gap-2">
-              {client.installUrl && client.installLabel && (
-                <a
-                  href={client.installUrl}
-                  className="rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-600 transition-colors"
-                >
-                  {client.installLabel}
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => handleCopy(client.id, client.snippet)}
-                className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors cursor-pointer"
-              >
-                {copiedId === client.id ? "Copied!" : client.copyLabel}
-              </button>
-            </div>
-          </div>
-          <p className="mt-1.5 text-xs text-slate-400">{client.hint}</p>
-          <pre className="mt-2.5 overflow-x-auto rounded-lg border border-white/10 bg-slate-950 p-3 text-xs leading-relaxed text-emerald-300 select-all">
-            <code>{client.snippet}</code>
-          </pre>
-        </article>
+          client={client}
+          isCopied={copiedId === client.id}
+          onCopy={handleCopy}
+        />
       ))}
     </div>
   );

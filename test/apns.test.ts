@@ -305,7 +305,9 @@ describe("APNs direct HTTP/2 push service", () => {
     ).toBe(false);
 
     const db = env.DB;
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 26, 20, 0, 0));
     await db.prepare("DELETE FROM device_tokens WHERE user_id = 'u-apns-upd'").run();
+    await db.prepare("DELETE FROM scheduled_update_notifications").run();
     await db
       .prepare(
         "INSERT INTO device_tokens (id, user_id, token, platform, updated_at, channel, build_version) VALUES ('dt-apns-upd', 'u-apns-upd', 'ios-upd-tok', 'ios', ?, 'production', 50)"

@@ -7,16 +7,30 @@ type EffectEntry = {
   cleanup?: void | (() => void);
 };
 
+type BlockerArgs = {
+  currentLocation: { pathname: string; search: string };
+  nextLocation: { pathname: string; search: string };
+};
+type BlockerPredicate = (args: BlockerArgs) => boolean;
+
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
   let hookIndex = 0;
   let effects: EffectEntry[] = [];
   let contexts = new Map<symbol, unknown>();
 
-  const resetHooks = () => {
-    for (const e of effects) {
-      if (e && typeof e.cleanup === "function") e.cleanup();
+  const cleanupEffect = (entry?: EffectEntry) => {
+    if (entry && typeof entry.cleanup === "function") entry.cleanup();
+  };
+
+  const captureProvider = (type: unknown, props: Record<string, unknown> | null) => {
+    if (type && typeof type === "object" && "_isProvider" in type && "_id" in type && typeof type._id === "symbol") {
+      contexts.set(type._id, props?.value);
     }
+  };
+
+  const resetHooks = () => {
+    effects.forEach(cleanupEffect);
     hookStates = [];
     hookIndex = 0;
     effects = [];
@@ -30,44 +44,64 @@ const mocks = vi.hoisted(() => {
   const flushEffects = () => {
     for (const e of effects) {
       if (!e) continue;
-      if (typeof e.cleanup === "function") e.cleanup();
+      cleanupEffect(e);
       e.cleanup = e.create();
     }
   };
 
   const unmountAll = () => {
     for (const e of effects) {
-      if (e && typeof e.cleanup === "function") {
-        e.cleanup();
-        e.cleanup = undefined;
-      }
+      if (!e) continue;
+      cleanupEffect(e);
+      e.cleanup = undefined;
     }
   };
 
   const depsChanged = (prev?: unknown[], next?: unknown[]) => {
-    if (!prev || !next) return true;
-    if (prev.length !== next.length) return true;
-    for (let i = 0; i < prev.length; i++) {
-      if (!Object.is(prev[i], next[i])) return true;
-    }
-    return false;
+    if (!prev || !next || prev.length !== next.length) return true;
+    return prev.some((value, i) => !Object.is(value, next[i]));
   };
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
-    if (
-      type &&
-      typeof type === "object" &&
-      "_isProvider" in type &&
-      "_id" in type &&
-      typeof type._id === "symbol"
-    ) {
-      contexts.set(type._id, props?.value);
+    captureProvider(type, props);
+    return { type, props: props ?? {}, key: key ?? null };
+  };
+
+  const createElement = (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => {
+    if (typeof type !== "symbol") captureProvider(type, props);
+    return { type, props: { ...(props ?? {}), children }, key: null };
+  };
+
+  const createContext = (defaultValue: unknown) => {
+    const id = Symbol("ctx");
+    return { _id: id, _default: defaultValue, Provider: { _id: id, _isProvider: true } };
+  };
+
+  const useState = <T>(initial: T | (() => T)) => {
+    const idx = hookIndex++;
+    if (!(idx in hookStates)) {
+      hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
     }
-    return {
-      type,
-      props: props ?? {},
-      key: key ?? null,
+    const setState = (next: T | ((prev: T) => T)) => {
+      hookStates[idx] =
+        typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
     };
+    return [hookStates[idx] as T, setState] as const;
+  };
+
+  const useRef = <T>(initial: T) => {
+    const idx = hookIndex++;
+    if (!(idx in hookStates)) hookStates[idx] = { current: initial };
+    return hookStates[idx] as { current: T };
+  };
+
+  const useEffect = (create: () => void | (() => void), deps?: unknown[]) => {
+    const idx = hookIndex++;
+    const existing = effects[idx];
+    if (!existing || depsChanged(existing.deps, deps)) {
+      cleanupEffect(existing);
+      effects[idx] = { deps, create };
+    }
   };
 
   const react: Record<string, unknown> = {
@@ -75,68 +109,18 @@ const mocks = vi.hoisted(() => {
     jsxs: jsx,
     jsxDEV: jsx,
     Fragment: Symbol.for("react.fragment"),
-    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => {
-      if (typeof type === "symbol") {
-        return { type, props: { ...(props ?? {}), children }, key: null };
-      }
-      if (
-        type &&
-        typeof type === "object" &&
-        "_isProvider" in type &&
-        "_id" in type &&
-        typeof type._id === "symbol"
-      ) {
-        contexts.set(type._id, props?.value);
-        return { type, props: { ...(props ?? {}), children }, key: null };
-      }
-      return { type, props: { ...(props ?? {}), children }, key: null };
-    },
-    createContext: (defaultValue: unknown) => {
-      const id = Symbol("ctx");
-      const ctx = {
-        _id: id,
-        _default: defaultValue,
-        Provider: { _id: id, _isProvider: true },
-      };
-      return ctx;
-    },
-    useContext: (ctx: { _id: symbol; _default: unknown }) => {
-      return contexts.has(ctx._id) ? contexts.get(ctx._id) : ctx._default;
-    },
-    useState: <T>(initial: T | (() => T)) => {
-      const idx = hookIndex++;
-      if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
-      };
-      return [hookStates[idx] as T, setState] as const;
-    },
+    createElement,
+    createContext,
+    useContext: (ctx: { _id: symbol; _default: unknown }) =>
+      contexts.has(ctx._id) ? contexts.get(ctx._id) : ctx._default,
+    useState,
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),
-    useRef: <T>(initial: T) => {
-      const idx = hookIndex++;
-      if (!(idx in hookStates)) {
-        hookStates[idx] = { current: initial };
-      }
-      return hookStates[idx] as { current: T };
-    },
-    useEffect: (create: () => void | (() => void), deps?: unknown[]) => {
-      const idx = hookIndex++;
-      const existing = effects[idx];
-      if (!existing || depsChanged(existing.deps, deps)) {
-        if (existing && typeof existing.cleanup === "function") {
-          existing.cleanup();
-        }
-        const entry: EffectEntry = { deps, create };
-        effects[idx] = entry;
-      }
-    },
+    useRef,
+    useEffect,
   };
 
-  let blockerImpl: (fn: (args: { currentLocation: { pathname: string; search: string }; nextLocation: { pathname: string; search: string } }) => boolean) => unknown = () => ({
+  let blockerImpl: (fn: BlockerPredicate) => unknown = () => ({
     state: "unblocked",
     proceed: vi.fn(),
     reset: vi.fn(),

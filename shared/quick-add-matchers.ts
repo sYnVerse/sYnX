@@ -91,6 +91,15 @@ export function normalizeDismissedSet(dismissed?: Iterable<string>): Set<string>
   return out;
 }
 
+function hasDismissedEntry(input: {
+  dismissed: Set<string>;
+  kind: QuickAddMatchKind;
+  value: string;
+}): boolean {
+  const normalized = input.value.trim().toLowerCase();
+  return input.dismissed.has(normalized) || input.dismissed.has(`${input.kind}:${normalized}`);
+}
+
 export function isMatchDismissed(
   dismissed: Set<string>,
   kind: QuickAddMatchKind,
@@ -98,11 +107,9 @@ export function isMatchDismissed(
   corePhrase?: string
 ): boolean {
   if (dismissed.size === 0) return false;
-  const full = rawSlice.trim().toLowerCase();
-  if (dismissed.has(full) || dismissed.has(`${kind}:${full}`)) return true;
+  if (hasDismissedEntry({ dismissed, kind, value: rawSlice })) return true;
   if (!corePhrase) return false;
-  const core = corePhrase.trim().toLowerCase();
-  return dismissed.has(core) || dismissed.has(`${kind}:${core}`);
+  return hasDismissedEntry({ dismissed, kind, value: corePhrase });
 }
 
 export function maskSpan(chars: string[], start: number, end: number): void {
@@ -119,8 +126,8 @@ export function maskDoubleQuotedSpans(chars: string[], text: string): void {
   }
 }
 
-function maskRangeInString(str: string, start: number, end: number): string {
-  return str.slice(0, start) + " ".repeat(end - start) + str.slice(end);
+function maskRangeInString(range: { str: string; start: number; end: number }): string {
+  return range.str.slice(0, range.start) + " ".repeat(range.end - range.start) + range.str.slice(range.end);
 }
 
 interface PriorityPassOptions {
@@ -131,30 +138,96 @@ interface PriorityPassOptions {
   skipMatch?: (text: string, matchIndex: number) => boolean;
 }
 
-function runPriorityPass(
-  candidateText: string,
-  options: PriorityPassOptions
+interface DurationCheck {
+  totalMinutes: number;
+}
+
+interface DayOfMonthCheck {
+  day: number;
+}
+
+interface MatcherSearchInput {
+  workText: string;
+  dismissed: Set<string>;
+}
+
+function isValidDurationMinutes(check: DurationCheck): boolean {
+  return Number.isFinite(check.totalMinutes) && check.totalMinutes >= 1 && check.totalMinutes <= MAX_DURATION_MINUTES;
+}
+
+function isValidDayOfMonth(check: DayOfMonthCheck): boolean {
+  return Number.isInteger(check.day) && check.day >= 1 && check.day <= 31;
+}
+
+interface PriorityCandidateInput {
+  candidateText: string;
+  match: RegExpExecArray;
+  options: PriorityPassOptions;
+}
+
+interface PriorityPassInput {
+  candidateText: string;
+  options: PriorityPassOptions;
+}
+
+interface MatchBuildSpec {
+  kind: QuickAddMatchKind;
+  text: string;
+  start: number;
+}
+
+function createQuickAddMatch(spec: MatchBuildSpec): QuickAddMatch {
+  return { kind: spec.kind, text: spec.text, start: spec.start, end: spec.start + spec.text.length };
+}
+
+function parseExplicitPriorityWord(match: RegExpExecArray): PriorityLevel | null {
+  const levelWord = match[2] ?? match[3];
+  return levelWord ? (PRIORITY_WORD_MAP[levelWord.toLowerCase()] ?? null) : null;
+}
+
+function isNegatedBarePriority(input: { text: string; idx: number }): boolean {
+  return /(?:^|[\s({,])!\s+$/.test(input.text.slice(0, input.idx));
+}
+
+function evaluatePriorityCandidate(
+  input: PriorityCandidateInput
 ): { found: { priority: PriorityLevel; match: QuickAddMatch } | null; candidateText: string } {
-  const regex = new RegExp(options.regexSource, "gi");
-  let nextText = candidateText;
+  const { candidateText, match, options } = input;
+  if (options.skipMatch?.(candidateText, match.index)) {
+    return { found: null, candidateText };
+  }
+  const token = match[1];
+  const priority = options.resolvePriority(match);
+  if (!priority) return { found: null, candidateText };
+
+  const start = match.index;
+  const end = start + token.length;
+  if (isMatchDismissed(options.dismissed, "priority", token)) {
+    const nextText = options.maskDismissed
+      ? maskRangeInString({ str: candidateText, start, end })
+      : candidateText;
+    return { found: null, candidateText: nextText };
+  }
+  return {
+    found: { priority, match: createQuickAddMatch({ kind: "priority", text: token, start }) },
+    candidateText,
+  };
+}
+
+function runPriorityPass(
+  input: PriorityPassInput
+): { found: { priority: PriorityLevel; match: QuickAddMatch } | null; candidateText: string } {
+  const regex = new RegExp(input.options.regexSource, "gi");
+  let nextText = input.candidateText;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(nextText)) !== null) {
-    if (options.skipMatch?.(nextText, m.index)) continue;
-    const token = m[1];
-    const priority = options.resolvePriority(m);
-    if (!priority) continue;
-    const start = m.index;
-    const end = start + token.length;
-    if (isMatchDismissed(options.dismissed, "priority", token)) {
-      if (options.maskDismissed) {
-        nextText = maskRangeInString(nextText, start, end);
-      }
-      continue;
-    }
-    return {
-      found: { priority, match: { kind: "priority", text: token, start, end } },
+    const outcome = evaluatePriorityCandidate({
       candidateText: nextText,
-    };
+      match: m,
+      options: input.options,
+    });
+    nextText = outcome.candidateText;
+    if (outcome.found) return outcome;
   }
   return { found: null, candidateText: nextText };
 }
@@ -163,45 +236,62 @@ export function findPriorityMatch(
   workText: string,
   dismissed: Set<string>
 ): { priority: PriorityLevel; match: QuickAddMatch } | null {
-  const explicit = runPriorityPass(workText, {
-    regexSource: EXPLICIT_PRIORITY_SOURCE,
-    dismissed,
-    maskDismissed: true,
-    resolvePriority: (m) => {
-      const levelWord = m[2] ?? m[3];
-      return levelWord ? (PRIORITY_WORD_MAP[levelWord.toLowerCase()] ?? null) : null;
+  const explicit = runPriorityPass({
+    candidateText: workText,
+    options: {
+      regexSource: EXPLICIT_PRIORITY_SOURCE,
+      dismissed,
+      maskDismissed: true,
+      resolvePriority: parseExplicitPriorityWord,
     },
   });
   if (explicit.found) return explicit.found;
 
-  const shorthand = runPriorityPass(explicit.candidateText, {
-    regexSource: SHORTHAND_PRIORITY_SOURCE,
-    dismissed,
-    maskDismissed: true,
-    resolvePriority: (m) => SHORTHAND_PRIORITY_MAP[m[1].toLowerCase()] ?? null,
+  const shorthand = runPriorityPass({
+    candidateText: explicit.candidateText,
+    options: {
+      regexSource: SHORTHAND_PRIORITY_SOURCE,
+      dismissed,
+      maskDismissed: true,
+      resolvePriority: (m) => SHORTHAND_PRIORITY_MAP[m[1].toLowerCase()] ?? null,
+    },
   });
   if (shorthand.found) return shorthand.found;
 
-  const bare = runPriorityPass(shorthand.candidateText, {
-    regexSource: BARE_PRIORITY_SOURCE,
-    dismissed,
-    maskDismissed: false,
-    skipMatch: (text, idx) => /(?:^|[\s({,])!\s+$/.test(text.slice(0, idx)),
-    resolvePriority: (m) => PRIORITY_WORD_MAP[m[1].toLowerCase()] ?? null,
+  const bare = runPriorityPass({
+    candidateText: shorthand.candidateText,
+    options: {
+      regexSource: BARE_PRIORITY_SOURCE,
+      dismissed,
+      maskDismissed: false,
+      skipMatch: (text, idx) => isNegatedBarePriority({ text, idx }),
+      resolvePriority: (m) => PRIORITY_WORD_MAP[m[1].toLowerCase()] ?? null,
+    },
   });
   return bare.found;
 }
 
+function parseHourMinuteDuration(match: RegExpExecArray): number {
+  const hoursMinutes = Math.round(parseFloat(match[2]) * 60);
+  const extraMinutes = match[3] !== undefined ? parseInt(match[3], 10) : 0;
+  return hoursMinutes + extraMinutes;
+}
+
 function parseDurationMinutes(match: RegExpExecArray): number {
-  if (match[2] !== undefined) {
-    const hoursMinutes = Math.round(parseFloat(match[2]) * 60);
-    const extraMinutes = match[3] !== undefined ? parseInt(match[3], 10) : 0;
-    return hoursMinutes + extraMinutes;
-  }
-  if (match[4] !== undefined) {
-    return parseInt(match[4], 10);
-  }
+  if (match[2] !== undefined) return parseHourMinuteDuration(match);
+  if (match[4] !== undefined) return parseInt(match[4], 10);
   return 0;
+}
+
+function buildDurationResult(spec: {
+  durationMinutes: number;
+  raw: string;
+  start: number;
+}): { durationMinutes: number; match: QuickAddMatch } {
+  return {
+    durationMinutes: spec.durationMinutes,
+    match: createQuickAddMatch({ kind: "duration", text: spec.raw, start: spec.start }),
+  };
 }
 
 export function findDurationMatch(
@@ -213,16 +303,24 @@ export function findDurationMatch(
   while ((m = regex.exec(workText)) !== null) {
     const raw = m[1];
     const totalMinutes = parseDurationMinutes(m);
-    if (!Number.isFinite(totalMinutes) || totalMinutes < 1 || totalMinutes > MAX_DURATION_MINUTES) {
-      continue;
-    }
+    if (!isValidDurationMinutes({ totalMinutes })) continue;
     if (isMatchDismissed(dismissed, "duration", raw)) continue;
-    return {
-      durationMinutes: totalMinutes,
-      match: { kind: "duration", text: raw, start: m.index, end: m.index + raw.length },
-    };
+    return buildDurationResult({ durationMinutes: totalMinutes, raw, start: m.index });
   }
   return null;
+}
+
+function appendListTagMatch(state: {
+  tags: string[];
+  matches: QuickAddMatch[];
+  match: RegExpExecArray;
+  dismissed: Set<string>;
+}): void {
+  const raw = state.match[0];
+  const tag = state.match[1];
+  if (isMatchDismissed(state.dismissed, "list", raw, tag)) return;
+  state.tags.push(tag);
+  state.matches.push(createQuickAddMatch({ kind: "list", text: raw, start: state.match.index }));
 }
 
 export function findListTagMatches(
@@ -234,11 +332,7 @@ export function findListTagMatches(
   const matches: QuickAddMatch[] = [];
   let m: RegExpExecArray | null;
   while ((m = regex.exec(workText)) !== null) {
-    const raw = m[0];
-    const tag = m[1];
-    if (isMatchDismissed(dismissed, "list", raw, tag)) continue;
-    tags.push(tag);
-    matches.push({ kind: "list", text: raw, start: m.index, end: m.index + raw.length });
+    appendListTagMatch({ tags, matches, match: m, dismissed });
   }
   return {
     listHint: tags.length > 0 ? tags[0] : null,
@@ -254,23 +348,36 @@ export interface RecurrenceMatchResult {
   match: QuickAddMatch;
 }
 
-function findDayOfMonthRecurrence(
-  workText: string,
-  dismissed: Set<string>
-): RecurrenceMatchResult | null {
+function buildRecurrenceResult(spec: {
+  recurrence: RecurrencePattern;
+  weekday: number | null;
+  dayOfMonth: number | null;
+  raw: string;
+  start: number;
+}): RecurrenceMatchResult {
+  return {
+    recurrence: spec.recurrence,
+    weekday: spec.weekday,
+    dayOfMonth: spec.dayOfMonth,
+    match: createQuickAddMatch({ kind: "recurrence", text: spec.raw, start: spec.start }),
+  };
+}
+
+function findDayOfMonthRecurrence(input: MatcherSearchInput): RecurrenceMatchResult | null {
   const regex = new RegExp(DAY_OF_MONTH_RECURRENCE_SOURCE, "gi");
   let dm: RegExpExecArray | null;
-  while ((dm = regex.exec(workText)) !== null) {
+  while ((dm = regex.exec(input.workText)) !== null) {
     const raw = dm[1];
     const day = Number(dm[2] ?? dm[3] ?? dm[4]);
-    if (!Number.isInteger(day) || day < 1 || day > 31) continue;
-    if (isMatchDismissed(dismissed, "recurrence", raw)) continue;
-    return {
+    if (!isValidDayOfMonth({ day })) continue;
+    if (isMatchDismissed(input.dismissed, "recurrence", raw)) continue;
+    return buildRecurrenceResult({
       recurrence: "monthly",
       weekday: null,
       dayOfMonth: day,
-      match: { kind: "recurrence", text: raw, start: dm.index, end: dm.index + raw.length },
-    };
+      raw,
+      start: dm.index,
+    });
   }
   return null;
 }
@@ -283,6 +390,31 @@ const SIMPLE_RECURRENCE_PATTERNS: ReadonlyArray<readonly [RegExp, RecurrencePatt
   [/^(?:yearly|annually|every\s+year)$/, "every:1:years"],
 ];
 
+interface WeekdayRecurrenceSpec {
+  rawWeekday: string;
+  recurrence: "biweekly" | "weekly";
+}
+
+interface IntervalRecurrenceSpec {
+  amountText: string;
+  unitText: string;
+}
+
+function parseWeekdayRecurrence(
+  spec: WeekdayRecurrenceSpec
+): { recurrence: RecurrencePattern; weekday: number | null } | null {
+  const wd = WEEKDAY_NAMES[spec.rawWeekday.toLowerCase()];
+  return wd !== undefined ? { recurrence: spec.recurrence, weekday: wd } : null;
+}
+
+function parseIntervalRecurrence(
+  spec: IntervalRecurrenceSpec
+): { recurrence: RecurrencePattern; weekday: number | null } | null {
+  const unit = QUICK_ADD_RECURRENCE_UNIT_MAP[spec.unitText.toLowerCase()];
+  const recurrence = unit ? normalizeCustomRecurrence(Number(spec.amountText), unit) : null;
+  return recurrence ? { recurrence, weekday: null } : null;
+}
+
 function parseGeneralRecurrenceMatch(
   match: RegExpExecArray
 ): { recurrence: RecurrencePattern; weekday: number | null } | null {
@@ -290,19 +422,9 @@ function parseGeneralRecurrenceMatch(
   for (const [pattern, value] of SIMPLE_RECURRENCE_PATTERNS) {
     if (pattern.test(lower)) return { recurrence: value, weekday: null };
   }
-  if (match[2]) {
-    const wd = WEEKDAY_NAMES[match[2].toLowerCase()];
-    return wd !== undefined ? { recurrence: "biweekly", weekday: wd } : null;
-  }
-  if (match[3] && match[4]) {
-    const unit = QUICK_ADD_RECURRENCE_UNIT_MAP[match[4].toLowerCase()];
-    const recurrence = unit ? normalizeCustomRecurrence(Number(match[3]), unit) : null;
-    return recurrence ? { recurrence, weekday: null } : null;
-  }
-  if (match[5]) {
-    const wd = WEEKDAY_NAMES[match[5].toLowerCase()];
-    return wd !== undefined ? { recurrence: "weekly", weekday: wd } : null;
-  }
+  if (match[2]) return parseWeekdayRecurrence({ rawWeekday: match[2], recurrence: "biweekly" });
+  if (match[3] && match[4]) return parseIntervalRecurrence({ amountText: match[3], unitText: match[4] });
+  if (match[5]) return parseWeekdayRecurrence({ rawWeekday: match[5], recurrence: "weekly" });
   return null;
 }
 
@@ -310,7 +432,7 @@ export function findRecurrenceMatch(
   workText: string,
   dismissed: Set<string>
 ): RecurrenceMatchResult | null {
-  const dayOfMonthMatch = findDayOfMonthRecurrence(workText, dismissed);
+  const dayOfMonthMatch = findDayOfMonthRecurrence({ workText, dismissed });
   if (dayOfMonthMatch) return dayOfMonthMatch;
 
   const regex = new RegExp(GENERAL_RECURRENCE_SOURCE, "gi");
@@ -321,32 +443,42 @@ export function findRecurrenceMatch(
     const parsed = parseGeneralRecurrenceMatch(m);
     if (!parsed) continue;
     if (isMatchDismissed(dismissed, "recurrence", raw)) continue;
-    return {
+    return buildRecurrenceResult({
       recurrence: parsed.recurrence,
       weekday: parsed.weekday,
       dayOfMonth: null,
-      match: { kind: "recurrence", text: raw, start: m.index, end: m.index + raw.length },
-    };
+      raw,
+      start: m.index,
+    });
   }
   return null;
+}
+
+function appendTitleSegment(state: {
+  text: string;
+  match: QuickAddMatch;
+  cursor: number;
+  out: string;
+}): { cursor: number; out: string } {
+  const nextOut = state.match.start > state.cursor
+    ? state.out + state.text.slice(state.cursor, state.match.start)
+    : state.out;
+  const nextCursor = state.match.end > state.cursor ? state.match.end : state.cursor;
+  return { cursor: nextCursor, out: nextOut };
+}
+
+function finalizeCleanedTitle(input: { rawOut: string; fallback: string }): string {
+  const cleaned = input.rawOut.replace(/\s+/g, " ").trim();
+  return cleaned.length > 0 ? cleaned : input.fallback.trim();
 }
 
 export function buildCleanedTitle(text: string, matches: QuickAddMatch[]): string {
   if (matches.length === 0) return text.trim();
   const sorted = [...matches].sort((a, b) => a.start - b.start);
-  let out = "";
-  let cursor = 0;
-  for (const m of sorted) {
-    if (m.start > cursor) {
-      out += text.slice(cursor, m.start);
-    }
-    if (m.end > cursor) {
-      cursor = m.end;
-    }
+  let state = { cursor: 0, out: "" };
+  for (const match of sorted) {
+    state = appendTitleSegment({ text, match, cursor: state.cursor, out: state.out });
   }
-  if (cursor < text.length) {
-    out += text.slice(cursor);
-  }
-  const cleaned = out.replace(/\s+/g, " ").trim();
-  return cleaned.length > 0 ? cleaned : text.trim();
+  const rawOut = state.cursor < text.length ? state.out + text.slice(state.cursor) : state.out;
+  return finalizeCleanedTitle({ rawOut, fallback: text });
 }

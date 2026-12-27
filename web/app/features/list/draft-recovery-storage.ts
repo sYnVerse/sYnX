@@ -72,6 +72,26 @@ export function removeRecoveredDraftFromStorage(
   );
 }
 
+function isNonGuestDraftStorageKey(key: string | null): key is string {
+  return Boolean(key) && isRecoveredDraftStorageKey(key as string) && !isGuestRecoveredDraftStorageKey(key as string);
+}
+
+function countAllNonGuestDrafts(now: number): number {
+  if (typeof localStorage === "undefined") return 0;
+  let count = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!isNonGuestDraftStorageKey(key)) continue;
+      const { drafts } = loadRecoveredDraftMap(key, now);
+      count += Object.keys(drafts).length;
+    }
+  } catch {
+    // Storage unavailable
+  }
+  return count;
+}
+
 export function countWebRecoveredDraftsForSignOut(options?: {
   userId?: string;
   all?: boolean;
@@ -85,22 +105,7 @@ export function countWebRecoveredDraftsForSignOut(options?: {
     const { drafts } = loadRecoveredDraftMap(key, now);
     return Object.keys(drafts).length;
   }
-
-  if (typeof localStorage === "undefined") return 0;
-  let count = 0;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key || !isRecoveredDraftStorageKey(key) || isGuestRecoveredDraftStorageKey(key)) {
-        continue;
-      }
-      const { drafts } = loadRecoveredDraftMap(key, now);
-      count += Object.keys(drafts).length;
-    }
-  } catch {
-    // Storage unavailable
-  }
-  return count;
+  return countAllNonGuestDrafts(now);
 }
 
 /**
@@ -118,9 +123,58 @@ export function purgeWebRecoveredDraftsOnSignOut(options?: {
     writeStoredValueStrict(key, null);
     return;
   }
-  removeStoredValuesMatching(
-    (key) => isRecoveredDraftStorageKey(key) && !isGuestRecoveredDraftStorageKey(key)
-  );
+  removeStoredValuesMatching((key) => isNonGuestDraftStorageKey(key));
+}
+
+function persistDraftToTarget(
+  draft: RecoveredTaskDraft,
+  onSaveDraft: ((draft: RecoveredTaskDraft) => void) | undefined,
+  fallbackStorageKey: string | undefined
+): void {
+  if (onSaveDraft) {
+    onSaveDraft(draft);
+  } else if (fallbackStorageKey) {
+    saveRecoveredDraftToStorage(fallbackStorageKey, draft);
+  }
+}
+
+function clearDraftFromTarget(
+  onClearDraft: ((todoId: string) => void) | undefined,
+  fallbackStorageKey: string | undefined,
+  todoId: string
+): void {
+  if (onClearDraft) {
+    onClearDraft(todoId);
+  } else if (fallbackStorageKey) {
+    removeRecoveredDraftFromStorage(fallbackStorageKey, todoId);
+  }
+}
+
+function subscribeDraftFlushListeners(flushNow: () => void): () => void {
+  const handleVisibilityChange = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      flushNow();
+    }
+  };
+  const handlePageHide = () => {
+    flushNow();
+  };
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", handlePageHide);
+  }
+
+  return () => {
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", handlePageHide);
+    }
+  };
 }
 
 export interface UseTaskDraftAutoSaveOptions {
@@ -139,46 +193,35 @@ export interface UseTaskDraftAutoSaveOptions {
   preserveExistingDraft?: boolean;
 }
 
+function flushLatestDraft(current: Omit<UseTaskDraftAutoSaveOptions, "changeKey" | "debounceMs">): boolean {
+  if (!current.enabled || !current.isDirty) return false;
+  const draft = current.buildDraft();
+  if (!draft || draft.dirtyFields.length === 0) return false;
+  persistDraftToTarget(draft, current.onSaveDraft, current.fallbackStorageKey);
+  return true;
+}
+
 /**
  * Debounce-saves dirty task edits and flushes synchronously when the tab is
  * backgrounded (`visibilitychange` -> `"hidden"`) or unloaded (`pagehide`),
  * so mobile browsers preserve active edits if the tab is discarded.
  */
-export function useTaskDraftAutoSave({
-  enabled,
-  isDirty,
-  todoId,
-  changeKey,
-  debounceMs = DEFAULT_DRAFT_AUTOSAVE_DEBOUNCE_MS,
-  buildDraft,
-  onSaveDraft,
-  onClearDraft,
-  fallbackStorageKey,
-  preserveExistingDraft = false,
-}: UseTaskDraftAutoSaveOptions) {
+export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
+  const {
+    enabled, isDirty, todoId, changeKey,
+    debounceMs = DEFAULT_DRAFT_AUTOSAVE_DEBOUNCE_MS,
+    buildDraft, onSaveDraft, onClearDraft, fallbackStorageKey,
+    preserveExistingDraft = false,
+  } = options;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSavedByUsRef = useRef(false);
   const latestRef = useRef({
-    enabled,
-    isDirty,
-    todoId,
-    buildDraft,
-    onSaveDraft,
-    onClearDraft,
-    fallbackStorageKey,
-    preserveExistingDraft,
+    enabled, isDirty, todoId, buildDraft, onSaveDraft, onClearDraft, fallbackStorageKey, preserveExistingDraft,
   });
 
   useEffect(() => {
     latestRef.current = {
-      enabled,
-      isDirty,
-      todoId,
-      buildDraft,
-      onSaveDraft,
-      onClearDraft,
-      fallbackStorageKey,
-      preserveExistingDraft,
+      enabled, isDirty, todoId, buildDraft, onSaveDraft, onClearDraft, fallbackStorageKey, preserveExistingDraft,
     };
   });
 
@@ -191,100 +234,33 @@ export function useTaskDraftAutoSave({
 
   const flushNow = useCallback(() => {
     cancelPendingSave();
-    const current = latestRef.current;
-    if (!current.enabled || !current.isDirty) return;
-    const draft = current.buildDraft();
-    if (!draft || draft.dirtyFields.length === 0) return;
-
-    autoSavedByUsRef.current = true;
-    if (current.onSaveDraft) {
-      current.onSaveDraft(draft);
-    } else if (current.fallbackStorageKey) {
-      saveRecoveredDraftToStorage(current.fallbackStorageKey, draft);
-    }
+    if (flushLatestDraft(latestRef.current)) autoSavedByUsRef.current = true;
   }, [cancelPendingSave]);
 
   useEffect(() => {
-    if (!enabled || !isDirty) {
-      return;
-    }
-
-    const handleVisibilityChange = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        flushNow();
-      }
-    };
-    const handlePageHide = () => {
-      flushNow();
-    };
-
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-    }
-    if (typeof window !== "undefined") {
-      window.addEventListener("pagehide", handlePageHide);
-    }
-
-    return () => {
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-      }
-      if (typeof window !== "undefined") {
-        window.removeEventListener("pagehide", handlePageHide);
-      }
-    };
+    if (!enabled || !isDirty) return;
+    return subscribeDraftFlushListeners(flushNow);
   }, [enabled, isDirty, flushNow]);
 
   useEffect(() => {
-    if (!enabled) {
-      cancelPendingSave();
-      return;
-    }
-
+    cancelPendingSave();
+    if (!enabled) return;
     if (!isDirty) {
-      cancelPendingSave();
       if (autoSavedByUsRef.current && !preserveExistingDraft) {
         autoSavedByUsRef.current = false;
-        const clearDraft = latestRef.current.onClearDraft;
-        if (clearDraft) {
-          clearDraft(todoId);
-        } else if (fallbackStorageKey) {
-          removeRecoveredDraftFromStorage(fallbackStorageKey, todoId);
-        }
+        clearDraftFromTarget(latestRef.current.onClearDraft, fallbackStorageKey, todoId);
       }
       return;
     }
-
     void changeKey;
-    cancelPendingSave();
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      flushNow();
-    }, debounceMs);
-
-    return () => {
-      cancelPendingSave();
-    };
-  }, [
-    enabled,
-    isDirty,
-    todoId,
-    changeKey,
-    debounceMs,
-    preserveExistingDraft,
-    fallbackStorageKey,
-    cancelPendingSave,
-    flushNow,
-  ]);
+    timerRef.current = setTimeout(() => { timerRef.current = null; flushNow(); }, debounceMs);
+    return () => cancelPendingSave();
+  }, [enabled, isDirty, todoId, changeKey, debounceMs, preserveExistingDraft, fallbackStorageKey, cancelPendingSave, flushNow]);
 
   const markSavedOrDiscarded = useCallback(() => {
     autoSavedByUsRef.current = false;
     cancelPendingSave();
   }, [cancelPendingSave]);
 
-  return {
-    flushNow,
-    cancelPendingSave,
-    markSavedOrDiscarded,
-  };
+  return { flushNow, cancelPendingSave, markSavedOrDiscarded };
 }

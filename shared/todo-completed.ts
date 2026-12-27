@@ -150,17 +150,11 @@ function collectUniqueById<T extends { id: string }>(
   first: readonly T[] | undefined,
   second: readonly T[] | undefined
 ): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const list of [first, second]) {
-    if (!list) continue;
-    for (const item of list) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      out.push(item);
-    }
+  const byId = new Map<string, T>();
+  for (const item of [...(first ?? []), ...(second ?? [])]) {
+    if (!byId.has(item.id)) byId.set(item.id, item);
   }
-  return out;
+  return Array.from(byId.values());
 }
 
 /**

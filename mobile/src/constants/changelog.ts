@@ -11,19 +11,19 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: "NEW",
-        text: "Added Google Tasks two-way sync alongside Device Calendar Integration in Settings → Integrations, with non-blocking sync on app open, browser-based connect/reconnect, per-list pause/resume toggles, and an 'Updated from Google Tasks' toast when background pulls update the visible list.",
+        text: "Added two-way Google Tasks sync alongside Device Calendar Integration in Settings → Integrations, with automatic background sync on app open, per-list pause/resume toggles, and a toast when updates arrive from Google Tasks.",
       },
       {
         type: "NEW",
-        text: "Added a phone-tethered Wear OS companion module (`io.christran.synx`) with a Jetpack Compose `ScalingLazyColumn` task view, tap-to-complete sync over the Google Wearable Data Layer, a Wear OS Tile (`sYnX Today`), Expo config plugin integration, and dedicated EAS Wear build profiles.",
+        text: "Added a Wear OS companion app and sYnX Today watch tile so you can view your tasks on your watch and tap to complete them, synced automatically with your phone.",
       },
       {
         type: "IMPR",
-        text: "Migrated mobile navigation to JS-only React Navigation (@react-navigation/native and @react-navigation/bottom-tabs) while preserving the floating tab bar and two-pane tablet/foldable layouts, and added automatic Sentry Mobile Vitals tracking (reactNavigationIntegration with time-to-initial-display).",
+        text: "Upgraded mobile navigation and startup performance tracking while keeping the floating tab bar and tablet/foldable split-screen layouts.",
       },
       {
         type: "IMPR",
-        text: "Restricted iOS native update links and update-notification taps to verified App Store and TestFlight URLs (rejecting non-Apple hosts, binary extensions, and malformed App Store IDs) and updated iOS update fallback copy.",
+        text: "Automated app update notifications now respect quiet hours (9:00 AM-6:00 PM Pacific) so non-urgent release alerts wait until the next morning instead of waking you up overnight.",
       },
     ],
   },
