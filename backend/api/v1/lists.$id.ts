@@ -3,6 +3,7 @@ import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { UpdateListSchema } from "@synx/shared";
 import { getListAccess, serializeListRow, type ListRow } from "../../services/api-helpers.server";
+import { runUpdateAndSelect } from "../../services/d1-batch.server";
 import { internalServerError, parseJsonBody } from "../../services/request-body.server";
 import {
   deleteRequestActivitySummary,
@@ -187,22 +188,24 @@ async function handleUpdateList(params: {
   const anyChanged = nameChanged || categoryChanged || wishlist.wishlistChanged;
 
   try {
-    if (anyChanged) {
-      await db
-        .prepare(
-          "UPDATE lists SET name = ?, category = ?, is_wishlist = ?, hide_claims_from_owner = ?, revision = revision + 1 WHERE id = ?"
-        )
-        .bind(
-          newName,
-          normalizedCategory,
-          wishlist.nextIsWishlist ? 1 : 0,
-          wishlist.nextHideClaims ? 1 : 0,
-          listId
-        )
-        .run();
-    }
-
-    const updated = await db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId).first<ListRow>();
+    const updateStmt = anyChanged
+      ? db
+          .prepare(
+            "UPDATE lists SET name = ?, category = ?, is_wishlist = ?, hide_claims_from_owner = ?, revision = revision + 1 WHERE id = ?"
+          )
+          .bind(
+            newName,
+            normalizedCategory,
+            wishlist.nextIsWishlist ? 1 : 0,
+            wishlist.nextHideClaims ? 1 : 0,
+            listId
+          )
+      : null;
+    const updated = await runUpdateAndSelect<ListRow>(
+      db,
+      updateStmt,
+      db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId)
+    );
     if (!updated) return Response.json({ error: "List not found" }, { status: 404 });
     const list = await serializeListRow(db, updated, { viewerUserId: userId });
 

@@ -2,7 +2,7 @@ import type { ApiRouteArgs } from "../types";
 import { getCloudflareContext } from "../../services/context.server";
 import { getRequestApiAuth } from "../../services/auth-context.server";
 import { TodoManager } from "../../services/to-do-manager";
-import { getListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
+import { getListAccess, getTodoWithListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
 import { isListArchivedForUser } from "../../services/list-archives.server";
 import {
   deleteRequestActivitySummary,
@@ -377,14 +377,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   let todoRow: LoadedTodoRow | null;
   let access: ListAccessResult;
   try {
-    todoRow = await db
-      .prepare(
-        "SELECT list_id, parent_id, text, reminder_at, reminder_user_id, version, claimed_at, claimed_by_user_id, claimed_by_name, claimer_token_hash FROM todos WHERE id = ?"
-      )
-      .bind(todoId)
-      .first<LoadedTodoRow>();
-    if (!todoRow) return Response.json({ error: "Todo not found" }, { status: 404 });
-    access = await getListAccess(db, todoRow.list_id, user.userId);
+    const loaded = await getTodoWithListAccess<LoadedTodoRow>(
+      db,
+      todoId,
+      user.userId,
+      "t.list_id, t.parent_id, t.text, t.reminder_at, t.reminder_user_id, t.version, t.claimed_at, t.claimed_by_user_id, t.claimed_by_name, t.claimer_token_hash"
+    );
+    if (!loaded.todo) return Response.json({ error: "Todo not found" }, { status: 404 });
+    todoRow = loaded.todo;
+    access = loaded.access;
   } catch (err: unknown) {
     return internalServerError("todos.$id", "Failed to load todo", err);
   }

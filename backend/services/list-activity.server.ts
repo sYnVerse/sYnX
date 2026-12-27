@@ -7,6 +7,7 @@ import {
 import { sanitizeMcpClientId, sanitizeMcpClientName } from "./auth.server";
 import { isGuestId } from "./guest-access.server";
 import { resolveDisplayName } from "./user-profile.server";
+import { batchPair } from "./d1-batch.server";
 
 export const LIST_ACTIVITY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 export const LIST_ACTIVITY_DEFAULT_LIMIT = 50;
@@ -224,6 +225,47 @@ export async function pruneOldListActivity(
   return result.meta?.changes ?? 0;
 }
 
+async function fetchOwnerActivityBatch(
+  db: D1Database,
+  query: { listId: string; ownerId: string; limit: number; before: number | null }
+): Promise<{
+  list: { id: string; name: string; owner_id: string; share_mode: string | null } | null;
+  rows: ActivityRow[];
+}> {
+  const listStmt = db
+    .prepare("SELECT id, name, owner_id, share_mode FROM lists WHERE id = ?")
+    .bind(query.listId);
+  // Gate activity rows on ownership in SQL so non-owners never scan list_activity.
+  const activityStmt =
+    query.before != null
+      ? db
+          .prepare(
+            `SELECT id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at
+             FROM list_activity
+             WHERE list_id = ? AND created_at < ?
+               AND EXISTS (SELECT 1 FROM lists WHERE id = ? AND owner_id = ?)
+             ORDER BY created_at DESC
+             LIMIT ?`
+          )
+          .bind(query.listId, query.before, query.listId, query.ownerId, query.limit)
+      : db
+          .prepare(
+            `SELECT id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at
+             FROM list_activity
+             WHERE list_id = ?
+               AND EXISTS (SELECT 1 FROM lists WHERE id = ? AND owner_id = ?)
+             ORDER BY created_at DESC
+             LIMIT ?`
+          )
+          .bind(query.listId, query.listId, query.ownerId, query.limit);
+
+  const [listRows, rows] = await batchPair<
+    { id: string; name: string; owner_id: string; share_mode: string | null },
+    ActivityRow
+  >(db, listStmt, activityStmt);
+  return { list: listRows[0] ?? null, rows };
+}
+
 export async function listActivityForOwner(
   db: D1Database,
   listId: string,
@@ -234,48 +276,19 @@ export async function listActivityForOwner(
   | { kind: "forbidden"; error: string }
   | { kind: "not_found"; error: string }
 > {
-  const list = await db
-    .prepare("SELECT id, name, owner_id, share_mode FROM lists WHERE id = ?")
-    .bind(listId)
-    .first<{ id: string; name: string; owner_id: string; share_mode: string | null }>();
-
-  if (!list) {
-    return { kind: "not_found", error: "List not found" };
-  }
-  if (list.owner_id !== ownerId) {
-    return { kind: "forbidden", error: "Only the list owner can view activity" };
-  }
-
   const limit = Math.min(
     Math.max(1, options.limit ?? LIST_ACTIVITY_DEFAULT_LIMIT),
     LIST_ACTIVITY_MAX_LIMIT
   );
   const before = options.before != null && Number.isFinite(options.before) ? Number(options.before) : null;
 
-  const { results } =
-    before != null
-      ? await db
-          .prepare(
-            `SELECT id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at
-             FROM list_activity
-             WHERE list_id = ? AND created_at < ?
-             ORDER BY created_at DESC
-             LIMIT ?`
-          )
-          .bind(listId, before, limit)
-          .all<ActivityRow>()
-      : await db
-          .prepare(
-            `SELECT id, list_id, task_id, action, actor_type, actor_id, actor_client_id, client_ip, user_agent, summary, created_at
-             FROM list_activity
-             WHERE list_id = ?
-             ORDER BY created_at DESC
-             LIMIT ?`
-          )
-          .bind(listId, limit)
-          .all<ActivityRow>();
-
-  const rows = results || [];
+  const { list, rows } = await fetchOwnerActivityBatch(db, { listId, ownerId, limit, before });
+  if (!list) {
+    return { kind: "not_found", error: "List not found" };
+  }
+  if (list.owner_id !== ownerId) {
+    return { kind: "forbidden", error: "Only the list owner can view activity" };
+  }
   const signedInIds = [
     ...new Set(
       rows

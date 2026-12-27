@@ -1,4 +1,5 @@
 import { isValidTimeZone } from "@synx/shared";
+import { executeD1Reads } from "./d1-batch.server";
 
 /** Default display name when unset — never derived from email. */
 export const DEFAULT_DISPLAY_NAME = "sYnX user";
@@ -52,30 +53,51 @@ export async function getDisplayNameForUser(
   return resolveDisplayName(row?.display_name);
 }
 
+export type DisplayNameRow = { user_id: string; display_name: string | null };
+
+export function prepareDisplayNamesForUsers(
+  db: D1Database,
+  userIds: readonly string[]
+): { unique: string[]; statements: D1PreparedStatement[] } {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  const statements: D1PreparedStatement[] = [];
+  const chunkSize = 50;
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    const chunk = unique.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    statements.push(
+      db
+        .prepare(
+          `SELECT user_id, display_name FROM user_settings WHERE user_id IN (${placeholders})`
+        )
+        .bind(...chunk)
+    );
+  }
+  return { unique, statements };
+}
+
+export function buildDisplayNamesMap(
+  uniqueUserIds: readonly string[],
+  rows: readonly DisplayNameRow[]
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const id of uniqueUserIds) {
+    map.set(id, DEFAULT_DISPLAY_NAME);
+  }
+  for (const row of rows) {
+    map.set(row.user_id, resolveDisplayName(row.display_name));
+  }
+  return map;
+}
+
 /** Batch-resolve display names for owner IDs (missing → default). */
 export async function getDisplayNamesForUsers(
   db: D1Database,
   userIds: string[]
 ): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
-  const unique = [...new Set(userIds.filter(Boolean))];
-  for (const id of unique) {
-    map.set(id, DEFAULT_DISPLAY_NAME);
-  }
-  if (unique.length === 0) return map;
-
-  const placeholders = unique.map(() => "?").join(",");
-  const { results } = await db
-    .prepare(
-      `SELECT user_id, display_name FROM user_settings WHERE user_id IN (${placeholders})`
-    )
-    .bind(...unique)
-    .all<{ user_id: string; display_name: string | null }>();
-
-  for (const row of results || []) {
-    map.set(row.user_id, resolveDisplayName(row.display_name));
-  }
-  return map;
+  const { unique, statements } = prepareDisplayNamesForUsers(db, userIds);
+  const rows = await executeD1Reads<DisplayNameRow>(db, statements);
+  return buildDisplayNamesMap(unique, rows);
 }
 
 export function ownerPayload(displayName?: string | null): { displayName: string } {
