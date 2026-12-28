@@ -1192,6 +1192,7 @@ export class TodoManager {
     reminderUserId?: string | null,
     createdBy?: string | null,
     wishlistFields?: WishlistItemMetadataInput,
+    options?: { id?: string },
   ): Promise<{ todo: Todo; listRevision: number }> {
     const normalizedRecurrence = normalizeRecurrence(recurrence);
     if (!normalizedRecurrence) {
@@ -1200,7 +1201,8 @@ export class TodoManager {
     if (parentId) {
       await validateSubtaskParent(this.db, this.listId, parentId);
     }
-    const id = crypto.randomUUID();
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const id = options?.id && UUID_RE.test(options.id) ? options.id : crypto.randomUUID();
     const createdAt = Date.now();
     const effectiveReminderUserId = reminderAt ? (reminderUserId ?? null) : null;
     const recurrenceAnchorAt =

@@ -53,7 +53,6 @@ import {
 import type { ListRow } from '@synx/backend/services/api-helpers.server';
 import type { D1QueryResult } from '@synx/backend/services/d1-batch.server';
 import {
-  TodoManager,
   buildListCompletionStats,
   prepareListCompletionStats,
   type ListCompletionStatsRow,
@@ -192,22 +191,36 @@ async function executeGroupedBatchWithFallback(
   }
 }
 
+function prepareListTodosUnordered(
+  db: D1Database,
+  listIds: readonly string[],
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+  if (listIds.length === 0) return stmts;
+  const CHUNK_SIZE = 90;
+  for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
+    const chunk = listIds.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    stmts.push(
+      db.prepare(`SELECT * FROM todos WHERE list_id IN (${placeholders})`).bind(...chunk),
+    );
+  }
+  return stmts;
+}
+
 async function loadSignedInBootstrap(
   db: D1Database,
   input: {
     userId: string;
     email: string;
-    activeListId?: string;
     vaultId: string | null;
   },
 ): Promise<{
   lists: LoaderListRow[];
-  pendingDeleteRequests: PendingDeleteRequest[];
   settings: LoaderSettings;
-  completionStatsByTodoId: Record<string, TaskCompletionStats>;
   signedInAccounts: WebAccountSummary[];
 }> {
-  const { userId, email, activeListId, vaultId } = input;
+  const { userId, email, vaultId } = input;
   const groups: BatchReadGroup[] = [
     {
       label: 'load lists',
@@ -220,16 +233,8 @@ async function loadSignedInBootstrap(
       statements: [prepareListSharedWithMe(db, userId)],
     },
     {
-      label: 'load active list pending deletes',
-      statements: activeListId ? [prepareListPendingDeletesForList(db, activeListId)] : [],
-    },
-    {
       label: 'load settings',
       statements: [db.prepare('SELECT * FROM user_settings WHERE user_id = ?').bind(userId)],
-    },
-    {
-      label: 'load task completion stats',
-      statements: activeListId ? [prepareListCompletionStats(db, activeListId, userId)] : [],
     },
     {
       label: 'load signed-in vault accounts',
@@ -237,8 +242,10 @@ async function loadSignedInBootstrap(
     },
   ];
 
-  const [ownedRes, sharedRes, pendingRes, settingsRes, statsRes, vaultRes] =
-    await executeGroupedBatchWithFallback(db, groups);
+  const [ownedRes, sharedRes, settingsRes, vaultRes] = await executeGroupedBatchWithFallback(
+    db,
+    groups,
+  );
 
   const lists: LoaderListRow[] = flattenGroupRows<ListRow>(ownedRes);
   const ownedIds = new Set(lists.map((l) => l.id));
@@ -246,13 +253,7 @@ async function loadSignedInBootstrap(
     if (!ownedIds.has(row.id)) lists.push(row);
   }
 
-  const pendingDeleteRequests = activeListId
-    ? flattenGroupRows<PendingDeleteRow>(pendingRes).map(mapPendingDeleteRow)
-    : [];
   const settings = mapSettingsRow(flattenGroupRows<UserSettingsRow>(settingsRes)[0]);
-  const completionStatsByTodoId = activeListId
-    ? buildListCompletionStats(flattenGroupRows<ListCompletionStatsRow>(statsRes))
-    : {};
 
   const activeSummary: WebAccountSummary = {
     userId,
@@ -272,9 +273,7 @@ async function loadSignedInBootstrap(
 
   return {
     lists,
-    pendingDeleteRequests,
     settings,
-    completionStatsByTodoId,
     signedInAccounts,
   };
 }
@@ -286,36 +285,37 @@ async function loadListDetailsBatch(
     isLoggedIn: boolean;
     userId: string;
     activeListId?: string;
-    includePendingDeletes: boolean;
   },
 ): Promise<{
   lists: LoaderListRow[];
   allTodos: TodoRow[];
   archivedByListId: Map<string, number>;
   pendingDeleteRequests: PendingDeleteRequest[];
+  completionStatsByTodoId: Record<string, TaskCompletionStats>;
 }> {
-  const { isLoggedIn, userId, activeListId, includePendingDeletes } = input;
+  const { isLoggedIn, userId, activeListId } = input;
   const listIds = input.lists.map((l) => l.id);
   const displayNamesPrep = prepareDisplayNamesForUsers(
     db,
     input.lists.map((l) => l.owner_id),
   );
-  const todoStmts = TodoManager.prepareListRowsForLists(db, listIds);
+  const todoStmts = prepareListTodosUnordered(db, listIds);
   const archiveStmts =
     isLoggedIn && listIds.length > 0
       ? prepareGetArchivedListMapForLists(db, { userId, listIds })
       : [];
-  const pendingStmts =
-    includePendingDeletes && activeListId
-      ? [prepareListPendingDeletesForList(db, activeListId)]
-      : [];
+  const pendingStmts = activeListId ? [prepareListPendingDeletesForList(db, activeListId)] : [];
+  const statsStmts =
+    isLoggedIn && activeListId ? [prepareListCompletionStats(db, activeListId, userId)] : [];
 
-  const [namesRes, todosRes, archivesRes, pendingRes] = await executeGroupedBatchWithFallback(db, [
-    { label: 'resolve owner display names', statements: displayNamesPrep.statements },
-    { label: 'query todos', statements: todoStmts },
-    { label: 'load archived list state', statements: archiveStmts },
-    { label: 'load active list pending deletes', statements: pendingStmts },
-  ]);
+  const [namesRes, todosRes, archivesRes, pendingRes, statsRes] =
+    await executeGroupedBatchWithFallback(db, [
+      { label: 'resolve owner display names', statements: displayNamesPrep.statements },
+      { label: 'query todos', statements: todoStmts },
+      { label: 'load archived list state', statements: archiveStmts },
+      { label: 'load active list pending deletes', statements: pendingStmts },
+      { label: 'load task completion stats', statements: statsStmts },
+    ]);
 
   const ownerNames =
     namesRes !== null
@@ -331,15 +331,20 @@ async function loadListDetailsBatch(
     isLoggedIn && listIds.length > 0
       ? buildArchivedListMap(flattenGroupRows<ArchivedListRow>(archivesRes))
       : new Map<string, number>();
-  const pendingDeleteRequests = includePendingDeletes
+  const pendingDeleteRequests = activeListId
     ? flattenGroupRows<PendingDeleteRow>(pendingRes).map(mapPendingDeleteRow)
     : [];
+  const completionStatsByTodoId =
+    isLoggedIn && activeListId
+      ? buildListCompletionStats(flattenGroupRows<ListCompletionStatsRow>(statsRes))
+      : {};
 
   return {
     lists,
     allTodos,
     archivedByListId,
     pendingDeleteRequests,
+    completionStatsByTodoId,
   };
 }
 
@@ -457,14 +462,21 @@ export const loader = async ({
     headers.append('Set-Cookie', serializeGuestSessionCookie(request.url, guestId));
   }
 
-  // Keep profile (email) in sync off the critical path — display name is never
-  // derived from email and the settings read below does not depend on this upsert.
+  // Keep profile (email) in sync off the critical path when waitUntil exists;
+  // otherwise await it so it is never left unhandled or silently dropped.
   if (isLoggedIn) {
-    const profileSync = syncUserProfileOnSignIn(db, userId, email).catch((e) => {
-      console.error('Failed to sync user profile:', e);
-    });
     if (execCtx && typeof execCtx.waitUntil === 'function') {
-      execCtx.waitUntil(profileSync);
+      execCtx.waitUntil(
+        syncUserProfileOnSignIn(db, userId, email).catch((e) => {
+          console.error('Failed to sync user profile:', e);
+        }),
+      );
+    } else {
+      try {
+        await syncUserProfileOnSignIn(db, userId, email);
+      } catch (e) {
+        console.error('Failed to sync user profile:', e);
+      }
     }
   }
 
@@ -522,13 +534,10 @@ export const loader = async ({
     const bootstrap = await loadSignedInBootstrap(db, {
       userId,
       email,
-      activeListId,
       vaultId,
     });
     lists = bootstrap.lists;
-    pendingDeleteRequests = bootstrap.pendingDeleteRequests;
     settings = bootstrap.settings;
-    completionStatsByTodoId = bootstrap.completionStatsByTodoId;
     signedInAccounts = bootstrap.signedInAccounts;
 
     activeListExists = lists.some((l) => l.id === activeListId);
@@ -601,18 +610,17 @@ export const loader = async ({
     }
   }
 
-  // Batch 2: resolve owner display names, todos, archives (and pending deletes for guests)
+  // Batch 2: resolve owner display names, todos, archives, active-list pending
+  // deletes, and completion stats (skipped completely on missing/no-list redirects).
   const details = await loadListDetailsBatch(db, {
     lists,
     isLoggedIn,
     userId,
     activeListId,
-    includePendingDeletes: !isLoggedIn,
   });
   lists = details.lists;
-  if (!isLoggedIn) {
-    pendingDeleteRequests = details.pendingDeleteRequests;
-  }
+  pendingDeleteRequests = details.pendingDeleteRequests;
+  completionStatsByTodoId = details.completionStatsByTodoId;
 
   const pendingTaskIds = new Set(
     pendingDeleteRequests
