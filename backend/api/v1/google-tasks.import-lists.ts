@@ -7,6 +7,7 @@ import {
   importGoogleTaskLists,
   listImportableGoogleLists,
 } from '../../services/google-tasks-sync.server';
+import { broadcastUserEvent } from '../../services/list-sync-broadcast.server';
 import { GoogleApiError } from '../../services/google-tasks-client.server';
 
 export async function loader({ request, context }: ApiRouteArgs) {
@@ -53,6 +54,7 @@ export async function action({ request, context }: ApiRouteArgs) {
       userId: user.userId,
       googleListIds: parsed.data.googleListIds,
     });
+    broadcastUserEvent(cf.ctx, env, user.userId, { type: 'google_tasks_changed' });
     return Response.json({ ok: true, ...result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     if (err instanceof GoogleApiError) {

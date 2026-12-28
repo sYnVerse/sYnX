@@ -5,7 +5,7 @@ import { fromWallClock, isValidTimeZone, toWallClock } from './time-zone';
 export const GOOGLE_TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 export const GOOGLE_TASKS_OPENID_SCOPES = 'openid email';
 export const GOOGLE_TASKS_LIST_PREFIX = 'sYnX · ';
-export const GOOGLE_TASKS_PULL_COOLDOWN_MS = 2 * 60 * 1000;
+export const GOOGLE_TASKS_PULL_COOLDOWN_MS = 30 * 1000;
 export const GOOGLE_TASKS_CRON_PULL_INTERVAL_MS = 10 * 60 * 1000;
 export const GOOGLE_TASKS_DAILY_USER_QUOTA = 1_000;
 export const GOOGLE_TASKS_MAX_RETRY_ATTEMPTS = 8;

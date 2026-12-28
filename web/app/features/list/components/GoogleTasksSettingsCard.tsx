@@ -7,6 +7,7 @@ import {
   type GoogleTasksStatus,
   type UpdateGoogleTasksSettingsInput,
 } from '@synx/shared';
+import { GOOGLE_TASKS_CHANGED_EVENT } from '../hooks/useRealtimeSync';
 
 interface GoogleTasksSettingsCardProps {
   isOpen: boolean;
@@ -170,6 +171,23 @@ function GoogleTasksActionRow(props: {
   );
 }
 
+function useGoogleTasksChangeListener(
+  isOpen: boolean,
+  isLoggedIn: boolean,
+  loadStatus: () => Promise<void>,
+): void {
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!isLoggedIn) return;
+    if (typeof window === 'undefined') return;
+    const handleChanged = () => {
+      void loadStatus();
+    };
+    window.addEventListener(GOOGLE_TASKS_CHANGED_EVENT, handleChanged);
+    return () => window.removeEventListener(GOOGLE_TASKS_CHANGED_EVENT, handleChanged);
+  }, [isOpen, isLoggedIn, loadStatus]);
+}
+
 function useGoogleTasksSettingsState(
   isOpen: boolean,
   isLoggedIn: boolean,
@@ -211,6 +229,8 @@ function useGoogleTasksSettingsState(
       active = false;
     };
   }, [isOpen, isLoggedIn]);
+
+  useGoogleTasksChangeListener(isOpen, isLoggedIn, loadStatus);
 
   const patchSettings = async (payload: UpdateGoogleTasksSettingsInput, successToast?: string) => {
     setBusy(true);

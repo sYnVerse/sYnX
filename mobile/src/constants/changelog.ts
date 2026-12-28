@@ -10,6 +10,22 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: 'NEW',
+        text: 'Added an in-app Google Tasks list selection and import picker directly inside Settings so you can choose which sYnX lists to sync or import existing Google lists without leaving the app.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Google Tasks now triggers a throttled background pull when returning to the app (with a 30-second cooldown) and a forced non-blocking pull on pull-to-refresh in Tasks and Lists when connected.',
+      },
+      {
+        type: 'FIX',
+        text: 'Launched Google Tasks OAuth in an in-app auth session that returns directly via synx:// and immediately refreshes the Google Tasks settings card on completion or foreground resume.',
+      },
+      {
+        type: 'FIX',
+        text: 'Fixed Google Tasks list syncing to be opt-in on connect, push existing tasks and subtasks immediately when enabled, respect remote deletions, and avoid re-pushing unchanged tasks on list rename.',
+      },
+      {
         type: 'FIX',
         text: 'Checking off tasks from the Wear OS companion app now triggers an immediate background sync and refreshes home-screen widgets without waiting for the phone app to open.',
       },

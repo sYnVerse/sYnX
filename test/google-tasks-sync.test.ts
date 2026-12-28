@@ -11,16 +11,38 @@ import {
   importGoogleTaskLists,
   processGoogleSyncCron,
   pullUserFromGoogle,
-  pushListToGoogle,
+  pushListToGoogleWithOptions,
+  scheduleGoogleTasksPushForList,
 } from '../backend/services/google-tasks-sync.server';
+import {
+  parseSafeMobileReturnUri,
+  resolveGoogleTasksReturnTo,
+} from '../backend/api/v1/google-tasks.connect';
 import { handleApiRequest } from '../backend/api/router';
-import { GOOGLE_TASKS_DAILY_USER_QUOTA } from '@synx/shared';
+import { GOOGLE_TASKS_DAILY_USER_QUOTA, GOOGLE_TASKS_PULL_COOLDOWN_MS } from '@synx/shared';
 
 const TOKEN_KEY = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
 const TEST_USER = 'gt_user_1';
 const OTHER_USER = 'gt_user_2';
 
-function makeGoogleEnv(overrides?: Partial<Record<string, string>>) {
+function makeFakeListSyncDo() {
+  const userEvents: Array<{ channel: string; event: unknown }> = [];
+  const ns = {
+    idFromName: (name: string) => name,
+    get: (id: string) => ({
+      broadcastUser: async (event: unknown) => {
+        userEvents.push({ channel: id, event });
+      },
+      broadcast: async () => {},
+      broadcastList: async () => {},
+      enforceListAccess: async () => {},
+      revokeSession: async () => {},
+    }),
+  } as unknown as DurableObjectNamespace;
+  return { ns, userEvents };
+}
+
+function makeGoogleEnv(overrides?: Partial<Record<string, unknown>>) {
   return {
     DB: env.DB,
     GOOGLE_TASKS_CLIENT_ID: 'test-client-id',
@@ -258,6 +280,139 @@ async function seedSyncedTask(opts: {
   ]);
 }
 
+function matchOptInTaskPost(input: {
+  url: string;
+  init: RequestInit | undefined;
+  createdTasks: Array<{ title: string; parent: string | null }>;
+}): Response | null {
+  if (!input.url.includes('/lists/gl-opt/tasks') || input.init?.method !== 'POST') return null;
+  const body = JSON.parse(String(input.init.body)) as { title: string };
+  input.createdTasks.push({
+    title: body.title,
+    parent: new URL(input.url).searchParams.get('parent'),
+  });
+  return Response.json({
+    id: body.title === 'Grocery run' ? 'gt-parent' : 'gt-sub',
+    title: body.title,
+    etag: 'e1',
+  });
+}
+
+function createOptInMockFetch(
+  createdLists: string[],
+  createdTasks: Array<{ title: string; parent: string | null }>,
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('oauth2.googleapis.com/token'))
+      return Response.json({ access_token: 'acc-1' });
+    if (url.endsWith('/users/@me/lists') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { title: string };
+      createdLists.push(body.title);
+      return Response.json({ id: 'gl-opt', title: body.title });
+    }
+    const taskRes = matchOptInTaskPost({ url, init, createdTasks });
+    if (taskRes) return taskRes;
+    throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`);
+  }) as typeof fetch;
+}
+
+function matchRemoteDeleteGet(input: { url: string; method: string }): Response | null {
+  if (input.method !== 'GET') return null;
+  if (input.url.endsWith('/tasks/gt-gone') || input.url.endsWith('/tasks/gt-edited')) {
+    return new Response(null, { status: 404 });
+  }
+  if (input.url.endsWith('/tasks/gt-tomb')) return Response.json({ id: 'gt-tomb', deleted: true });
+  return null;
+}
+
+function createRemoteDeletePushMockFetch(reinsertedTitles: string[]) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.includes('oauth2.googleapis.com/token'))
+      return Response.json({ access_token: 'acc-1' });
+    const getRes = matchRemoteDeleteGet({ url, method });
+    if (getRes) return getRes;
+    if (url.includes('/lists/gl-rdel/tasks') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as { title: string };
+      reinsertedTitles.push(body.title);
+      return Response.json({ id: 'gt-edited-new', title: body.title, etag: 'e2' });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+}
+
+function createListRenameMockFetch(calls: Array<{ method: string; url: string; body?: string }>) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    calls.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined });
+    if (url.includes('oauth2.googleapis.com/token'))
+      return Response.json({ access_token: 'acc-1' });
+    if (url.includes('/users/@me/lists/gl-ren') && method === 'PATCH') {
+      return Response.json({ id: 'gl-ren', title: 'sYnX · New Name' });
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  }) as typeof fetch;
+}
+
+function createOAuthCallbackMockFetch() {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('oauth2.googleapis.com/token')) {
+      return Response.json({
+        access_token: 'acc-1',
+        refresh_token: 'ref-1',
+        scope: 'https://www.googleapis.com/auth/tasks',
+      });
+    }
+    if (url.includes('openidconnect.googleapis.com/v1/userinfo')) {
+      return Response.json({ sub: 'sub-1', email: 'gt_user_1@example.com' });
+    }
+    return Response.json({ items: [] });
+  }) as typeof fetch;
+}
+
+function extractStateCookie(res: Response): { pair: string; state: string } {
+  const pair = (res.headers.get('Set-Cookie') ?? '').split(';')[0];
+  return { pair, state: decodeURIComponent(pair.split('=')[1] ?? '') };
+}
+
+async function seedRemoteDeleteTestRows(now: number) {
+  await seedSyncedTask({
+    listId: 'l-rdel',
+    listName: 'Chores',
+    googleListId: 'gl-rdel',
+    todoId: 't-gone',
+    googleTaskId: 'gt-gone',
+    text: 'Deleted in Google (404)',
+    now,
+  });
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO todos (id, list_id, text, completed, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)',
+    ).bind('t-tomb', 'l-rdel', 'Deleted in Google (tombstone)', now, now),
+    env.DB.prepare(
+      'INSERT INTO google_task_links (todo_id, user_id, list_id, google_list_id, google_task_id, synced_text, synced_completed, last_synced_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
+    ).bind(
+      't-tomb',
+      TEST_USER,
+      'l-rdel',
+      'gl-rdel',
+      'gt-tomb',
+      'Deleted in Google (tombstone)',
+      now,
+    ),
+    env.DB.prepare(
+      'INSERT INTO todos (id, list_id, text, completed, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)',
+    ).bind('t-edited', 'l-rdel', 'Edited after sync', now, now + 5000),
+    env.DB.prepare(
+      'INSERT INTO google_task_links (todo_id, user_id, list_id, google_list_id, google_task_id, synced_text, synced_completed, last_synced_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
+    ).bind('t-edited', TEST_USER, 'l-rdel', 'gl-rdel', 'gt-edited', 'Old title', now),
+  ]);
+}
+
 describe('Google Tasks sync engine and API', () => {
   const originalFetch = globalThis.fetch;
 
@@ -326,10 +481,34 @@ describe('Google Tasks sync engine and API', () => {
     globalThis.fetch = createPushMockFetch(createdLists, createdTasks);
 
     const gEnv = makeGoogleEnv();
-    await pushListToGoogle(env.DB, gEnv, TEST_USER, 'l-work');
-    await pushListToGoogle(env.DB, gEnv, TEST_USER, 'l-wish');
-    await pushListToGoogle(env.DB, gEnv, TEST_USER, 'l-arch');
-    await pushListToGoogle(env.DB, gEnv, TEST_USER, 'l-other');
+    await pushListToGoogleWithOptions({
+      db: env.DB,
+      env: gEnv,
+      userId: TEST_USER,
+      listId: 'l-work',
+      createIfMissing: true,
+    });
+    await pushListToGoogleWithOptions({
+      db: env.DB,
+      env: gEnv,
+      userId: TEST_USER,
+      listId: 'l-wish',
+      createIfMissing: true,
+    });
+    await pushListToGoogleWithOptions({
+      db: env.DB,
+      env: gEnv,
+      userId: TEST_USER,
+      listId: 'l-arch',
+      createIfMissing: true,
+    });
+    await pushListToGoogleWithOptions({
+      db: env.DB,
+      env: gEnv,
+      userId: TEST_USER,
+      listId: 'l-other',
+      createIfMissing: true,
+    });
 
     expect(createdLists).toEqual(['sYnX · Work']);
     expect(createdTasks).toHaveLength(1);
@@ -554,5 +733,306 @@ describe('Google Tasks sync engine and API', () => {
     expect(cronRes.queueProcessed).toBeGreaterThanOrEqual(2);
     expect(deletedUrls.some((u) => u.includes('/tasks/gt-c'))).toBe(true);
     expect(deletedUrls.some((u) => u.includes('/users/@me/lists/gl-c'))).toBe(true);
+  });
+
+  it('uses a 30-second Google Tasks pull cooldown', () => {
+    expect(GOOGLE_TASKS_PULL_COOLDOWN_MS).toBe(30_000);
+  });
+
+  it('redirects mobile OAuth callback to validated synx:// URI and rejects untrusted schemes', async () => {
+    expect(parseSafeMobileReturnUri('synx://settings/google-tasks')).toBe(
+      'synx://settings/google-tasks',
+    );
+    expect(parseSafeMobileReturnUri('https://evil.example/phish')).toBeUndefined();
+    expect(parseSafeMobileReturnUri('javascript:alert(1)')).toBeUndefined();
+    expect(parseSafeMobileReturnUri('//evil.example/path')).toBeUndefined();
+    expect(parseSafeMobileReturnUri('synx://user:pass@settings/google-tasks')).toBeUndefined();
+    expect(parseSafeMobileReturnUri('synx://settings\\google-tasks')).toBeUndefined();
+    expect(
+      resolveGoogleTasksReturnTo({ source: 'mobile', rawReturnTo: 'https://evil.example/steal' }),
+    ).toBe('synx://settings/google-tasks');
+
+    const { ctx, flush } = makeCtx();
+    const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true' });
+    const authHeader = `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`;
+    const routerCtx = new RouterContextProvider();
+    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+
+    const connectRes = await handleApiRequest(
+      new Request(
+        'http://127.0.0.1:8788/api/v1/google-tasks/connect?source=mobile&returnTo=https%3A%2F%2Fevil.example%2Fphish&format=json',
+        { headers: { Authorization: authHeader } },
+      ),
+      routerCtx,
+    );
+    expect(connectRes!.status).toBe(200);
+    const { pair, state } = extractStateCookie(connectRes!);
+    const savedState = await env.DB.prepare(
+      'SELECT return_to FROM google_oauth_states WHERE state = ?',
+    )
+      .bind(state)
+      .first<{ return_to: string }>();
+    expect(savedState?.return_to).toBe('synx://settings/google-tasks');
+
+    globalThis.fetch = createOAuthCallbackMockFetch();
+    const cbRes = await handleApiRequest(
+      new Request(
+        `http://127.0.0.1:8788/api/v1/google-tasks/callback?code=auth-code&state=${encodeURIComponent(state)}`,
+        { headers: { Authorization: authHeader, Cookie: pair } },
+      ),
+      routerCtx,
+    );
+    await flush();
+    expect(cbRes!.status).toBe(302);
+    expect(cbRes!.headers.get('Location')).toBe(
+      'synx://settings/google-tasks?google_tasks=connected',
+    );
+    expect(cbRes!.headers.get('Cache-Control')).toBe('no-store');
+    expect(cbRes!.headers.get('X-Frame-Options')).toBe('DENY');
+
+    const errConnectRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/connect?source=mobile&format=json', {
+        headers: { Authorization: authHeader },
+      }),
+      routerCtx,
+    );
+    const errCookie = extractStateCookie(errConnectRes!);
+    const errCbRes = await handleApiRequest(
+      new Request(
+        `http://127.0.0.1:8788/api/v1/google-tasks/callback?error=access_denied&state=${encodeURIComponent(errCookie.state)}`,
+        { headers: { Cookie: errCookie.pair } },
+      ),
+      routerCtx,
+    );
+    expect(errCbRes!.status).toBe(302);
+    expect(errCbRes!.headers.get('Location')).toBe(
+      'synx://settings/google-tasks?google_tasks=error&google_tasks_error=access_denied',
+    );
+  });
+
+  it('keeps unlinked lists opt-in on connect and pushes existing tasks + subtasks when enabled', async () => {
+    await seedConnection();
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-opt', 'Errands', ?, ?, 'private', 0)",
+      ).bind(TEST_USER, now),
+      env.DB.prepare(
+        "INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, parent_id) VALUES ('t-parent', 'l-opt', 'Grocery run', 0, ?, ?, NULL)",
+      ).bind(now, now),
+      env.DB.prepare(
+        "INSERT INTO todos (id, list_id, text, completed, created_at, updated_at, parent_id) VALUES ('t-sub', 'l-opt', 'Buy apples', 0, ?, ?, 't-parent')",
+      ).bind(now + 10, now + 10),
+    ]);
+
+    const createdLists: string[] = [];
+    const createdTasks: Array<{ title: string; parent: string | null }> = [];
+    globalThis.fetch = createOptInMockFetch(createdLists, createdTasks);
+
+    const { ctx, flush } = makeCtx();
+    const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true' });
+    await pullUserFromGoogle({ db: env.DB, env: gEnv, ctx, userId: TEST_USER, force: true, now });
+    scheduleGoogleTasksPushForList(ctx, gEnv, { listId: 'l-opt', ownerId: TEST_USER });
+    await flush();
+
+    expect(createdLists).toHaveLength(0);
+    const beforeStatus = await getGoogleTasksStatus({ db: env.DB, env: gEnv, userId: TEST_USER });
+    expect(beforeStatus.lists.find((l) => l.listId === 'l-opt')?.syncEnabled).toBe(false);
+    expect(beforeStatus.lists.find((l) => l.listId === 'l-opt')?.linked).toBe(false);
+
+    const routerCtx = new RouterContextProvider();
+    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+    const enableRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`,
+        },
+        body: JSON.stringify({ listSync: { listId: 'l-opt', enabled: true } }),
+      }),
+      routerCtx,
+    );
+    expect(enableRes!.status).toBe(200);
+    const immediateBody = (await enableRes!.json()) as {
+      lists: Array<{ listId: string; syncEnabled: boolean }>;
+    };
+    expect(immediateBody.lists.find((l) => l.listId === 'l-opt')?.syncEnabled).toBe(true);
+
+    await flush();
+    expect(createdLists).toEqual(['sYnX · Errands']);
+    expect(createdTasks).toEqual([
+      { title: 'Grocery run', parent: null },
+      { title: 'Buy apples', parent: 'gt-parent' },
+    ]);
+  });
+
+  it('respects remote deletions on push unless modified locally after last sync', async () => {
+    await seedConnection();
+    await seedRemoteDeleteTestRows(Date.now());
+
+    const reinsertedTitles: string[] = [];
+    globalThis.fetch = createRemoteDeletePushMockFetch(reinsertedTitles);
+
+    const { ctx, flush } = makeCtx();
+    await pushListToGoogleWithOptions({
+      db: env.DB,
+      env: makeGoogleEnv(),
+      userId: TEST_USER,
+      listId: 'l-rdel',
+      ctx,
+    });
+    await flush();
+
+    expect(await env.DB.prepare("SELECT id FROM todos WHERE id = 't-gone'").first()).toBeNull();
+    expect(await env.DB.prepare("SELECT id FROM todos WHERE id = 't-tomb'").first()).toBeNull();
+    expect(
+      await env.DB.prepare(
+        "SELECT todo_id FROM google_task_links WHERE todo_id = 't-gone'",
+      ).first(),
+    ).toBeNull();
+    expect(
+      await env.DB.prepare(
+        "SELECT todo_id FROM google_task_links WHERE todo_id = 't-tomb'",
+      ).first(),
+    ).toBeNull();
+    expect(
+      await env.DB.prepare("SELECT id FROM todos WHERE id = 't-edited'").first(),
+    ).not.toBeNull();
+    expect(reinsertedTitles).toEqual(['Edited after sync']);
+  });
+
+  it('only patches the Google Task list title when a synced list is renamed', async () => {
+    await seedConnection();
+    await seedSyncedTask({
+      listId: 'l-ren',
+      listName: 'New Name',
+      googleListId: 'gl-ren',
+      todoId: 't-ren-1',
+      googleTaskId: 'gt-ren-1',
+      text: 'Unchanged task',
+      now: Date.now(),
+    });
+    await env.DB.prepare(
+      "UPDATE google_list_links SET google_list_title = 'sYnX · Old Name' WHERE list_id = 'l-ren'",
+    ).run();
+
+    const calls: Array<{ method: string; url: string; body?: string }> = [];
+    globalThis.fetch = createListRenameMockFetch(calls);
+
+    const { ctx, flush } = makeCtx();
+    scheduleGoogleTasksPushForList(ctx, makeGoogleEnv(), {
+      listId: 'l-ren',
+      ownerId: TEST_USER,
+      reason: 'list_renamed',
+    });
+    await flush();
+
+    const patchCall = calls.find(
+      (c) => c.method === 'PATCH' && c.url.includes('/users/@me/lists/gl-ren'),
+    );
+    expect(patchCall).toBeDefined();
+    expect(JSON.parse(patchCall!.body ?? '{}')).toEqual({ title: 'sYnX · New Name' });
+    expect(calls.some((c) => c.url.includes('/lists/gl-ren/tasks'))).toBe(false);
+  });
+
+  it('broadcasts google_tasks_changed on connect and settings updates', async () => {
+    const { ns, userEvents } = makeFakeListSyncDo();
+    const { ctx, flush } = makeCtx();
+    const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true', LIST_SYNC_DO: ns });
+    const authHeader = `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`;
+    const routerCtx = new RouterContextProvider();
+    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+
+    const connectRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/connect?source=mobile&format=json', {
+        headers: { Authorization: authHeader },
+      }),
+      routerCtx,
+    );
+    const { pair, state } = extractStateCookie(connectRes!);
+    globalThis.fetch = createOAuthCallbackMockFetch();
+    const cbRes = await handleApiRequest(
+      new Request(
+        `http://127.0.0.1:8788/api/v1/google-tasks/callback?code=c1&state=${encodeURIComponent(state)}`,
+        { headers: { Authorization: authHeader, Cookie: pair } },
+      ),
+      routerCtx,
+    );
+    expect(cbRes!.status).toBe(302);
+    await flush();
+    expect(userEvents).toEqual([
+      { channel: `user:${TEST_USER}`, event: { type: 'google_tasks_changed' } },
+    ]);
+
+    await env.DB.prepare(
+      "INSERT INTO lists (id, name, owner_id, created_at, share_mode, is_wishlist) VALUES ('l-ws', 'Sync', ?, ?, 'private', 0)",
+    )
+      .bind(TEST_USER, Date.now())
+      .run();
+    const globalRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ syncEnabled: false }),
+      }),
+      routerCtx,
+    );
+    expect(globalRes!.status).toBe(200);
+    await flush();
+    expect(userEvents).toHaveLength(2);
+
+    const listRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ listSync: { listId: 'l-ws', enabled: false } }),
+      }),
+      routerCtx,
+    );
+    expect(listRes!.status).toBe(200);
+    await flush();
+    expect(userEvents).toHaveLength(3);
+  });
+
+  it('broadcasts google_tasks_changed on import and disconnect', async () => {
+    await seedConnection();
+    const { ns, userEvents } = makeFakeListSyncDo();
+    const { ctx, flush } = makeCtx();
+    const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true', LIST_SYNC_DO: ns });
+    const authHeader = `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`;
+    const routerCtx = new RouterContextProvider();
+    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+
+    globalThis.fetch = createImportMockFetch();
+    const importRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/import-lists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ googleListIds: ['gl-groc'] }),
+      }),
+      routerCtx,
+    );
+    expect(importRes!.status).toBe(200);
+    await flush();
+    const gtEvents = () =>
+      userEvents.filter(
+        (e) =>
+          e.channel === `user:${TEST_USER}` &&
+          (e.event as { type?: string }).type === 'google_tasks_changed',
+      );
+    expect(gtEvents()).toHaveLength(1);
+
+    globalThis.fetch = createInvalidGrantMockFetch([]);
+    const discRes = await handleApiRequest(
+      new Request('http://127.0.0.1:8788/api/v1/google-tasks/disconnect', {
+        method: 'DELETE',
+        headers: { Authorization: authHeader },
+      }),
+      routerCtx,
+    );
+    expect(discRes!.status).toBe(200);
+    await flush();
+    expect(gtEvents()).toHaveLength(2);
   });
 });

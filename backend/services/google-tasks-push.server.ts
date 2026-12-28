@@ -23,6 +23,7 @@ import {
   ensureGoogleListLink,
   ensureQuota,
   getGoogleConnection,
+  isSentinelGoogleListId,
   openSyncSession,
   recordConnectionError,
   runGoogleTaskAsync,
@@ -47,16 +48,28 @@ function canScheduleGoogleTasksPush(
   return Boolean(getGoogleTasksConfig(env));
 }
 
-async function runScheduledGoogleTasksPush(
-  env: GoogleTasksEnv,
-  ownerId: string,
-  listId: string,
-): Promise<void> {
-  const conn = await getGoogleConnection(env.DB, ownerId);
+async function runScheduledGoogleTasksPush(input: {
+  ctx: WaitUntilCtx;
+  env: GoogleTasksEnv;
+  ownerId: string;
+  listId: string;
+  reason?: string;
+}): Promise<void> {
+  const conn = await getGoogleConnection(input.env.DB, input.ownerId);
   if (!conn) return;
   if (!conn.sync_enabled) return;
   if (conn.needs_reconnect) return;
-  await pushListToGoogle(env.DB, env, ownerId, listId);
+  if (input.reason === 'list_renamed') {
+    await renameListInGoogle(input.env.DB, input.env, input.ownerId, input.listId);
+    return;
+  }
+  await pushListToGoogleWithOptions({
+    db: input.env.DB,
+    env: input.env,
+    userId: input.ownerId,
+    listId: input.listId,
+    ctx: input.ctx,
+  });
 }
 
 export function scheduleGoogleTasksPushForList(
@@ -65,7 +78,16 @@ export function scheduleGoogleTasksPushForList(
   options: { listId: string; ownerId?: string; reason?: string },
 ): void {
   if (!canScheduleGoogleTasksPush(env, options) || !options.ownerId) return;
-  runGoogleTaskAsync(ctx, runScheduledGoogleTasksPush(env, options.ownerId, options.listId));
+  runGoogleTaskAsync(
+    ctx,
+    runScheduledGoogleTasksPush({
+      ctx,
+      env,
+      ownerId: options.ownerId,
+      listId: options.listId,
+      reason: options.reason,
+    }),
+  );
 }
 
 async function loadTodoRow(db: D1Database, todoId: string): Promise<TodoSyncRow | null> {
@@ -106,20 +128,55 @@ async function resolveParentGoogleTaskId(input: {
   return link && link.google_list_id === input.googleListId ? link.google_task_id : null;
 }
 
+async function handleMissingRemoteTask(input: {
+  runtime: SyncRuntime;
+  session: SessionTokenCache;
+  todo: TodoSyncRow;
+  existingLink: GoogleTaskLinkRow;
+}): Promise<{
+  activeLink: GoogleTaskLinkRow | null;
+  existingNotes: string | null;
+  needsReinsert: boolean;
+  deletedLocally: boolean;
+}> {
+  const { runtime, session, todo, existingLink } = input;
+  const localModifiedAt = todo.updated_at ?? todo.created_at ?? 0;
+  const modifiedAfterSync = localModifiedAt > (existingLink.last_synced_at ?? 0);
+  if (modifiedAfterSync) {
+    await runtime.db.prepare('DELETE FROM google_task_links WHERE todo_id = ?').bind(todo.id).run();
+    return { activeLink: null, existingNotes: null, needsReinsert: true, deletedLocally: false };
+  }
+  const [{ TodoManager }, { broadcastListUpdate }] = await Promise.all([
+    import('./to-do-manager'),
+    import('./list-sync-broadcast.server'),
+  ]);
+  const manager = new TodoManager(runtime.db, todo.list_id);
+  await manager.delete(todo.id);
+  await runtime.db.prepare('DELETE FROM google_task_links WHERE todo_id = ?').bind(todo.id).run();
+  broadcastListUpdate(runtime.ctx ?? null, runtime.env, {
+    listId: todo.list_id,
+    ownerId: session.userId,
+    reason: GOOGLE_TASKS_SYNC_REASON,
+    pushUrgency: 'none',
+  });
+  return { activeLink: null, existingNotes: null, needsReinsert: false, deletedLocally: true };
+}
+
 async function fetchActiveLinkNotes(input: {
   runtime: SyncRuntime;
   session: SessionTokenCache;
   existingLink: GoogleTaskLinkRow | null;
   googleListId: string;
-  todoId: string;
+  todo: TodoSyncRow;
 }): Promise<{
   activeLink: GoogleTaskLinkRow | null;
   existingNotes: string | null;
   needsReinsert: boolean;
+  deletedLocally: boolean;
 }> {
-  const { runtime, session, existingLink, googleListId, todoId } = input;
+  const { runtime, session, existingLink, googleListId, todo } = input;
   if (!existingLink) {
-    return { activeLink: null, existingNotes: null, needsReinsert: false };
+    return { activeLink: null, existingNotes: null, needsReinsert: false, deletedLocally: false };
   }
   if (existingLink.google_list_id !== googleListId) {
     await ensureQuota(runtime, session.userId);
@@ -128,8 +185,8 @@ async function fetchActiveLinkNotes(input: {
       googleListId: existingLink.google_list_id,
       googleTaskId: existingLink.google_task_id,
     });
-    await runtime.db.prepare('DELETE FROM google_task_links WHERE todo_id = ?').bind(todoId).run();
-    return { activeLink: null, existingNotes: null, needsReinsert: false };
+    await runtime.db.prepare('DELETE FROM google_task_links WHERE todo_id = ?').bind(todo.id).run();
+    return { activeLink: null, existingNotes: null, needsReinsert: false, deletedLocally: false };
   }
   await ensureQuota(runtime, session.userId);
   const remote = await getGoogleTask({
@@ -138,10 +195,14 @@ async function fetchActiveLinkNotes(input: {
     googleTaskId: existingLink.google_task_id,
   });
   if (!remote || remote.deleted) {
-    await runtime.db.prepare('DELETE FROM google_task_links WHERE todo_id = ?').bind(todoId).run();
-    return { activeLink: null, existingNotes: null, needsReinsert: true };
+    return handleMissingRemoteTask({ runtime, session, todo, existingLink });
   }
-  return { activeLink: existingLink, existingNotes: remote.notes ?? null, needsReinsert: false };
+  return {
+    activeLink: existingLink,
+    existingNotes: remote.notes ?? null,
+    needsReinsert: false,
+    deletedLocally: false,
+  };
 }
 
 async function writeRemoteTask(input: {
@@ -179,15 +240,21 @@ export async function pushTodoWithSession(input: {
   session: SessionTokenCache;
   todoId: string;
   visited?: Set<string>;
+  createIfMissing?: boolean;
 }): Promise<boolean> {
-  const { runtime, session, todoId } = input;
+  const { runtime, session, todoId, createIfMissing } = input;
   const visited = input.visited ?? new Set<string>();
   if (visited.has(todoId)) return false;
   visited.add(todoId);
 
   const todo = await loadTodoRow(runtime.db, todoId);
   if (!todo) return false;
-  const listLink = await ensureGoogleListLink({ runtime, session, listId: todo.list_id });
+  const listLink = await ensureGoogleListLink({
+    runtime,
+    session,
+    listId: todo.list_id,
+    createIfMissing,
+  });
   if (!listLink) return false;
 
   const parentGoogleTaskId = await resolveParentGoogleTaskId({
@@ -201,13 +268,14 @@ export async function pushTodoWithSession(input: {
     .prepare('SELECT * FROM google_task_links WHERE todo_id = ?')
     .bind(todoId)
     .first<GoogleTaskLinkRow>();
-  const { activeLink, existingNotes } = await fetchActiveLinkNotes({
+  const { activeLink, existingNotes, deletedLocally } = await fetchActiveLinkNotes({
     runtime,
     session,
     existingLink,
     googleListId: listLink.google_list_id,
-    todoId,
+    todo,
   });
+  if (deletedLocally) return false;
 
   const built = buildRemotePayloadForTodo({ todo, timeZone: session.timeZone, existingNotes });
   const parentChanged = activeLink
@@ -245,9 +313,10 @@ export async function pushAllListTodosWithSession(input: {
   runtime: SyncRuntime;
   session: SessionTokenCache;
   listId: string;
+  createIfMissing?: boolean;
 }): Promise<void> {
-  const { runtime, session, listId } = input;
-  const listLink = await ensureGoogleListLink({ runtime, session, listId });
+  const { runtime, session, listId, createIfMissing } = input;
+  const listLink = await ensureGoogleListLink({ runtime, session, listId, createIfMissing });
   if (!listLink) return;
 
   const { results } = await runtime.db
@@ -264,7 +333,7 @@ export async function pushAllListTodosWithSession(input: {
   }
 }
 
-export async function pushListToGoogle(
+export async function renameListInGoogle(
   db: D1Database,
   env: GoogleTasksEnv,
   userId: string,
@@ -274,19 +343,68 @@ export async function pushListToGoogle(
   try {
     const session = await openSyncSession(runtime, userId);
     if (!session) return;
-    await pushAllListTodosWithSession({ runtime, session, listId });
+    await ensureGoogleListLink({ runtime, session, listId });
     await clearConnectionError({ db, userId, now: runtime.now });
   } catch (err) {
     if (err instanceof QuotaExceededError) return;
     await recordConnectionError({ db, userId, error: err, now: runtime.now });
+  }
+}
+
+export async function pushListToGoogleWithOptions(input: {
+  db: D1Database;
+  env: GoogleTasksEnv;
+  userId: string;
+  listId: string;
+  createIfMissing?: boolean;
+  ctx?: WaitUntilCtx;
+}): Promise<void> {
+  const runtime: SyncRuntime = {
+    db: input.db,
+    env: input.env,
+    ctx: input.ctx,
+    now: Date.now(),
+  };
+  try {
+    const session = await openSyncSession(runtime, input.userId);
+    if (!session) return;
+    await pushAllListTodosWithSession({
+      runtime,
+      session,
+      listId: input.listId,
+      createIfMissing: input.createIfMissing,
+    });
+    await clearConnectionError({ db: input.db, userId: input.userId, now: runtime.now });
+  } catch (err) {
+    if (err instanceof QuotaExceededError) return;
+    await recordConnectionError({
+      db: input.db,
+      userId: input.userId,
+      error: err,
+      now: runtime.now,
+    });
     if (err instanceof GoogleApiError && err.isRetryable) {
       await enqueueSyncOp(
-        db,
-        { userId, opType: 'push_list', listId, lastError: err.message },
+        input.db,
+        {
+          userId: input.userId,
+          opType: 'push_list',
+          listId: input.listId,
+          lastError: err.message,
+        },
         runtime.now,
       );
     }
   }
+}
+
+export async function pushListToGoogle(
+  db: D1Database,
+  env: GoogleTasksEnv,
+  userId: string,
+  listId: string,
+): Promise<void> {
+  await pushListToGoogleWithOptions({ db, env, userId, listId });
 }
 
 async function processUserDeleteOps(
@@ -387,7 +505,7 @@ export async function captureAndEnqueueListDelete(input: {
     .prepare('SELECT * FROM google_list_links WHERE list_id = ?')
     .bind(input.listId)
     .first<GoogleListLinkRow>();
-  if (!link || link.google_list_id.startsWith('disabled:')) return;
+  if (!link || isSentinelGoogleListId(link.google_list_id)) return;
 
   const now = input.now ?? Date.now();
   await enqueueSyncOp(

@@ -65,6 +65,7 @@ import {
 import { loadRecoveredDraftCountsByList } from '../services/recoveredDraftStorage';
 import { syncPinnedList } from '../services/widgetSync';
 import { useListMutations } from '../hooks/useListMutations';
+import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/googleTasksSync';
 import { useTaskSortPreferences } from '../hooks/useTaskSortPreferences';
 import { callMobileApi } from '../api/callMobileApi';
 import {
@@ -520,6 +521,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const handleRefresh = async () => {
     setIsManualRefreshing(true);
     try {
+      if (isGoogleTasksActiveInCache(queryClient, user?.userId)) {
+        triggerGoogleTasksSync({ force: true });
+      }
       const promises: Promise<unknown>[] = [refetch(), refetchArchivedLists()];
       if (user?.userId) {
         promises.push(refetchAllTodos());
