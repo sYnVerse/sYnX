@@ -146,7 +146,11 @@ export async function handleCreateTask(ctx: ListActionContext) {
       actorClientId,
     });
   }
-  return { success: true, unarchivedList };
+  const todo = {
+    ...created,
+    canDeleteDirectly: hasOwnership || isLoggedIn,
+  };
+  return { success: true, todo, unarchivedList };
 }
 
 export async function handleToggleTask(ctx: ListActionContext) {

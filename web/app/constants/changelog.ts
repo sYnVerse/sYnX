@@ -1,10 +1,25 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.8.1';
+export const WEB_VERSION = 'v7.8.2';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-28',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'IMPR',
+        text: 'Batched independent signed-in list page database reads into two round trips and moved sign-in profile email syncing off the critical path to speed up list loads and reloads.',
+      },
+      {
+        type: 'FIX',
+        text: 'Shown newly added tasks and subtasks immediately on web before the server responds, replacing the temporary row once saved, keeping it until the background reload includes it, and removing it with an error toast (including inline subtask creates and network errors) if saving fails.',
+      },
+    ],
+  },
+  {
+    version: 'v7.8.1',
     date: '2026-12-28',
     title: "What's new?",
     changes: [

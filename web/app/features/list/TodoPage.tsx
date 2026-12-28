@@ -71,6 +71,11 @@ import {
   resolveRecoveredTodoForModal,
   useEditTaskBatchSave,
 } from './hooks/useEditTaskBatchSave';
+import {
+  OptimisticCreateRunners,
+  isTempTodoId,
+  useOptimisticCreates,
+} from './hooks/useOptimisticCreates';
 import { useGuestLists } from './hooks/useGuestLists';
 import { useProfileSettings } from './hooks/useProfileSettings';
 import { useListDialogs } from './hooks/useListDialogs';
@@ -582,6 +587,39 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     showToastRef.current = showToast;
   });
 
+  const {
+    mergedTodos: todosWithOptimisticCreates,
+    pendingSubmissions: pendingCreateSubmissions,
+    submitOptimisticCreate,
+    handleCreateSettled,
+  } = useOptimisticCreates({
+    serverTodos: todos,
+    activeListId: effectiveActiveListId,
+    showToast,
+  });
+
+  const handleOptimisticCreateSubtask = useCallback(
+    ({ parentId, text }: { parentId: string; text: string }) => {
+      if (!effectiveActiveListId) return;
+      submitOptimisticCreate({
+        listId: effectiveActiveListId,
+        formPayload: {
+          intent: 'create',
+          text,
+          parentId,
+          priority: 'none',
+        },
+        tempTodo: {
+          text,
+          parentId,
+          priority: 'none',
+          recurrence: 'none',
+        },
+      });
+    },
+    [effectiveActiveListId, submitOptimisticCreate],
+  );
+
   useEffect(() => {
     if (isIndexRedirecting || typeof window === 'undefined') return;
     const params = new URLSearchParams(location.search);
@@ -789,10 +827,39 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             itemImageUrl: draft.itemImageUrl,
             itemNotes: draft.itemNotes,
           };
+      if (!draft.id && effectiveActiveListId) {
+        submitOptimisticCreate({
+          listId: effectiveActiveListId,
+          formPayload: payload,
+          tempTodo: {
+            text: draft.text,
+            priority: 'none',
+            recurrence: 'none',
+            itemUrl: draft.itemUrl || null,
+            itemPrice: draft.itemPrice || null,
+            itemImageUrl: draft.itemImageUrl || null,
+            itemNotes: draft.itemNotes || null,
+            isClaimed: false,
+            claimedByName: null,
+            claimedAt: null,
+            claimedByMe: false,
+          },
+          onSuccessMessage: '✓ Gift added',
+        });
+        return;
+      }
       pendingWishlistToastRef.current = draft.id ? '✓ Gift updated' : '✓ Gift added';
       createFetcher.submit(payload, { method: 'post' });
     },
-    [createFetcher, handleGuestAction, isLoggedIn, isSharedServerList, showToast],
+    [
+      createFetcher,
+      effectiveActiveListId,
+      handleGuestAction,
+      isLoggedIn,
+      isSharedServerList,
+      showToast,
+      submitOptimisticCreate,
+    ],
   );
 
   const handleClaimWishlistItem = useCallback(
@@ -1437,7 +1504,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     confirmSubtaskCompletion,
     cancelSubtaskCompletion,
   } = useSubtaskCompletionPrompt({
-    todos,
+    todos: todosWithOptimisticCreates,
     isLoggedIn,
     handleGuestAction,
     onNotify: showToast,
@@ -1837,7 +1904,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const handleReorderTasks = useCallback(
     (orderedIds: string[], parentId?: string | null) => {
-      if (!canEdit || orderedIds.length === 0) return;
+      if (!canEdit || orderedIds.length === 0 || orderedIds.some(isTempTodoId)) return;
       if (!isLoggedIn && !isSharedServerList) {
         handleGuestAction('reorderTasks', { orderedIds, parentId: parentId ?? null });
         return;
@@ -3039,6 +3106,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                   availableLists={editableLists}
                   handleGuestAction={handleGuestAction}
                   showToast={showToast}
+                  onOptimisticCreate={submitOptimisticCreate}
                 />
               )}
 
@@ -3249,6 +3317,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                           onReorderSubtasks={(parentId, orderedIds) =>
                             handleReorderTasks(orderedIds, parentId)
                           }
+                          onCreateSubtask={handleOptimisticCreateSubtask}
                           isSelectionMode={isSelectionMode}
                           isSelected={selectedIds.has(todo.id)}
                           selectedIds={selectedIds}
@@ -3598,15 +3667,20 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                   });
                   return;
                 }
-                createFetcher.submit(
-                  {
+                submitOptimisticCreate({
+                  listId: effectiveActiveListId,
+                  formPayload: {
                     intent: 'create',
                     text,
                     priority: 'none',
                     recurrence: 'none',
                   },
-                  { method: 'post' },
-                );
+                  tempTodo: {
+                    text,
+                    priority: 'none',
+                    recurrence: 'none',
+                  },
+                });
               }}
             />
           </Suspense>
@@ -3852,6 +3926,10 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         )}
 
         <BatchSaveRunners submissions={pendingSubmissions} onSettled={handleSubmissionSettled} />
+        <OptimisticCreateRunners
+          submissions={pendingCreateSubmissions}
+          onSettled={handleCreateSettled}
+        />
 
         {isSubtaskCompletionSlowPending && (
           <div

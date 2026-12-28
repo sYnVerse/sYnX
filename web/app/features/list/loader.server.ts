@@ -6,28 +6,39 @@ import {
   serializeGuestSessionCookie,
 } from '@synx/backend/services/auth.server';
 import {
-  listVaultAccounts,
+  mapVaultAccountRows,
+  prepareListVaultAccounts,
+  type VaultAccountSummaryRow,
   type WebAccountSummary,
 } from '@synx/backend/services/account-vault.server';
 import { getRequestWebAuth } from '@synx/backend/services/auth-context.server';
 import {
   DEFAULT_DISPLAY_NAME,
-  getDisplayNamesForUsers,
+  buildDisplayNamesMap,
+  prepareDisplayNamesForUsers,
   resolveDisplayName,
   syncUserProfileOnSignIn,
+  type DisplayNameRow,
 } from '@synx/backend/services/user-profile.server';
 import {
   providerProfileFields,
   syncProviderProfile,
 } from '@synx/backend/services/provider-profile.server';
 import {
-  listSharedWithMe,
+  prepareListSharedWithMe,
   recordSharedListAccess,
 } from '@synx/backend/services/shared-lists.server';
-import { getArchivedListMap } from '@synx/backend/services/list-archives.server';
 import {
-  listPendingDeletesForList,
+  buildArchivedListMap,
+  getArchivedListMap,
+  prepareGetArchivedListMapForLists,
+  type ArchivedListRow,
+} from '@synx/backend/services/list-archives.server';
+import {
   listPendingDeletesForOwner,
+  mapPendingDeleteRow,
+  prepareListPendingDeletesForList,
+  type PendingDeleteRow,
 } from '@synx/backend/services/pending-deletes.server';
 import { listActivityForOwner } from '@synx/backend/services/list-activity.server';
 import {
@@ -40,8 +51,12 @@ import {
   type TaskCompletionStats,
 } from '@synx/shared';
 import type { ListRow } from '@synx/backend/services/api-helpers.server';
+import type { D1QueryResult } from '@synx/backend/services/d1-batch.server';
 import {
-  getListCompletionStats,
+  TodoManager,
+  buildListCompletionStats,
+  prepareListCompletionStats,
+  type ListCompletionStatsRow,
   type Todo,
   type TodoRow,
 } from '@synx/backend/services/to-do-manager';
@@ -53,270 +68,300 @@ import type { GuestList } from './guest-lists';
 
 type LoaderListRow = ListRow & { owner_display_name?: string };
 
-export const loader = async ({
-  request,
-  params,
-  context,
-}: {
-  request: Request;
-  params: Record<string, string | undefined>;
-  context: unknown;
-}) => {
-  const { env, ctx: execCtx } = getCloudflareContext(context);
-  const { userId, email, isLoggedIn, guestId, isNewGuest, accessToken } = await getRequestWebAuth(
-    request,
-    context,
-  );
-  const db = env.DB;
+type UserSettingsRow = {
+  email_enabled?: number | boolean | null;
+  sms_enabled?: number | boolean | null;
+  phone_number?: string | null;
+  phone_carrier?: string | null;
+  discord_webhook_url?: string | null;
+  display_name?: string | null;
+  time_zone?: string | null;
+  archive_suggestions_enabled?: number | boolean | null;
+  avatar_url?: string | null;
+  suggested_display_name?: string | null;
+  display_name_suggestion_dismissed?: number | null;
+};
 
-  const headers = new Headers();
-  if (isNewGuest && guestId) {
-    headers.append('Set-Cookie', serializeGuestSessionCookie(request.url, guestId));
-  }
+type LoaderSettings = {
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  phoneNumber: string;
+  phoneCarrier: string;
+  discordWebhookUrl: string;
+  displayName: string;
+  displayNameSet: boolean;
+  timeZone: string | null;
+  archiveSuggestionsEnabled: boolean;
+  /** Provider profile photo (Google, GitHub or Microsoft work/school via sYnID), or null. */
+  avatarUrl: string | null;
+  /** Provider name offered as a display name; null once set, accepted or dismissed. */
+  suggestedDisplayName: string | null;
+};
 
-  // Keep profile (email) in sync on signed-in page loads — display name is never derived from email
-  if (isLoggedIn) {
-    try {
-      await syncUserProfileOnSignIn(db, userId, email);
-    } catch (e) {
-      console.error('Failed to sync user profile:', e);
+function createDefaultSettings(): LoaderSettings {
+  return {
+    emailEnabled: false,
+    smsEnabled: false,
+    phoneNumber: '',
+    phoneCarrier: '',
+    discordWebhookUrl: '',
+    displayName: DEFAULT_DISPLAY_NAME,
+    displayNameSet: false,
+    timeZone: null,
+    archiveSuggestionsEnabled: true,
+    avatarUrl: null,
+    suggestedDisplayName: null,
+  };
+}
+
+function mapSettingsRow(settingsVal: UserSettingsRow | null | undefined): LoaderSettings {
+  if (!settingsVal) return createDefaultSettings();
+  return {
+    emailEnabled: Boolean(settingsVal.email_enabled),
+    smsEnabled: Boolean(settingsVal.sms_enabled),
+    phoneNumber: settingsVal.phone_number || '',
+    phoneCarrier: settingsVal.phone_carrier || '',
+    discordWebhookUrl: settingsVal.discord_webhook_url || '',
+    displayName: resolveDisplayName(settingsVal.display_name),
+    displayNameSet: Boolean(settingsVal.display_name && String(settingsVal.display_name).trim()),
+    timeZone: settingsVal.time_zone || null,
+    archiveSuggestionsEnabled:
+      settingsVal.archive_suggestions_enabled === undefined ||
+      settingsVal.archive_suggestions_enabled === null
+        ? true
+        : Boolean(settingsVal.archive_suggestions_enabled),
+    ...providerProfileFields(settingsVal),
+  };
+}
+
+interface BatchReadGroup {
+  label: string;
+  statements: D1PreparedStatement[];
+}
+
+function flattenGroupRows<T>(groupResults: ReadonlyArray<D1QueryResult<unknown>> | null): T[] {
+  if (!groupResults) return [];
+  const rows: T[] = [];
+  for (const res of groupResults) {
+    for (const row of (res?.results || []) as T[]) {
+      rows.push(row);
     }
   }
+  return rows;
+}
 
-  // Provider photo / suggested name from sYnID (throttled, best-effort, off the
-  // response path so a slow or missing /userinfo never delays the page).
-  const providerProfile: Promise<{
-    avatarUrl: string | null;
-    suggestedDisplayName: string | null;
-  }> =
-    isLoggedIn && userId
-      ? (async () => {
-          try {
-            await syncProviderProfile(db, {
-              userId,
-              email,
-              accessToken,
-              issuer: getAuthSettings(request, env).issuer,
-            });
-            const row = await db
-              .prepare(
-                'SELECT display_name, avatar_url, suggested_display_name, display_name_suggestion_dismissed FROM user_settings WHERE user_id = ?',
-              )
-              .bind(userId)
-              .first<{
-                display_name?: string | null;
-                avatar_url?: string | null;
-                suggested_display_name?: string | null;
-                display_name_suggestion_dismissed?: number | null;
-              }>();
-            return providerProfileFields(row);
-          } catch (e) {
-            console.error('Failed to sync/load provider profile:', e);
-            return {
-              avatarUrl: null,
-              suggestedDisplayName: null,
-            };
+/**
+ * Executes multiple independent read groups in a single `db.batch()` round trip.
+ * If the batch rejects, falls back to running each group individually in parallel
+ * so a single failing query keeps its own fallback instead of failing the page.
+ */
+async function executeGroupedBatchWithFallback(
+  db: D1Database,
+  groups: readonly BatchReadGroup[],
+): Promise<Array<D1QueryResult<unknown>[] | null>> {
+  const allStatements: D1PreparedStatement[] = [];
+  const ranges: Array<{ start: number; count: number }> = [];
+  for (const group of groups) {
+    ranges.push({ start: allStatements.length, count: group.statements.length });
+    allStatements.push(...group.statements);
+  }
+  if (allStatements.length === 0) {
+    return groups.map(() => []);
+  }
+  try {
+    const results =
+      allStatements.length === 1
+        ? [await allStatements[0].all<unknown>()]
+        : ((await db.batch(allStatements)) as unknown as Array<D1QueryResult<unknown>>);
+    return ranges.map(({ start, count }) => results.slice(start, start + count));
+  } catch {
+    return Promise.all(
+      groups.map(async (group) => {
+        if (group.statements.length === 0) return [];
+        try {
+          if (group.statements.length === 1) {
+            return [await group.statements[0].all<unknown>()];
           }
-        })()
-      : Promise.resolve({ avatarUrl: null, suggestedDisplayName: null });
-
-  if (isLoggedIn && execCtx && typeof execCtx.waitUntil === 'function') {
-    execCtx.waitUntil(providerProfile.catch(() => {}));
-  }
-
-  let lists: LoaderListRow[] = [];
-  const activeListId = params.id;
-  let activeListExists = false;
-
-  if (isLoggedIn) {
-    // Load owned lists from D1
-    try {
-      const { results: listRows } = await db
-        .prepare('SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at ASC')
-        .bind(userId)
-        .all<ListRow>();
-      lists = listRows || [];
-    } catch (e) {
-      console.error('Failed to load lists:', e);
-    }
-
-    // Load previously opened shared lists (still public); private lists drop out here
-    try {
-      const sharedRows = await listSharedWithMe(db, userId);
-      const ownedIds = new Set(lists.map((l) => l.id));
-      for (const row of sharedRows) {
-        if (!ownedIds.has(row.id)) lists.push(row);
-      }
-    } catch (e) {
-      console.error('Failed to load shared-with-me lists:', e);
-    }
-
-    activeListExists = lists.some((l) => l.id === activeListId);
-
-    if (!activeListExists && activeListId) {
-      try {
-        const sharedList = await db
-          .prepare('SELECT * FROM lists WHERE id = ?')
-          .bind(activeListId)
-          .first<ListRow>();
-        if (sharedList && sharedList.share_mode && sharedList.share_mode !== 'private') {
-          lists.push(sharedList);
-          activeListExists = true;
-          await recordSharedListAccess(db, userId, activeListId, sharedList.owner_id === userId);
+          return (await db.batch(group.statements)) as unknown as Array<D1QueryResult<unknown>>;
+        } catch (e) {
+          console.error(`Failed to ${group.label}:`, e);
+          return null;
         }
-      } catch (e) {
-        console.error('Failed to query shared list:', e);
-      }
-    } else if (activeListExists && activeListId) {
-      const active = lists.find((l) => l.id === activeListId);
-      if (active && active.owner_id !== userId) {
-        await recordSharedListAccess(db, userId, activeListId, false);
-      }
-    }
-
-    // Default setup if no lists exist for logged-in user
-    if (lists.length === 0) {
-      const defaultListId = crypto.randomUUID();
-      try {
-        await db
-          .prepare(
-            'INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl) VALUES (?, ?, ?, ?, ?)',
-          )
-          .bind(defaultListId, 'My Tasks', userId, Date.now(), null)
-          .run();
-      } catch (e) {
-        console.error('Failed to create default list:', e);
-      }
-      return redirect(href('/:id', { id: defaultListId }));
-    }
-
-    if (!activeListExists && lists.length > 0) {
-      const archivedForRedirect = await getArchivedListMap(
-        db,
-        userId,
-        lists.map((l) => l.id),
-      ).catch(() => new Map<string, number>());
-      const firstActive = lists.find((l) => !archivedForRedirect.has(l.id));
-      if (firstActive) {
-        return redirect(href('/:id', { id: firstActive.id }));
-      }
-      return redirect(href('/:id', { id: lists[0].id }));
-    }
-  } else {
-    // Guest user (isLoggedIn === false): DO NOT touch D1 for personal guest lists!
-    // Check if params.id matches a shared list from D1
-    if (activeListId) {
-      try {
-        const sharedList = await db
-          .prepare('SELECT * FROM lists WHERE id = ?')
-          .bind(activeListId)
-          .first<ListRow>();
-        if (sharedList && sharedList.share_mode && sharedList.share_mode !== 'private') {
-          lists.push(sharedList);
-          activeListExists = true;
-        }
-      } catch (e) {
-        console.error('Failed to query shared list for guest:', e);
-      }
-    }
-  }
-
-  // Attach owner display names (never email) for shared-list UI
-  try {
-    const ownerNames = await getDisplayNamesForUsers(
-      db,
-      lists.map((l) => l.owner_id),
+      }),
     );
-    lists = lists.map((l) => ({
-      ...l,
-      owner_display_name: ownerNames.get(l.owner_id) || DEFAULT_DISPLAY_NAME,
-    }));
-  } catch (e) {
-    console.error('Failed to resolve owner display names:', e);
-    lists = lists.map((l) => ({
-      ...l,
-      owner_display_name: DEFAULT_DISPLAY_NAME,
-    }));
+  }
+}
+
+async function loadSignedInBootstrap(
+  db: D1Database,
+  input: {
+    userId: string;
+    email: string;
+    activeListId?: string;
+    vaultId: string | null;
+  },
+): Promise<{
+  lists: LoaderListRow[];
+  pendingDeleteRequests: PendingDeleteRequest[];
+  settings: LoaderSettings;
+  completionStatsByTodoId: Record<string, TaskCompletionStats>;
+  signedInAccounts: WebAccountSummary[];
+}> {
+  const { userId, email, activeListId, vaultId } = input;
+  const groups: BatchReadGroup[] = [
+    {
+      label: 'load lists',
+      statements: [
+        db.prepare('SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at ASC').bind(userId),
+      ],
+    },
+    {
+      label: 'load shared-with-me lists',
+      statements: [prepareListSharedWithMe(db, userId)],
+    },
+    {
+      label: 'load active list pending deletes',
+      statements: activeListId ? [prepareListPendingDeletesForList(db, activeListId)] : [],
+    },
+    {
+      label: 'load settings',
+      statements: [db.prepare('SELECT * FROM user_settings WHERE user_id = ?').bind(userId)],
+    },
+    {
+      label: 'load task completion stats',
+      statements: activeListId ? [prepareListCompletionStats(db, activeListId, userId)] : [],
+    },
+    {
+      label: 'load signed-in vault accounts',
+      statements: vaultId ? [prepareListVaultAccounts(db, vaultId)] : [],
+    },
+  ];
+
+  const [ownedRes, sharedRes, pendingRes, settingsRes, statsRes, vaultRes] =
+    await executeGroupedBatchWithFallback(db, groups);
+
+  const lists: LoaderListRow[] = flattenGroupRows<ListRow>(ownedRes);
+  const ownedIds = new Set(lists.map((l) => l.id));
+  for (const row of flattenGroupRows<ListRow>(sharedRes)) {
+    if (!ownedIds.has(row.id)) lists.push(row);
   }
 
-  // Load all todos for any lists loaded from D1 (logged in user or shared list)
-  let allTodos: TodoRow[] = [];
-  const listIds = lists.map((l) => l.id);
-  if (listIds.length > 0) {
-    try {
-      const placeholders = listIds.map(() => '?').join(',');
-      const { results } = await db
-        .prepare(`
-        SELECT * FROM todos WHERE list_id IN (${placeholders})
-      `)
-        .bind(...listIds)
-        .all<TodoRow>();
-      allTodos = results || [];
-    } catch (e) {
-      console.error('Failed to query todos:', e);
-    }
+  const pendingDeleteRequests = activeListId
+    ? flattenGroupRows<PendingDeleteRow>(pendingRes).map(mapPendingDeleteRow)
+    : [];
+  const settings = mapSettingsRow(flattenGroupRows<UserSettingsRow>(settingsRes)[0]);
+  const completionStatsByTodoId = activeListId
+    ? buildListCompletionStats(flattenGroupRows<ListCompletionStatsRow>(statsRes))
+    : {};
+
+  const activeSummary: WebAccountSummary = {
+    userId,
+    email,
+    displayName: settings.displayName,
+    avatarUrl: settings.avatarUrl ?? null,
+  };
+  let signedInAccounts: WebAccountSummary[];
+  if (vaultId && vaultRes !== null) {
+    const vaultAccounts = mapVaultAccountRows(flattenGroupRows<VaultAccountSummaryRow>(vaultRes));
+    signedInAccounts = vaultAccounts.some((acc) => acc.userId === userId)
+      ? vaultAccounts
+      : [activeSummary, ...vaultAccounts];
+  } else {
+    signedInAccounts = [activeSummary];
   }
 
-  // Pending delete requests for the active list (collaborators see markers;
-  // owners also get the full owned-lists queue deferred below).
-  let pendingDeleteRequests: PendingDeleteRequest[] = [];
-  let pendingTaskIds = new Set<string>();
-  try {
-    if (activeListId) {
-      pendingDeleteRequests = await listPendingDeletesForList(db, activeListId);
-      pendingTaskIds = new Set(
-        pendingDeleteRequests
-          .filter((r) => r.targetType === 'task' && r.targetId)
-          .map((r) => r.targetId),
-      );
-    }
-  } catch (e) {
-    console.error('Failed to load active list pending deletes:', e);
-  }
+  return {
+    lists,
+    pendingDeleteRequests,
+    settings,
+    completionStatsByTodoId,
+    signedInAccounts,
+  };
+}
 
-  // Owners see every pending request across their lists in the review panel and sidebar badge.
-  // Deferred so the active list and task list paint immediately.
-  const ownedPendingDeleteRequests: Promise<PendingDeleteRequest[]> =
-    isLoggedIn && userId
-      ? listPendingDeletesForOwner(db, userId).catch((e) => {
-          console.error('Failed to load pending deletes for owner:', e);
-          return [];
-        })
-      : Promise.resolve([]);
+async function loadListDetailsBatch(
+  db: D1Database,
+  input: {
+    lists: LoaderListRow[];
+    isLoggedIn: boolean;
+    userId: string;
+    activeListId?: string;
+    includePendingDeletes: boolean;
+  },
+): Promise<{
+  lists: LoaderListRow[];
+  allTodos: TodoRow[];
+  archivedByListId: Map<string, number>;
+  pendingDeleteRequests: PendingDeleteRequest[];
+}> {
+  const { isLoggedIn, userId, activeListId, includePendingDeletes } = input;
+  const listIds = input.lists.map((l) => l.id);
+  const displayNamesPrep = prepareDisplayNamesForUsers(
+    db,
+    input.lists.map((l) => l.owner_id),
+  );
+  const todoStmts = TodoManager.prepareListRowsForLists(db, listIds);
+  const archiveStmts =
+    isLoggedIn && listIds.length > 0
+      ? prepareGetArchivedListMapForLists(db, { userId, listIds })
+      : [];
+  const pendingStmts =
+    includePendingDeletes && activeListId
+      ? [prepareListPendingDeletesForList(db, activeListId)]
+      : [];
 
-  // Owner-only activity for the active list (deferred so secondary log lookups
-  // do not block the task list paint).
-  const listActivity: Promise<ListActivityEntry[]> = (async () => {
-    try {
-      if (isLoggedIn && activeListId) {
-        const activeMeta = lists.find((l) => l.id === activeListId);
-        if (activeMeta && activeMeta.owner_id === userId) {
-          const activity = await listActivityForOwner(db, activeListId, userId, { limit: 50 });
-          if (activity.kind === 'ok') return activity.entries;
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load list activity:', e);
-    }
-    return [];
-  })();
+  const [namesRes, todosRes, archivesRes, pendingRes] = await executeGroupedBatchWithFallback(db, [
+    { label: 'resolve owner display names', statements: displayNamesPrep.statements },
+    { label: 'query todos', statements: todoStmts },
+    { label: 'load archived list state', statements: archiveStmts },
+    { label: 'load active list pending deletes', statements: pendingStmts },
+  ]);
 
-  let archivedByListId = new Map<string, number>();
-  if (isLoggedIn && lists.length > 0) {
-    try {
-      archivedByListId = await getArchivedListMap(
-        db,
-        userId,
-        lists.map((l) => l.id),
-      );
-    } catch (e) {
-      console.error('Failed to load archived list state:', e);
-    }
-  }
+  const ownerNames =
+    namesRes !== null
+      ? buildDisplayNamesMap(displayNamesPrep.unique, flattenGroupRows<DisplayNameRow>(namesRes))
+      : null;
+  const lists = input.lists.map((l) => ({
+    ...l,
+    owner_display_name: ownerNames?.get(l.owner_id) || DEFAULT_DISPLAY_NAME,
+  }));
 
-  const claimerTokenHash = await getWishlistClaimerTokenHash(request);
+  const allTodos = flattenGroupRows<TodoRow>(todosRes);
+  const archivedByListId =
+    isLoggedIn && listIds.length > 0
+      ? buildArchivedListMap(flattenGroupRows<ArchivedListRow>(archivesRes))
+      : new Map<string, number>();
+  const pendingDeleteRequests = includePendingDeletes
+    ? flattenGroupRows<PendingDeleteRow>(pendingRes).map(mapPendingDeleteRow)
+    : [];
 
-  const listsWithTodos: GuestList[] = lists.map((list) => {
+  return {
+    lists,
+    allTodos,
+    archivedByListId,
+    pendingDeleteRequests,
+  };
+}
+
+function buildListsWithTodos(input: {
+  lists: LoaderListRow[];
+  allTodos: TodoRow[];
+  archivedByListId: Map<string, number>;
+  pendingTaskIds: Set<string>;
+  userId: string;
+  isLoggedIn: boolean;
+  claimerTokenHash: string | null;
+}): GuestList[] {
+  const {
+    lists,
+    allTodos,
+    archivedByListId,
+    pendingTaskIds,
+    userId,
+    isLoggedIn,
+    claimerTokenHash,
+  } = input;
+  return lists.map((list) => {
     const listRows = allTodos.filter((t) => t.list_id === list.id);
     const listCreators = listRows.map((t) => ({
       id: t.id,
@@ -389,6 +434,230 @@ export const loader = async ({
       todos: listTodos,
     };
   });
+}
+
+export const loader = async ({
+  request,
+  params,
+  context,
+}: {
+  request: Request;
+  params: Record<string, string | undefined>;
+  context: unknown;
+}) => {
+  const { env, ctx: execCtx } = getCloudflareContext(context);
+  const { userId, email, isLoggedIn, guestId, isNewGuest, accessToken } = await getRequestWebAuth(
+    request,
+    context,
+  );
+  const db = env.DB;
+
+  const headers = new Headers();
+  if (isNewGuest && guestId) {
+    headers.append('Set-Cookie', serializeGuestSessionCookie(request.url, guestId));
+  }
+
+  // Keep profile (email) in sync off the critical path — display name is never
+  // derived from email and the settings read below does not depend on this upsert.
+  if (isLoggedIn) {
+    const profileSync = syncUserProfileOnSignIn(db, userId, email).catch((e) => {
+      console.error('Failed to sync user profile:', e);
+    });
+    if (execCtx && typeof execCtx.waitUntil === 'function') {
+      execCtx.waitUntil(profileSync);
+    }
+  }
+
+  // Provider photo / suggested name from sYnID (throttled, best-effort, off the
+  // response path so a slow or missing /userinfo never delays the page).
+  const providerProfile: Promise<{
+    avatarUrl: string | null;
+    suggestedDisplayName: string | null;
+  }> =
+    isLoggedIn && userId
+      ? (async () => {
+          try {
+            await syncProviderProfile(db, {
+              userId,
+              email,
+              accessToken,
+              issuer: getAuthSettings(request, env).issuer,
+            });
+            const row = await db
+              .prepare(
+                'SELECT display_name, avatar_url, suggested_display_name, display_name_suggestion_dismissed FROM user_settings WHERE user_id = ?',
+              )
+              .bind(userId)
+              .first<{
+                display_name?: string | null;
+                avatar_url?: string | null;
+                suggested_display_name?: string | null;
+                display_name_suggestion_dismissed?: number | null;
+              }>();
+            return providerProfileFields(row);
+          } catch (e) {
+            console.error('Failed to sync/load provider profile:', e);
+            return {
+              avatarUrl: null,
+              suggestedDisplayName: null,
+            };
+          }
+        })()
+      : Promise.resolve({ avatarUrl: null, suggestedDisplayName: null });
+
+  if (isLoggedIn && execCtx && typeof execCtx.waitUntil === 'function') {
+    execCtx.waitUntil(providerProfile.catch(() => {}));
+  }
+
+  let lists: LoaderListRow[] = [];
+  const activeListId = params.id;
+  let activeListExists = false;
+  let pendingDeleteRequests: PendingDeleteRequest[] = [];
+  let settings = createDefaultSettings();
+  let completionStatsByTodoId: Record<string, TaskCompletionStats> = {};
+  let signedInAccounts: WebAccountSummary[] = [];
+
+  if (isLoggedIn) {
+    const vaultId = parseAccountVaultCookie(request);
+    const bootstrap = await loadSignedInBootstrap(db, {
+      userId,
+      email,
+      activeListId,
+      vaultId,
+    });
+    lists = bootstrap.lists;
+    pendingDeleteRequests = bootstrap.pendingDeleteRequests;
+    settings = bootstrap.settings;
+    completionStatsByTodoId = bootstrap.completionStatsByTodoId;
+    signedInAccounts = bootstrap.signedInAccounts;
+
+    activeListExists = lists.some((l) => l.id === activeListId);
+
+    if (!activeListExists && activeListId) {
+      try {
+        const sharedList = await db
+          .prepare('SELECT * FROM lists WHERE id = ?')
+          .bind(activeListId)
+          .first<ListRow>();
+        if (sharedList && sharedList.share_mode && sharedList.share_mode !== 'private') {
+          lists.push(sharedList);
+          activeListExists = true;
+          await recordSharedListAccess(db, userId, activeListId, sharedList.owner_id === userId);
+        }
+      } catch (e) {
+        console.error('Failed to query shared list:', e);
+      }
+    } else if (activeListExists && activeListId) {
+      const active = lists.find((l) => l.id === activeListId);
+      if (active && active.owner_id !== userId) {
+        await recordSharedListAccess(db, userId, activeListId, false);
+      }
+    }
+
+    // Default setup if no lists exist for logged-in user
+    if (lists.length === 0) {
+      const defaultListId = crypto.randomUUID();
+      try {
+        await db
+          .prepare(
+            'INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind(defaultListId, 'My Tasks', userId, Date.now(), null)
+          .run();
+      } catch (e) {
+        console.error('Failed to create default list:', e);
+      }
+      return redirect(href('/:id', { id: defaultListId }));
+    }
+
+    if (!activeListExists && lists.length > 0) {
+      const archivedForRedirect = await getArchivedListMap(
+        db,
+        userId,
+        lists.map((l) => l.id),
+      ).catch(() => new Map<string, number>());
+      const firstActive = lists.find((l) => !archivedForRedirect.has(l.id));
+      if (firstActive) {
+        return redirect(href('/:id', { id: firstActive.id }));
+      }
+      return redirect(href('/:id', { id: lists[0].id }));
+    }
+  } else {
+    // Guest user (isLoggedIn === false): DO NOT touch D1 for personal guest lists!
+    // Check if params.id matches a shared list from D1
+    if (activeListId) {
+      try {
+        const sharedList = await db
+          .prepare('SELECT * FROM lists WHERE id = ?')
+          .bind(activeListId)
+          .first<ListRow>();
+        if (sharedList && sharedList.share_mode && sharedList.share_mode !== 'private') {
+          lists.push(sharedList);
+          activeListExists = true;
+        }
+      } catch (e) {
+        console.error('Failed to query shared list for guest:', e);
+      }
+    }
+  }
+
+  // Batch 2: resolve owner display names, todos, archives (and pending deletes for guests)
+  const details = await loadListDetailsBatch(db, {
+    lists,
+    isLoggedIn,
+    userId,
+    activeListId,
+    includePendingDeletes: !isLoggedIn,
+  });
+  lists = details.lists;
+  if (!isLoggedIn) {
+    pendingDeleteRequests = details.pendingDeleteRequests;
+  }
+
+  const pendingTaskIds = new Set(
+    pendingDeleteRequests
+      .filter((r) => r.targetType === 'task' && r.targetId)
+      .map((r) => r.targetId),
+  );
+
+  // Owners see every pending request across their lists in the review panel and sidebar badge.
+  // Deferred so the active list and task list paint immediately.
+  const ownedPendingDeleteRequests: Promise<PendingDeleteRequest[]> =
+    isLoggedIn && userId
+      ? listPendingDeletesForOwner(db, userId).catch((e) => {
+          console.error('Failed to load pending deletes for owner:', e);
+          return [];
+        })
+      : Promise.resolve([]);
+
+  // Owner-only activity for the active list (deferred so secondary log lookups
+  // do not block the task list paint).
+  const listActivity: Promise<ListActivityEntry[]> = (async () => {
+    try {
+      if (isLoggedIn && activeListId) {
+        const activeMeta = lists.find((l) => l.id === activeListId);
+        if (activeMeta && activeMeta.owner_id === userId) {
+          const activity = await listActivityForOwner(db, activeListId, userId, { limit: 50 });
+          if (activity.kind === 'ok') return activity.entries;
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load list activity:', e);
+    }
+    return [];
+  })();
+
+  const claimerTokenHash = await getWishlistClaimerTokenHash(request);
+
+  const listsWithTodos = buildListsWithTodos({
+    lists,
+    allTodos: details.allTodos,
+    archivedByListId: details.archivedByListId,
+    pendingTaskIds,
+    userId,
+    isLoggedIn,
+    claimerTokenHash,
+  });
 
   const activeList = listsWithTodos.find((l) => l.id === activeListId);
   const todos = activeList ? activeList.todos : [];
@@ -399,98 +668,6 @@ export const loader = async ({
   for (const item of listsWithTodos) {
     totalTasks += item.todos.length;
     completedTasks += item.todos.filter((t) => t.completed).length;
-  }
-
-  // Load settings
-  let settings = {
-    emailEnabled: false,
-    smsEnabled: false,
-    phoneNumber: '',
-    phoneCarrier: '',
-    discordWebhookUrl: '',
-    displayName: DEFAULT_DISPLAY_NAME,
-    displayNameSet: false,
-    timeZone: null as string | null,
-    archiveSuggestionsEnabled: true,
-    /** Provider profile photo (Google, GitHub or Microsoft work/school via sYnID), or null. */
-    avatarUrl: null as string | null,
-    /** Provider name offered as a display name; null once set, accepted or dismissed. */
-    suggestedDisplayName: null as string | null,
-  };
-  if (userId && isLoggedIn) {
-    try {
-      const settingsVal = await db
-        .prepare('SELECT * FROM user_settings WHERE user_id = ?')
-        .bind(userId)
-        .first<{
-          email_enabled?: number | boolean | null;
-          sms_enabled?: number | boolean | null;
-          phone_number?: string | null;
-          phone_carrier?: string | null;
-          discord_webhook_url?: string | null;
-          display_name?: string | null;
-          time_zone?: string | null;
-          archive_suggestions_enabled?: number | boolean | null;
-          avatar_url?: string | null;
-          suggested_display_name?: string | null;
-          display_name_suggestion_dismissed?: number | null;
-        }>();
-      if (settingsVal) {
-        settings = {
-          emailEnabled: Boolean(settingsVal.email_enabled),
-          smsEnabled: Boolean(settingsVal.sms_enabled),
-          phoneNumber: settingsVal.phone_number || '',
-          phoneCarrier: settingsVal.phone_carrier || '',
-          discordWebhookUrl: settingsVal.discord_webhook_url || '',
-          displayName: resolveDisplayName(settingsVal.display_name),
-          displayNameSet: Boolean(
-            settingsVal.display_name && String(settingsVal.display_name).trim(),
-          ),
-          timeZone: settingsVal.time_zone || null,
-          archiveSuggestionsEnabled:
-            settingsVal.archive_suggestions_enabled === undefined ||
-            settingsVal.archive_suggestions_enabled === null
-              ? true
-              : Boolean(settingsVal.archive_suggestions_enabled),
-          ...providerProfileFields(settingsVal),
-        };
-      }
-    } catch (e) {
-      console.error('Failed to load settings:', e);
-    }
-  }
-
-  let completionStatsByTodoId: Record<string, TaskCompletionStats> = {};
-  if (isLoggedIn && activeListId) {
-    try {
-      completionStatsByTodoId = await getListCompletionStats(db, activeListId, userId);
-    } catch (e) {
-      console.error('Failed to load task completion stats:', e);
-    }
-  }
-
-  let signedInAccounts: WebAccountSummary[] = [];
-  if (isLoggedIn) {
-    const activeSummary: WebAccountSummary = {
-      userId,
-      email,
-      displayName: settings.displayName,
-      avatarUrl: settings.avatarUrl ?? null,
-    };
-    const vaultId = parseAccountVaultCookie(request);
-    if (vaultId && db) {
-      try {
-        const vaultAccounts = await listVaultAccounts(db, vaultId);
-        signedInAccounts = vaultAccounts.some((acc) => acc.userId === userId)
-          ? vaultAccounts
-          : [activeSummary, ...vaultAccounts];
-      } catch (e) {
-        console.error('Failed to load signed-in vault accounts:', e);
-        signedInAccounts = [activeSummary];
-      }
-    } else {
-      signedInAccounts = [activeSummary];
-    }
   }
 
   const responsePayload = {

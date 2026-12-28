@@ -7,6 +7,7 @@ import { requestNotificationPermission } from '../format';
 import type { GuestList } from '../guest-lists';
 import { computeWebQuickAddState } from '../quick-add-form';
 import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
+import type { SubmitOptimisticCreateInput } from '../hooks/useOptimisticCreates';
 
 interface CreateTaskFormProps {
   canEdit: boolean;
@@ -36,6 +37,7 @@ interface CreateTaskFormProps {
   availableLists?: readonly QuickAddListCandidate[];
   handleGuestAction: (intent: string, payload?: GuestActionPayload) => void;
   showToast: (msg: string) => void;
+  onOptimisticCreate?: (input: SubmitOptimisticCreateInput) => void;
 }
 
 export function CreateTaskForm({
@@ -66,6 +68,7 @@ export function CreateTaskForm({
   availableLists,
   handleGuestAction,
   showToast,
+  onOptimisticCreate,
 }: CreateTaskFormProps) {
   const [rawText, setRawText] = useState('');
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
@@ -137,6 +140,28 @@ export function CreateTaskForm({
     showDurationPicker ||
     showReminderPanel ||
     mobileOptionsOpen;
+
+  const resetFormAfterOptimisticCreate = () => {
+    setRawText('');
+    setDismissedTokens([]);
+    setManualPrioritySet(false);
+    setManualDurationSet(false);
+    setReminderMode('none');
+    setReminderDuration(5);
+    setReminderDateTime('');
+    setShowReminderPanel(false);
+    setNewDurationMinutes(null);
+    setShowDurationPicker(false);
+    const shouldKeepFocus = keepFocusAfterCreateRef?.current ?? false;
+    if (keepFocusAfterCreateRef) {
+      keepFocusAfterCreateRef.current = false;
+    }
+    if (shouldKeepFocus) {
+      inputRef.current?.focus();
+    } else {
+      inputRef.current?.blur();
+    }
+  };
 
   if (!canEdit) {
     return (
@@ -226,6 +251,27 @@ export function CreateTaskForm({
           !matchedListId.startsWith('guest_')
             ? href('/:id', { id: matchedListId })
             : undefined;
+        const canUseOptimisticCreate =
+          Boolean(onOptimisticCreate) &&
+          !targetAction &&
+          Boolean(activeListMeta) &&
+          (isLoggedIn || isSharedServerList);
+        if (canUseOptimisticCreate && onOptimisticCreate && activeListMeta) {
+          onOptimisticCreate({
+            listId: activeListMeta.id,
+            formPayload: submitData,
+            tempTodo: {
+              text: submitTitle,
+              priority: effectivePriority,
+              recurrence: effectiveRecurrence,
+              reminderAt: timeMs > 0 ? timeMs : undefined,
+              reminderSent: timeMs > 0 ? false : undefined,
+              durationMinutes: effectiveDurationMinutes ?? undefined,
+            },
+          });
+          resetFormAfterOptimisticCreate();
+          return;
+        }
         createFetcher.submit(
           submitData,
           targetAction ? { method: 'post', action: targetAction } : { method: 'post' },
