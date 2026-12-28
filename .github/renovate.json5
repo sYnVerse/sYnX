@@ -182,6 +182,7 @@
       matchFileNames: ['mobile/**'],
       groupName: 'mobile devDependencies',
       semanticCommitScope: 'mobile-deps',
+      commitMessageSuffix: '[eas skip]',
       addLabels: ['dependencies', 'mobile'],
       automerge: true,
       automergeType: 'pr',

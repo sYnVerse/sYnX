@@ -589,17 +589,23 @@ export const apiClient = axios.create({
   },
 });
 
+type LegacyConstantsVersion = {
+  nativeAppVersion?: string | null;
+  nativeBuildVersion?: string | null;
+};
+
 apiClient.interceptors.request.use(
   async (config) => {
     config.headers['X-sYnX-Platform'] = Platform.OS;
     config.headers['X-sYnX-Client-Version'] = MOBILE_APP_VERSION;
+    const legacyConstants = Constants as unknown as LegacyConstantsVersion;
     const binaryVersion =
       Application.nativeApplicationVersion ??
-      (Constants as any)?.nativeAppVersion ??
+      legacyConstants?.nativeAppVersion ??
       Constants.expoConfig?.version;
     const buildVersion =
       Application.nativeBuildVersion ??
-      (Constants as any)?.nativeBuildVersion ??
+      legacyConstants?.nativeBuildVersion ??
       (Constants.expoConfig?.android?.versionCode
         ? String(Constants.expoConfig.android.versionCode)
         : null) ??
@@ -669,18 +675,19 @@ function notifyNativeUpdateRequired(info: {
   }
 }
 
-function readResponseHeader(headers: any, name: string): string | undefined {
-  if (!headers) return undefined;
-  if (typeof headers.get === 'function') {
-    const value = headers.get(name);
+function readResponseHeader(headers: unknown, name: string): string | undefined {
+  if (!headers || typeof headers !== 'object') return undefined;
+  if ('get' in headers && typeof headers.get === 'function') {
+    const value: unknown = headers.get(name);
     if (typeof value === 'string') return value;
   }
+  const record = headers as Record<string, unknown>;
   const lower = name.toLowerCase();
-  const direct = headers[lower] ?? headers[name];
+  const direct = record[lower] ?? record[name];
   return typeof direct === 'string' ? direct : undefined;
 }
 
-function checkNativeUpdateHeader(headers?: any) {
+function checkNativeUpdateHeader(headers?: unknown) {
   if (!headers) return;
   const isRequired = readResponseHeader(headers, 'X-sYnX-Native-Update-Required') === '1';
   if (isRequired) {

@@ -73,10 +73,62 @@ export interface CheckForUpdateResult {
   error?: string;
 }
 
+type LegacyConstantsVersion = {
+  nativeAppVersion?: string | null;
+  nativeBuildVersion?: string | null;
+};
+
+type NativeUpdateContextLike = {
+  isUpdatePending?: boolean;
+  isUpdateAvailable?: boolean;
+  isChecking?: boolean;
+  isDownloading?: boolean;
+  rollback?: unknown;
+  downloadedManifest?: { id?: string | null } | null;
+  downloadedUpdate?: { manifest?: { id?: string | null } | null; updateId?: string | null } | null;
+};
+
+type NativeUpdatesStateLike = {
+  isUpdatePending?: boolean;
+  isUpdateAvailable?: boolean;
+  isChecking?: boolean;
+  isDownloading?: boolean;
+  downloadedUpdate?: {
+    type?: string;
+    manifest?: { id?: string | null } | null;
+    updateId?: string | null;
+  } | null;
+  availableUpdate?: { type?: string } | null;
+};
+
+type UpdatesCompatModule = {
+  latestContext?: NativeUpdateContextLike;
+  addUpdatesStateChangeListener?: (
+    listener: (event: { context?: NativeUpdateContextLike } | null | undefined) => void,
+  ) => { remove: () => void };
+  useUpdates?: () => NativeUpdatesStateLike | null;
+};
+
+function getUpdatesCompat(): UpdatesCompatModule {
+  return Updates as unknown as UpdatesCompatModule;
+}
+
+function getErrorMsg(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const msg = (err as { message?: unknown }).message;
+  return typeof msg === 'string' ? msg : undefined;
+}
+
+function hasUpdateStateChanges(patch: Partial<UpdateState>): boolean {
+  return (Object.keys(patch) as (keyof UpdateState)[]).some(
+    (key) => currentState[key] !== patch[key],
+  );
+}
+
 function resolveNativeAppVersion(): string | null {
   return (
     Application.nativeApplicationVersion ??
-    (Constants as any)?.nativeAppVersion ??
+    (Constants as unknown as LegacyConstantsVersion)?.nativeAppVersion ??
     Constants.expoConfig?.version ??
     null
   );
@@ -85,7 +137,7 @@ function resolveNativeAppVersion(): string | null {
 function resolveNativeBuildVersion(): string | null {
   return (
     Application.nativeBuildVersion ??
-    (Constants as any)?.nativeBuildVersion ??
+    (Constants as unknown as LegacyConstantsVersion)?.nativeBuildVersion ??
     (Constants.expoConfig?.android?.versionCode
       ? String(Constants.expoConfig.android.versionCode)
       : null) ??
@@ -358,8 +410,8 @@ export async function clearSkippedOtaUpdateToast(): Promise<void> {
  * from the native state machine context into the JavaScript state singleton.
  * Reconciles state in both directions (setting and clearing flags).
  */
-export function syncNativeUpdateContext(context?: any): void {
-  const ctx = context ?? (Updates as any).latestContext;
+export function syncNativeUpdateContext(context?: NativeUpdateContextLike | null): void {
+  const ctx = context ?? getUpdatesCompat().latestContext;
   if (!ctx) return;
 
   const isPending = Boolean(ctx.isUpdatePending);
@@ -389,10 +441,7 @@ export function syncNativeUpdateContext(context?: any): void {
     patch.isDownloading = ctx.isDownloading;
   }
 
-  const hasChanges = Object.keys(patch).some(
-    (key) => (currentState as any)[key] !== (patch as any)[key],
-  );
-  if (hasChanges) {
+  if (hasUpdateStateChanges(patch)) {
     updateState(patch);
   }
 }
@@ -404,7 +453,8 @@ let nativeSubscription: { remove: () => void } | null = null;
  * startup-downloaded updates, background fetches, or rollback directives.
  */
 export function registerNativeUpdatesListener(): () => void {
-  if (typeof (Updates as any).addUpdatesStateChangeListener !== 'function') {
+  const updatesCompat = getUpdatesCompat();
+  if (typeof updatesCompat.addUpdatesStateChangeListener !== 'function') {
     return () => {};
   }
   if (nativeSubscription) {
@@ -415,7 +465,7 @@ export function registerNativeUpdatesListener(): () => void {
   }
 
   try {
-    const sub = (Updates as any).addUpdatesStateChangeListener((event: any) => {
+    const sub = updatesCompat.addUpdatesStateChangeListener((event) => {
       if (event?.context) {
         syncNativeUpdateContext(event.context);
       }
@@ -439,7 +489,7 @@ registerNativeUpdatesListener();
  * Bridges native update state from an object (e.g. from Updates.useUpdates())
  * into the sYnX update state singleton, reconciling both true and false transitions.
  */
-export function bridgeNativeUpdatesState(nativeState: any): void {
+export function bridgeNativeUpdatesState(nativeState: NativeUpdatesStateLike | null): void {
   if (!nativeState) return;
 
   const isPending = Boolean(nativeState.isUpdatePending);
@@ -467,10 +517,7 @@ export function bridgeNativeUpdatesState(nativeState: any): void {
     patch.isDownloading = nativeState.isDownloading;
   }
 
-  const hasChanges = Object.keys(patch).some(
-    (key) => (currentState as any)[key] !== (patch as any)[key],
-  );
-  if (hasChanges) {
+  if (hasUpdateStateChanges(patch)) {
     updateState(patch);
   }
 }
@@ -480,8 +527,9 @@ export function bridgeNativeUpdatesState(nativeState: any): void {
  * into the sYnX update state singleton from a React component.
  */
 export function useUpdatesBridge(): void {
+  const updatesCompat = getUpdatesCompat();
   const nativeState =
-    typeof (Updates as any).useUpdates === 'function' ? (Updates as any).useUpdates() : null;
+    typeof updatesCompat.useUpdates === 'function' ? updatesCompat.useUpdates() : null;
 
   useEffect(() => {
     if (nativeState) {
@@ -752,7 +800,7 @@ export async function checkForUpdate(options?: {
   try {
     const checkResult = await Updates.checkForUpdateAsync();
     const isAvailable = Boolean(checkResult.isAvailable);
-    const isRollBack = Boolean((checkResult as any).isRollBackToEmbedded);
+    const isRollBack = Boolean(checkResult.isRollBackToEmbedded);
     const shouldFetch = isAvailable || isRollBack;
 
     updateState({
@@ -764,13 +812,13 @@ export async function checkForUpdate(options?: {
     if (shouldFetch) {
       updateState({ isDownloading: true });
       const fetchResult = await Updates.fetchUpdateAsync();
-      const isRollBackPending = Boolean((fetchResult as any).isRollBackToEmbedded);
+      const isRollBackPending = Boolean(fetchResult.isRollBackToEmbedded);
       const fetchedPending = Boolean(fetchResult.isNew || isRollBackPending);
       const isPending = fetchedPending || currentState.isUpdatePending;
       const effectiveRollBack = fetchedPending
         ? isRollBackPending
         : currentState.isRollBackToEmbedded;
-      const downloadedManifestId = (fetchResult as any)?.manifest?.id ?? null;
+      const downloadedManifestId = fetchResult.manifest?.id ?? null;
 
       updateState({
         isDownloading: false,
@@ -807,8 +855,8 @@ export async function checkForUpdate(options?: {
       nativeUpdateUrl: nativeResult.downloadUrl,
       nativeUpdateMessage: nativeResult.message || undefined,
     };
-  } catch (err: any) {
-    const message = err?.message || 'Failed to check for updates.';
+  } catch (err: unknown) {
+    const message = getErrorMsg(err) || 'Failed to check for updates.';
     console.warn('[updates] Update check/download failed:', message);
     const nativeResult = await nativeCheckPromise;
     updateState({
@@ -840,9 +888,9 @@ export async function reloadToApplyUpdate(): Promise<boolean> {
   try {
     await Updates.reloadAsync();
     return true;
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('[updates] Failed to reload application:', e);
-    updateState({ updateError: e?.message || 'Failed to reload update.' });
+    updateState({ updateError: getErrorMsg(e) || 'Failed to reload update.' });
     return false;
   }
 }

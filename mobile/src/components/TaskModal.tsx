@@ -88,7 +88,7 @@ interface TaskModalProps {
     task: {
       text: string;
       priority: PriorityLevel;
-      reminderAt?: number;
+      reminderAt?: number | null;
       recurrence: RecurrencePattern;
       durationMinutes?: number | null;
       listId?: string;
@@ -717,7 +717,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         {
           text: resolvedText,
           priority,
-          reminderAt: reminderAt as any,
+          reminderAt,
           recurrence,
           durationMinutes: resolvedDurationMinutes,
           ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),

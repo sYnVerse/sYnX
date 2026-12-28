@@ -109,8 +109,6 @@ export default defineConfig({
         'jsx-a11y/label-has-associated-control': 'off',
         'jsx-a11y/prefer-tag-over-role': 'off',
         'jsx-a11y/control-has-associated-label': 'off',
-        // Mobile was previously under eslint-config-expo (not root ESLint); stage pre-existing `any`.
-        'typescript/no-explicit-any': 'warn',
       },
     },
     {
